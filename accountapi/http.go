@@ -34,6 +34,7 @@ func NewHTTPHandlerWithAdmin(store AccountStore,cfg YooMoneyConfig,adminEnabled 
  m.HandleFunc("POST /internal/v1/regions/{regionID}/heartbeat",a.regionHeartbeat)
  m.HandleFunc("PATCH /api/v1/account/subscription/auto-renew",a.setAutoRenew)
  m.HandleFunc("POST /api/v1/account/subscription/quote",a.createSubscriptionQuote)
+ m.HandleFunc("POST /api/v1/account/trial",a.createTrialGrant)
  m.HandleFunc("GET /api/v1/account/devices",a.listDevices)
  m.HandleFunc("POST /api/v1/account/devices",a.registerDevice)
  m.HandleFunc("DELETE /api/v1/account/devices/{deviceID}",a.revokeDevice)
@@ -96,6 +97,24 @@ func(a *API)regionHeartbeat(w http.ResponseWriter,r *http.Request){
  writeJSON(w,http.StatusOK,map[string]any{"accepted":true,"server_time":time.Now().UTC()})
 }
 
+
+func(a *API)createTrialGrant(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ store,ok:=a.store.(TrialGrantStore)
+ if !ok{writeError(w,http.StatusNotImplemented,"trial grants require PostgreSQL storage");return}
+ grant,err:=store.CreateTrialGrant(token)
+ switch{
+ case errors.Is(err,ErrTrialInvalidSession):writeError(w,http.StatusUnauthorized,"session expired or revoked")
+ case errors.Is(err,ErrTrialUnavailable):writeError(w,http.StatusForbidden,"trial is disabled or not configured")
+ case errors.Is(err,ErrTrialAlreadyGranted):writeError(w,http.StatusConflict,"trial was already granted to this account")
+ case errors.Is(err,ErrTrialActiveSubscription):writeError(w,http.StatusConflict,"account already has an active subscription")
+ case errors.Is(err,ErrTrialPlanUnavailable):writeError(w,http.StatusConflict,"configured trial plan is unavailable")
+ case err!=nil:writeError(w,http.StatusServiceUnavailable,"could not create trial grant")
+ default:
+  status:=http.StatusCreated;if grant.AlreadyGranted{status=http.StatusOK}
+  writeJSON(w,status,grant)
+ }
+}
 
 func(a *API)createSubscriptionQuote(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
