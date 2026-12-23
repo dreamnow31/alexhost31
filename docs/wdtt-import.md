@@ -4,7 +4,7 @@ AlexHost31 reads WDTT using the documented panel API over HTTPS: authenticate
 with POST /login, then GET /panel/api/users. No WDTT mutation, restart, or
 service-control endpoint is called.
 
-The WDTT password is treated only as a source identifier. A keyed HMAC-SHA256
+WDTT masks the API's password field and exposes the canonical account identifier separately as password_key. The importer fingerprints password_key only; it never uses the masked password field. The system main account row (is_main=true) is excluded. A keyed HMAC-SHA256
 fingerprint supports duplicate detection and a stable generated AlexHost31
 username; the legacy value is never returned in previews or errors. The
 fingerprint key must be at least 32 random bytes and must be kept server-side.
