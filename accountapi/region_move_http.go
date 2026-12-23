@@ -59,7 +59,7 @@ func (a *API) moveAccountRegion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !a.rateSuccess(w, r, a.limiter, "customer-region-move") { return }
-	move, err := a.regionMoveCoordinator.MoveAccount(r.Context(), accountID, in.TargetRegionID, in.IdempotencyKey)
+	move, err := a.regionMoveCoordinator.RequestAccountMove(r.Context(), accountID, in.TargetRegionID, in.IdempotencyKey)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrRegionMoveConflict):
@@ -69,19 +69,15 @@ func (a *API) moveAccountRegion(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, ErrClientConfigSubscriptionRequired):
 			writeError(w, http.StatusPaymentRequired, "an active subscription is required")
 		default:
-			if move.Status == regionMoveRollingBack {
-				writeJSON(w, http.StatusAccepted, map[string]any{"operation": move, "recovery_pending": true})
-				return
-			}
-			if move.Status == regionMoveRolledBack {
-				writeJSON(w, http.StatusConflict, map[string]any{"operation": move, "message": "region move was rolled back"})
-				return
-			}
-			writeError(w, http.StatusBadRequest, "region move could not be completed")
+			writeError(w, http.StatusBadRequest, "region move request could not be accepted")
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"operation": move})
+	if move.Status == regionMoveCompleted || move.Status == regionMoveRolledBack {
+		writeJSON(w, http.StatusOK, map[string]any{"operation": move})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"operation": move, "queued": true})
 }
 
 func (a *API) regionMoveStatus(w http.ResponseWriter, r *http.Request) {
