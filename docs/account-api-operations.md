@@ -65,4 +65,27 @@ The regional WDTT server database contains VPN-specific credentials and peer mat
 
 The target migration `migrations/postgres/002_regions_and_account_moves.sql` introduces a region registry, a mapping from a central account UUID to a non-secret remote account reference, and a durable account-move operation journal. The journal supports idempotent retries and explicit rollback states. A transfer implementation must provision and verify the target region first, then switch the central binding, and only then disable the old binding. If verification fails, the old access remains active.
 
-The current API does not yet expose location listing or migration routes. Region-binding and transfer-journal tables are present in PostgreSQL migrations but are not yet used by runtime routes. No regional server has been modified.
+The customer location listing and migration endpoints are described in the opt-in section below. Region-binding and transfer-journal tables are used only when the explicit migration feature flag is enabled. No regional server is modified by default.
+
+
+## Regional account migration (opt-in)
+
+The customer migration API and restart recovery worker are available only when the process is explicitly started with `ALEXHOST31_REGION_MOVE_ENABLED=true` and PostgreSQL storage is configured. The flag is off by default. When enabled, the API exposes:
+
+- `POST /api/v1/account/region/move` — authenticated customer request with `target_region_id` and a 16–128 character `idempotency_key`. It only writes the durable request and returns HTTP 202; remote provisioning runs in the background worker.
+- `GET /api/v1/account/region/move` — authenticated status of the customer's latest move.
+
+Each registered region must have a separate agent secret in the protected process environment named `ALEXHOST31_REGION_AGENT_TOKEN_<REGION_ID>`, where the region ID is uppercased and hyphens become underscores (for example, `de-frankfurt` becomes `ALEXHOST31_REGION_AGENT_TOKEN_DE_FRANKFURT`). Secrets are read at request time and are not written to PostgreSQL or returned to customers. The region API endpoint must be HTTPS and the agent must be reachable from the account API host.
+
+The recovery worker starts automatically only when the opt-in flag is enabled. It processes queued and interrupted journal entries at startup and every 30 seconds. Customers poll the GET status endpoint; the HTTP request does not wait for remote agent calls. Do not enable this flag until region endpoints, tokens, agent TLS, backups and recovery procedures have been validated in a non-production environment.
+
+Subscription expiry is snapshotted in the migration journal when the request is accepted. A finite subscription keeps its exact expiry; `ends_at IS NULL` is marked explicitly as perpetual and is provisioned with the regional agent's zero-expiry value. The journal stores a separate perpetual marker so missing legacy expiry data cannot accidentally become permanent access. Recovery uses the snapshot rather than recalculating expiry from a later subscription row. The route has not been enabled on any production service, and no real regional agents have been contacted by CI.
+
+
+### Concurrency and capacity safeguards
+
+- Region-move execution obtains a PostgreSQL session-level advisory lock keyed by account UUID. The lock is held across remote agent calls and central commit, so customer requests and recovery workers on separate API instances cannot run the same account migration concurrently.
+- If the lock cannot be released cleanly, the database connection is discarded rather than returned to the pool with a potentially-held session lock.
+- Destination capacity checks include unfinished migration journal entries as reservations. The target region row is locked while the reservation check and journal insert run, preventing concurrent requests from overbooking the same region.
+- A move is refused if the account has zero or multiple active central VPN bindings. Ambiguous existing assignments require manual reconciliation instead of guessing which source should be disabled.
+- If a database connection fails during central commit, the coordinator reads the durable journal before attempting remote compensation. If the commit outcome cannot be verified, it leaves the operation recoverable rather than risking rollback of an already-completed migration.

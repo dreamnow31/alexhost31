@@ -74,8 +74,8 @@ type AccountResponse struct {
 }
 type accountActionRequest struct { AccountRef string `json:"account_ref"` }
 
-const AgentVersion = "1.0.0"
-const ContractVersion = "1"
+const AgentVersion = "1.1.0"
+const ContractVersion = "2"
 
 type CapabilityResponse struct {
  RegionID string `json:"region_id"`
@@ -133,7 +133,7 @@ func(h *Handler)capabilities(w http.ResponseWriter,_ *http.Request){
 }
 func(h *Handler)provision(w http.ResponseWriter,r *http.Request){
  var in ProvisionRequest
- if decodeJSON(w,r,&in)!=nil||!validAccountRef(in.AccountRef)||in.ExpiresAt<=time.Now().Unix(){writeError(w,http.StatusBadRequest,"invalid account provisioning request");return}
+ if decodeJSON(w,r,&in)!=nil||!validAccountRef(in.AccountRef)||in.ExpiresAt<0||(in.ExpiresAt>0&&in.ExpiresAt<=time.Now().Unix()){writeError(w,http.StatusBadRequest,"invalid account provisioning request");return}
  result,e:=h.ensureAccount(r.Context(),in.AccountRef,in.ExpiresAt)
  if e!=nil{writeError(w,http.StatusUnprocessableEntity,"regional account provisioning failed");return}
  writeJSON(w,http.StatusOK,result)

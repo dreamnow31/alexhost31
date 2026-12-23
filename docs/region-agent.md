@@ -6,7 +6,7 @@ The regional agent is a small local HTTP service that exposes a narrowly scoped 
 
 - `GET /healthz`: process health only; no secrets or server details.
 - `GET /v1/capabilities`: authenticated, metadata-only capability handshake. Reports agent/contract versions and an empty protocol list until adapters are implemented and verified.
-- `POST /v1/accounts/provision`: idempotently creates or renews a region-local client and returns its connection credential, ports and public IP.
+- `POST /v1/accounts/provision`: idempotently creates or renews a region-local client and returns its connection credential, ports and public IP. `expires_at: 0` explicitly means a perpetual account; positive Unix timestamps are finite expiries.
 - `GET /v1/accounts/{accountRef}/connection`: returns the same connection details for an existing account.
 - `POST /v1/accounts/deactivate` and `POST /v1/accounts/activate`: change the region-local client's access state.
 
@@ -32,7 +32,7 @@ The agent reads the existing main admin password from `passwords.json` only afte
 
 ## Capability handshake
 
-`GET /v1/capabilities` requires the region Bearer token and returns the configured `ALEXHOST31_REGION_ID`, agent version, contract version and installed/verified protocol adapters. The current implementation deliberately returns an empty `protocols` array: the legacy WDTT account/password implementation is not a VK TURN Proxy per-device adapter, so it must not be advertised as one. A mode may be listed only after its adapter is implemented and its upstream and non-production regional integration tests pass.
+`GET /v1/capabilities` requires the region Bearer token and returns the configured `ALEXHOST31_REGION_ID`, agent version, contract version and installed/verified protocol adapters. The current implementation uses contract version 2 for the explicit perpetual-expiry value and deliberately returns an empty `protocols` array: the legacy WDTT account/password implementation is not a VK TURN Proxy per-device adapter, so it must not be advertised as one. A mode may be listed only after its adapter is implemented and its upstream and non-production regional integration tests pass.
 
 ## Heartbeats
 
@@ -45,4 +45,11 @@ go build -o region-agent ./cmd/region-agent
 go test ./regionagent ./cmd/region-agent
 ```
 
-This PR adds the agent binary and API contract, but does not install or start it on any VPS. Before use, deploy it to a disposable staging region, configure a unique token and derivation key, put it behind HTTPS, and verify create/renew/disable/enable and heartbeat behavior. Central account orchestration and region migration remain separate integration work; the agent is not yet automatically called by the central Account API.
+This PR adds the agent binary and API contract, but does not install or start it on any VPS. The central Account API now has an opt-in durable move queue, coordinator and recovery worker; the feature flag remains off by default. Before use, deploy the agent to a disposable staging region, configure a unique token and derivation key, put it behind HTTPS, and verify create/renew/disable/enable, expiry semantics and heartbeat behavior. The configured WDTT admin executor must be tested against the actual installed WDTT binary; fake-executor unit tests do not establish live compatibility.
+
+
+## Subscription expiry contract
+
+The central account database treats a subscription with `ends_at IS NULL` as perpetual. The migration journal snapshots this value: finite expiries remain fixed for the duration of a move, while a perpetual subscription is sent to the agent as `expires_at: 0`. The WDTT account representation uses zero expiry for a non-expiring credential; the agent passes `--expires-at=0` to its configured admin executor and verifies that the returned account still has zero expiry. Negative timestamps and expired finite timestamps are rejected.
+
+Before staging activation, verify that the installed WDTT admin executor supports setting an existing account's expiry to zero and creating a new account with zero expiry. The automated agent tests validate the command contract using a fake executor; they do not prove compatibility with a live WDTT binary.

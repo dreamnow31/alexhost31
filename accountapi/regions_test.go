@@ -2,6 +2,9 @@ package accountapi
 
 import (
  "database/sql"
+ "net/http"
+ "net/http/httptest"
+ "strings"
  "testing"
  "time"
 )
@@ -30,4 +33,65 @@ func TestValidateRegionHeartbeat(t *testing.T){
   {LoadPercent:0,ActiveClients:0,CapacityClients:10,AgentVersion:string(make([]byte,65))},
  }
  for i,h:=range cases{if err:=validateRegionHeartbeat(h);err==nil{t.Errorf("case %d: expected validation error",i)}}
+}
+
+type customerRegionsHTTPStore struct {
+	AccountStore
+	regions []Region
+	binding RegionBinding
+	bindingErr error
+}
+func (s customerRegionsHTTPStore) ListRegions()([]Region,error) { return s.regions,nil }
+func (s customerRegionsHTTPStore) RegionForToken(string)(RegionBinding,error) {
+	if s.bindingErr!=nil { return RegionBinding{},s.bindingErr }
+	return s.binding,nil
+}
+func (s customerRegionsHTTPStore) RecordRegionHeartbeat(string,string,RegionHeartbeat) error { return nil }
+
+func TestAccountRegionsEndpointReturnsChoicesAndCurrentBinding(t *testing.T) {
+	_,baseStore:=testAPI(t)
+	token,err:=baseStore.Authenticate("test.user","correct-horse-battery-42")
+	if err!=nil { t.Fatal(err) }
+	store:=customerRegionsHTTPStore{
+		AccountStore:baseStore,
+		regions:[]Region{{ID:"de-frankfurt",DisplayName:"Frankfurt",CountryCode:"DE",Status:"online",Available:true,LoadPercent:21,ActiveClients:10,CapacityClients:100}},
+		binding:RegionBinding{RegionID:"de-frankfurt",DisplayName:"Frankfurt",CountryCode:"DE",Status:"active"},
+	}
+	handler:=NewHTTPHandler(store)
+	request:=httptest.NewRequest(http.MethodGet,"/api/v1/account/regions",nil)
+	request.Header.Set("Authorization","Bearer "+token)
+	response:=httptest.NewRecorder()
+	handler.ServeHTTP(response,request)
+	if response.Code!=http.StatusOK { t.Fatalf("status=%d body=%s",response.Code,response.Body.String()) }
+	body:=response.Body.String()
+	for _,expected:=range []string{"\"regions\"","\"current_region\"","de-frankfurt","\"heartbeat_ttl_seconds\":120"} {
+		if !strings.Contains(body,expected) { t.Fatalf("response missing %s: %s",expected,body) }
+	}
+	for _,forbidden:=range []string{"\"api_base_url\"","\"agent_token\"","\"bearer_token\""} {
+		if strings.Contains(body,forbidden) { t.Fatalf("private region field %s leaked: %s",forbidden,body) }
+	}
+}
+
+func TestAccountRegionsEndpointAllowsNoCurrentBinding(t *testing.T) {
+	_,baseStore:=testAPI(t)
+	token,err:=baseStore.Authenticate("test.user","correct-horse-battery-42")
+	if err!=nil { t.Fatal(err) }
+	store:=customerRegionsHTTPStore{AccountStore:baseStore,regions:[]Region{{ID:"nl-amsterdam",DisplayName:"Amsterdam",CountryCode:"NL",Status:"online",Available:true}},bindingErr:ErrRegionBindingNotFound}
+	handler:=NewHTTPHandler(store)
+	request:=httptest.NewRequest(http.MethodGet,"/api/v1/account/regions",nil)
+	request.Header.Set("Authorization","Bearer "+token)
+	response:=httptest.NewRecorder()
+	handler.ServeHTTP(response,request)
+	if response.Code!=http.StatusOK || !strings.Contains(response.Body.String(),"\"current_region\":null") {
+		t.Fatalf("status=%d body=%s",response.Code,response.Body.String())
+	}
+}
+
+func TestAccountRegionsEndpointRequiresAuthentication(t *testing.T) {
+	_,baseStore:=testAPI(t)
+	handler:=NewHTTPHandler(customerRegionsHTTPStore{AccountStore:baseStore})
+	request:=httptest.NewRequest(http.MethodGet,"/api/v1/account/regions",nil)
+	response:=httptest.NewRecorder()
+	handler.ServeHTTP(response,request)
+	if response.Code!=http.StatusUnauthorized { t.Fatalf("status=%d body=%s",response.Code,response.Body.String()) }
 }

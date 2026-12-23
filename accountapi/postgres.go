@@ -77,6 +77,21 @@ func (s *PostgresStore) Authenticate(username, password string) (string, error) 
 	return token, nil
 }
 
+// AccountIDForToken validates a customer session and returns its stable account ID.
+func (s *PostgresStore) AccountIDForToken(token string) (string, error) {
+	if strings.TrimSpace(token) == "" || len(token) > 256 {
+		return "", ErrRegionSessionInvalid
+	}
+	hash := sha256.Sum256([]byte(token))
+	var accountID string
+	err := s.db.QueryRow(`SELECT a.id::text FROM account_sessions x
+		JOIN accounts a ON a.id=x.account_id
+		WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`, hash[:]).Scan(&accountID)
+	if errors.Is(err, sql.ErrNoRows) { return "", ErrRegionSessionInvalid }
+	if err != nil { return "", fmt.Errorf("resolve account session: %w", err) }
+	return accountID, nil
+}
+
 func (s *PostgresStore) SummaryForToken(token string) (Summary, error) {
 	hash := sha256.Sum256([]byte(token))
 	var accountID string

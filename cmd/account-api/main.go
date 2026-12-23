@@ -73,9 +73,29 @@ func main(){
    log.Printf("email registration disabled: SMTP, delivery key, public HTTPS origin, and worker ID must all be configured")
   }
  }
+ var regionMoveCoordinator *accountapi.RegionMoveCoordinator
+ var regionMoveWorker *accountapi.RegionMoveRecoveryWorker
+ if os.Getenv("ALEXHOST31_REGION_MOVE_ENABLED") == "true" {
+  postgres, ok := store.(*accountapi.PostgresStore)
+  if !ok { log.Fatal("regional account migration requires ALEXHOST31_DATABASE_URL and PostgreSQL storage") }
+  moveStore, err := accountapi.NewPostgresRegionMoveStore(postgres)
+  if err != nil { log.Fatalf("configure region move journal: %v", err) }
+  agentResolver, err := accountapi.NewPostgresRegionalAgentResolver(postgres, accountapi.EnvironmentRegionAgentTokenSource{})
+  if err != nil { log.Fatalf("configure regional agent resolver: %v", err) }
+  agentClient := &accountapi.RegionalAccountAgentHTTPClient{Resolver: agentResolver}
+  agents := accountapi.RegionalAccountHTTPAgentResolver{Client: agentClient}
+  regionMoveCoordinator = &accountapi.RegionMoveCoordinator{Store: moveStore, Agents: agents}
+  regionMoveWorker = &accountapi.RegionMoveRecoveryWorker{Store: moveStore, Coordinator: regionMoveCoordinator, Interval: 30*time.Second, BatchSize: 100, OnError: func(err error) { log.Printf("regional migration recovery attempt failed: %v", err) }, OnProcessed: func(count int) { log.Printf("regional migration recovery processed %d operation(s)", count) }}
+  log.Printf("regional account migration enabled; agent secrets are loaded per region from the process environment")
+ }
+
  handler:=accountapi.NewHTTPHandlerWithAdminAndWDTTImport(store,cfg,adminEnabled,wdttFingerprintKey)
  if _,ok:=store.(*accountapi.PostgresStore);ok {
-  handler=accountapi.NewHTTPHandlerWithSharedRateLimiter(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher,sharedLimiter)
+  if regionMoveCoordinator != nil {
+   handler=accountapi.NewHTTPHandlerWithRegionMoveAndSharedRateLimiter(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher,sharedLimiter,regionMoveCoordinator)
+  } else {
+   handler=accountapi.NewHTTPHandlerWithSharedRateLimiter(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher,sharedLimiter)
+  }
  } else if registrationCipher!=nil {
   handler=accountapi.NewHTTPHandlerWithRegistration(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher)
  }
@@ -85,6 +105,10 @@ func main(){
  if registrationWorker!=nil {
   go runRegistrationEmailWorker(ctx,*registrationWorker)
   log.Printf("email registration enabled")
+ }
+ if regionMoveWorker != nil {
+  go runRegionMoveRecoveryWorker(ctx, regionMoveWorker)
+  log.Printf("regional account migration recovery worker started")
  }
  server:=&http.Server{Addr:addr,Handler:handler,ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:15*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10}
  go func(){<-ctx.Done();shutdown,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel();_=server.Shutdown(shutdown)}()
@@ -136,5 +160,11 @@ func runRateLimitCleanup(ctx context.Context, store *accountapi.PostgresStore) {
    cancel()
    if err!=nil { log.Printf("shared rate-limit cleanup failed") }
   }
+ }
+}
+
+func runRegionMoveRecoveryWorker(ctx context.Context, worker *accountapi.RegionMoveRecoveryWorker) {
+ if err := worker.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+  log.Printf("regional account migration recovery worker stopped")
  }
 }
