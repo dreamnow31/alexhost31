@@ -56,7 +56,7 @@ el("copyToken").addEventListener("click",async function(){try{await navigator.cl
 })();
 `
 
-func(a *API) registerAdminRegionRoutes(m *http.ServeMux) {
+func(a *API) registerAdminRegionUIRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /admin/regions", a.adminRegionsPage)
 	m.HandleFunc("GET /admin/regions/style.css", a.adminRegionsCSS)
 	m.HandleFunc("GET /admin/regions/app.js", a.adminRegionsJS)
