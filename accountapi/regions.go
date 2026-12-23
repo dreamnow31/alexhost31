@@ -13,6 +13,7 @@ import (
 var (
  ErrRegionNotFound = errors.New("region not found")
  ErrRegionBindingNotFound = errors.New("active region binding not found")
+ ErrRegionSessionInvalid = errors.New("invalid or expired account session")
 )
 
 var regionIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,63}$`)
@@ -84,13 +85,16 @@ func(s *PostgresStore)ListRegions()([]Region,error){
 
 func(s *PostgresStore)RegionForToken(token string)(RegionBinding,error){
  hash:=sha256.Sum256([]byte(token))
+ var accountID string
+ e:=s.db.QueryRow(`SELECT a.id::text FROM account_sessions x JOIN accounts a ON a.id=x.account_id
+ WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).Scan(&accountID)
+ if errors.Is(e,sql.ErrNoRows){return RegionBinding{},ErrRegionSessionInvalid}
+ if e!=nil{return RegionBinding{},fmt.Errorf("validate account session: %w",e)}
  var b RegionBinding
- e:=s.db.QueryRow(`SELECT r.id,r.display_name,r.country_code,v.remote_account_ref,v.status
- FROM account_sessions x JOIN accounts a ON a.id=x.account_id
- JOIN vpn_account_bindings v ON v.account_id=a.id AND v.status='active'
- JOIN regions r ON r.id=v.region_id AND r.is_enabled=TRUE
- WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE
- ORDER BY v.updated_at DESC LIMIT 1`,hash[:]).Scan(&b.RegionID,&b.DisplayName,&b.CountryCode,&b.RemoteAccountRef,&b.Status)
+ e=s.db.QueryRow(`SELECT r.id,r.display_name,r.country_code,v.remote_account_ref,v.status
+ FROM vpn_account_bindings v JOIN regions r ON r.id=v.region_id
+ WHERE v.account_id=$1::uuid AND v.status='active' AND r.is_enabled=TRUE
+ ORDER BY v.updated_at DESC LIMIT 1`,accountID).Scan(&b.RegionID,&b.DisplayName,&b.CountryCode,&b.RemoteAccountRef,&b.Status)
  if errors.Is(e,sql.ErrNoRows){return RegionBinding{},ErrRegionBindingNotFound}
  if e!=nil{return RegionBinding{},fmt.Errorf("load account region: %w",e)}
  return b,nil
