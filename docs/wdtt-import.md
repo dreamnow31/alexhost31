@@ -43,3 +43,45 @@ Current scope: authenticated read-only retrieval and administrator preview.
 Account creation, subscriptions, ledger entries, region provisioning, and
 final import execution still require a separate transactional commit workflow
 and an audit record.
+
+## Transactional import
+
+A super administrator can commit a refreshed selection with
+POST /api/v1/admin/import/wdtt/commit. The request supplies the WDTT panel
+connection, a selected AlexHost31 plan, a caller-generated idempotency key
+(16-128 characters), and 1-20 selected source fingerprints from the latest
+preview. The endpoint fetches WDTT again and rejects records whose status,
+expiry, device count, or duplicate state changed after preview.
+
+The commit is one PostgreSQL transaction: it creates disabled AlexHost31
+accounts, subscriptions, source mapping records, one-time password setup
+tokens, and both account/admin audit events. The transaction is all-or-nothing.
+A source namespace advisory lock, unique source fingerprint, username
+uniqueness, and batch idempotency prevent concurrent/repeated imports.
+
+Each created account remains unable to log in until the user calls
+POST /api/v1/auth/password-setup with the returned one-time setup token and a
+new 12-72 byte password. The token is returned once in the commit response,
+stored only as a SHA-256 hash, expires after seven days, and is invalidated
+after use. The administrator must deliver it to the correct user over a
+separate secure channel; do not put it in tickets or public chat. If the
+response is lost, the batch is still committed and cannot be replayed; a
+separate audited token reissue workflow is required.
+
+The selected active AlexHost31 plan is applied to each imported subscription,
+but automatic renewal is disabled to avoid unexpected charges. The imported
+WDTT expiry is retained; expired/deactivated subscriptions are imported as
+expired/cancelled. The subscription device-limit snapshot preserves the
+WDTT limit (up to 20) and must fit within the selected plan. The AlexHost31
+tariff remains five included devices and 20 RUB/month per additional registered
+device.
+
+WDTT device IDs are retained as non-secret migration metadata only. Device
+records and WireGuard keys are not copied: each user must re-register devices
+in AlexHost31 and receive new VPN configurations. Historical traffic counters
+and speed limits are retained as source metadata for later provisioning/
+reconciliation; historical usage is not incorrectly booked into the current
+monthly traffic ledger. WDTT has no AlexHost31 wallet balance, so no balance
+or payment history is fabricated.
+
+No WDTT API mutation is called. The old panel and VPN server remain unchanged.
