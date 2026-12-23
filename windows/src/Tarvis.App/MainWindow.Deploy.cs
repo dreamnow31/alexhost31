@@ -23,15 +23,15 @@ internal sealed partial class MainWindow
     private static FrameworkElement DeploymentInformation(ServerAccess access, DeployInspection value, string? newHash = null)
     {
         var panel = new StackPanel { Spacing = 14 };
-        string title = value.Owner switch { "empty" => "Сервер готов к первой установке", "preserved" => "Найдены сохранённые данные TARVIS", "unknown" => "Установка требует отдельной проверки", _ when value.Transaction != "none" => "Есть незавершённая операция", _ when value.Active => "TARVIS установлен и служба работает", _ => "TARVIS установлен, служба остановлена" };
+        string title = value.Owner switch { "empty" => "Сервер готов к первой установке", "preserved" => "Найдены сохранённые данные AlexHost31", "unknown" => "Установка требует отдельной проверки", _ when value.Transaction != "none" => "Есть незавершённая операция", _ when value.Active => "AlexHost31 установлен и служба работает", _ => "AlexHost31 установлен, служба остановлена" };
         panel.Children.Add(new InfoBar { IsOpen = true, IsClosable = false, Title = title,
             Severity = value.Owner == "unknown" || value.Transaction != "none" ? InfoBarSeverity.Warning : value.Owner == "empty" ? InfoBarSeverity.Informational : InfoBarSeverity.Success });
         panel.Children.Add(InformationRows(("Сервер", $"{access.Host}:{access.Port}"),
             ("Система", "Linux · x86-64"),
-            ("Версия TARVIS", value.Version == "unknown" ? "Не установлена или не определена" : value.Version),
+            ("Версия AlexHost31", value.Version == "unknown" ? "Не установлена или не определена" : value.Version),
             ("Служба", value.Owner is "empty" or "preserved" ? "Не установлена" : value.Active ? "Работает" : "Остановлена"),
             ("Автозапуск службы", value.Owner is "empty" or "preserved" ? "Не настроен" : value.Enabled ? "Включён" : "Выключен"),
-            ("Управление", value.Owner switch { "app" => "TARVIS · Android и Windows", "legacy" => "Совместимая установка приложения", "preserved" => "Сохранённые данные приложения", "standalone" => "Ручной установщик Linux", "empty" => "Первая установка", _ => "Владелец не подтверждён" }),
+            ("Управление", value.Owner switch { "app" => "AlexHost31 · Android и Windows", "legacy" => "Совместимая установка приложения", "preserved" => "Сохранённые данные приложения", "standalone" => "Ручной установщик Linux", "empty" => "Первая установка", _ => "Владелец не подтверждён" }),
             ("Незавершённая операция", value.TransactionText)));
         if (newHash != null)
             panel.Children.Add(InformationRows(("Версия в приложении", DeployContract.ServerVersionText),
@@ -45,7 +45,7 @@ internal sealed partial class MainWindow
         using var cancel = new CancellationTokenSource(); serverCancellation = cancel;
         try
         {
-            notice.Text = "Проверяем систему и установку TARVIS на сервере…";
+            notice.Text = "Проверяем систему и установку AlexHost31 на сервере…";
             var access = ServerTarget(); var result = await ReadDeploymentAsync(access, false, cancel.Token);
             ShowSuccess("Состояние установки проверено.");
             RecordJournalSuccess("Состояние установки сервера проверено.");
@@ -76,13 +76,13 @@ internal sealed partial class MainWindow
             string action = fresh ? "Установить" : plan.Owner == "preserved" ? "Восстановить с сохранением" : "Обновить с сохранением";
             var panel = new StackPanel { Spacing = 14 };
             panel.Children.Add(InformationRows(("Сервер", $"{access.Host}:{access.Port}"),
-                ("Версия TARVIS", $"{(plan.Version == "unknown" ? "Не установлена" : plan.Version)} → {DeployContract.ServerVersionText}"),
+                ("Версия AlexHost31", $"{(plan.Version == "unknown" ? "Не установлена" : plan.Version)} → {DeployContract.ServerVersionText}"),
                 ("Состояние", plan.Owner == "empty" ? "Первая установка · Linux x86-64" : $"Служба {(plan.Active ? "работает" : "остановлена")}; автозапуск {(plan.Enabled ? "включён" : "выключен")}")));
             var preserve = new RadioButton { Content = action, IsChecked = true, GroupName = "DeploymentMode" };
             var reset = new RadioButton { Content = "Полная переустановка", GroupName = "DeploymentMode" };
             if (plan.MayReinstall) { panel.Children.Add(preserve); panel.Children.Add(reset); }
             var retained = new StackPanel { Spacing = 12 };
-            retained.Children.Add(Paragraph(plan.Owner == "preserved" ? "Служба TARVIS будет восстановлена для сохранённых данных." : "Работающая служба временно остановится и после проверки вернётся в прежнее состояние."));
+            retained.Children.Add(Paragraph(plan.Owner == "preserved" ? "Служба AlexHost31 будет восстановлена для сохранённых данных." : "Работающая служба временно остановится и после проверки вернётся в прежнее состояние."));
             retained.Children.Add(InformationRows(("Сохранятся", "Клиенты, доступы, устройства, трафик, ключи, порты, DNS, настройки выхода и резервные копии"),
                 ("Защита данных", "Полная страховочная копия; при ошибке — возврат прежнего состояния")));
             if (!fresh) panel.Children.Add(retained);
@@ -92,8 +92,8 @@ internal sealed partial class MainWindow
             if (!fresh)
                 settings.Children.Add(new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning,
                     Title = "Старые подключения перестанут работать",
-                    Message = "Будут удалены клиенты, привязки устройств, трафик, ключи, настройки и копии внутри TARVIS. После установки потребуется заново получить параметры владельца и выдать клиентам новые подключения. Полная проверенная копия прежней установки сохранится отдельно на сервере." });
-            settings.Children.Add(Paragraph("Проверьте новые порты и DNS. Главный пароль TARVIS берётся из сохранённого доступа к серверу."));
+                    Message = "Будут удалены клиенты, привязки устройств, трафик, ключи, настройки и копии внутри AlexHost31. После установки потребуется заново получить параметры владельца и выдать клиентам новые подключения. Полная проверенная копия прежней установки сохранится отдельно на сервере." });
+            settings.Children.Add(Paragraph("Проверьте новые порты и DNS. Главный пароль AlexHost31 берётся из сохранённого доступа к серверу."));
             settings.Children.Add(FormColumns(dtlsPort, wgPort)); settings.Children.Add(dns);
             Help(dns, "DNS преобразует названия сайтов в IP-адреса. Укажите до четырёх DNS IPv4 через запятую.");
             settings.Children.Add(Details("Изменения в системе", Paragraph("Устанавливаются /usr/local/bin/wdtt-server, wdtt.service и /etc/wdtt. Сервер создаёт wdtt0, включает IPv4 forwarding и собственные правила NAT/FORWARD и доступа к портам. Нужны systemd, ip, iptables и Python 3; приложение не устанавливает пакеты Linux. Состояние службы и её автозапуска при переустановке сохраняется.")));
@@ -120,7 +120,7 @@ internal sealed partial class MainWindow
                 if (fresh || Reinstall()) ServerDeploy.ValidateSettings(Port(dtlsPort), Port(wgPort), access.Port, dns.Text);
                 ReadBot().Validate();
             }
-            var dialog = Dialog(fresh ? "Установка TARVIS" : "Установка и обновление", panel, fresh ? null : action, preferredWidth: 680);
+            var dialog = Dialog(fresh ? "Установка AlexHost31" : "Установка и обновление", panel, fresh ? null : action, preferredWidth: 680);
             dialog.CloseButtonText = "Отмена";
             bool confirmed = false;
             HoldToConfirmButton? hold = null;
@@ -132,7 +132,7 @@ internal sealed partial class MainWindow
             };
             if (fresh || plan.MayReinstall)
             {
-                hold = new(this, fresh ? "Установить TARVIS" : "Переустановить с удалением данных", () =>
+                hold = new(this, fresh ? "Установить AlexHost31" : "Переустановить с удалением данных", () =>
                 {
                     if (!fresh && !Reinstall()) return false;
                     try { Validate(); validation.Visibility = Visibility.Collapsed; return true; }
@@ -204,8 +204,8 @@ internal sealed partial class MainWindow
                 RecordJournalSuccess("Telegram-бот сервера отключён; запись настроек проверена.");
             }
             RememberDeployment(completed);
-            ShowSuccess(reinstall ? "Переустановка завершена. Получите новые параметры владельца и подключения клиентов." : fresh ? "TARVIS установлен. Служба и доступ к управлению проверены." : "Обновление завершено. Данные сохранены, состояние службы проверено.");
-            RecordJournalSuccess(reinstall ? "Полная переустановка сервера завершена; прежние данные сохранены в страховочной копии." : fresh ? "TARVIS установлен и проверен." : "Сервер обновлён с сохранением данных.");
+            ShowSuccess(reinstall ? "Переустановка завершена. Получите новые параметры владельца и подключения клиентов." : fresh ? "AlexHost31 установлен. Служба и доступ к управлению проверены." : "Обновление завершено. Данные сохранены, состояние службы проверено.");
+            RecordJournalSuccess(reinstall ? "Полная переустановка сервера завершена; прежние данные сохранены в страховочной копии." : fresh ? "AlexHost31 установлен и проверен." : "Сервер обновлён с сохранением данных.");
             var information = new StackPanel { Spacing = 14 };
             information.Children.Add(DeploymentInformation(access, completed, bundle.Hash));
             information.Children.Add(Paragraph(bot.Disable ? "Telegram-бот отключён. ID владельца и токен удалены из настроек сервера; результат проверен." : bot.HasValues
