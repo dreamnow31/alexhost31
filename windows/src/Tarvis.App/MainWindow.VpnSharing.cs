@@ -52,8 +52,8 @@ internal sealed partial class MainWindow
         };
         vpnSharingNetwork.DropDownClosed += (_, _) => RefreshVpnSharingNetworks();
         mobileHostVpn.Toggled += (_, _) => ProfileFieldsChanged();
-        Help(mobileHostVpn, "Устройства хот-спота всегда используют TARVIS. Включите переключатель, чтобы компьютер использовал правила адресов и приложений этого профиля.");
-        Help(vpnSharingToggle, "Разрешает раздачу для этого профиля. При подключении VPN служба запустит мобильный хот-спот или перезапустит работающий с источником TARVIS. Остановка профиля выключит эту точку.");
+        Help(mobileHostVpn, "Устройства хот-спота всегда используют AlexHost31. Включите переключатель, чтобы компьютер использовал правила адресов и приложений этого профиля.");
+        Help(vpnSharingToggle, "Разрешает раздачу для этого профиля. При подключении VPN служба запустит мобильный хот-спот или перезапустит работающий с источником AlexHost31. Остановка профиля выключит эту точку.");
         Help(vpnSharingNetwork, "Для Wi-Fi выберите «Мобильный хот-спот Windows (Wi-Fi)» — включать его вручную не нужно. Можно выбрать конкретный адаптер или отдельную проводную сеть без шлюза. Сохранённый выбор не меняется автоматически.");
         profileWifiDetails = HotspotCredentialsButton();
         profileHotspotSettings = Button("Настроить хот-спот в Windows", OpenHotspotSettingsAsync);
@@ -138,8 +138,8 @@ internal sealed partial class MainWindow
     private void BuildVpnSharingStatus()
     {
         retrySharingButton = Primary("Повторить раздачу", RetryVpnSharingAsync, "Повторить настройку раздачи в действующем VPN, сохранив его сеть. Несохранённые изменения профиля не применяются.");
-        restoreSharingButton = Button("Вернуть обычную раздачу", () => ReleaseVpnSharingAsync(false), "Остановить подключение TARVIS, восстановить прежние настройки раздачи Windows и снять защиту от прямого выхода устройств. Следующее подключение с раздачей VPN включит защиту снова.");
-        forgetSharingButton = Button("Снять защиту без восстановления", () => ReleaseVpnSharingAsync(true), "Остановить подключение TARVIS и снять блокировку раздачи, оставив текущие настройки Windows. Полезно, если восстановление не удаётся или защита мешает новому подключению. Потребуется подтверждение; устройства смогут выходить вне VPN.");
+        restoreSharingButton = Button("Вернуть обычную раздачу", () => ReleaseVpnSharingAsync(false), "Остановить подключение AlexHost31, восстановить прежние настройки раздачи Windows и снять защиту от прямого выхода устройств. Следующее подключение с раздачей VPN включит защиту снова.");
+        forgetSharingButton = Button("Снять защиту без восстановления", () => ReleaseVpnSharingAsync(true), "Остановить подключение AlexHost31 и снять блокировку раздачи, оставив текущие настройки Windows. Полезно, если восстановление не удаётся или защита мешает новому подключению. Потребуется подтверждение; устройства смогут выходить вне VPN.");
         sharingWifiDetails = HotspotCredentialsButton(emphasize: true);
         sharingPowerSettings = Button("Настроить хот-спот в Windows", OpenHotspotSettingsAsync, "Открыть настройки хот-спота и энергосбережения.");
         sharingNetworkActions = TwoColumns(Button("Показать сеть раздачи", async () =>
@@ -230,8 +230,8 @@ internal sealed partial class MainWindow
         var expected = snapshot?.Sharing ?? throw new ProfileEditException("Состояние раздачи изменилось. Обновите страницу.");
         var runtime = new Tarvis.Protocol.RuntimeExpectation(snapshot!.InstanceId, snapshot.Generation);
         string message = keepWindowsSettings
-            ? "Подключение TARVIS отключится. Текущие настройки Windows сохранятся, защита раздачи будет снята. Устройства смогут выходить в обычный интернет, если он настроен в Windows."
-            : "Подключение TARVIS отключится. Прежние настройки раздачи Windows будут восстановлены. Устройства смогут выходить в обычный интернет без VPN.";
+            ? "Подключение AlexHost31 отключится. Текущие настройки Windows сохранятся, защита раздачи будет снята. Устройства смогут выходить в обычный интернет, если он настроен в Windows."
+            : "Подключение AlexHost31 отключится. Прежние настройки раздачи Windows будут восстановлены. Устройства смогут выходить в обычный интернет без VPN.";
         if (await Dialog(keepWindowsSettings ? "Снять защиту раздачи?" : "Вернуть обычную раздачу?", Paragraph(message), "Продолжить").ShowAsync() != ContentDialogResult.Primary) return;
         var response = await client.CallAsync(new() { Operation = keepWindowsSettings ? "sharing_forget" : "sharing_release", Sharing = new(expected.LeaseId), ExpectedRuntime = runtime });
         Update(response);
@@ -239,7 +239,7 @@ internal sealed partial class MainWindow
         {
             if (snapshot?.Sharing?.LeaseId != expected.LeaseId) throw new ProfileEditException(StatusText.Error("runtime_changed"), "runtime_changed");
             var recoveryRuntime = new Tarvis.Protocol.RuntimeExpectation(snapshot.InstanceId, snapshot.Generation);
-            string recoveryMessage = "Безопасно восстановить прежние настройки не удалось. Можно оставить текущие настройки Windows и снять блокировку TARVIS. Устройства смогут пользоваться обычным интернетом, если раздача настроена в Windows. При необходимости включите хот-спот в параметрах Windows.";
+            string recoveryMessage = "Безопасно восстановить прежние настройки не удалось. Можно оставить текущие настройки Windows и снять блокировку AlexHost31. Устройства смогут пользоваться обычным интернетом, если раздача настроена в Windows. При необходимости включите хот-спот в параметрах Windows.";
             if (await Dialog("Как вернуть обычную раздачу?", Paragraph(recoveryMessage), "Снять защиту").ShowAsync() != ContentDialogResult.Primary) return;
             response = await client.CallAsync(new() { Operation = "sharing_forget", Sharing = new(expected.LeaseId), ExpectedRuntime = recoveryRuntime });
             Update(response);
