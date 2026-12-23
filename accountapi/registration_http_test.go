@@ -112,7 +112,10 @@ func TestVerificationRateLimitCountsFailuresAndResetsOnSuccess(t *testing.T) {
 			t.Fatalf("post-success invalid attempt %d status=%d", i+1, got)
 		}
 	}
+	if got := verify("another-invalid-token"); got != http.StatusBadRequest {
+		t.Fatalf("fifth failed verification should return the generic invalid-link response, status=%d", got)
+	}
 	if got := verify("another-invalid-token"); got != http.StatusTooManyRequests {
-		t.Fatalf("fifth consecutive failure should be rate limited, status=%d", got)
+		t.Fatalf("request after five consecutive failures should be rate limited, status=%d", got)
 	}
 }
