@@ -51,8 +51,6 @@ internal sealed partial class MainWindow
         body.Children.Add(connectionSummary);
         addConnectionAction = Button("Добавить другое подключение", AddConnectionAsync);
         body.Children.Add(addConnectionAction);
-        body.Children.Add(OptionalActions("tunnel"));
-        body.Children.Add(OptionalActions("about"));
     }
     private FrameworkElement? profileHashSettings;
     private readonly TextBlock captchaExplanation = Paragraph("Автоматическая CAPTCHA имеет ручной резерв. Параметры ВК относятся только к выбранному профилю.");
@@ -64,7 +62,7 @@ internal sealed partial class MainWindow
         Help(hashAccountButton, "Открыть аккаунт этого профиля: применить сохранённые ВК-хеши или получить новые после подтверждения.");
         var fields = new StackPanel { Spacing = 10 }; fields.Children.Add(TwoColumns(name, host)); fields.Children.Add(password); manualConnectionFields = fields;
         AddCard("Данные подключения", "", profileKind, managedConnectionSummary, manualConnectionFields,
-            profileHashSettings = Details("ВК-хеши подключения", manualHashFields, hashAccountButton, ProfileActionControls(), OptionalActions("profile"),
+            profileHashSettings = Details("ВК-хеши подключения", manualHashFields, hashAccountButton, ProfileActionControls(),
                 Details("Проверка сохранённых хешей", HashCheckControls())));
         profileConnectionAction = Primary("Открыть подключение", async () =>
         {
@@ -129,8 +127,6 @@ internal sealed partial class MainWindow
             new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Informational,
                 Title = "TARVIS и WDTT Plus", Message = SharedServerInformation });
         body.Children.Add(applicationInformationCard);
-        body.Children.Add(OptionalActions("tunnel")); body.Children.Add(OptionalActions("about"));
-        body.Children.Add(Button("Обновить возможности сервиса", RefreshOptionalActionsAsync));
     }
     private void BuildBackupsPage()
     {
