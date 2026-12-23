@@ -31,7 +31,7 @@ func TestRegistrationVerificationURLRequiresCleanHTTPSOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(got, "https://accounts.example.test/verify-email?token=") {
+	if !strings.HasPrefix(got, "https://accounts.example.test/verify-email#token=") {
 		t.Fatalf("unexpected verification URL: %q", got)
 	}
 	for _, invalid := range []string{
