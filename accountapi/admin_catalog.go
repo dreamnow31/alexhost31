@@ -17,6 +17,7 @@ var (
  ErrAdminPlanArchived = errors.New("admin plan is archived")
  ErrTrialPolicyNotFound = errors.New("trial policy not found")
  ErrTrialPolicyVersionConflict = errors.New("trial policy version conflict")
+ ErrTrialPlanUnavailable = errors.New("trial plan is unavailable")
 )
 
 type AdminPlan struct {
@@ -227,11 +228,19 @@ func (s *PostgresStore) AdminTrialPolicy()(VersionedTrialPolicy,error){
 }
 func (s *PostgresStore) UpdateAdminTrialPolicy(expected int64,p TrialPolicy,actor AdminIdentity,requestID string)error{
  if p.DurationDays<1||p.DurationDays>90||p.DeviceLimit<1||p.DeviceLimit>maximumDeviceCount{return errors.New("invalid trial policy")}
- raw,err:=json.Marshal(p);if err!=nil{return err}
+ if p.Enabled && !planIDPattern.MatchString(p.PlanID){return errors.New("enabled trial policy requires a valid plan_id")}
  tx,err:=s.db.Begin();if err!=nil{return err};defer tx.Rollback()
+ if p.PlanID!=""{
+  var maxDevices int;var priceOnRequest bool
+  err=tx.QueryRow("SELECT max_devices,price_on_request FROM plans WHERE id=$1 AND is_active=TRUE AND archived_at IS NULL",p.PlanID).Scan(&maxDevices,&priceOnRequest)
+  if errors.Is(err,sql.ErrNoRows){return ErrTrialPlanUnavailable};if err!=nil{return err}
+  if p.DeviceLimit>maxDevices{return errors.New("trial device limit exceeds selected plan maximum")}
+  if p.AutoRenew&&priceOnRequest{return errors.New("trial auto-renew requires a fixed-price plan")}
+ }
+ raw,err:=json.Marshal(p);if err!=nil{return err}
  res,err:=tx.Exec(`UPDATE billing_settings SET value=$1::jsonb,version=version+1,updated_by=$2,updated_at=now() WHERE key='trial_policy' AND version=$3`,string(raw),actor.Email,expected)
  if err!=nil{return err};n,_:=res.RowsAffected();if n==0{var exists bool;if err=tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM billing_settings WHERE key='trial_policy')`).Scan(&exists);err!=nil{return err};if !exists{return ErrTrialPolicyNotFound};return ErrTrialPolicyVersionConflict}
- if err=insertAdminAudit(tx,actor,requestID,"trial_policy.updated","billing_settings","trial_policy",map[string]any{"version":expected+1,"duration_days":p.DurationDays,"device_limit":p.DeviceLimit,"enabled":p.Enabled,"auto_renew":p.AutoRenew});err!=nil{return err}
+ if err=insertAdminAudit(tx,actor,requestID,"trial_policy.updated","billing_settings","trial_policy",map[string]any{"version":expected+1,"duration_days":p.DurationDays,"device_limit":p.DeviceLimit,"enabled":p.Enabled,"auto_renew":p.AutoRenew,"plan_id":p.PlanID});err!=nil{return err}
  return tx.Commit()
 }
 
