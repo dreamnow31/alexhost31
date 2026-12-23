@@ -1,212 +1,88 @@
 package accountapi
 
 import (
-	"encoding/json"
-	"errors"
-	"io"
-	"net"
-	"net/http"
-	"strings"
-	"sync"
-	"time"
+ "encoding/json"
+ "errors"
+ "io"
+ "net"
+ "net/http"
+ "strings"
+ "sync"
+ "time"
 )
 
 type AccountStore interface {
-	Authenticate(username, password string) (string, error)
-	SummaryForToken(token string) (Summary, error)
-	RevokeToken(token string) error
+ Authenticate(username,password string)(string,error)
+ SummaryForToken(token string)(Summary,error)
+ RevokeToken(token string)error
 }
+type YooMoneyConfig struct { NotificationSecret string; Receiver string }
+type API struct { store AccountStore; limiter *loginLimiter; yooMoney YooMoneyConfig }
 
-type API struct {
-	store AccountStore
-	limiter *loginLimiter
+func NewHTTPHandler(store AccountStore)http.Handler{return NewHTTPHandlerWithYooMoney(store,YooMoneyConfig{})}
+func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handler{
+ a:=&API{store:store,limiter:newLoginLimiter(),yooMoney:cfg}
+ m:=http.NewServeMux()
+ m.HandleFunc("GET /healthz",a.health)
+ m.HandleFunc("POST /api/v1/auth/login",a.login)
+ m.HandleFunc("POST /api/v1/auth/logout",a.logout)
+ m.HandleFunc("GET /api/v1/account/summary",a.summary)
+ m.HandleFunc("POST /api/v1/account/payments/yoomoney",a.createYooMoneyPayment)
+ m.HandleFunc("POST /api/v1/payments/yoomoney/notify",a.yooMoneyNotification)
+ return securityHeaders(m)
 }
-
-func NewHTTPHandler(store AccountStore) http.Handler {
-	api := &API{store: store, limiter: newLoginLimiter()}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", api.health)
-	mux.HandleFunc("POST /api/v1/auth/login", api.login)
-	mux.HandleFunc("POST /api/v1/auth/logout", api.logout)
-	mux.HandleFunc("GET /api/v1/account/summary", api.summary)
-	return securityHeaders(mux)
+func securityHeaders(next http.Handler)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Cache-Control","no-store");w.Header().Set("Referrer-Policy","no-referrer");next.ServeHTTP(w,r)})}
+func(a *API)health(w http.ResponseWriter,_ *http.Request){writeJSON(w,http.StatusOK,map[string]string{"status":"ok"})}
+func(a *API)login(w http.ResponseWriter,r *http.Request){
+ ip:=clientIP(r); if retry,limited:=a.limiter.blocked(ip);limited{w.Header().Set("Retry-After",retry.String());writeError(w,http.StatusTooManyRequests,"too many login attempts");return}
+ var in struct{Username string `json:"username"`;Password string `json:"password"`}
+ if decodeBody(w,r,&in)!=nil{a.limiter.fail(ip);writeError(w,http.StatusBadRequest,"invalid request");return}
+ if strings.TrimSpace(in.Username)==""||in.Password==""{a.limiter.fail(ip);writeError(w,http.StatusUnauthorized,"invalid credentials");return}
+ token,e:=a.store.Authenticate(in.Username,in.Password);if e!=nil{a.limiter.fail(ip);writeError(w,http.StatusUnauthorized,"invalid credentials");return}
+ a.limiter.success(ip);writeJSON(w,http.StatusOK,map[string]string{"access_token":token,"token_type":"Bearer"})
 }
-
-func securityHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		next.ServeHTTP(w, r)
-	})
+func(a *API)summary(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ s,e:=a.store.SummaryForToken(token);if e!=nil{writeError(w,http.StatusUnauthorized,"session expired or revoked");return};writeJSON(w,http.StatusOK,s)
 }
-
-func (a *API) health(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status":"ok"})
+func(a *API)logout(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ if a.store.RevokeToken(token)!=nil{writeError(w,http.StatusInternalServerError,"could not revoke session");return};writeJSON(w,http.StatusOK,map[string]bool{"ok":true})
 }
-
-func (a *API) login(w http.ResponseWriter, r *http.Request) {
-	ip := clientIP(r)
-	if retry, limited := a.limiter.blocked(ip); limited {
-		w.Header().Set("Retry-After", retry.String())
-		writeError(w, http.StatusTooManyRequests, "too many login attempts")
-		return
-	}
-	var input struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-	}
-	if err := decodeBody(w, r, &input); err != nil {
-		a.limiter.fail(ip)
-		writeError(w, http.StatusBadRequest, "invalid request")
-		return
-	}
-	if strings.TrimSpace(input.Username) == "" || input.Password == "" {
-		a.limiter.fail(ip)
-		writeError(w, http.StatusUnauthorized, "invalid credentials")
-		return
-	}
-	token, err := a.store.Authenticate(input.Username, input.Password)
-	if err != nil {
-		a.limiter.fail(ip)
-		writeError(w, http.StatusUnauthorized, "invalid credentials")
-		return
-	}
-	a.limiter.success(ip)
-	writeJSON(w, http.StatusOK, map[string]string{"access_token": token, "token_type":"Bearer"})
+func(a *API)createYooMoneyPayment(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ if strings.TrimSpace(a.yooMoney.Receiver)==""{writeError(w,http.StatusServiceUnavailable,"YooMoney checkout is not configured");return}
+ store,ok:=a.store.(PaymentStore);if !ok{writeError(w,http.StatusNotImplemented,"payments require PostgreSQL storage");return}
+ var in struct{AmountKopecks int64 `json:"amount_kopecks"`;IdempotencyKey string `json:"idempotency_key"`}
+ if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid request");return}
+ p,e:=store.CreateYooMoneyPayment(token,in.AmountKopecks,in.IdempotencyKey)
+ if e!=nil{if strings.Contains(e.Error(),"session"){writeError(w,http.StatusUnauthorized,"session expired or revoked")}else{writeError(w,http.StatusBadRequest,e.Error())};return}
+ p.Receiver=a.yooMoney.Receiver;writeJSON(w,http.StatusCreated,p)
 }
-
-func (a *API) summary(w http.ResponseWriter, r *http.Request) {
-	token, ok := bearerToken(r)
-	if !ok {
-		writeError(w, http.StatusUnauthorized, "authentication required")
-		return
-	}
-	summary, err := a.store.SummaryForToken(token)
-	if err != nil {
-		writeError(w, http.StatusUnauthorized, "session expired or revoked")
-		return
-	}
-	writeJSON(w, http.StatusOK, summary)
+func(a *API)yooMoneyNotification(w http.ResponseWriter,r *http.Request){
+ if strings.TrimSpace(a.yooMoney.NotificationSecret)==""{writeError(w,http.StatusServiceUnavailable,"YooMoney notifications are not configured");return}
+ if r.Method!=http.MethodPost{writeError(w,http.StatusMethodNotAllowed,"method not allowed");return}
+ if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")),"application/x-www-form-urlencoded"){writeError(w,http.StatusUnsupportedMediaType,"form encoding required");return}
+ r.Body=http.MaxBytesReader(w,r.Body,16<<10);defer r.Body.Close()
+ if e:=r.ParseForm();e!=nil{writeError(w,http.StatusBadRequest,"invalid notification");return}
+ values:=r.PostForm
+ if !verifyYooMoneySignature(values,a.yooMoney.NotificationSecret){writeError(w,http.StatusUnauthorized,"invalid notification signature");return}
+ n,e:=parseYooMoneyNotification(values);if e!=nil{writeError(w,http.StatusBadRequest,"invalid notification");return}
+ store,ok:=a.store.(PaymentStore);if !ok{writeError(w,http.StatusNotImplemented,"payments require PostgreSQL storage");return}
+ if e=store.ConfirmYooMoneyPayment(n);e!=nil{
+  if errors.Is(e,ErrPaymentNotFound)||errors.Is(e,ErrPaymentMismatch)||errors.Is(e,ErrPaymentAlreadyProcessed){writeError(w,http.StatusUnprocessableEntity,"payment notification rejected");return}
+  writeError(w,http.StatusInternalServerError,"could not process payment notification");return
+ }
+ w.WriteHeader(http.StatusOK)
 }
-
-func (a *API) logout(w http.ResponseWriter, r *http.Request) {
-	token, ok := bearerToken(r)
-	if !ok {
-		writeError(w, http.StatusUnauthorized, "authentication required")
-		return
-	}
-	if err := a.store.RevokeToken(token); err != nil {
-		writeError(w, http.StatusInternalServerError, "could not revoke session")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok":true})
-}
-
-func bearerToken(r *http.Request) (string, bool) {
-	const prefix = "Bearer "
-	value := r.Header.Get("Authorization")
-	if !strings.HasPrefix(value, prefix) {
-		return "", false
-	}
-	token := strings.TrimSpace(strings.TrimPrefix(value, prefix))
-	return token, token != "" && len(token) <= 256
-}
-
-func decodeBody(w http.ResponseWriter, r *http.Request, target any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	defer r.Body.Close()
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		return errors.New("request must contain one JSON object")
-	}
-	return nil
-}
-
-func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
-}
-
-func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{"message":message})
-}
-
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
-		ip := net.ParseIP(host)
-		// Only trust the reverse-proxy header when the TCP peer is loopback.
-		// The service defaults to loopback; a public client cannot spoof this header.
-		if ip != nil && ip.IsLoopback() {
-			if forwarded := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))); forwarded != nil {
-				return forwarded.String()
-			}
-		}
-		return host
-	}
-	return r.RemoteAddr
-}
-
-type attemptState struct {
-	count int
-	start time.Time
-	blockedUntil time.Time
-}
-
-type loginLimiter struct {
-	mu sync.Mutex
-	attempts map[string]attemptState
-}
-
-func newLoginLimiter() *loginLimiter {
-	return &loginLimiter{attempts: make(map[string]attemptState)}
-}
-
-func (l *loginLimiter) blocked(ip string) (time.Duration, bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := time.Now()
-	state := l.attempts[ip]
-	if now.Before(state.blockedUntil) {
-		return time.Until(state.blockedUntil).Round(time.Second), true
-	}
-	if !state.start.IsZero() && now.Sub(state.start) > 15*time.Minute {
-		delete(l.attempts, ip)
-	}
-	return 0, false
-}
-
-func (l *loginLimiter) fail(ip string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := time.Now()
-	if len(l.attempts) > 4096 {
-		for key, value := range l.attempts {
-			if now.Sub(value.start) > 15*time.Minute && now.After(value.blockedUntil) {
-				delete(l.attempts, key)
-			}
-		}
-	}
-	state := l.attempts[ip]
-	if state.start.IsZero() || now.Sub(state.start) > 15*time.Minute {
-		state = attemptState{start:now}
-	}
-	state.count++
-	if state.count >= 5 {
-		state.blockedUntil = now.Add(15*time.Minute)
-	}
-	l.attempts[ip] = state
-}
-
-func (l *loginLimiter) success(ip string) {
-	l.mu.Lock()
-	delete(l.attempts, ip)
-	l.mu.Unlock()
-}
+func bearerToken(r *http.Request)(string,bool){const prefix="Bearer ";v:=r.Header.Get("Authorization");if !strings.HasPrefix(v,prefix){return "",false};t:=strings.TrimSpace(strings.TrimPrefix(v,prefix));return t,t!=""&&len(t)<=256}
+func decodeBody(w http.ResponseWriter,r *http.Request,target any)error{r.Body=http.MaxBytesReader(w,r.Body,16<<10);defer r.Body.Close();d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if e:=d.Decode(target);e!=nil{return e};var extra any;if e:=d.Decode(&extra);!errors.Is(e,io.EOF){return errors.New("request must contain one JSON object")};return nil}
+func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json; charset=utf-8");w.WriteHeader(status);_=json.NewEncoder(w).Encode(v)}
+func writeError(w http.ResponseWriter,status int,msg string){writeJSON(w,status,map[string]string{"message":msg})}
+func clientIP(r *http.Request)string{host,_,e:=net.SplitHostPort(r.RemoteAddr);if e==nil{ip:=net.ParseIP(host);if ip!=nil&&ip.IsLoopback(){if forwarded:=net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP")));forwarded!=nil{return forwarded.String()}};return host};return r.RemoteAddr}
+type attemptState struct{count int;start time.Time;blockedUntil time.Time}
+type loginLimiter struct{mu sync.Mutex;attempts map[string]attemptState}
+func newLoginLimiter()*loginLimiter{return &loginLimiter{attempts:make(map[string]attemptState)}}
+func(l *loginLimiter)blocked(ip string)(time.Duration,bool){l.mu.Lock();defer l.mu.Unlock();now:=time.Now();s:=l.attempts[ip];if now.Before(s.blockedUntil){return time.Until(s.blockedUntil).Round(time.Second),true};if !s.start.IsZero()&&now.Sub(s.start)>15*time.Minute{delete(l.attempts,ip)};return 0,false}
+func(l *loginLimiter)fail(ip string){l.mu.Lock();defer l.mu.Unlock();now:=time.Now();if len(l.attempts)>4096{for k,v:=range l.attempts{if now.Sub(v.start)>15*time.Minute&&now.After(v.blockedUntil){delete(l.attempts,k)}}};s:=l.attempts[ip];if s.start.IsZero()||now.Sub(s.start)>15*time.Minute{s=attemptState{start:now}};s.count++;if s.count>=5{s.blockedUntil=now.Add(15*time.Minute)};l.attempts[ip]=s}
+func(l *loginLimiter)success(ip string){l.mu.Lock();delete(l.attempts,ip);l.mu.Unlock()}
