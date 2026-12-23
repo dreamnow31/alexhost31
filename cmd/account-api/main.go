@@ -29,6 +29,23 @@ func main(){
  server:=&http.Server{Addr:addr,Handler:accountapi.NewHTTPHandlerWithYooMoney(store,cfg),ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:15*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10}
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
  go func(){<-ctx.Done();shutdown,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel();_=server.Shutdown(shutdown)}()
+ if billing,ok:=store.(accountapi.BillingProcessor);ok{
+  go func(){
+   interval:=time.Minute
+   if configured:=os.Getenv("ALEXHOST31_BILLING_INTERVAL");configured!=""{
+    parsed,e:=time.ParseDuration(configured);if e!=nil||parsed<15*time.Second{log.Printf("invalid ALEXHOST31_BILLING_INTERVAL %q; using 1m",configured)}else{interval=parsed}
+   }
+   run:=func(){
+    billingCtx,cancel:=context.WithTimeout(ctx,45*time.Second);defer cancel()
+    report,e:=billing.ProcessDueBilling(billingCtx,time.Now().UTC())
+    if e!=nil{log.Printf("billing cycle failed: %v",e);return}
+    if report.AccountsProcessed>0{log.Printf("billing cycle: %+v",report)}
+   }
+   run()
+   ticker:=time.NewTicker(interval);defer ticker.Stop()
+   for{select{case <-ctx.Done():return;case <-ticker.C:run()}}
+  }()
+ }
  log.Printf("AlexHost31 account API listening on %s",addr)
  if e:=server.ListenAndServe();e!=nil&&!errors.Is(e,http.ErrServerClosed){log.Fatalf("account API stopped: %v",e)}
 }
