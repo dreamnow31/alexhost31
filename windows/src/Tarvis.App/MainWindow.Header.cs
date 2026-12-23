@@ -35,12 +35,12 @@ internal sealed partial class MainWindow
         AutomationProperties.SetAccessibilityView(logo, AccessibilityView.Raw);
         identity.Children.Add(logo);
         var brand = new Grid { Height = 36, VerticalAlignment = VerticalAlignment.Center };
-        brand.Children.Add(new TextBlock { Text = "TARVIS", FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        brand.Children.Add(new TextBlock { Text = "AlexHost31", FontSize = 17, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center });
         var previousName = (TextBlock)XamlReader.Load("<TextBlock xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Text='WDTT Plus' FontSize='9' VerticalAlignment='Center' HorizontalAlignment='Center' Foreground='{ThemeResource TextFillColorSecondaryBrush}'/>");
         previousName.RenderTransform = new Microsoft.UI.Xaml.Media.TranslateTransform { Y = 19 };
         brand.Children.Add(previousName);
-        AutomationProperties.SetName(brand, "TARVIS, ранее WDTT Plus");
+        AutomationProperties.SetName(brand, "AlexHost31, совместимость с WDTT Plus");
         identity.Children.Add(brand);
         panel.Children.Add(identity);
 
