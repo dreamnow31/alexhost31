@@ -91,3 +91,13 @@ func TestWDTTImportPreviewRequiresFingerprintSecret(t *testing.T) {
  rec:=httptest.NewRecorder();handler.ServeHTTP(rec,req)
  if rec.Code!=http.StatusServiceUnavailable {t.Fatalf("missing fingerprint secret status=%d body=%s",rec.Code,rec.Body.String())}
 }
+
+func TestWDTTImportAdminPageUsesLocalAssetsAndStrictCSP(t *testing.T) {
+ store:=&testAdminStore{identity:AdminIdentity{ID:"admin-1",Email:"admin@example.com",Role:"super_admin"}}
+ handler:=NewHTTPHandlerWithAdminAndWDTTImport(store,YooMoneyConfig{},true,[]byte(strings.Repeat("k",32)))
+ req:=httptest.NewRequest(http.MethodGet,"/admin/import/wdtt",nil)
+ rec:=httptest.NewRecorder();handler.ServeHTTP(rec,req)
+ if rec.Code!=http.StatusOK{t.Fatalf("page status=%d body=%s",rec.Code,rec.Body.String())}
+ if !strings.Contains(rec.Header().Get("Content-Security-Policy"),"script-src 'self'"){t.Fatalf("missing strict CSP: %s",rec.Header().Get("Content-Security-Policy"))}
+ if !strings.Contains(rec.Body.String(),"/admin/import/wdtt/app.js"){t.Fatal("local app script missing")}
+}
