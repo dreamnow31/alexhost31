@@ -11,7 +11,7 @@ import (
 
 var (
  ErrDevicePaymentRequired = errors.New("additional device requires billing")
- ErrDeviceLimitReached = errors.New("maximum of 100 active devices reached")
+ ErrDeviceLimitReached = errors.New("subscription device limit reached")
  ErrDeviceNotFound = errors.New("device not found")
 )
 
@@ -30,6 +30,8 @@ type Device struct {
  BillingStatus string `json:"billing_status"`
  BillingPeriodEndsAt *time.Time `json:"billing_period_ends_at,omitempty"`
 }
+
+type DevicePolicyReader interface { DeviceLimitForToken(token string) (int,error) }
 
 type DeviceStore interface {
  ListDevices(token string) ([]Device, error)
@@ -90,7 +92,9 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
  }
  var activeCount int
  if e=tx.QueryRow(`SELECT COUNT(*) FROM account_devices WHERE account_id=$1::uuid AND revoked_at IS NULL`,accountID).Scan(&activeCount);e!=nil{return Device{},fmt.Errorf("count active devices: %w",e)}
- if activeCount>=maximumDeviceCount{return Device{},ErrDeviceLimitReached}
+ deviceLimit,e:=deviceLimitForAccount(tx,accountID)
+ if e!=nil{return Device{},fmt.Errorf("load subscription device limit: %w",e)}
+ if activeCount>=deviceLimit{return Device{},ErrDeviceLimitReached}
  paid:=activeCount>=includedDeviceCount
  if paid{
   var balance int64
@@ -138,4 +142,22 @@ func(s *PostgresStore)RevokeDevice(token,deviceID string)error{
  if e!=nil{return fmt.Errorf("revoke account device: %w",e)}
  n,e:=result.RowsAffected();if e!=nil{return fmt.Errorf("check revoked device: %w",e)}
  if n!=1{return ErrDeviceNotFound};return nil
+}
+
+func deviceLimitForAccount(tx *sql.Tx,accountID string)(int,error){
+ var limit int
+ err:=tx.QueryRow(`SELECT COALESCE(s.device_limit_snapshot,p.max_devices,100)::int FROM subscriptions s LEFT JOIN plans p ON p.id=s.plan_id WHERE s.account_id=$1::uuid AND s.status IN ('trial','active','past_due') ORDER BY s.starts_at DESC LIMIT 1`,accountID).Scan(&limit)
+ if errors.Is(err,sql.ErrNoRows){return maximumDeviceCount,nil}
+ if err!=nil{return 0,err}
+ if limit<1||limit>maximumDeviceCount{return 0,errors.New("stored subscription device limit outside supported range")}
+ return limit,nil
+}
+
+func (s *PostgresStore) DeviceLimitForToken(token string)(int,error){
+ hash:=sha256.Sum256([]byte(token))
+ var limit int
+ err:=s.db.QueryRow(`SELECT COALESCE((SELECT COALESCE(sub.device_limit_snapshot,p.max_devices,100) FROM subscriptions sub LEFT JOIN plans p ON p.id=sub.plan_id WHERE sub.account_id=a.id AND sub.status IN ('trial','active','past_due') ORDER BY sub.starts_at DESC LIMIT 1),100)::int FROM account_sessions x JOIN accounts a ON a.id=x.account_id WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).Scan(&limit)
+ if err!=nil{return 0,errors.New("invalid or expired session")}
+ if limit<1||limit>maximumDeviceCount{return 0,errors.New("stored subscription device limit outside supported range")}
+ return limit,nil
 }
