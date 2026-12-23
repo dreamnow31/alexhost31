@@ -178,7 +178,7 @@ private sealed interface WdttConnectFlow {
     ) : WdttConnectFlow
     data class Complete(
         val message: String,
-        val title: String = "Подключение TARVIS",
+        val title: String = "Подключение AlexHost31",
     ) : WdttConnectFlow
     data class Failed(
         val message: String,
@@ -212,7 +212,7 @@ class MainActivity : ComponentActivity() {
         }
         val documentUri = RemoteContinuationLauncher.callbackDocumentUri(result.resultUri)
         if (documentUri == null) {
-            wdttDeepLinkMessage = "TARVIS получил повреждённый результат автоматической настройки."
+            wdttDeepLinkMessage = "AlexHost31 получил повреждённый результат автоматической настройки."
             return@registerActivityResultLauncher
         }
         handleRemoteDocument(documentUri)
@@ -993,7 +993,7 @@ class MainActivity : ComponentActivity() {
                         profile = profile,
                         continuation = continuation,
                         access = access,
-                        message = "Связываемся с TARVIS через ещё работающее соединение..."
+                        message = "Связываемся с AlexHost31 через ещё работающее соединение..."
                     )
                     val target = RemoteContinuationLauncher.begin(
                         context = this@MainActivity,
@@ -1184,7 +1184,7 @@ class MainActivity : ComponentActivity() {
         val looksLikeJoinLink = trimmed.contains("/call/join/", ignoreCase = true)
         val looksLikeRawHash = Regex("^[A-Za-z0-9_-]{16,512}$").matches(trimmed)
         if (!looksLikeJoinLink && !looksLikeRawHash) {
-            sharedVkHashError = "Данные не распознаны. Поддерживаются ссылка подключения wdtt://, файл или QR TARVIS и ссылка ВК-звонка."
+            sharedVkHashError = "Данные не распознаны. Поддерживаются ссылка подключения wdtt://, файл или QR AlexHost31 и ссылка ВК-звонка."
             return
         }
         val hash = VkJoinLink.extractHash(sharedText)
@@ -1248,7 +1248,7 @@ private fun RoleSelectionScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        "Как вы будете использовать TARVIS?",
+                        "Как вы будете использовать AlexHost31?",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1264,7 +1264,7 @@ private fun RoleSelectionScreen(
 
                     RoleChoiceButton(
                         title = "Я - юзер",
-                        body = "Хочу подключаться бесплатно по ссылке TARVIS или вручную, выбирать режим, управлять исключениями и смотреть логи.",
+                        body = "Хочу подключаться бесплатно по ссылке AlexHost31 или вручную, выбирать режим, управлять исключениями и смотреть логи.",
                         icon = Icons.Filled.VpnKey,
                         onClick = { onRoleSelected("user") },
                         modifier = Modifier.focusRequester(initialFocusRequester),
@@ -1438,9 +1438,9 @@ private fun PermissionOnboardingScreen(
                     )
                     Text(
                         if (isNotifications) {
-                            "TARVIS использует уведомление, чтобы показывать состояние туннеля, ошибки подключения и важные действия вроде капчи. Для полноценной работы приложения без ошибок очень рекомендуется выдать этот доступ."
+                            "AlexHost31 использует уведомление, чтобы показывать состояние туннеля, ошибки подключения и важные действия вроде капчи. Для полноценной работы приложения без ошибок очень рекомендуется выдать этот доступ."
                         } else if (batteryFallbackVisible) {
-                            "Системное окно фонового режима не открылось или разрешение не было выдано. Откройте настройки приложения и отключите ограничения батареи для TARVIS; это очень рекомендуется для стабильной работы без ошибок."
+                            "Системное окно фонового режима не открылось или разрешение не было выдано. Откройте настройки приложения и отключите ограничения батареи для AlexHost31; это очень рекомендуется для стабильной работы без ошибок."
                         } else {
                             "Фоновый режим помогает туннелю не засыпать при выключенном экране, смене сети и долгой работе VPN. Для полноценной работы приложения без ошибок очень рекомендуется разрешить фоновую работу."
                         },
@@ -1662,7 +1662,7 @@ private fun MainScreen(
                 Toast.makeText(context, updateDownloadStatus, Toast.LENGTH_LONG).show()
             }
         } else if (apkFile != null) {
-            updateDownloadStatus = "Разрешение на установку из TARVIS не выдано."
+            updateDownloadStatus = "Разрешение на установку из AlexHost31 не выдано."
             Toast.makeText(context, updateDownloadStatus, Toast.LENGTH_LONG).show()
         }
     }
@@ -1670,7 +1670,7 @@ private fun MainScreen(
     fun requestDownloadedUpdateInstall(apkFile: File) {
         pendingUpdateApkPath = apkFile.absolutePath
         if (!canRequestApkInstall(context)) {
-            updateDownloadStatus = "Разрешите установку из TARVIS в настройках Android."
+            updateDownloadStatus = "Разрешите установку из AlexHost31 в настройках Android."
             val intent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}")
@@ -1727,7 +1727,7 @@ private fun MainScreen(
             DeviceCompatibilityDialog(
                 report = report,
                 title = "Проверка устройства",
-                subtitle = "TARVIS нашёл нюансы совместимости. Запуск не блокируется — это предупреждение, чтобы было понятно, куда смотреть при проблемах.",
+                subtitle = "AlexHost31 нашёл нюансы совместимости. Запуск не блокируется — это предупреждение, чтобы было понятно, куда смотреть при проблемах.",
                 note = "Первый запуск проверяет только базовую совместимость устройства: Android, ABI, нативный клиент, память и page size. Активен ли VPN сейчас — на этом этапе не важно.",
                 onDismiss = ::dismissStartupDeviceReport
             )
@@ -1751,7 +1751,7 @@ private fun MainScreen(
             DeviceCompatibilityDialog(
                 report = report,
                 title = "Проверка устройства",
-                subtitle = "TARVIS нашёл нюансы совместимости. Запуск не блокируется — это предупреждение, чтобы было понятно, куда смотреть при проблемах.",
+                subtitle = "AlexHost31 нашёл нюансы совместимости. Запуск не блокируется — это предупреждение, чтобы было понятно, куда смотреть при проблемах.",
                 note = "Первый запуск проверяет только базовую совместимость устройства: Android, ABI, нативный клиент, память и page size. Активен ли VPN сейчас — на этом этапе не важно.",
                 onDismiss = ::dismissStartupDeviceReport
             )
@@ -2209,7 +2209,7 @@ private fun MainScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        "В новых версиях TARVIS была изменена серверная часть. Для корректной работы приложения с сервером во вкладке «Деплой» выберите «Установить», нажмите «Обновить сервер», затем «Обновить с сохранением».\n\n" +
+                        "В новых версиях AlexHost31 была изменена серверная часть. Для корректной работы приложения с сервером во вкладке «Деплой» выберите «Установить», нажмите «Обновить сервер», затем «Обновить с сохранением».\n\n" +
                             "Клиенты, выданные доступы и настройки сохранятся. Установку с нуля выполнять не нужно."
                     )
                     Text(
@@ -2254,7 +2254,7 @@ private fun MainScreen(
         DeviceCompatibilityDialog(
             report = report,
             title = "Проверка устройства",
-            subtitle = "TARVIS нашёл нюансы совместимости. Запуск не блокируется — это предупреждение, чтобы было понятно, куда смотреть при проблемах.",
+            subtitle = "AlexHost31 нашёл нюансы совместимости. Запуск не блокируется — это предупреждение, чтобы было понятно, куда смотреть при проблемах.",
             note = "Первый запуск проверяет только базовую совместимость устройства: Android, ABI, нативный клиент, память и page size. Активен ли VPN сейчас — на этом этапе не важно.",
             onDismiss = ::dismissStartupDeviceReport
         )
@@ -2403,7 +2403,7 @@ private fun MainScreen(
     wdttDeepLinkMessage?.let { message ->
         BoundedAlertDialog(
             onDismissRequest = onWdttDeepLinkMessageShown,
-            title = { Text("Передача TARVIS") },
+            title = { Text("Передача AlexHost31") },
             text = { Text(message) },
             confirmButton = {
                 TextButton(onClick = onWdttDeepLinkMessageShown) {
@@ -2534,7 +2534,7 @@ private fun WdttConnectActivationDialog(
                 if (flow is WdttConnectFlow.Complete) {
                     flow.title
                 } else {
-                    "Подключение TARVIS"
+                    "Подключение AlexHost31"
                 }
             )
         },
