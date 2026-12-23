@@ -61,6 +61,9 @@ fun AccountDashboard(
     onProjectSupportDialogRequestConsumed: () -> Unit,
 ) {
     var showInfo by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(projectSupportDialogRequest) {
+        if (projectSupportDialogRequest > 0) showInfo = true
+    }
     if (showInfo) {
         Column(Modifier.fillMaxSize()) {
             TextButton(onClick = { showInfo = false }) { Text("← Назад в кабинет") }
