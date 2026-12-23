@@ -31,6 +31,7 @@ func (s *PostgresStore) ProcessDueInvoiceBilling(ctx context.Context,now time.Ti
   report.SubscriptionPeriodsPastDue+=one.SubscriptionPeriodsPastDue
   report.DevicePeriodsCharged+=one.DevicePeriodsCharged
   report.DevicesPastDue+=one.DevicesPastDue
+  report.TrialsExpired+=one.TrialsExpired
  }
  return report,nil
 }
@@ -99,7 +100,11 @@ func (s *PostgresStore) processInvoiceAccountBilling(ctx context.Context,account
     if err!=nil{return report,fmt.Errorf("expire trial with unbillable plan: %w",err)}
     _,err=tx.ExecContext(ctx,`UPDATE trial_grants SET expired_at=COALESCE(expired_at,$2) WHERE subscription_id=$1::uuid`,sub.id,now)
     if err!=nil{return report,fmt.Errorf("mark unbillable trial expired: %w",err)}
-    report.SubscriptionPeriodsPastDue++
+    auditID,err:=newUUID();if err!=nil{return report,err}
+    _,err=tx.ExecContext(ctx,`INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data)
+     VALUES($1::uuid,$2::uuid,'system','invoice-billing-worker','trial.expired',jsonb_build_object('subscription_id',$3,'reason','plan_requires_manual_quote'))`,auditID,accountID,sub.id)
+    if err!=nil{return report,fmt.Errorf("audit unbillable trial expiry: %w",err)}
+    report.TrialsExpired++
     continue
    }
    price,included,maxDevices,extra=sub.currentPrice,sub.currentIncluded,sub.currentMax,sub.currentExtra
