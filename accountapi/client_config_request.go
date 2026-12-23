@@ -67,6 +67,16 @@ func (s *PostgresStore) RequestClientConfiguration(ctx context.Context, token st
 	if err != nil { return ClientConfigRequestResult{}, fmt.Errorf("verify configuration device: %w", err) }
 	if !deviceActive { return ClientConfigRequestResult{}, ErrClientConfigDeviceInvalid }
 
+	var deviceCount, deviceLimit int
+	err = tx.QueryRow(`SELECT COUNT(*)::int, COALESCE((SELECT COALESCE(sub.device_limit_snapshot,p.max_devices,100)
+		FROM subscriptions sub LEFT JOIN plans p ON p.id=sub.plan_id
+		WHERE sub.account_id=$1::uuid AND sub.status IN ('trial','active')
+		AND sub.starts_at<=now() AND (sub.ends_at IS NULL OR sub.ends_at>now())
+		ORDER BY sub.starts_at DESC LIMIT 1),100)::int
+		FROM account_devices WHERE account_id=$1::uuid AND revoked_at IS NULL`, accountID).Scan(&deviceCount,&deviceLimit)
+	if err != nil { return ClientConfigRequestResult{}, fmt.Errorf("verify subscription device limit: %w", err) }
+	if deviceLimit < 1 || deviceCount > deviceLimit { return ClientConfigRequestResult{}, ErrDeviceLimitReached }
+
 	var subscriptionActive bool
 	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM subscriptions
 		WHERE account_id=$1::uuid AND status IN ('trial','active')
