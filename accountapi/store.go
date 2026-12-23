@@ -81,6 +81,11 @@ func (s *Store) load() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
 		return fmt.Errorf("create account data directory: %w", err)
 	}
+	dirInfo, err := os.Lstat(filepath.Dir(s.path))
+	if err != nil { return fmt.Errorf("inspect account data directory: %w", err) }
+	if !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 {
+		return errors.New("account data directory must not be a symlink")
+	}
 	if err := os.Chmod(filepath.Dir(s.path), 0700); err != nil {
 		return fmt.Errorf("secure account data directory: %w", err)
 	}
@@ -145,7 +150,11 @@ func (s *Store) CreateUser(username, password string) error {
 	s.state.Users[username] = accountRecord{
 		ID: id, Username: username, PasswordHash: string(hash), Active: true, CreatedAt: time.Now().UTC(),
 	}
-	return s.persistLocked()
+	if err := s.persistLocked(); err != nil {
+		delete(s.state.Users, username)
+		return err
+	}
+	return nil
 }
 
 func (s *Store) Authenticate(username, password string) (string, error) {
@@ -168,7 +177,14 @@ func (s *Store) Authenticate(username, password string) (string, error) {
 	if !exists || !current.Active || current.ID != user.ID {
 		return "", errors.New("invalid credentials")
 	}
-	s.state.Sessions[hash] = sessionRecord{UserID: user.ID, ExpiresAt: time.Now().UTC().Add(sessionTTL)}
+	now := time.Now().UTC()
+	for existingHash, session := range s.state.Sessions {
+		if now.After(session.ExpiresAt) { delete(s.state.Sessions, existingHash) }
+	}
+	if len(s.state.Sessions) >= 10000 {
+		return "", errors.New("session capacity reached")
+	}
+	s.state.Sessions[hash] = sessionRecord{UserID: user.ID, ExpiresAt: now.Add(sessionTTL)}
 	if err := s.persistLocked(); err != nil {
 		delete(s.state.Sessions, hash)
 		return "", fmt.Errorf("save account session: %w", err)
@@ -194,9 +210,15 @@ func (s *Store) UpdateSummary(username string, summary Summary) error {
 	defer s.mu.Unlock()
 	user, ok := s.state.Users[username]
 	if !ok { return errors.New("account not found") }
+	previous := user.Summary
 	user.Summary = summary
 	s.state.Users[username] = user
-	return s.persistLocked()
+	if err := s.persistLocked(); err != nil {
+		user.Summary = previous
+		s.state.Users[username] = user
+		return err
+	}
+	return nil
 }
 
 func (s *Store) SummaryForToken(token string) (Summary, error) {
@@ -223,8 +245,13 @@ func (s *Store) RevokeToken(token string) error {
 	hash := tokenHash(token)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	session, existed := s.state.Sessions[hash]
 	delete(s.state.Sessions, hash)
-	return s.persistLocked()
+	if err := s.persistLocked(); err != nil {
+		if existed { s.state.Sessions[hash] = session }
+		return err
+	}
+	return nil
 }
 
 func (s *Store) persistLocked() error {
