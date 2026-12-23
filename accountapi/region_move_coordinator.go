@@ -177,7 +177,7 @@ func (c *RegionMoveCoordinator) rollback(ctx context.Context, move RegionMove, c
 			_ = c.Store.SaveRegionMoveProgress(ctx, move)
 			return move, errors.New("target deactivation is pending; retry is required")
 		}
-		if err = agent.SetAccountActive(ctx, move.TargetRegionID, move.TargetRemoteRef, false); err != nil {
+		if err = agent.SetAccountActive(ctx, move.TargetRegionID, move.TargetRemoteRef, false); err != nil && !errors.Is(err, ErrRegionalAccountNotFound) {
 			move.FailureCode = "target_deactivation_pending"
 			_ = c.Store.SaveRegionMoveProgress(ctx, move)
 			return move, errors.New("target deactivation is pending; retry is required")
