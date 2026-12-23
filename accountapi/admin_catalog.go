@@ -18,6 +18,7 @@ var (
  ErrTrialPolicyNotFound = errors.New("trial policy not found")
  ErrTrialPolicyVersionConflict = errors.New("trial policy version conflict")
  ErrTrialPlanUnavailable = errors.New("trial plan is unavailable")
+ ErrTrialPolicyInvalid = errors.New("trial policy is invalid")
 )
 
 type AdminPlan struct {
@@ -227,15 +228,15 @@ func (s *PostgresStore) AdminTrialPolicy()(VersionedTrialPolicy,error){
  return result,nil
 }
 func (s *PostgresStore) UpdateAdminTrialPolicy(expected int64,p TrialPolicy,actor AdminIdentity,requestID string)error{
- if p.DurationDays<1||p.DurationDays>90||p.DeviceLimit<1||p.DeviceLimit>maximumDeviceCount{return errors.New("invalid trial policy")}
- if p.Enabled && !planIDPattern.MatchString(p.PlanID){return errors.New("enabled trial policy requires a valid plan_id")}
+ if p.DurationDays<1||p.DurationDays>90||p.DeviceLimit<1||p.DeviceLimit>maximumDeviceCount{return ErrTrialPolicyInvalid}
+ if p.Enabled && !planIDPattern.MatchString(p.PlanID){return ErrTrialPolicyInvalid}
  tx,err:=s.db.Begin();if err!=nil{return err};defer tx.Rollback()
  if p.PlanID!=""{
   var maxDevices int;var priceOnRequest bool
   err=tx.QueryRow("SELECT max_devices,price_on_request FROM plans WHERE id=$1 AND is_active=TRUE AND archived_at IS NULL",p.PlanID).Scan(&maxDevices,&priceOnRequest)
   if errors.Is(err,sql.ErrNoRows){return ErrTrialPlanUnavailable};if err!=nil{return err}
-  if p.DeviceLimit>maxDevices{return errors.New("trial device limit exceeds selected plan maximum")}
-  if p.AutoRenew&&priceOnRequest{return errors.New("trial auto-renew requires a fixed-price plan")}
+  if p.DeviceLimit>maxDevices{return ErrTrialPolicyInvalid}
+  if p.AutoRenew&&priceOnRequest{return ErrTrialPolicyInvalid}
  }
  raw,err:=json.Marshal(p);if err!=nil{return err}
  res,err:=tx.Exec(`UPDATE billing_settings SET value=$1::jsonb,version=version+1,updated_by=$2,updated_at=now() WHERE key='trial_policy' AND version=$3`,string(raw),actor.Email,expected)
