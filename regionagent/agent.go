@@ -218,6 +218,9 @@ func(e *LocalAdminExecutor)Execute(ctx context.Context,args []string)(AdminRespo
 }
 
 func readMainPassword(configDir string)(string,error){
+ dirInfo,err:=os.Lstat(configDir)
+ if err!=nil{return "",fmt.Errorf("inspect WDTT config directory: %w",err)}
+ if !dirInfo.IsDir()||dirInfo.Mode()&os.ModeSymlink!=0||dirInfo.Mode().Perm()&0077!=0{return "",errors.New("WDTT config directory must be a private non-symlink directory")}
  path:=filepath.Join(configDir,"passwords.json")
  info,err:=os.Lstat(path);if err!=nil{return "",fmt.Errorf("inspect WDTT credentials: %w",err)}
  if !info.Mode().IsRegular()||info.Mode()&os.ModeSymlink!=0||info.Mode().Perm()&0077!=0||info.Size()<=0||info.Size()>1<<20{return "",errors.New("WDTT credentials file must be a private regular file (mode 0600 or stricter)")}
