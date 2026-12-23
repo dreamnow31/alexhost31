@@ -12,7 +12,7 @@ import (
 func TestCalculateQuoteAmounts(t *testing.T){
  plan,devices,total,paid,err:=calculateQuoteAmounts(14900,2000,8,5,3)
  if err!=nil{t.Fatal(err)}
- if plan!=44700||devices!=12000||total!=56700||paid!=3{t.Fatalf("quote totals=%d/%d/%d paid=%d",plan,devices,total,paid)}
+ if plan!=44700||devices!=18000||total!=62700||paid!=3{t.Fatalf("quote totals=%d/%d/%d paid=%d",plan,devices,total,paid)}
  plan,devices,total,paid,err=calculateQuoteAmounts(14900,2000,4,5,1)
  if err!=nil{t.Fatal(err)}
  if plan!=14900||devices!=0||total!=14900||paid!=0{t.Fatalf("included device quote=%d/%d/%d paid=%d",plan,devices,total,paid)}
@@ -34,7 +34,7 @@ func(s *quoteTestStore)CreateSubscriptionQuote(token,plan string,period int,key 
 }
 func newQuoteHandler(t *testing.T,err error)(http.Handler,*quoteTestStore){
  t.Helper();base,e:=OpenStore(privateTempPath(t,"quote-api.json"));if e!=nil{t.Fatal(e)}
- store:=&quoteTestStore{Store:base,quote:BillingQuote{ID:"quote-1",PlanID:"personal",PlanName:"Personal",PlanVersion:2,DeviceCount:8,IncludedDevices:5,PaidDeviceCount:3,PeriodCount:3,Currency:"RUB",PlanSubtotalKopecks:44700,DeviceSubtotalKopecks:12000,TotalKopecks:56700,ExpiresAt:time.Now().UTC().Add(15*time.Minute)},err:err}
+ store:=&quoteTestStore{Store:base,quote:BillingQuote{ID:"quote-1",PlanID:"personal",PlanName:"Personal",PlanVersion:2,DeviceCount:8,IncludedDevices:5,PaidDeviceCount:3,PeriodCount:3,Currency:"RUB",PlanSubtotalKopecks:44700,DeviceSubtotalKopecks:18000,TotalKopecks:62700,ExpiresAt:time.Now().UTC().Add(15*time.Minute)},err:err}
  return NewHTTPHandler(store),store
 }
 func TestCreateSubscriptionQuoteEndpoint(t *testing.T){
@@ -44,7 +44,7 @@ func TestCreateSubscriptionQuoteEndpoint(t *testing.T){
  rec:=httptest.NewRecorder();h.ServeHTTP(rec,req)
  if rec.Code!=http.StatusCreated{t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String())}
  if s.gotToken!="account-token"||s.gotPlan!="personal"||s.period!=3||s.key!="quote-request-001"{t.Fatalf("unexpected store args: %+v",s)}
- if !strings.Contains(rec.Body.String(),`"total_kopecks":56700`){t.Fatalf("quote total missing: %s",rec.Body.String())}
+ if !strings.Contains(rec.Body.String(),`"total_kopecks":62700`){t.Fatalf("quote total missing: %s",rec.Body.String())}
 }
 func TestCreateSubscriptionQuoteRequiresAuthAndIdempotency(t *testing.T){
  h,_:=newQuoteHandler(t,nil)
