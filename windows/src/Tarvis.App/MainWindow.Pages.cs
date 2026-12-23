@@ -27,7 +27,7 @@ internal sealed partial class MainWindow
     {
         gettingStarted = Card("С чего начать", "Выберите способ добавления подключения.", StartChoices());
         body.Children.Add(gettingStarted);
-        serverContinue = Card("Сервер добавлен", "Получите настройки подключения с вашего сервера или откройте мастер установки TARVIS.",
+        serverContinue = Card("Сервер добавлен", "Получите настройки подключения с вашего сервера или откройте мастер установки AlexHost31.",
             Button("Продолжить настройку сервера", () => { NavigateTo("Мой сервер"); return Task.CompletedTask; }));
         body.Children.Add(serverContinue);
         body.Children.Add(ManagedNextStep());
@@ -124,10 +124,10 @@ internal sealed partial class MainWindow
             Details("Другие действия",
                 ActionRow("Страница релизов", "Открыть опубликованные версии в браузере.", "Открыть", OpenReleasesPageAsync),
                 ActionRow("Скачанное обновление", "Удалить пакет для повторного скачивания; профили сохраняются.", "Удалить пакет", DiscardUpdateAsync)));
-        applicationInformationCard = Card("О приложении", "TARVIS для Windows", Paragraph("Автор: Ivan4537"), Paragraph($"Версия {ApplicationVersion} · {ApplicationReleaseDate}"),
+        applicationInformationCard = Card("О приложении", "AlexHost31 для Windows", Paragraph("Автор: Ivan4537"), Paragraph($"Версия {ApplicationVersion} · {ApplicationReleaseDate}"),
             Paragraph("Целевые системы: Windows 10 (1809 и новее) и Windows 11, x64."),
             new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Informational,
-                Title = "TARVIS и WDTT Plus", Message = SharedServerInformation });
+                Title = "AlexHost31 и WDTT Plus", Message = SharedServerInformation });
         body.Children.Add(applicationInformationCard);
         body.Children.Add(OptionalActions("tunnel")); body.Children.Add(OptionalActions("about"));
         body.Children.Add(Button("Обновить возможности сервиса", RefreshOptionalActionsAsync));
@@ -234,7 +234,7 @@ internal sealed partial class MainWindow
             headerDisconnect.Content = canCancelConnection ? "Отменить" : !active && setupNeeded ? ManagedSetupLabel() : ConnectionPresentation.RuntimeAction(snapshot);
             headerDisconnect.IsEnabled = snapshot?.State != "other_user_active" && !stoppingConnection && (connectionRequestInFlight || active || !busy && vaultAvailable && (setupNeeded || uiServiceAvailable && !empty));
             Help(headerDisconnect, connectionRequestInFlight ? "Отменить текущую попытку подключения." :
-                cancelSharing ? "Отменить подготовку раздачи и остановить VPN TARVIS." : active && HashCheckPresentation.HasResults(snapshot) ? "Остановить проверку сохранённых VK-хешей." : active ? "Остановить действующее подключение." : setupNeeded ? "Продолжить настройку выбранного профиля. Следующее действие показано на главном экране." : "Подключить выбранный профиль. Несохранённые параметры будут сохранены перед запуском.");
+                cancelSharing ? "Отменить подготовку раздачи и остановить VPN AlexHost31." : active && HashCheckPresentation.HasResults(snapshot) ? "Остановить проверку сохранённых VK-хешей." : active ? "Остановить действующее подключение." : setupNeeded ? "Продолжить настройку выбранного профиля. Следующее действие показано на главном экране." : "Подключить выбранный профиль. Несохранённые параметры будут сохранены перед запуском.");
         }
         if (connectButton != null)
         {
@@ -251,12 +251,12 @@ internal sealed partial class MainWindow
         bool serverSaved = !p.Managed && p.Server != null;
         serverOverview.Text = p.Managed ? "Этот профиль управляется сервисом. Для своего сервера выберите или добавьте обычный профиль." :
             serverSaved ? $"SSH-доступ сохранён: {p.Server!.Host}:{p.Server.Port}. Теперь можно получить подключение или открыть инструменты сервера." :
-            "Сохраните SSH-адрес, учётные данные и главный пароль TARVIS. Ключ сервера приложение получит само и предложит подтвердить.";
+            "Сохраните SSH-адрес, учётные данные и главный пароль AlexHost31. Ключ сервера приложение получит само и предложит подтвердить.";
         if (serverSetupSteps != null) serverSetupSteps.Visibility = serverSaved ? Visibility.Visible : Visibility.Collapsed;
         if (serverTools != null) serverTools.Visibility = serverSaved ? Visibility.Visible : Visibility.Collapsed;
         profileKind.Text = p.Managed ? "Подключение добавлено по ссылке. Адрес и пароль обновляются сервисом. Режим VPN, количество потоков и другие настройки этого компьютера можно менять ниже." :
-            p.VkTeams ? "Для ручного подключения нужны адрес и пароль TARVIS от владельца сервера. В режиме «Без аккаунта» ВК-хеши не нужны." :
-            "Для ручного подключения нужны адрес, пароль TARVIS и VK-хеши от владельца сервера. Название задаётся для вашего удобства.";
+            p.VkTeams ? "Для ручного подключения нужны адрес и пароль AlexHost31 от владельца сервера. В режиме «Без аккаунта» ВК-хеши не нужны." :
+            "Для ручного подключения нужны адрес, пароль AlexHost31 и VK-хеши от владельца сервера. Название задаётся для вашего удобства.";
         managedConnectionSummary.Text = p.Managed ? $"{p.DisplayName} · {p.Connection.Host}" : "";
         managedConnectionSummary.Visibility = p.Managed ? Visibility.Visible : Visibility.Collapsed;
         if (manualConnectionFields != null) manualConnectionFields.Visibility = p.Managed ? Visibility.Collapsed : Visibility.Visible;
