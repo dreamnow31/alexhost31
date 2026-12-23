@@ -50,9 +50,6 @@ public sealed record TrayPresentation(string State, string Tooltip, TrayConnecti
         return new(state, $"TARVIS · {state}{devices} · {current}", connection,
             !busy && vaultAvailable && !requestPending && !stopInProgress && !modal, profiles)
         {
-            OptionalActions = new[] { "tunnel", "about" }.Select(placement => actions?.FirstOrDefault(action => action.Placement == placement && action.ButtonVisible))
-                .OfType<RemoteOptionalAction>().Select(action => new TrayOptionalAction(action.Placement, action.Label)).ToArray(),
-            CanOpenActions = !busy && !requestPending && !stopping && !modal,
             CanOpenCaptcha = serviceAvailable && snapshot?.PendingCaptchas > 0 && !busy && !stopInProgress && !modal,
             Indicator = !serviceAvailable ? TrayIndicator.Error : stopping ? TrayIndicator.Connecting :
                 trafficBlocked || sharingNeedsAttention ? TrayIndicator.Attention :
