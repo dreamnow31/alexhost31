@@ -2,7 +2,6 @@ package accountapi
 
 import (
 	"context"
-	"strings"
 	"testing"
 )
 
@@ -48,5 +47,4 @@ func TestSMTPMessageValidationPrecedesNetwork(t *testing.T) {
 	if err := cfg.SendVerificationEmail(context.Background(), "user@example.test", "https://user:pass@example.test/verify"); err == nil {
 		t.Fatal("accepted verification URL with userinfo")
 	}
-	if !strings.Contains("STARTTLS", "TLS") { t.Fatal("unreachable") }
 }
