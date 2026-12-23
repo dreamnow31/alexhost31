@@ -85,7 +85,7 @@ func main(){
   agentClient := &accountapi.RegionalAccountAgentHTTPClient{Resolver: agentResolver}
   agents := accountapi.RegionalAccountHTTPAgentResolver{Client: agentClient}
   regionMoveCoordinator = &accountapi.RegionMoveCoordinator{Store: moveStore, Agents: agents}
-  regionMoveWorker = &accountapi.RegionMoveRecoveryWorker{Store: moveStore, Coordinator: regionMoveCoordinator, Interval: 30*time.Second, BatchSize: 100}
+  regionMoveWorker = &accountapi.RegionMoveRecoveryWorker{Store: moveStore, Coordinator: regionMoveCoordinator, Interval: 30*time.Second, BatchSize: 100, OnError: func(err error) { log.Printf("regional migration recovery attempt failed: %v", err) }, OnProcessed: func(count int) { log.Printf("regional migration recovery processed %d operation(s)", count) }}
   log.Printf("regional account migration enabled; agent secrets are loaded per region from the process environment")
  }
 
