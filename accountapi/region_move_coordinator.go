@@ -103,7 +103,7 @@ func (c *RegionMoveCoordinator) MoveAccount(ctx context.Context, accountID, targ
 		if err = c.Store.SaveRegionMoveProgress(ctx, move); err != nil { return move, err }
 		status, provisionErr := targetAgent.ProvisionAccount(ctx, move.TargetRegionID, move.AccountID, move.ExpiresAt)
 		if provisionErr != nil { return c.rollback(ctx, move, provisionErr) }
-		if status.AccountRef != move.AccountID || status.Status != "active" || status.ExpiresAt.Before(move.ExpiresAt) {
+		if status.AccountRef != move.AccountID || status.Status != "active" || status.ExpiresAt.Unix() < move.ExpiresAt.Unix() {
 			return c.rollback(ctx, move, errors.New("target agent did not confirm the requested active account"))
 		}
 		move.TargetRemoteRef = status.AccountRef
@@ -115,7 +115,7 @@ func (c *RegionMoveCoordinator) MoveAccount(ctx context.Context, accountID, targ
 	}
 	verified, err := targetAgent.AccountStatus(ctx, move.TargetRegionID, move.TargetRemoteRef)
 	if err != nil { return c.rollback(ctx, move, err) }
-	if verified.AccountRef != move.TargetRemoteRef || verified.Status != "active" || verified.ExpiresAt.Before(move.ExpiresAt) {
+	if verified.AccountRef != move.TargetRemoteRef || verified.Status != "active" || verified.ExpiresAt.Unix() < move.ExpiresAt.Unix() {
 		return c.rollback(ctx, move, errors.New("target account verification failed"))
 	}
 
