@@ -200,3 +200,13 @@ func (s *PostgresStore) BootstrapSuperAdmin(email,password string) error {
 	if err=tx.Commit();err!=nil { return fmt.Errorf("commit administrator bootstrap: %w",err) }
 	return nil
 }
+
+
+func (s *PostgresStore) AccountUsernameExists(username string) (bool, error) {
+ username = normalizeUsername(username)
+ var exists bool
+ if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM accounts WHERE username_normalized=$1)", username).Scan(&exists); err != nil {
+  return false, fmt.Errorf("check imported account username: %w", err)
+ }
+ return exists, nil
+}
