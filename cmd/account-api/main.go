@@ -7,7 +7,7 @@ import (
  "log"
  "net"
  "net/http"
- "fmt"
+ "net/url"
  "strings"
  "os"
  "os/signal"
@@ -50,7 +50,8 @@ func main(){
   if smtpErr!=nil { log.Printf("email registration disabled: invalid SMTP configuration") } else if smtpEnabled && encodedKey!="" && origin!="" && workerID!="" {
    cipher,err:=accountapi.NewRegistrationDeliveryCipher(encodedKey)
    if err!=nil { log.Printf("email registration disabled: invalid delivery encryption key") } else {
-    if _,err:=accountapi.NewRegistrationEmailWorkerCheck(origin); err!=nil { _=fmt.Sprintf("%v",err); log.Printf("email registration disabled: invalid public HTTPS origin") } else {
+    parsedOrigin,originErr:=url.Parse(origin)
+    if originErr!=nil || parsedOrigin.Scheme!="https" || parsedOrigin.Host=="" || parsedOrigin.User!=nil || parsedOrigin.RawQuery!="" || parsedOrigin.Fragment!="" || (parsedOrigin.Path!="" && parsedOrigin.Path!="/") { log.Printf("email registration disabled: invalid public HTTPS origin") } else {
      registrationCipher=cipher
      worker:=accountapi.RegistrationEmailWorker{Store:postgres,Cipher:cipher,SMTP:smtpConfig,PublicHTTPSOrigin:origin,WorkerID:workerID}
      registrationWorker=&worker
