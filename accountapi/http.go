@@ -56,6 +56,7 @@ func newHTTPHandler(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fing
  m.HandleFunc("GET /api/v1/account/summary",a.summary)
  m.HandleFunc("POST /api/v1/account/trial",a.grantTrial)
  m.HandleFunc("GET /api/v1/regions",a.listRegions)
+ m.HandleFunc("GET /api/v1/account/regions",a.accountRegions)
  m.HandleFunc("GET /api/v1/account/region",a.accountRegion)
  m.HandleFunc("POST /internal/v1/regions/{regionID}/heartbeat",a.regionHeartbeat)
  m.HandleFunc("PATCH /api/v1/account/subscription/auto-renew",a.setAutoRenew)
@@ -101,6 +102,25 @@ func(a *API)listRegions(w http.ResponseWriter,r *http.Request){
  regions,e:=store.ListRegions();if e!=nil{writeError(w,http.StatusInternalServerError,"could not load regions");return}
  writeJSON(w,http.StatusOK,map[string]any{"regions":regions,"heartbeat_ttl_seconds":120})
 }
+// accountRegions returns the public location choices together with the
+// authenticated account's current binding in one request for the cabinet UI.
+func(a *API)accountRegions(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r)
+ if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ store,ok:=a.store.(RegionStore)
+ if !ok{writeError(w,http.StatusNotImplemented,"region registry requires PostgreSQL storage");return}
+ regions,err:=store.ListRegions()
+ if err!=nil{writeError(w,http.StatusInternalServerError,"could not load regions");return}
+ current,err:=store.RegionForToken(token)
+ if errors.Is(err,ErrRegionSessionInvalid){writeError(w,http.StatusUnauthorized,"session expired or revoked");return}
+ if errors.Is(err,ErrRegionBindingNotFound){
+  writeJSON(w,http.StatusOK,map[string]any{"regions":regions,"current_region":nil,"heartbeat_ttl_seconds":120})
+  return
+ }
+ if err!=nil{writeError(w,http.StatusInternalServerError,"could not load account region");return}
+ writeJSON(w,http.StatusOK,map[string]any{"regions":regions,"current_region":current,"heartbeat_ttl_seconds":120})
+}
+
 func(a *API)accountRegion(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  store,ok:=a.store.(RegionStore);if !ok{writeError(w,http.StatusNotImplemented,"region registry requires PostgreSQL storage");return}
