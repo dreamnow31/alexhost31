@@ -71,9 +71,13 @@ func TestPostgresCommunityIntegrationTicketsGlobalChatAndAttachments(t *testing.
 		_,_=store.db.Exec("DELETE FROM account_sessions WHERE account_id IN ($1::uuid,$2::uuid)",account1,account2)
 		_,_=store.db.Exec("DELETE FROM accounts WHERE id IN ($1::uuid,$2::uuid)",account1,account2)
 	})
-	ticket,first,err:=store.CreateSupportTicket(ctx,token1,"Connection issue","The client cannot connect.",nil)
+	initialUpload:=CommunityUpload{FileName:"initial-diagnostic.txt",ContentType:"text/plain",Data:[]byte("initial ticket attachment")}
+	ticket,first,err:=store.CreateSupportTicket(ctx,token1,"Connection issue","The client cannot connect.",[]CommunityUpload{initialUpload})
 	if err!=nil{t.Fatal(err)}
 	if ticket.Status!="waiting_support"||first.SenderType!="customer"{t.Fatalf("unexpected ticket/message: %+v %+v",ticket,first)}
+	if len(first.Attachments)!=1{t.Fatalf("initial ticket attachments=%d, want 1",len(first.Attachments))}
+	initialDownload,err:=store.GetCommunityAttachment(ctx,token1,nil,first.Attachments[0].ID)
+	if err!=nil||string(initialDownload.Data)!=string(initialUpload.Data){t.Fatalf("initial ticket attachment download mismatch: %v",err)}
 	upload:=CommunityUpload{FileName:"screen.txt",ContentType:"text/plain",Data:[]byte("redacted screenshot diagnostic")}
 	customerReply,err:=store.SendCommunityMessage(ctx,token1,nil,ticket.ID,"I attached a screenshot.",[]CommunityUpload{upload})
 	if err!=nil{t.Fatal(err)}
