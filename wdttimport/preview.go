@@ -44,6 +44,8 @@ type PreviewUser struct {
  ExpiryNeedsReview bool `json:"expiry_needs_review"`
  DeviceIDs []string `json:"device_ids,omitempty"`
  BoundDevices int `json:"bound_devices"`
+ BillableDevices int `json:"billable_devices"`
+ ExtraDeviceMonthlyKopecks int64 `json:"extra_device_monthly_kopecks"`
  SourceDeviceLimit int `json:"source_device_limit"`
  TargetDeviceLimit int `json:"target_device_limit"`
  QuotaBytes int64 `json:"quota_bytes"`
@@ -88,6 +90,7 @@ func mapUser(u User,p ImportPolicy)(PreviewUser,error) {
  item.DeviceIDs=uniqueIDs(u.DeviceIDs);item.BoundDevices=len(item.DeviceIDs)
  if u.DevicesBound>item.BoundDevices {item.Warnings=append(item.Warnings,"WDTT device count exceeds listed device IDs");item.BoundDevices=u.DevicesBound}
  if item.BoundDevices>item.SourceDeviceLimit {item.Warnings=append(item.Warnings,"bound devices exceed the WDTT device limit")}
+ if item.BoundDevices>IncludedDevices {item.BillableDevices=item.BoundDevices-IncludedDevices;item.ExtraDeviceMonthlyKopecks=int64(item.BillableDevices)*ExtraDeviceMonthlyKopecks}
  if u.TotalBytes>0 {item.QuotaBytes=u.TotalBytes} else if u.TotalGB>0 {b:=u.TotalGB*decimalGB;if b>math.MaxInt64{return PreviewUser{},errors.New("traffic quota overflows byte counter")};item.QuotaBytes=int64(math.Round(b))}
  if u.TrafficUsedBytes>0 {item.TrafficUsedBytes=u.TrafficUsedBytes;item.TrafficUsedKnown=true} else if used>0 {item.TrafficUsedBytes=used;item.TrafficUsedKnown=true}
  return item,nil
