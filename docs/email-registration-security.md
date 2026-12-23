@@ -29,7 +29,9 @@ Set these values in the deployment secret manager or service environment, never 
 | `ALEXHOST31_SMTP_PASSWORD` | yes | SMTP authentication secret |
 | `ALEXHOST31_SMTP_FROM` | yes | Sender email address |
 | `ALEXHOST31_SMTP_FROM_NAME` | no | Display name |
-| `ALEXHOST31_REGISTRATION_DELIVERY_KEY` | yes | Base64-encoded 32-byte random AES-256 key |\n| `ALEXHOST31_PUBLIC_HTTPS_ORIGIN` | yes | HTTPS origin only, e.g. `https://accounts.example.com` |\n| `ALEXHOST31_REGISTRATION_WORKER_ID` | yes | Stable, non-secret worker identifier |
+| `ALEXHOST31_REGISTRATION_DELIVERY_KEY` | yes | Base64-encoded 32-byte random AES-256 key |
+| `ALEXHOST31_PUBLIC_HTTPS_ORIGIN` | yes | HTTPS origin only, e.g. `https://accounts.example.com` |
+| `ALEXHOST31_REGISTRATION_WORKER_ID` | yes | Stable, non-secret worker identifier |
 
 Port 465 implicit-TLS mode is not supported by this sender. The connection must advertise STARTTLS; there is no plaintext fallback. Use a provider account authorized to send from the configured sender address.
 
