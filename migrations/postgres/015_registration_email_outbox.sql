@@ -8,7 +8,11 @@ CREATE TABLE IF NOT EXISTS registration_email_outbox (
     registration_id UUID NOT NULL UNIQUE
         REFERENCES pending_account_registrations(id) ON DELETE CASCADE,
     encrypted_token BYTEA NOT NULL
-        CHECK (octet_length(encrypted_token) BETWEEN 29 AND 256),
+        CHECK (
+            (status = 'completed' AND octet_length(encrypted_token) = 0)
+            OR
+            (status <> 'completed' AND octet_length(encrypted_token) BETWEEN 29 AND 256)
+        ),
     key_version SMALLINT NOT NULL DEFAULT 1
         CHECK (key_version > 0),
     status TEXT NOT NULL DEFAULT 'pending'
