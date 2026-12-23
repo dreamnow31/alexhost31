@@ -1,6 +1,7 @@
 package accountapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -42,7 +43,7 @@ type ClientConfigRequestResult struct {
 // RequestClientConfiguration authorizes a device request and atomically writes
 // the configuration row, audit event and regional dispatch operation. It never
 // provisions remotely or returns credentials; the worker does that after commit.
-func (s *PostgresStore) RequestClientConfiguration(token string, in ClientConfigRequest) (ClientConfigRequestResult, error) {
+func (s *PostgresStore) RequestClientConfiguration(ctx context.Context, token string, in ClientConfigRequest) (ClientConfigRequestResult, error) {
 	if len(in.DeviceID) != 36 || strings.TrimSpace(in.RegionID) == "" || len(in.RegionID) > 64 ||
 		!validProtocolMode(in.ProtocolMode) || len(in.IdempotencyKey) < 16 || len(in.IdempotencyKey) > 128 {
 		return ClientConfigRequestResult{}, errors.New("invalid client configuration request")
@@ -133,7 +134,7 @@ func (s *PostgresStore) RequestClientConfiguration(token string, in ClientConfig
 		DeviceID:in.DeviceID, RegionID:in.RegionID, Type:ClientConfigPrepare,
 		ConfigVersion:1, Payload:payload, MaxAttempts:12,
 	}
-	if err = s.EnqueueClientConfigOperation(txContext{}, tx, op); err != nil {
+	if err = s.EnqueueClientConfigOperation(ctx, tx, op); err != nil {
 		return ClientConfigRequestResult{}, fmt.Errorf("enqueue client configuration provisioning: %w", err)
 	}
 	if err = tx.Commit(); err != nil { return ClientConfigRequestResult{}, fmt.Errorf("commit client configuration request: %w", err) }
