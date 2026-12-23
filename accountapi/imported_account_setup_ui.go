@@ -23,7 +23,7 @@ const importedAccountSetupJS = `
 "use strict";
 var el=function(id){return document.getElementById(id)};
 var message=function(text,ok){var m=el("message");m.textContent=text;m.className="message"+(ok?" success":"");m.hidden=false};
-var params=new URLSearchParams(window.location.search);
+var params=new URLSearchParams(window.location.hash.slice(1));
 if(params.get("token"))el("token").value=params.get("token");
 el("setupForm").addEventListener("submit",async function(e){
  e.preventDefault();
