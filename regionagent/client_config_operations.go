@@ -44,15 +44,18 @@ func(h *Handler)clientConfigurationOperation(w http.ResponseWriter,r *http.Reque
   writeError(w,http.StatusBadRequest,"invalid client configuration operation");return
  }
  capabilities:=h.configAdapter.Capabilities()
- verified:=false
+ verifiedAdapterVersion:=""
  for _,capability:=range capabilities{
-  if capability.Mode==in.ProtocolMode&&capability.Verified&&strings.TrimSpace(capability.AdapterVersion)!=""{verified=true;break}
+  if capability.Mode==in.ProtocolMode&&capability.Verified&&strings.TrimSpace(capability.AdapterVersion)!=""{verifiedAdapterVersion=capability.AdapterVersion;break}
  }
- if !verified{writeError(w,http.StatusConflict,"protocol adapter is not verified");return}
+ if verifiedAdapterVersion==""{writeError(w,http.StatusConflict,"protocol adapter is not verified");return}
  result,err:=h.configAdapter.Execute(r.Context(),operation,in)
  if err!=nil{writeError(w,http.StatusUnprocessableEntity,"regional configuration operation failed");return}
  if strings.TrimSpace(result.Status)==""||strings.TrimSpace(result.AdapterVersion)==""{
   writeError(w,http.StatusBadGateway,"regional adapter returned incomplete operation metadata");return
+ }
+ if result.AdapterVersion!=verifiedAdapterVersion{
+  writeError(w,http.StatusBadGateway,"regional adapter version does not match verified capability");return
  }
  writeJSON(w,http.StatusOK,map[string]any{
   "operation_id":in.OperationID,"configuration_id":in.ConfigurationID,
