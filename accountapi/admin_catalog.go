@@ -182,6 +182,7 @@ func (s *PostgresStore) CreateAdminPlan(p AdminPlan,actor AdminIdentity,requestI
  _,err=tx.Exec(`INSERT INTO plans(id,name,monthly_price_kopecks,included_devices,max_devices,extra_device_monthly_kopecks,is_active,category,billing_interval,sort_order,is_public,features,max_members,version,price_on_request)
  VALUES($1,$2,$3,$4,$5,$6,TRUE,$7,$8,$9,FALSE,$10::jsonb,$11,1,$12)`,p.ID,strings.TrimSpace(p.Name),p.MonthlyPriceKopecks,p.IncludedDevices,p.MaxDevices,p.ExtraDeviceMonthlyKopecks,p.Category,p.BillingInterval,p.SortOrder,string(p.Features),p.MaxMembers,p.PriceOnRequest)
  if err!=nil{return fmt.Errorf("insert admin plan: %w",err)}
+ if err=insertPlanVersion(tx,p.ID,actor.Email);err!=nil{return err}
  if err=insertAdminAudit(tx,actor,requestID,"plan.created","plan",p.ID,map[string]any{"version":1,"is_public":false});err!=nil{return err}
  return tx.Commit()
 }
@@ -190,6 +191,7 @@ func (s *PostgresStore) UpdateAdminPlan(id string,expected int,p AdminPlan,actor
  tx,err:=s.db.Begin();if err!=nil{return err};defer tx.Rollback()
  res,err:=tx.Exec(`UPDATE plans SET name=$1,category=$2,billing_interval=$3,monthly_price_kopecks=$4,price_on_request=$5,included_devices=$6,max_devices=$7,extra_device_monthly_kopecks=$8,max_members=$9,features=$10::jsonb,sort_order=$11,version=version+1,updated_at=now() WHERE id=$12 AND version=$13 AND archived_at IS NULL`,strings.TrimSpace(p.Name),p.Category,p.BillingInterval,p.MonthlyPriceKopecks,p.PriceOnRequest,p.IncludedDevices,p.MaxDevices,p.ExtraDeviceMonthlyKopecks,p.MaxMembers,string(p.Features),p.SortOrder,id,expected)
  if err!=nil{return err};n,_:=res.RowsAffected();if n==0{return s.classifyPlanVersion(tx,id,expected)}
+ if err=insertPlanVersion(tx,id,actor.Email);err!=nil{return err}
  if err=insertAdminAudit(tx,actor,requestID,"plan.updated","plan",id,map[string]any{"version":expected+1});err!=nil{return err}
  return tx.Commit()
 }
@@ -203,6 +205,7 @@ func (s *PostgresStore) SetAdminPlanPublication(id string,expected int,publish b
  res,err:=tx.Exec(`UPDATE plans SET is_public=$1,version=version+1,updated_at=now() WHERE id=$2 AND version=$3 AND archived_at IS NULL AND is_active=TRUE`,publish,id,expected)
  if err!=nil{return err};n,_:=res.RowsAffected();if n==0{return s.classifyPlanVersion(tx,id,expected)}
  action:="plan.unpublished";if publish{action="plan.published"}
+ if err=insertPlanVersion(tx,id,actor.Email);err!=nil{return err}
  if err=insertAdminAudit(tx,actor,requestID,action,"plan",id,map[string]any{"version":expected+1,"is_public":publish});err!=nil{return err}
  return tx.Commit()
 }
@@ -210,6 +213,7 @@ func (s *PostgresStore) ArchiveAdminPlan(id string,expected int,actor AdminIdent
  tx,err:=s.db.Begin();if err!=nil{return err};defer tx.Rollback()
  res,err:=tx.Exec(`UPDATE plans SET is_public=FALSE,is_active=FALSE,archived_at=now(),version=version+1,updated_at=now() WHERE id=$1 AND version=$2 AND archived_at IS NULL`,id,expected)
  if err!=nil{return err};n,_:=res.RowsAffected();if n==0{return s.classifyPlanVersion(tx,id,expected)}
+ if err=insertPlanVersion(tx,id,actor.Email);err!=nil{return err}
  if err=insertAdminAudit(tx,actor,requestID,"plan.archived","plan",id,map[string]any{"version":expected+1});err!=nil{return err}
  return tx.Commit()
 }
@@ -229,4 +233,16 @@ func (s *PostgresStore) UpdateAdminTrialPolicy(expected int64,p TrialPolicy,acto
  if err!=nil{return err};n,_:=res.RowsAffected();if n==0{var exists bool;if err=tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM billing_settings WHERE key='trial_policy')`).Scan(&exists);err!=nil{return err};if !exists{return ErrTrialPolicyNotFound};return ErrTrialPolicyVersionConflict}
  if err=insertAdminAudit(tx,actor,requestID,"trial_policy.updated","billing_settings","trial_policy",map[string]any{"version":expected+1,"duration_days":p.DurationDays,"device_limit":p.DeviceLimit,"enabled":p.Enabled,"auto_renew":p.AutoRenew});err!=nil{return err}
  return tx.Commit()
+}
+
+func insertPlanVersion(tx *sql.Tx,planID,createdBy string)error{
+ _,err:=tx.Exec(`INSERT INTO plan_versions(
+ plan_id,version,category,billing_interval,monthly_price_kopecks,price_on_request,
+ included_devices,max_devices,extra_device_monthly_kopecks,max_members,features,created_by)
+ SELECT id,version,category,billing_interval,monthly_price_kopecks,price_on_request,
+ included_devices,max_devices,extra_device_monthly_kopecks,max_members,features,$2
+ FROM plans WHERE id=$1
+ ON CONFLICT(plan_id,version) DO NOTHING`,planID,createdBy)
+ if err!=nil{return fmt.Errorf("create immutable plan version: %w",err)}
+ return nil
 }
