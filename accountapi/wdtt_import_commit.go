@@ -169,6 +169,7 @@ func(s *PostgresStore)CompleteImportedAccountSetup(token,password string)error{
  if err!=nil||usedAt.Valid||!time.Now().UTC().Before(expiresAt){return ErrPasswordSetupTokenInvalid}
  hash,err:=bcrypt.GenerateFromPassword([]byte(password),12);if err!=nil{return fmt.Errorf("hash imported account password: %w",err)}
  if _,err=tx.Exec(`UPDATE accounts SET password_hash=$1,is_active=TRUE,updated_at=now() WHERE id=$2::uuid`,string(hash),accountID);err!=nil{return fmt.Errorf("activate imported account: %w",err)}
+ if _,err=tx.Exec(`UPDATE wdtt_import_records SET password_setup_completed_at=now() WHERE account_id=$1::uuid AND password_setup_completed_at IS NULL`,accountID);err!=nil{return fmt.Errorf("mark imported account setup complete: %w",err)}
  if _,err=tx.Exec(`UPDATE account_password_setup_tokens SET used_at=now() WHERE token_hash=$1 AND used_at IS NULL`,tokenHash[:]);err!=nil{return fmt.Errorf("consume imported account setup token: %w",err)}
  if _,err=tx.Exec(`UPDATE account_password_setup_tokens SET used_at=now() WHERE account_id=$1::uuid AND token_hash<>$2 AND used_at IS NULL`,accountID,tokenHash[:]);err!=nil{return fmt.Errorf("invalidate other account setup tokens: %w",err)}
  auditID,err:=newUUID();if err!=nil{return err}
@@ -186,11 +187,12 @@ func(s *PostgresStore)ReissueImportedAccountSetupToken(namespace,fingerprint str
  defer tx.Rollback()
  var accountID,username string
  var active bool
- err=tx.QueryRow(`SELECT a.id::text,a.username,a.is_active FROM wdtt_import_records i JOIN accounts a ON a.id=i.account_id
-  WHERE i.source_namespace=$1 AND i.source_fingerprint=$2 FOR UPDATE OF a`,namespace,fingerprint).Scan(&accountID,&username,&active)
+ var setupCompleted sql.NullTime
+ err=tx.QueryRow(`SELECT a.id::text,a.username,a.is_active,i.password_setup_completed_at FROM wdtt_import_records i JOIN accounts a ON a.id=i.account_id
+  WHERE i.source_namespace=$1 AND i.source_fingerprint=$2 FOR UPDATE OF a`,namespace,fingerprint).Scan(&accountID,&username,&active,&setupCompleted)
  if errors.Is(err,sql.ErrNoRows){return WDTTImportAccountResult{},ErrWDTTImportSourceNotFound}
  if err!=nil{return WDTTImportAccountResult{},fmt.Errorf("load imported account for token reissue: %w",err)}
- if active{return WDTTImportAccountResult{},ErrImportedAccountAlreadyActive}
+ if active||setupCompleted.Valid{return WDTTImportAccountResult{},ErrImportedAccountAlreadyActive}
  setupToken,err:=randomToken(32);if err!=nil{return WDTTImportAccountResult{},err}
  tokenHash:=sha256.Sum256([]byte(setupToken))
  expires:=time.Now().UTC().Add(7*24*time.Hour)
