@@ -22,13 +22,15 @@ export ALEXHOST31_ACCOUNT_API_ADDR=127.0.0.1:8090
 go run ./cmd/account-api
 ```
 
-To use PostgreSQL, set `ALEXHOST31_DATABASE_URL` in the service environment and apply migrations first. For example, run `go run ./cmd/account-migrate`. Then create a user from a protected secret source (do not put the password in shell history or source control):
+To use PostgreSQL, set `ALEXHOST31_DATABASE_URL` in the protected service environment and apply migrations first:
 
 ```sh
-ALEXHOST31_ACCOUNT_DB=/var/lib/alexhost31/accounts.json \
-ALEXHOST31_NEW_USER_PASSWORD="$(secret-manager read alexhost31/new-user-password)" \
-go run ./cmd/account-user example.user
+go run ./cmd/account-migrate
+ALEXHOST31_NEW_USER_PASSWORD="$(secret-manager read alexhost31/new-user-password)" go run ./cmd/account-user example.user
+go run ./cmd/account-api
 ```
+
+The service and provisioning CLI select PostgreSQL automatically when `ALEXHOST31_DATABASE_URL` is set. Do not paste a real connection string or password into source control or chat.
 
 The account provisioning command requires a password of 12–72 bytes and a username of 3–64 permitted characters. It stores only the bcrypt hash. If `ALEXHOST31_DATABASE_URL` is absent, it falls back to the file store and requires `ALEXHOST31_ACCOUNT_DB`.
 
@@ -36,13 +38,13 @@ The account provisioning command requires a password of 12–72 bytes and a user
 
 The PostgreSQL store is selected when `ALEXHOST31_DATABASE_URL` is set. It stores password hashes, token hashes and account summary data in PostgreSQL. Run `go run ./cmd/account-migrate` with that variable configured before starting the API. The JSON file store is a local development fallback only: it uses atomic replacement and mode 0600 but is single-process and not safe for multiple replicas or concurrent writers. The current service must not be deployed to the production VPN host as part of this change.
 
-The initial account records have no billing or traffic values, so the dashboard correctly shows dashes until trusted backend code calls `Store.UpdateSummary`. The current API does not expose a public summary-write route.
+New accounts initially have no subscription, traffic quota, or plan. The PostgreSQL summary is derived from the account ledger, subscription, traffic usage, and active-device tables; values remain absent until those billing and VPN integrations populate the records. The current API does not expose a public summary-write route.
 
 ## Deployment and security requirements still outstanding
 
 - Put the API behind HTTPS at the account domain using a separately managed reverse proxy; the Go service itself listens on loopback by default and does not terminate TLS.
 - Configure a trusted proxy to overwrite `X-Real-IP`; the service trusts that header only when the TCP peer is loopback.
-- Migrate the store to PostgreSQL before production, multi-instance, or multi-region use.
+- Use PostgreSQL (not the JSON fallback) for production, multi-instance, or multi-region operation; configure managed backups, point-in-time recovery and restore drills.
 - Add refresh-token rotation, email/phone recovery, account lockout and audit trail.
 - Connect the central subscription, device, and traffic ledgers. Do not copy VPN peer passwords or protocol credentials into the account store.
 - Add admin authorization and audit before adding any user-facing account, device, payment, or tariff mutation endpoints.
@@ -63,4 +65,4 @@ The regional WDTT server database contains VPN-specific credentials and peer mat
 
 The target migration `migrations/postgres/002_regions_and_account_moves.sql` introduces a region registry, a mapping from a central account UUID to a non-secret remote account reference, and a durable account-move operation journal. The journal supports idempotent retries and explicit rollback states. A transfer implementation must provision and verify the target region first, then switch the central binding, and only then disable the old binding. If verification fails, the old access remains active.
 
-The current API does not yet expose location listing or migration routes, and the schema is not connected to the running JSON store. No regional server has been modified.
+The current API does not yet expose location listing or migration routes. Region-binding and transfer-journal tables are present in PostgreSQL migrations but are not yet used by runtime routes. No regional server has been modified.
