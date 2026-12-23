@@ -78,8 +78,8 @@ device.
 WDTT device IDs are retained as non-secret migration metadata only. Device
 records and WireGuard keys are not copied: each user must re-register devices
 in AlexHost31 and receive new VPN configurations. Historical traffic counters
-and speed limits are retained as source metadata for later provisioning/
-reconciliation; historical usage is not incorrectly booked into the current
+and source speed-limit values are retained as metadata for later reconciliation;
+the speed field units must be verified before applying them to a live adapter; historical usage is not incorrectly booked into the current
 monthly traffic ledger. WDTT has no AlexHost31 wallet balance, so no balance
 or payment history is fabricated.
 
