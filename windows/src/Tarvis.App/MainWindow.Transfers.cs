@@ -115,7 +115,7 @@ internal sealed partial class MainWindow
         {
             Uri document;
             try { document = RemoteDocuments.ActivationDocument(value); }
-            catch (FormatException) { throw new ProfileEditException("Ссылка не распознана как подключение TARVIS. Вставьте полную ссылку подключения, полученную от владельца сервера или вашего сервиса.", "import_link"); }
+            catch (FormatException) { throw new ProfileEditException("Ссылка не распознана как подключение AlexHost31. Вставьте полную ссылку подключения, полученную от владельца сервера или вашего сервиса.", "import_link"); }
             await ReceiveManagedAsync(document.AbsoluteUri); return;
         }
         var kind = TransferDocuments.Identify(value);
@@ -179,8 +179,8 @@ internal sealed partial class MainWindow
         if (!await ConfirmAsync("Передать подключение?", "Ссылка содержит пароль подключения и VK-хеши. Передавайте её только доверенному получателю. Настройки прокси и транспорта в ссылку не входят.", toFile ? "Выбрать файл" : "Копировать")) return;
         if (toFile)
         {
-            var picker = SavePicker("Connections", $"TARVIS-profile-{profiles.SelectedSlot + 1}");
-            picker.FileTypeChoices.Add("Подключение TARVIS", new List<string> { ".wdtt" });
+            var picker = SavePicker("Connections", $"AlexHost31-profile-{profiles.SelectedSlot + 1}");
+            picker.FileTypeChoices.Add("Подключение AlexHost31", new List<string> { ".wdtt" });
             var file = await WithFilePickerAsync(async () => await picker.PickSaveFileAsync());
             if (file == null) return;
             await LocalDocuments.WriteAsync(file.Path, link, overwrite: true);
