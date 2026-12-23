@@ -9,6 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URL
 import java.util.TimeZone
 
 data class RemoteDocumentLink(val url: String)
@@ -126,6 +127,39 @@ internal suspend fun requestRemoteDocumentWithTunnelFallback(
 
 object RemoteDocumentGateway {
     private const val MAX_RESPONSE_CHARS = 32 * 1024
+
+    data class ClientAnnouncement(val title: String, val body: String)
+
+    suspend fun currentAnnouncement(): ClientAnnouncement? = withContext(Dispatchers.IO) {
+        var connection: HttpURLConnection? = null
+        try {
+            val url = URL("https://${BuildConfig.WDTT_PLUS_DOMAIN}/api/v1/announcements/current")
+            connection = url.openConnection() as HttpURLConnection
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 4_000
+            connection.readTimeout = 6_000
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Cache-Control", "no-cache")
+            val status = connection.responseCode
+            if (status !in 200..299) return@withContext null
+            val length = connection.contentLengthLong
+            if (length > 16 * 1024) return@withContext null
+            val bytes = connection.inputStream.use { it.readBytes() }
+            if (bytes.size > 16 * 1024) return@withContext null
+            val payload = JSONObject(bytes.toString(Charsets.UTF_8))
+            if (!payload.optBoolean("enabled", false)) return@withContext null
+            val title = payload.optString("title").trim()
+            val body = payload.optString("body").trim()
+            if (title.isBlank() || title.length > 120 || body.isBlank() || body.length > 2000) {
+                return@withContext null
+            }
+            ClientAnnouncement(title, body)
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection?.disconnect()
+        }
+    }
 
     fun extractLink(uri: Uri): RemoteDocumentLink? = extractLink(uri.toString())
 
