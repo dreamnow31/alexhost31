@@ -107,8 +107,8 @@ func(s *PostgresStore)RecordRegionHeartbeat(regionID,token string,h RegionHeartb
  if errors.Is(e,sql.ErrNoRows){return ErrRegionNotFound}
  if e!=nil{return fmt.Errorf("load region agent credentials: %w",e)}
  if len(expected)!=sha256.Size||!equalHash(expected,hash[:]){return errors.New("invalid region agent credentials")}
- result,e:=s.db.Exec(`UPDATE regions SET load_percent=$1,active_clients=$2,capacity_clients=$3,last_heartbeat_at=now(),updated_at=now()
- WHERE id=$4 AND is_enabled=TRUE`,h.LoadPercent,h.ActiveClients,h.CapacityClients,regionID)
+ result,e:=s.db.Exec(`UPDATE regions SET load_percent=$1,active_clients=$2,capacity_clients=$3,agent_version=$4,last_heartbeat_at=now(),updated_at=now()
+ WHERE id=$5 AND is_enabled=TRUE`,h.LoadPercent,h.ActiveClients,h.CapacityClients,strings.TrimSpace(h.AgentVersion),regionID)
  if e!=nil{return fmt.Errorf("record region heartbeat: %w",e)}
  n,e:=result.RowsAffected();if e!=nil{return e};if n!=1{return ErrRegionNotFound}
  return nil
