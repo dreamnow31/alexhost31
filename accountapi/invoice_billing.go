@@ -136,7 +136,7 @@ func (s *PostgresStore) processInvoiceAccountBilling(ctx context.Context,account
    if _,err=tx.ExecContext(ctx,`DELETE FROM billing_invoice_lines WHERE invoice_id=$1::uuid`,invoiceID);err!=nil{return report,fmt.Errorf("replace unpaid invoice lines: %w",err)}
   }
   if err=insertRenewalInvoiceLines(tx,invoiceID,price,paidDevices,extra,planSubtotal,deviceSubtotal);err!=nil{return report,err}
-  if balance<total{
+  if total>0&&balance<total{
    _,err=tx.ExecContext(ctx,`UPDATE billing_invoices SET status='past_due' WHERE id=$1::uuid`,invoiceID)
    if err!=nil{return report,fmt.Errorf("mark invoice past due: %w",err)}
    _,err=tx.ExecContext(ctx,`UPDATE subscriptions SET status='past_due',updated_at=$2 WHERE id=$1::uuid`,sub.id,now)
