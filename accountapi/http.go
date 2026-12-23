@@ -1,6 +1,7 @@
 package accountapi
 
 import (
+ "context"
  "encoding/json"
  "errors"
  "io"
@@ -36,6 +37,7 @@ func NewHTTPHandlerWithAdmin(store AccountStore,cfg YooMoneyConfig,adminEnabled 
  m.HandleFunc("PATCH /api/v1/account/subscription/auto-renew",a.setAutoRenew)
  m.HandleFunc("GET /api/v1/account/devices",a.listDevices)
  m.HandleFunc("POST /api/v1/account/devices",a.registerDevice)
+ m.HandleFunc("POST /api/v1/account/configurations",a.requestClientConfiguration)
  m.HandleFunc("DELETE /api/v1/account/devices/{deviceID}",a.revokeDevice)
  m.HandleFunc("POST /api/v1/account/payments/yoomoney",a.createYooMoneyPayment)
  m.HandleFunc("POST /api/v1/payments/yoomoney/notify",a.yooMoneyNotification)
@@ -139,6 +141,39 @@ func(a *API)revokeDevice(w http.ResponseWriter,r *http.Request){
  if errors.Is(e,ErrDeviceNotFound){writeError(w,http.StatusNotFound,"device not found");return}
  if e!=nil{if strings.Contains(e.Error(),"invalid input syntax"){writeError(w,http.StatusBadRequest,"invalid device id");return};writeError(w,http.StatusInternalServerError,"could not revoke device");return}
  w.WriteHeader(http.StatusNoContent)
+}
+
+
+func(a *API)requestClientConfiguration(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r)
+ if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ var in ClientConfigRequest
+ if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid client configuration request");return}
+ store,ok:=a.store.(interface{
+  RequestClientConfiguration(context.Context,string,ClientConfigRequest)(ClientConfigRequestResult,error)
+ })
+ if !ok{writeError(w,http.StatusNotImplemented,"client configuration provisioning requires PostgreSQL storage");return}
+ result,err:=store.RequestClientConfiguration(r.Context(),token,in)
+ switch{
+ case errors.Is(err,ErrClientConfigSessionInvalid):
+  writeError(w,http.StatusUnauthorized,"session expired or revoked");return
+ case errors.Is(err,ErrClientConfigDeviceInvalid):
+  writeError(w,http.StatusForbidden,"device is not active for this account");return
+ case errors.Is(err,ErrClientConfigSubscriptionRequired):
+  writeError(w,http.StatusPaymentRequired,"an active subscription or trial is required");return
+ case errors.Is(err,ErrClientConfigRegionUnavailable):
+  writeError(w,http.StatusServiceUnavailable,"selected region is unavailable");return
+ case errors.Is(err,ErrClientConfigModeUnavailable):
+  writeError(w,http.StatusConflict,"protocol mode is not verified for selected region");return
+ case errors.Is(err,ErrClientConfigIdempotencyConflict):
+  writeError(w,http.StatusConflict,"idempotency key was already used for a different request");return
+ case err!=nil:
+  if strings.Contains(err.Error(),"invalid client configuration request"){
+   writeError(w,http.StatusBadRequest,"invalid client configuration request")
+  }else{writeError(w,http.StatusInternalServerError,"could not request client configuration")}
+  return
+ }
+ writeJSON(w,http.StatusAccepted,result)
 }
 
 func(a *API)createYooMoneyPayment(w http.ResponseWriter,r *http.Request){
