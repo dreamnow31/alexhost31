@@ -11,6 +11,7 @@ import (
 
 var (
  ErrDevicePaymentRequired = errors.New("additional device requires billing")
+ ErrSubscriptionPastDue = errors.New("subscription invoice is past due")
  ErrDeviceLimitReached = errors.New("plan device limit reached")
  ErrDeviceNotFound = errors.New("device not found")
 )
@@ -75,15 +76,15 @@ func (s *PostgresStore) DevicePolicyForToken(token string)(DevicePolicy,error){
  p:=DevicePolicy{}
  var endsAt sql.NullTime
  err:=s.db.QueryRow(`SELECT COALESCE(active_sub.included_devices_snapshot,p.included_devices,5),COALESCE(active_sub.max_devices_snapshot,p.max_devices,100),COALESCE(active_sub.extra_device_price_snapshot_kopecks,p.extra_device_monthly_kopecks,2000),
- COALESCE(active_sub.billing_mode,'legacy'),COALESCE(active_sub.subscription_id,''),COALESCE(active_sub.plan_version_id,''),active_sub.ends_at
+ COALESCE(active_sub.billing_mode,'legacy'),COALESCE(active_sub.status,''),COALESCE(active_sub.subscription_id,''),COALESCE(active_sub.plan_version_id,''),active_sub.ends_at
  FROM account_sessions x JOIN accounts a ON a.id=x.account_id
- LEFT JOIN LATERAL (SELECT sub.id::text AS subscription_id,sub.plan_id,sub.billing_mode,sub.plan_version_id::text AS plan_version_id,
+ LEFT JOIN LATERAL (SELECT sub.id::text AS subscription_id,sub.plan_id,sub.billing_mode,sub.status,sub.plan_version_id::text AS plan_version_id,
   sub.ends_at,sub.included_devices_snapshot,sub.max_devices_snapshot,sub.extra_device_price_snapshot_kopecks FROM subscriptions sub
   WHERE sub.account_id=a.id AND sub.status IN ('trial','active','past_due','cancelled')
    AND (sub.status IN ('past_due','trial') OR sub.ends_at IS NULL OR sub.ends_at>now())
   ORDER BY sub.starts_at DESC,sub.created_at DESC LIMIT 1) active_sub ON TRUE
  LEFT JOIN plans p ON p.id=active_sub.plan_id
- WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks,&p.BillingMode,&p.SubscriptionID,&p.PlanVersionID,&endsAt)
+ WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks,&p.BillingMode,&p.SubscriptionStatus,&p.SubscriptionID,&p.PlanVersionID,&endsAt)
  if err!=nil{return DevicePolicy{},errors.New("invalid or expired session")}
  if endsAt.Valid{v:=endsAt.Time;p.SubscriptionEndsAt=&v}
  if err=validateDevicePolicy(p);err!=nil{return DevicePolicy{},err}
