@@ -18,7 +18,7 @@ func TestImportedAccountSetupAssetsAreServedWithNoStore(t *testing.T) {
  }{
   {"/setup-password", "text/html; charset=utf-8", []string{"Завершение регистрации", "downloadCredentials"}},
   {"/setup-password/style.css", "text/css; charset=utf-8", []string{".download[hidden]"}},
-  {"/setup-password/app.js", "application/javascript; charset=utf-8", []string{"AlexHost31-login.txt", "link.click()", "Скачать файл с логином и паролем"}},
+  {"/setup-password/app.js", "application/javascript; charset=utf-8", []string{"AlexHost31-login.txt", "link.click()", "Скачать файл с логином и паролем", "TextEncoder", "replaceState", "12 до 72 байт"}},
  }
  for _, tc := range cases {
   t.Run(tc.path, func(t *testing.T) {
