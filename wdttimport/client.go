@@ -23,7 +23,9 @@ type usersResponse struct { Users []User `json:"users"` }
 // identifier only; it is never returned in a preview or used as an AlexHost31
 // authentication credential.
 type User struct {
- Password string `json:"password"`
+ Password string `json:"password"` // WDTT masks this field in the API; never use it as an account key.
+ PasswordKey string `json:"password_key"`
+ IsMain bool `json:"is_main"`
  Comment string `json:"comment"`
  DeviceIDs []string `json:"device_ids"`
  DevicesBound int `json:"devices_bound"`
@@ -34,6 +36,7 @@ type User struct {
  TotalGB float64 `json:"total_gb"`
  TotalBytes int64 `json:"total_bytes"`
  TrafficUsedBytes int64 `json:"traffic_used_bytes"`
+ TrafficUsed int64 `json:"traffic_used"`
  DownBytes int64 `json:"down_bytes"`
  UpBytes int64 `json:"up_bytes"`
  MaxDownMbps float64 `json:"max_down_mbps"`
