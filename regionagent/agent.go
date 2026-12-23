@@ -25,6 +25,7 @@ const passwordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz2345678
 var accountRefPattern = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 type Config struct {
+ RegionID string
  AuthToken string
  AccountKey []byte
  ConfigDir string
@@ -72,6 +73,21 @@ type AccountResponse struct {
 }
 type accountActionRequest struct { AccountRef string `json:"account_ref"` }
 
+const AgentVersion = "1.0.0"
+const ContractVersion = "1"
+
+type CapabilityResponse struct {
+ RegionID string `json:"region_id"`
+ AgentVersion string `json:"agent_version"`
+ ContractVersion string `json:"contract_version"`
+ Protocols []AdapterCapability `json:"protocols"`
+}
+type AdapterCapability struct {
+ Mode string `json:"mode"`
+ AdapterVersion string `json:"adapter_version"`
+ Verified bool `json:"verified"`
+}
+
 type Handler struct {
  cfg Config
  tokenHash [32]byte
@@ -88,6 +104,7 @@ func NewHandler(cfg Config, executor AdminExecutor)(http.Handler,error){
  h:=&Handler{cfg:cfg,executor:executor,tokenHash:sha256.Sum256([]byte(cfg.AuthToken))}
  mux:=http.NewServeMux()
  mux.HandleFunc("GET /healthz",h.health)
+ mux.HandleFunc("GET /v1/capabilities",h.capabilities)
  mux.HandleFunc("POST /v1/accounts/provision",h.provision)
  mux.HandleFunc("POST /v1/accounts/deactivate",h.deactivate)
  mux.HandleFunc("POST /v1/accounts/activate",h.activate)
@@ -105,6 +122,10 @@ func NewHandler(cfg Config, executor AdminExecutor)(http.Handler,error){
 }
 
 func(h *Handler)health(w http.ResponseWriter,_ *http.Request){writeJSON(w,http.StatusOK,map[string]string{"status":"ok"})}
+func(h *Handler)capabilities(w http.ResponseWriter,_ *http.Request){
+ // The legacy WDTT account adapter is not a verified per-device protocol adapter.
+ writeJSON(w,http.StatusOK,CapabilityResponse{RegionID:h.cfg.RegionID,AgentVersion:AgentVersion,ContractVersion:ContractVersion,Protocols:[]AdapterCapability{}})
+}
 func(h *Handler)provision(w http.ResponseWriter,r *http.Request){
  var in ProvisionRequest
  if decodeJSON(w,r,&in)!=nil||!validAccountRef(in.AccountRef)||in.ExpiresAt<=time.Now().Unix(){writeError(w,http.StatusBadRequest,"invalid account provisioning request");return}

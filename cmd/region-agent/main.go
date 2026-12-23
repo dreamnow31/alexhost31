@@ -30,7 +30,7 @@ func main(){
  listen:=env("ALEXHOST31_REGION_AGENT_LISTEN","127.0.0.1:8787")
  if err:=requireLoopback(listen);err!=nil{log.Fatal(err)}
  executor:=&regionagent.LocalAdminExecutor{ConfigDir:configDir,AdminBinary:adminBinary}
- handler,err:=regionagent.NewHandler(regionagent.Config{AuthToken:token,AccountKey:accountKey,ConfigDir:configDir,AdminBinary:adminBinary},executor)
+ handler,err:=regionagent.NewHandler(regionagent.Config{RegionID:strings.TrimSpace(os.Getenv("ALEXHOST31_REGION_ID")),AuthToken:token,AccountKey:accountKey,ConfigDir:configDir,AdminBinary:adminBinary},executor)
  if err!=nil{log.Fatal(err)}
  server:=&http.Server{Addr:listen,Handler:handler,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:100*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10}
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
