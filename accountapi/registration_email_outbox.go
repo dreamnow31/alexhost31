@@ -152,12 +152,12 @@ func (w RegistrationEmailWorker) RunOne(ctx context.Context) (bool,error) {
 	if errors.Is(err,ErrRegistrationEmailOutboxEmpty){return false,nil}
 	if err!=nil{return false,err}
 	if item.KeyVersion!=1 {
-		_ = w.Store.RetryRegistrationEmail(ctx,item.RegistrationID,w.WorkerID,"unsupported_key_version",time.Hour)
+		if retryErr:=w.Store.RetryRegistrationEmail(ctx,item.RegistrationID,w.WorkerID,"unsupported_key_version",time.Hour);retryErr!=nil{return true,retryErr}
 		return true,errors.New("registration email uses an unsupported encryption key version")
 	}
 	token,err:=w.Cipher.Open(item.RegistrationID,item.Recipient,item.Ciphertext)
 	if err!=nil {
-		_ = w.Store.RetryRegistrationEmail(ctx,item.RegistrationID,w.WorkerID,"ciphertext_invalid",time.Hour)
+		if retryErr:=w.Store.RetryRegistrationEmail(ctx,item.RegistrationID,w.WorkerID,"ciphertext_invalid",time.Hour);retryErr!=nil{return true,retryErr}
 		return true,errors.New("registration email ciphertext could not be authenticated")
 	}
 	link:=*origin
