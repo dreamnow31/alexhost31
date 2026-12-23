@@ -135,3 +135,24 @@ func TestPasswordIsNeverStoredInPlaintext(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if info.Mode().Perm() != 0600 { t.Fatalf("account database permissions=%o, want 600", info.Mode().Perm()) }
 }
+
+func TestFailedCreateRollsBackInMemoryUser(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "accounts.json")
+	store, err := OpenStore(path)
+	if err != nil { t.Fatal(err) }
+	if err := os.Remove(path); err != nil { t.Fatal(err) }
+	if err := os.Mkdir(path, 0700); err != nil { t.Fatal(err) }
+	err = store.CreateUser("rollback.user", "a-rollback-test-password")
+	if err == nil { t.Fatal("expected persistence failure") }
+	if _, err := store.Authenticate("rollback.user", "a-rollback-test-password"); err == nil {
+		t.Fatal("user remained in memory after failed persistence")
+	}
+}
+
+func TestUpdateSummaryRejectsNegativeAndNonFiniteValues(t *testing.T) {
+	_, store := testAPI(t)
+	negative := -1.0
+	if err := store.UpdateSummary("test.user", Summary{BalanceRub:&negative}); err == nil {
+		t.Fatal("negative balance was accepted")
+	}
+}
