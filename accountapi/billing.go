@@ -102,6 +102,15 @@ func(s *PostgresStore)processAccountBilling(ctx context.Context,accountID string
    billing_interval_snapshot=$7,updated_at=now() WHERE id=$1::uuid`,
    sub.id,sub.nextVersionID,sub.nextPrice,sub.included,sub.max,sub.extra,sub.interval)
   if e!=nil{return report,fmt.Errorf("extend subscription and refresh price snapshot: %w",e)}
+  var trialAccountID string
+  e=tx.QueryRowContext(ctx,`UPDATE trial_grants SET expired_at=COALESCE(expired_at,$2)
+   WHERE subscription_id=$1::uuid AND expired_at IS NULL RETURNING account_id::text`,sub.id,now).Scan(&trialAccountID)
+  if e==nil{
+   auditID,err:=newUUID();if err!=nil{return report,err}
+   _,err=tx.ExecContext(ctx,`INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data)
+    VALUES($1::uuid,$2::uuid,'system','billing-worker','trial.converted',jsonb_build_object('subscription_id',$3))`,auditID,trialAccountID,sub.id)
+   if err!=nil{return report,fmt.Errorf("audit trial conversion: %w",err)}
+  }else if e!=sql.ErrNoRows{return report,fmt.Errorf("mark trial converted: %w",e)}
   report.SubscriptionPeriodsCharged++
  }
 

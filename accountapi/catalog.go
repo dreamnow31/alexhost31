@@ -24,6 +24,7 @@ type CatalogPlan struct {
 
 type TrialPolicy struct {
 	Enabled bool `json:"enabled"`
+	PlanID string `json:"plan_id"`
 	DurationDays int `json:"duration_days"`
 	DeviceLimit int `json:"device_limit"`
 	AutoRenew bool `json:"auto_renew"`
@@ -41,7 +42,7 @@ type CatalogReader interface {
 func (s *PostgresStore) PublicPlanCatalog() (PlanCatalog, error) {
 	catalog := PlanCatalog{
 		Plans: make([]CatalogPlan, 0),
-		Trial: TrialPolicy{Enabled: true, DurationDays: 7, DeviceLimit: 1, AutoRenew: false},
+		Trial: TrialPolicy{Enabled: false, DurationDays: 7, DeviceLimit: 1, AutoRenew: false},
 	}
 	rows, err := s.db.Query(`SELECT id, name, category, billing_interval, monthly_price_kopecks,
 		price_on_request, included_devices, max_devices, extra_device_monthly_kopecks,

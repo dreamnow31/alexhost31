@@ -47,8 +47,8 @@ const devicePolicySQL = `SELECT
  FROM accounts a
  LEFT JOIN LATERAL (
   SELECT s.plan_id,s.included_devices_snapshot,s.max_devices_snapshot,s.extra_device_price_snapshot_kopecks FROM subscriptions s
-  WHERE s.account_id=a.id AND s.status IN ('trial','active','past_due')
-   AND (s.status='past_due' OR s.ends_at IS NULL OR s.ends_at>now())
+  WHERE s.account_id=a.id AND s.status IN ('trial','active','past_due','cancelled')
+   AND (s.status IN ('past_due','trial') OR s.ends_at IS NULL OR s.ends_at>now())
   ORDER BY s.starts_at DESC,s.created_at DESC LIMIT 1
  ) active_sub ON TRUE
  LEFT JOIN plans p ON p.id=active_sub.plan_id
@@ -67,8 +67,8 @@ func (s *PostgresStore) DevicePolicyForToken(token string)(DevicePolicy,error){
  err:=s.db.QueryRow(`SELECT COALESCE(active_sub.included_devices_snapshot,p.included_devices,5),COALESCE(active_sub.max_devices_snapshot,p.max_devices,100),COALESCE(active_sub.extra_device_price_snapshot_kopecks,p.extra_device_monthly_kopecks,2000)
  FROM account_sessions x JOIN accounts a ON a.id=x.account_id
  LEFT JOIN LATERAL (SELECT sub.plan_id,sub.included_devices_snapshot,sub.max_devices_snapshot,sub.extra_device_price_snapshot_kopecks FROM subscriptions sub
-  WHERE sub.account_id=a.id AND sub.status IN ('trial','active','past_due')
-   AND (sub.status='past_due' OR sub.ends_at IS NULL OR sub.ends_at>now())
+  WHERE sub.account_id=a.id AND sub.status IN ('trial','active','past_due','cancelled')
+   AND (sub.status IN ('past_due','trial') OR sub.ends_at IS NULL OR sub.ends_at>now())
   ORDER BY sub.starts_at DESC,sub.created_at DESC LIMIT 1) active_sub ON TRUE
  LEFT JOIN plans p ON p.id=active_sub.plan_id
  WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks)
