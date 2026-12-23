@@ -170,11 +170,11 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
  if !found{d.ID,e=newUUID();if e!=nil{return Device{},e}}
  if paid{
   e=tx.QueryRow(`INSERT INTO account_devices(id,account_id,device_key_hash,display_name,platform,last_seen_at,billing_period_ends_at,billing_status)
-  VALUES($1::uuid,$2::uuid,$3,$4,$5,now(),now()+interval '1 month','active')
+  VALUES($1::uuid,$2::uuid,$3,$4,$5,now(),CASE WHEN $6='invoice' THEN NULL ELSE now()+interval '1 month' END,'active')
   ON CONFLICT(account_id,device_key_hash) DO UPDATE SET display_name=EXCLUDED.display_name,platform=EXCLUDED.platform,
-   last_seen_at=now(),revoked_at=NULL,billing_period_ends_at=now()+interval '1 month',billing_status='active'
+   last_seen_at=now(),revoked_at=NULL,billing_period_ends_at=EXCLUDED.billing_period_ends_at,billing_status='active'
   RETURNING id::text,display_name,platform,created_at,last_seen_at,billing_period_ends_at,billing_status`,
-  d.ID,accountID,deviceHash[:],strings.TrimSpace(displayName),platform).Scan(&d.ID,&d.DisplayName,&d.Platform,&d.CreatedAt,&lastSeen,&periodEnd,&d.BillingStatus)
+  d.ID,accountID,deviceHash[:],strings.TrimSpace(displayName),platform,policy.BillingMode).Scan(&d.ID,&d.DisplayName,&d.Platform,&d.CreatedAt,&lastSeen,&periodEnd,&d.BillingStatus)
  }else if found{
   e=tx.QueryRow(`UPDATE account_devices SET display_name=$1,platform=$2,last_seen_at=now(),revoked_at=NULL,
    billing_period_ends_at=NULL,billing_status='active' WHERE id=$3::uuid
@@ -188,11 +188,15 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
  }
  if e!=nil{return Device{},fmt.Errorf("activate account device: %w",e)}
  if paid && policy.ExtraDeviceMonthlyKopecks>0{
-  activationID,e:=newUUID();if e!=nil{return Device{},e}
-  _,e=tx.Exec(`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description)
-   VALUES($1::uuid,$2::uuid,'extra_device_charge',$3,'RUB','device_activation',$4,'Additional device first month')`,
-   activationID,accountID,-policy.ExtraDeviceMonthlyKopecks,d.ID+":"+activationID)
-  if e!=nil{return Device{},fmt.Errorf("charge first device month: %w",e)}
+  if policy.BillingMode=="invoice"{
+   if e=createDeviceAddonInvoice(tx,accountID,d.ID,policy);e!=nil{return Device{},e}
+  }else{
+   activationID,e:=newUUID();if e!=nil{return Device{},e}
+   _,e=tx.Exec(`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description)
+    VALUES($1::uuid,$2::uuid,'extra_device_charge',$3,'RUB','device_activation',$4,'Additional device first month')`,
+    activationID,accountID,-policy.ExtraDeviceMonthlyKopecks,d.ID+":"+activationID)
+   if e!=nil{return Device{},fmt.Errorf("charge first device month: %w",e)}
+  }
  }
  if lastSeen.Valid{d.LastSeenAt=&lastSeen.Time};if periodEnd.Valid{d.BillingPeriodEndsAt=&periodEnd.Time}
  if e=tx.Commit();e!=nil{return Device{},fmt.Errorf("commit device activation: %w",e)}
