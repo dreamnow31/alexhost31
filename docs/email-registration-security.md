@@ -68,3 +68,19 @@ SMTP delivery is at-least-once: a process can crash after the SMTP server accept
 - Never put raw verification tokens in logs, analytics, or database columns.
 - Keep registration closed until the complete verification flow is implemented and tested.
 - This document and the sender/cipher foundations do not authorize deployment, production configuration changes, or public registration enablement.
+
+## Resend design — not implemented
+
+There is intentionally no public resend endpoint yet. A repeated registration request returns the same neutral response and does not rotate a live token. Do not add a resend handler by simply calling the registration creation method again.
+
+Before exposing resend, implement all of the following together:
+- Require a normalized email address and a generic response that does not reveal whether a pending or active account exists.
+- Apply a shared/distributed cooldown keyed by a keyed hash of the normalized email, plus per-IP and global abuse limits. Do not store raw email addresses in rate-limit keys or logs.
+- Serialize resend against registration and other resend attempts for the same address using the existing database transaction/advisory-lock pattern.
+- Rotate the token hash and replace the encrypted outbox payload in one transaction. Invalidate the previous token in that same transaction; never leave two valid tokens for one pending registration.
+- Preserve the original pending-registration expiry policy; a resend must not extend expiry indefinitely. Enforce a maximum resend count and cooldown.
+- Ensure stale queued/sending deliveries cannot send a superseded token. Use a generation/version identifier in the outbox claim and completion path, or cancel older rows transactionally with lease-safe semantics.
+- Do not reset the password or username from resend input. Resend must only deliver a new verification token for the existing pending registration.
+- Test concurrent resends, registration-vs-resend races, old-token invalidation, outbox lease races, cooldown across multiple API instances, neutral responses, and SMTP retry behavior.
+
+Until these conditions and tests exist, users whose verification email was not delivered must use the support/recovery process; do not weaken duplicate-registration protections to work around delivery failures.
