@@ -106,10 +106,9 @@ func (s *PostgresStore) CreateSubscriptionQuote(token,planID string,periodCount 
  plan.PlanSubtotalKopecks,plan.DeviceSubtotalKopecks,plan.TotalKopecks,plan.PaidDeviceCount,err=calculateQuoteAmounts(monthlyPrice,deviceFee,plan.DeviceCount,plan.IncludedDevices,periodCount)
  if err!=nil{return BillingQuote{},err}
  plan.ExpiresAt=time.Now().UTC().Add(billingQuoteTTL)
- raw,err:=json.Marshal(plan);if err!=nil{return BillingQuote{},fmt.Errorf("encode quote snapshot: %w",err)}
  plan.ID,err=newUUID();if err!=nil{return BillingQuote{},err}
  // Include the generated quote ID in the immutable snapshot returned to the caller.
- raw,err=json.Marshal(plan);if err!=nil{return BillingQuote{},fmt.Errorf("encode quote snapshot: %w",err)}
+ raw,err:=json.Marshal(plan);if err!=nil{return BillingQuote{},fmt.Errorf("encode quote snapshot: %w",err)}
  _,err=tx.Exec(`INSERT INTO billing_quotes(id,account_id,plan_id,plan_version_id,device_count,period_count,
  plan_subtotal_kopecks,device_subtotal_kopecks,discount_kopecks,total_kopecks,payload_sha256,idempotency_key,quote_snapshot,expires_at)
  VALUES($1::uuid,$2::uuid,$3,$4::uuid,$5,$6,$7,$8,0,$9,$10,$11,$12::jsonb,$13)`,
