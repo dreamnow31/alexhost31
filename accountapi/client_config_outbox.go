@@ -1,0 +1,216 @@
+package accountapi
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+var (
+	ErrOutboxLeaseLost = errors.New("client configuration outbox lease lost")
+	ErrOutboxNotFound  = errors.New("client configuration outbox operation not found")
+)
+
+type ClientConfigOperationType string
+
+const (
+	ClientConfigPrepare   ClientConfigOperationType = "prepare"
+	ClientConfigValidate  ClientConfigOperationType = "validate"
+	ClientConfigActivate  ClientConfigOperationType = "activate"
+	ClientConfigDeactivate ClientConfigOperationType = "deactivate"
+	ClientConfigRevoke    ClientConfigOperationType = "revoke"
+	ClientConfigStatus    ClientConfigOperationType = "status"
+)
+
+func (t ClientConfigOperationType) valid() bool {
+	switch t {
+	case ClientConfigPrepare, ClientConfigValidate, ClientConfigActivate,
+		ClientConfigDeactivate, ClientConfigRevoke, ClientConfigStatus:
+		return true
+	default:
+		return false
+	}
+}
+
+// ClientConfigOperation contains metadata only. Payload must never contain
+// credentials, private keys, PSKs, import URIs, access tokens or config blobs.
+type ClientConfigOperation struct {
+	OperationID     string
+	ConfigurationID string
+	AccountID       string
+	DeviceID        string
+	RegionID        string
+	Type            ClientConfigOperationType
+	ConfigVersion   int64
+	Payload         json.RawMessage
+	AttemptCount    int
+	MaxAttempts     int
+	LeaseOwner      string
+	LeaseExpiresAt  *time.Time
+}
+
+func (o ClientConfigOperation) validate() error {
+	if !o.Type.valid() {
+		return errors.New("unsupported client configuration operation")
+	}
+	if strings.TrimSpace(o.RegionID) == "" || len(o.RegionID) > 128 {
+		return errors.New("invalid region id")
+	}
+	if o.ConfigVersion < 1 {
+		return errors.New("configuration version must be positive")
+	}
+	if len(o.Payload) == 0 {
+		o.Payload = json.RawMessage("{}")
+	}
+	if len(o.Payload) > 16<<10 || !json.Valid(o.Payload) {
+		return errors.New("outbox payload must be valid JSON within 16 KiB")
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(o.Payload, &object); err != nil || object == nil {
+		return errors.New("outbox payload must be a JSON object")
+	}
+	return nil
+}
+
+// EnqueueClientConfigOperation inserts into the outbox using the caller's
+// transaction. Callers must commit configuration, event and outbox atomically.
+func (s *PostgresStore) EnqueueClientConfigOperation(ctx context.Context, tx *sql.Tx, op ClientConfigOperation) error {
+	if tx == nil {
+		return errors.New("transaction is required")
+	}
+	if err := op.validate(); err != nil {
+		return err
+	}
+	payload := op.Payload
+	if len(payload) == 0 {
+		payload = json.RawMessage("{}")
+	}
+	if op.MaxAttempts == 0 {
+		op.MaxAttempts = 12
+	}
+	if op.MaxAttempts < 1 || op.MaxAttempts > 100 {
+		return errors.New("max attempts must be between 1 and 100")
+	}
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO client_configuration_outbox (
+			operation_id, configuration_id, account_id, device_id, region_id,
+			operation_type, config_version, payload, max_attempts
+		) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7,$8::jsonb,$9)`,
+		op.OperationID, op.ConfigurationID, op.AccountID, op.DeviceID, op.RegionID,
+		string(op.Type), op.ConfigVersion, []byte(payload), op.MaxAttempts)
+	if err != nil {
+		return fmt.Errorf("enqueue client configuration operation: %w", err)
+	}
+	return nil
+}
+
+// ClaimClientConfigOperation leases one due operation. Expired leases are
+// reclaimable, and the same operation ID is retained across every retry.
+func (s *PostgresStore) ClaimClientConfigOperation(ctx context.Context, worker string, lease time.Duration) (ClientConfigOperation, error) {
+	worker = strings.TrimSpace(worker)
+	if worker == "" || len(worker) > 128 {
+		return ClientConfigOperation{}, errors.New("worker id must contain 1-128 characters")
+	}
+	if lease < 10*time.Second || lease > 5*time.Minute {
+		return ClientConfigOperation{}, errors.New("lease duration must be between 10 seconds and 5 minutes")
+	}
+	// Expire a crashed worker's final attempt instead of leaving it stuck.
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE client_configuration_outbox
+		SET status='dead',lease_owner=NULL,lease_expires_at=NULL,
+		    last_error_code='attempts_exhausted',updated_at=now()
+		WHERE status='processing' AND lease_expires_at<=now()
+		  AND attempt_count>=max_attempts`)
+	if err != nil {
+		return ClientConfigOperation{}, fmt.Errorf("expire exhausted client configuration operation: %w", err)
+	}
+	var op ClientConfigOperation
+	var payload []byte
+	var expires time.Time
+	err = s.db.QueryRowContext(ctx, `
+		UPDATE client_configuration_outbox
+		SET status='processing', lease_owner=$1,
+		    lease_expires_at=now()+($2 * interval '1 second'),
+		    attempt_count=attempt_count+1, updated_at=now()
+		WHERE id = (
+			SELECT id FROM client_configuration_outbox
+			WHERE attempt_count < max_attempts
+			  AND ((status='pending' AND available_at<=now())
+			       OR (status='processing' AND lease_expires_at<=now()))
+			ORDER BY available_at,id
+			FOR UPDATE SKIP LOCKED LIMIT 1
+		)
+		RETURNING operation_id::text,configuration_id::text,account_id::text,
+		          device_id::text,region_id,operation_type,config_version,payload,
+		          attempt_count,max_attempts,lease_expires_at`,
+		worker, lease.Seconds()).Scan(
+		&op.OperationID, &op.ConfigurationID, &op.AccountID, &op.DeviceID,
+		&op.RegionID, &op.Type, &op.ConfigVersion, &payload,
+		&op.AttemptCount, &op.MaxAttempts, &expires)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ClientConfigOperation{}, ErrOutboxNotFound
+		}
+		return ClientConfigOperation{}, fmt.Errorf("claim client configuration operation: %w", err)
+	}
+	op.Payload = append(json.RawMessage(nil), payload...)
+	op.LeaseOwner = worker
+	op.LeaseExpiresAt = &expires
+	return op, nil
+}
+
+// CompleteClientConfigOperation only acknowledges an operation held by the
+// caller's current lease; a stale worker cannot complete a reclaimed task.
+func (s *PostgresStore) CompleteClientConfigOperation(ctx context.Context, operationID, worker string) error {
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE client_configuration_outbox
+		SET status='completed',completed_at=now(),lease_owner=NULL,
+		    lease_expires_at=NULL,last_error_code=NULL,updated_at=now()
+		WHERE operation_id=$1::uuid AND status='processing' AND lease_owner=$2
+		  AND lease_expires_at>now()`, operationID, worker)
+	if err != nil {
+		return fmt.Errorf("complete client configuration operation: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect completed operation: %w", err)
+	}
+	if n != 1 {
+		return ErrOutboxLeaseLost
+	}
+	return nil
+}
+
+// RetryClientConfigOperation releases a lease and schedules bounded retry.
+// ErrorCode is a stable machine code, never raw remote error text or secrets.
+func (s *PostgresStore) RetryClientConfigOperation(ctx context.Context, operationID, worker, errorCode string, delay time.Duration) error {
+	errorCode = strings.TrimSpace(errorCode)
+	if errorCode == "" || len(errorCode) > 96 {
+		return errors.New("error code must contain 1-96 characters")
+	}
+	if delay < 0 || delay > time.Hour {
+		return errors.New("retry delay must be between 0 and 1 hour")
+	}
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE client_configuration_outbox
+		SET status=CASE WHEN attempt_count>=max_attempts THEN 'dead' ELSE 'pending' END,
+		    available_at=now()+($1 * interval '1 second'),
+		    lease_owner=NULL,lease_expires_at=NULL,last_error_code=$2,updated_at=now()
+		WHERE operation_id=$3::uuid AND status='processing' AND lease_owner=$4
+		  AND lease_expires_at>now()`, delay.Seconds(), errorCode, operationID, worker)
+	if err != nil {
+		return fmt.Errorf("retry client configuration operation: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect retried operation: %w", err)
+	}
+	if n != 1 {
+		return ErrOutboxLeaseLost
+	}
+	return nil
+}
