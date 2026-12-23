@@ -37,7 +37,7 @@ Generate the delivery key in a trusted secret manager or secure operator environ
 
 ## Durable delivery design
 
-Migration `015_registration_email_outbox.sql` now defines the durable outbox table. It references the pending registration (so the recipient is read from the pending row rather than duplicated in plaintext), stores only nonce-prefixed AES-GCM ciphertext, tracks key version/attempts/leases, and indexes due, expired-lease, and dead-letter work. The database schema exists; enqueueing, claiming, retries, SMTP worker integration, and key-version rotation are not implemented yet. The intended runtime flow is a transactional outbox:
+Migration `015_registration_email_outbox.sql` now defines the durable outbox table. It references the pending registration (so the recipient is read from the pending row rather than duplicated in plaintext), stores only nonce-prefixed AES-GCM ciphertext, tracks key version/attempts/leases, and indexes due, expired-lease, and dead-letter work. The database schema exists; enqueueing, claiming, retries, SMTP worker integration, and key-version rotation are not implemented yet. The implemented storage/worker flow is a transactional outbox:
 1. In one PostgreSQL transaction, create the pending registration and insert an outbox row containing only the encrypted token, registration ID, normalized recipient, attempt metadata, and timestamps.
 2. Commit before contacting SMTP. A worker claims due rows with `FOR UPDATE SKIP LOCKED`, a bounded lease, and a stable operation ID.
 3. Decrypt only after claiming the row. Build the verification URL from a separately validated HTTPS origin; never accept an origin from the request.
