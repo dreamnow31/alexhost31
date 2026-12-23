@@ -416,7 +416,9 @@ func (a *API) adminCommunityAttachment(w http.ResponseWriter,r *http.Request){
 
 func serveCommunityAttachment(w http.ResponseWriter,file CommunityAttachmentDownload){
 	w.Header().Set("Content-Type",file.ContentType)
-	w.Header().Set("Content-Disposition",fmt.Sprintf("attachment; filename=%q",strings.ReplaceAll(file.FileName,"\"","")))
+	disposition:="attachment";if strings.HasPrefix(file.ContentType,"image/"){disposition="inline"}
+	w.Header().Set("Content-Disposition",fmt.Sprintf("%s; filename=%q",disposition,strings.ReplaceAll(file.FileName,"\"","")))
+	w.Header().Set("Cache-Control","private, no-store")
 	w.Header().Set("X-Content-Type-Options","nosniff")
 	w.Header().Set("Content-Length",strconv.Itoa(len(file.Data)))
 	w.WriteHeader(http.StatusOK);_,_=w.Write(file.Data)
