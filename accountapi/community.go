@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -193,7 +192,7 @@ func (s *PostgresStore) insertCommunityMessage(ctx context.Context,tx *sql.Tx,co
 
 func (s *PostgresStore) authorizeCommunityConversation(ctx context.Context,tx *sql.Tx,conversationID,accountID string,admin *AdminIdentity)(string,error){
 	var kind,owner string
-	err:=tx.QueryRowContext(ctx,`SELECT kind,COALESCE(account_id::text,'') FROM support_conversations WHERE id=$1::uuid FOR UPDATE`,conversationID).Scan(&kind,&owner)
+	err:=tx.QueryRowContext(ctx,`SELECT kind,COALESCE(account_id::text,'') FROM support_conversations WHERE id=$1::uuid`,conversationID).Scan(&kind,&owner)
 	if errors.Is(err,sql.ErrNoRows){return "",ErrCommunityNotFound};if err!=nil{return "",err}
 	if kind=="global" {if accountID==""&&admin==nil{return "",ErrCommunityUnauthorized};return kind,nil}
 	if admin!=nil {
@@ -213,7 +212,7 @@ func (s *PostgresStore) SendCommunityMessage(ctx context.Context,token string,ad
 	tx,err:=s.db.BeginTx(ctx,nil);if err!=nil{return CommunityMessage{},err};defer tx.Rollback()
 	kind,err:=s.authorizeCommunityConversation(ctx,tx,conversationID,accountID,admin);if err!=nil{return CommunityMessage{},err}
 	var status string
-	if kind=="ticket" {if err=tx.QueryRowContext(ctx,`SELECT status FROM support_conversations WHERE id=$1::uuid`,conversationID).Scan(&status);err!=nil{return CommunityMessage{},err};if status=="closed"{return CommunityMessage{},ErrCommunityClosed}}
+	if kind=="ticket" {if err=tx.QueryRowContext(ctx,`SELECT status FROM support_conversations WHERE id=$1::uuid FOR UPDATE`,conversationID).Scan(&status);err!=nil{return CommunityMessage{},err};if status=="closed"{return CommunityMessage{},ErrCommunityClosed}}
 	senderType:="customer";adminID:=""
 	if admin!=nil {senderType="admin";adminID=admin.ID}
 	item,err:=s.insertCommunityMessage(ctx,tx,conversationID,senderType,accountID,adminID,body,uploads);if err!=nil{return CommunityMessage{},err}
@@ -330,6 +329,7 @@ func readCommunityUpload(header *multipart.FileHeader)(CommunityUpload,error){
 	file,err:=header.Open();if err!=nil{return CommunityUpload{},ErrCommunityInvalid};defer file.Close()
 	data,err:=io.ReadAll(io.LimitReader(file,maxCommunityAttachmentBytes+1));if err!=nil||len(data)==0||len(data)>maxCommunityAttachmentBytes{return CommunityUpload{},ErrCommunityInvalid}
 	contentType:=http.DetectContentType(data)
+	if strings.HasPrefix(contentType,"text/plain") { contentType="text/plain" }
 	switch contentType{case "image/jpeg","image/png","image/webp","image/gif","application/pdf","text/plain":default:return CommunityUpload{},ErrCommunityInvalid}
 	name:=filepath.Base(strings.ReplaceAll(header.Filename,"\\","/"))
 	var safe strings.Builder
