@@ -52,7 +52,7 @@ func TestClientConfigWorkerSchedulesSanitizedRetry(t *testing.T) {
 	if !processed||!errors.Is(err,ErrClientConfigOperationFailed)||!q.retried||q.completed {
 		t.Fatalf("unexpected retry result processed=%v err=%v queue=%+v",processed,err,q)
 	}
-	if q.retryCode!="remote_timeout"||q.retryDelay!=20*time.Second {
+	if q.retryCode!="remote_timeout"||q.retryDelay!=10*time.Second {
 		t.Fatalf("retry was not bounded/sanitized: code=%q delay=%s",q.retryCode,q.retryDelay)
 	}
 }
