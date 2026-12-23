@@ -105,3 +105,13 @@ func TestBuildPreviewRejectsInvalidTrafficAndSpeedCounters(t *testing.T) {
  }
  for _,u:=range cases {p,err:=BuildPreview([]User{u},testPolicy());if err!=nil{t.Fatal(err)};if p.Invalid!=1||p.Importable!=0{t.Fatalf("invalid source values accepted: %+v",p)}}
 }
+
+func TestBuildPreviewRequiresKnownExpirySemantics(t *testing.T) {
+ active:=true
+ p,err:=BuildPreview([]User{{PasswordKey:"unknown-expiry",MaxDevices:1,Active:&active}},testPolicy())
+ if err!=nil{t.Fatal(err)}
+ if p.Importable!=0||!p.Users[0].ExpiryNeedsReview{t.Fatalf("missing expiry was not held for review: %+v",p)}
+ p,err=BuildPreview([]User{{PasswordKey:"unlimited-expiry",MaxDevices:1,Active:&active,ExpiresLabel:"бессрочно"}},testPolicy())
+ if err!=nil{t.Fatal(err)}
+ if p.Importable!=1||p.Users[0].ExpiryNeedsReview{t.Fatalf("explicit unlimited expiry was rejected: %+v",p)}
+}
