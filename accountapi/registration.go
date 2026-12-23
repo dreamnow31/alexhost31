@@ -29,7 +29,7 @@ func (s *PostgresStore) CreatePendingRegistration(ctx context.Context, email, us
 // method in plaintext; only the outbox worker can decrypt it.
 func (s *PostgresStore) CreatePendingRegistrationForDelivery(ctx context.Context, email, username, password string, deliveryCipher *RegistrationDeliveryCipher) (string, error) {
 	if deliveryCipher == nil {
-		return "", "", errors.New("registration delivery encryption is unavailable")
+		return "", errors.New("registration delivery encryption is unavailable")
 	}
 	registrationID, _, err := s.createPendingRegistration(ctx, email, username, password, deliveryCipher)
 	return registrationID, err
@@ -128,12 +128,12 @@ func (s *PostgresStore) createPendingRegistration(ctx context.Context, email, us
 // and creates an active account without issuing a subscription or VPN access.
 func (s *PostgresStore) CompletePendingRegistration(ctx context.Context, token string) (string, error) {
 	if token == "" || len(token) > 128 {
-		return "", "", ErrRegistrationUnavailable
+		return "", ErrRegistrationUnavailable
 	}
 	hash := sha256.Sum256([]byte(token))
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return "", "", fmt.Errorf("begin registration verification: %w", err)
+		return "", fmt.Errorf("begin registration verification: %w", err)
 	}
 	defer tx.Rollback()
 
@@ -143,29 +143,29 @@ func (s *PostgresStore) CompletePendingRegistration(ctx context.Context, token s
 		WHERE verification_token_hash=$1 AND expires_at>now()
 		FOR UPDATE`, hash[:]).Scan(&id, &email, &username, &usernameNormalized, &passwordHash)
 	if err != nil {
-		return "", "", ErrRegistrationUnavailable
+		return "", ErrRegistrationUnavailable
 	}
 	accountID, err := newUUID()
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO accounts
 		(id,username,username_normalized,password_hash,is_active,email_normalized)
 		VALUES($1::uuid,$2,$3,$4,TRUE,$5)`,
 		accountID, username, usernameNormalized, passwordHash, email)
 	if err != nil {
-		return "", "", ErrRegistrationUnavailable
+		return "", ErrRegistrationUnavailable
 	}
 	result, err := tx.ExecContext(ctx, `DELETE FROM pending_account_registrations WHERE id=$1::uuid AND verification_token_hash=$2`, id, hash[:])
 	if err != nil {
-		return "", "", fmt.Errorf("consume registration token: %w", err)
+		return "", fmt.Errorf("consume registration token: %w", err)
 	}
 	affected, err := result.RowsAffected()
 	if err != nil || affected != 1 {
-		return "", "", ErrRegistrationUnavailable
+		return "", ErrRegistrationUnavailable
 	}
 	if err = tx.Commit(); err != nil {
-		return "", "", fmt.Errorf("commit verified registration: %w", err)
+		return "", fmt.Errorf("commit verified registration: %w", err)
 	}
 	return username, nil
 }
