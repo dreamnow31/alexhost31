@@ -11,12 +11,18 @@ import (
 	"time"
 )
 
+type AccountStore interface {
+	Authenticate(username, password string) (string, error)
+	SummaryForToken(token string) (Summary, error)
+	RevokeToken(token string) error
+}
+
 type API struct {
-	store *Store
+	store AccountStore
 	limiter *loginLimiter
 }
 
-func NewHTTPHandler(store *Store) http.Handler {
+func NewHTTPHandler(store AccountStore) http.Handler {
 	api := &API{store: store, limiter: newLoginLimiter()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", api.health)
