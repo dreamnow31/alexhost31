@@ -72,7 +72,22 @@ jobs:
         with:
           dotnet-version: "10.0.x"
       - name: Test Core
-        run: dotnet test windows/tests/Tarvis.Core.Tests/Tarvis.Core.Tests.csproj -c Release
+        shell: pwsh
+        run: |
+          dotnet test windows/tests/Tarvis.Core.Tests/Tarvis.Core.Tests.csproj -c Release --logger "trx;LogFileName=core-tests.trx" --verbosity normal
+          $testExitCode = $LASTEXITCODE
+          if ($testExitCode -ne 0) {
+            $trxFile = Get-ChildItem -Path windows/tests/Tarvis.Core.Tests/TestResults -Filter core-tests.trx -Recurse | Select-Object -First 1
+            if ($null -ne $trxFile) {
+              [xml]$trx = Get-Content $trxFile.FullName
+              $trx.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq "Failed" } | ForEach-Object {
+                Write-Host "FAILED TEST: $($_.testName)"
+                Write-Host $_.Output.ErrorInfo.Message
+                Write-Host $_.Output.ErrorInfo.StackTrace
+              }
+            }
+            exit $testExitCode
+          }
       - name: Test Protocol
         run: dotnet test windows/tests/Tarvis.Protocol.Tests/Tarvis.Protocol.Tests.csproj -c Release
       - name: Build Windows x64 application
