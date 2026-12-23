@@ -19,7 +19,7 @@ func (s *PostgresRegionMoveStore) ListRecoverableRegionMoves(ctx context.Context
 	if limit < 1 || limit > 500 { limit = 100 }
 	rows, err := s.db.QueryContext(ctx, `SELECT m.operation_id::text,m.account_id::text,m.source_region_id,
 		m.target_region_id,m.idempotency_key,m.status,COALESCE(m.source_remote_ref,''),
-		COALESCE(m.target_remote_ref,''),COALESCE(m.failure_code,''),m.subscription_expires_at
+		COALESCE(m.target_remote_ref,''),COALESCE(m.failure_code,''),m.subscription_expires_at,m.subscription_is_perpetual
 		FROM account_region_moves m
 		WHERE m.status IN ('requested','provisioning','verifying','committing','rolling_back')
 		ORDER BY m.updated_at ASC LIMIT $1`, limit)
@@ -30,7 +30,7 @@ func (s *PostgresRegionMoveStore) ListRecoverableRegionMoves(ctx context.Context
 		var move RegionMove
 		var expiry sql.NullTime
 		if err := rows.Scan(&move.OperationID,&move.AccountID,&move.SourceRegionID,&move.TargetRegionID,
-			&move.IdempotencyKey,&move.Status,&move.SourceRemoteRef,&move.TargetRemoteRef,&move.FailureCode,&expiry); err != nil {
+			&move.IdempotencyKey,&move.Status,&move.SourceRemoteRef,&move.TargetRemoteRef,&move.FailureCode,&expiry,&move.Perpetual); err != nil {
 			return nil, fmt.Errorf("read recoverable region move: %w", err)
 		}
 		if expiry.Valid { move.ExpiresAt = expiry.Time }
