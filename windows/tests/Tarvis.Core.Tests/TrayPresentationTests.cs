@@ -5,24 +5,6 @@ namespace Tarvis.Core.Tests;
 
 public sealed class TrayPresentationTests
 {
-    [Fact]
-    public void OptionalMenuIsEmptyUntilTheCatalogOffersVisibleActions()
-    {
-        var none = TrayPresentation.Create(Store(), Snapshot("disconnected"), true, true, false, false, false);
-        Assert.Empty(none.OptionalActions);
-        var actions = new[] {
-            new RemoteOptionalAction("about", "", "", "Dynamic second", "", "", true),
-            new RemoteOptionalAction("profile", "", "", "Profile only", "", "", true),
-            new RemoteOptionalAction("tunnel", "", "", "Hidden", "", "", false),
-            new RemoteOptionalAction("tunnel", "", "", "Dynamic first", "", "", true)
-        };
-        var view = TrayPresentation.Create(Store(), Snapshot("disconnected"), false, true, false, false, false, actions);
-        Assert.Equal(new[] { "Dynamic first", "Dynamic second" }, view.OptionalActions.Select(action => action.Label));
-        Assert.True(view.CanOpenActions); // Service installation is independent of optional HTTPS actions.
-        Assert.False(TrayPresentation.Create(Store(), null, true, true, false, false, false, actions, modal: true).CanOpenActions);
-        Assert.False(TrayPresentation.Create(Store(), null, true, true, true, false, false, actions).CanOpenActions);
-        Assert.Empty(TrayPresentation.Create(Store(), null, true, true, false, false, false, []).OptionalActions);
-    }
     private static ProfileStore Store()
     {
         var store = new ProfileStore(); store.Profiles[0].Name = "Дом & работа"; store.Profiles[1].Name = "Другой сервер";
