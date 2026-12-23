@@ -56,7 +56,7 @@ func (c *RegionalAccountAgentHTTPClient) ProvisionAccount(ctx context.Context, r
 		return RegionalAccountStatus{}, errors.New("account expiry must be in the future")
 	}
 	var response regionalAccountResponse
-	if err := c.call(ctx, regionID, "POST", []string{"v1", "accounts", "provision"}, regionalAccountRequest{AccountRef: accountRef, ExpiresAt: expiresAt.Unix()}, &response); err != nil {
+	if err := c.call(ctx, regionID, "POST", []string{"v1", "accounts", "provision"}, regionalAccountRequest{AccountRef: accountRef, ExpiresAt: regionalExpiryUnix(expiresAt)}, &response); err != nil {
 		return RegionalAccountStatus{}, err
 	}
 	status, err := validateRegionalAccountResponse(response, accountRef)
@@ -148,3 +148,8 @@ func (c *RegionalAccountAgentHTTPClient) call(ctx context.Context, regionID, met
 	return nil
 }
 
+
+func regionalExpiryUnix(expiry time.Time) int64 {
+	if expiry.IsZero() { return 0 }
+	return expiry.Unix()
+}
