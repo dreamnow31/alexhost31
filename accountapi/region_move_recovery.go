@@ -58,7 +58,7 @@ func (w *RegionMoveRecoveryWorker) Run(ctx context.Context) error {
 	if w == nil || w.Store == nil || w.Coordinator == nil { return errors.New("region move recovery worker is not configured") }
 	interval := w.Interval
 	if interval <= 0 { interval = 30 * time.Second }
-	if _, err := w.RunOnce(ctx); err != nil && ctx.Err() == nil { /* retry on next tick */ }
+	_, _ = w.RunOnce(ctx)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
