@@ -83,7 +83,7 @@ fun AccountDashboard(
     var accessToken by remember { mutableStateOf(sessionStore.readAccessToken()) }
     var summary by remember { mutableStateOf<AccountSummary?>(null) }
     var username by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
