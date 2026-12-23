@@ -25,7 +25,21 @@ The URL must use HTTPS and may include a path prefix such as /wdtt. Redirects
 must remain on the same HTTPS host, responses are capped at 4 MiB, and requests
 have a 12-second timeout. Credentials are held only in the in-memory client.
 
-Current scope: authenticated read-only retrieval and deterministic preview.
-Account creation, subscriptions, ledger entries, region provisioning, and the
-administrator UI are follow-up work requiring a transactional commit step and
-audit record.
+## Administrator preview API
+
+When the administrator API is enabled on its loopback listener, a super
+administrator can request POST /api/v1/admin/import/wdtt/preview with JSON
+fields panel_url, username, and password. The endpoint authenticates to WDTT,
+reads users, checks generated usernames against PostgreSQL, and returns a
+preview. Billing/support/read-only roles cannot use this endpoint.
+
+Configure ALEXHOST31_WDTT_IMPORT_FINGERPRINT_KEY as base64-encoded random data
+of at least 32 bytes. Keep it in the server secret store; never put it in a
+request, source control, or logs. The fingerprint namespace includes the WDTT
+panel origin and path. If the key is absent, the preview endpoint remains
+unavailable.
+
+Current scope: authenticated read-only retrieval and administrator preview.
+Account creation, subscriptions, ledger entries, region provisioning, and
+final import execution still require a separate transactional commit workflow
+and an audit record.
