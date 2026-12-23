@@ -25,6 +25,7 @@ func(a *API)adminCommitWDTTImport(w http.ResponseWriter,r *http.Request) {
  parsed,err:=url.Parse(strings.TrimSpace(in.PanelURL))
  if err!=nil {writeError(w,http.StatusBadRequest,"invalid WDTT panel URL");return}
  namespace:=parsed.Scheme+"://"+parsed.Host+strings.TrimRight(parsed.EscapedPath(),"/")
+ if len(namespace)>512 {writeError(w,http.StatusBadRequest,"WDTT panel URL path is too long");return}
  fetchCtx,cancel:=context.WithTimeout(r.Context(),8*time.Second);defer cancel()
  sourceUsers,err:=client.FetchUsers(fetchCtx)
  if err!=nil {writeError(w,http.StatusBadGateway,"could not authenticate to or read the WDTT panel");return}
