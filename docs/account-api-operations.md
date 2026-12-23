@@ -80,3 +80,12 @@ Each registered region must have a separate agent secret in the protected proces
 The recovery worker starts automatically only when the opt-in flag is enabled. It retries pending journal entries at startup and every 30 seconds. Do not enable this flag until region endpoints, tokens, agent TLS, backups and recovery procedures have been validated in a non-production environment.
 
 Current limitation: migration provisioning requires a finite future subscription `ends_at` timestamp because the regional agent contract provisions an expiry. Accounts with non-expiring subscriptions are rejected rather than assigned an invented expiry. The route has not been enabled on any production service, and no real regional agents have been contacted by CI.
+
+
+### Concurrency and capacity safeguards
+
+- Region-move execution obtains a PostgreSQL session-level advisory lock keyed by account UUID. The lock is held across remote agent calls and central commit, so customer requests and recovery workers on separate API instances cannot run the same account migration concurrently.
+- If the lock cannot be released cleanly, the database connection is discarded rather than returned to the pool with a potentially-held session lock.
+- Destination capacity checks include unfinished migration journal entries as reservations. The target region row is locked while the reservation check and journal insert run, preventing concurrent requests from overbooking the same region.
+- A move is refused if the account has zero or multiple active central VPN bindings. Ambiguous existing assignments require manual reconciliation instead of guessing which source should be disabled.
+- If a database connection fails during central commit, the coordinator reads the durable journal before attempting remote compensation. If the commit outcome cannot be verified, it leaves the operation recoverable rather than risking rollback of an already-completed migration.
