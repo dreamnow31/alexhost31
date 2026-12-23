@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -53,6 +54,14 @@ type ClientConfigOperation struct {
 	LeaseExpiresAt  *time.Time
 }
 
+var outboxErrorCodePattern = regexp.MustCompile("^[a-z][a-z0-9_]{0,95}$")
+
+var allowedOutboxMetadataKeys = map[string]struct{}{
+	"requested_by": {},
+	"reason": {},
+	"correlation_id": {},
+}
+
 func (o ClientConfigOperation) validate() error {
 	if !o.Type.valid() {
 		return errors.New("unsupported client configuration operation")
@@ -72,6 +81,16 @@ func (o ClientConfigOperation) validate() error {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(o.Payload, &object); err != nil || object == nil {
 		return errors.New("outbox payload must be a JSON object")
+	}
+	// Strict allowlist prevents accidental credential/configuration leakage.
+	for key, raw := range object {
+		if _, ok := allowedOutboxMetadataKeys[key]; !ok {
+			return errors.New("outbox payload contains unsupported metadata field")
+		}
+		var value string
+		if err := json.Unmarshal(raw, &value); err != nil || len(value) > 128 {
+			return errors.New("outbox metadata values must be strings of at most 128 bytes")
+		}
 	}
 	return nil
 }
@@ -189,8 +208,8 @@ func (s *PostgresStore) CompleteClientConfigOperation(ctx context.Context, opera
 // ErrorCode is a stable machine code, never raw remote error text or secrets.
 func (s *PostgresStore) RetryClientConfigOperation(ctx context.Context, operationID, worker, errorCode string, delay time.Duration) error {
 	errorCode = strings.TrimSpace(errorCode)
-	if errorCode == "" || len(errorCode) > 96 {
-		return errors.New("error code must contain 1-96 characters")
+	if !outboxErrorCodePattern.MatchString(errorCode) {
+		return errors.New("error code must be a lowercase machine code")
 	}
 	if delay < 0 || delay > time.Hour {
 		return errors.New("retry delay must be between 0 and 1 hour")
