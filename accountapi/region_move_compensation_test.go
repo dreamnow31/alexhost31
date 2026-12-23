@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 )
 
 func TestRegionMoveCoordinatorTreatsMissingTargetAsCompensated(t *testing.T) {
@@ -19,5 +18,4 @@ func TestRegionMoveCoordinatorTreatsMissingTargetAsCompensated(t *testing.T) {
 	if got.Status!=regionMoveRolledBack { t.Fatalf("status=%q, want rolled_back",got.Status) }
 	if indexOfEvent(events,"deactivate:nl-new")<0 { t.Fatalf("target compensation was not attempted: %v",events) }
 	if got.TargetRemoteRef!=accountID { t.Fatalf("target ref was not journaled before provision: %q",got.TargetRemoteRef) }
-	_ = time.Second
 }
