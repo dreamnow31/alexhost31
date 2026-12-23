@@ -144,7 +144,7 @@ func TestPasswordIsNeverStoredInPlaintext(t *testing.T) {
 }
 
 func TestFailedCreateRollsBackInMemoryUser(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "accounts.json")
+	path := privateTempPath(t, "accounts.json")
 	store, err := OpenStore(path)
 	if err != nil { t.Fatal(err) }
 	if err := os.Remove(path); err != nil { t.Fatal(err) }
