@@ -148,10 +148,11 @@ func (a *API) adminUpdateTrialPolicy(w http.ResponseWriter,r *http.Request){
  store,ok:=a.adminCatalogStore(w);if !ok{return}
  var in struct{ExpectedVersion int64 `json:"expected_version"`;Policy TrialPolicy `json:"policy"`}
  if decodeBody(w,r,&in)!=nil||in.ExpectedVersion<1{writeError(w,http.StatusBadRequest,"expected_version and policy are required");return}
- if in.Policy.DurationDays<1||in.Policy.DurationDays>90||in.Policy.DeviceLimit<1||in.Policy.DeviceLimit>maximumDeviceCount{writeError(w,http.StatusBadRequest,"trial duration must be 1-90 days and device limit 1-100");return}
+ if in.Policy.DurationDays<1||in.Policy.DurationDays>90||in.Policy.DeviceLimit<1||in.Policy.DeviceLimit>maximumDeviceCount||(in.Policy.Enabled&&!planIDPattern.MatchString(in.Policy.PlanID)){writeError(w,http.StatusBadRequest,"enabled trial policy requires a plan_id, duration 1-90 days and device limit 1-100");return}
  actor,ok:=adminActor(r);if !ok{writeError(w,http.StatusUnauthorized,"administrator authentication required");return}
  err:=store.UpdateAdminTrialPolicy(in.ExpectedVersion,in.Policy,actor,adminRequestID(r))
  if errors.Is(err,ErrTrialPolicyNotFound){writeError(w,http.StatusNotFound,"trial policy not found");return}
+ if errors.Is(err,ErrTrialPlanUnavailable)||errors.Is(err,ErrTrialPolicyInvalid){writeError(w,http.StatusBadRequest,"trial policy or selected plan is invalid");return}
  if errors.Is(err,ErrTrialPolicyVersionConflict){writeError(w,http.StatusConflict,"trial policy version conflict; reload before editing");return}
  if err!=nil{writeError(w,http.StatusInternalServerError,"could not update trial policy");return}
  writeJSON(w,http.StatusOK,map[string]any{"policy":in.Policy,"version":in.ExpectedVersion+1})
