@@ -41,6 +41,17 @@ func main(){
   decoded,err:=base64.StdEncoding.DecodeString(encoded);if err!=nil||len(decoded)<32{log.Fatal("ALEXHOST31_WDTT_IMPORT_FINGERPRINT_KEY must be base64-encoded random data of at least 32 bytes")};wdttFingerprintKey=decoded
  }
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
+ var sharedLimiter *accountapi.SharedRateLimiter
+ if postgres,ok:=store.(*accountapi.PostgresStore);ok {
+  encoded:=strings.TrimSpace(os.Getenv("ALEXHOST31_RATE_LIMIT_HMAC_KEY"))
+  if encoded=="" { log.Printf("shared authentication rate limiting disabled: ALEXHOST31_RATE_LIMIT_HMAC_KEY is missing; protected routes will fail closed") } else {
+   key,err:=base64.StdEncoding.DecodeString(encoded)
+   if err!=nil || len(key)<32 { log.Printf("shared authentication rate limiting disabled: invalid HMAC key; protected routes will fail closed") } else {
+    limiter,err:=accountapi.NewSharedRateLimiter(postgres,key)
+    if err!=nil { log.Printf("shared authentication rate limiting disabled: invalid configuration") } else { sharedLimiter=limiter }
+   }
+  }
+ }
  var registrationCipher *accountapi.RegistrationDeliveryCipher
  var registrationWorker *accountapi.RegistrationEmailWorker
  if postgres,ok:=store.(*accountapi.PostgresStore);ok {
@@ -63,7 +74,12 @@ func main(){
   }
  }
  handler:=accountapi.NewHTTPHandlerWithAdminAndWDTTImport(store,cfg,adminEnabled,wdttFingerprintKey)
- if registrationCipher!=nil { handler=accountapi.NewHTTPHandlerWithRegistration(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher) }
+ if postgres,ok:=store.(*accountapi.PostgresStore);ok {
+  _=postgres
+  handler=accountapi.NewHTTPHandlerWithSharedRateLimiter(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher,sharedLimiter)
+ } else if registrationCipher!=nil {
+  handler=accountapi.NewHTTPHandlerWithRegistration(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher)
+ }
  if registrationWorker!=nil {
   go runRegistrationEmailWorker(ctx,*registrationWorker)
   log.Printf("email registration enabled")
