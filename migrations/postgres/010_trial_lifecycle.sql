@@ -13,3 +13,8 @@ CREATE TABLE IF NOT EXISTS trial_grants (
 CREATE INDEX IF NOT EXISTS trial_grants_expiry_idx
     ON trial_grants (ends_at)
     WHERE expired_at IS NULL;
+
+-- Do not advertise or grant a trial until an operator selects its plan.
+UPDATE billing_settings
+SET value = jsonb_set(value, '{enabled}', 'false'::jsonb, TRUE), updated_at = now()
+WHERE key = 'trial_policy' AND COALESCE(value->>'plan_id', '') = '';
