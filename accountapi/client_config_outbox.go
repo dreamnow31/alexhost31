@@ -245,22 +245,59 @@ func (s *PostgresStore) RetryClientConfigOperation(ctx context.Context, operatio
 	if delay < 0 || delay > time.Hour {
 		return errors.New("retry delay must be between 0 and 1 hour")
 	}
-	result, err := s.db.ExecContext(ctx, `
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin client configuration retry: %w", err)
+	}
+	defer tx.Rollback()
+
+	var status, operationType, configurationID, accountID, deviceID, regionID, protocolMode string
+	err = tx.QueryRowContext(ctx, `
 		UPDATE client_configuration_outbox
 		SET status=CASE WHEN attempt_count>=max_attempts THEN 'dead' ELSE 'pending' END,
 		    available_at=now()+($1 * interval '1 second'),
 		    lease_owner=NULL,lease_expires_at=NULL,last_error_code=$2,updated_at=now()
 		WHERE operation_id=$3::uuid AND status='processing' AND lease_owner=$4
-		  AND lease_expires_at>now()`, delay.Seconds(), errorCode, operationID, worker)
+		  AND lease_expires_at>now()
+		RETURNING status,operation_type,configuration_id::text,account_id::text,
+		          device_id::text,region_id,protocol_mode`,
+		delay.Seconds(), errorCode, operationID, worker).Scan(
+		&status, &operationType, &configurationID, &accountID, &deviceID, &regionID, &protocolMode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrOutboxLeaseLost
+	}
 	if err != nil {
 		return fmt.Errorf("retry client configuration operation: %w", err)
 	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("inspect retried operation: %w", err)
+
+	// A prepare operation that exhausts retries is terminally failed in the
+	// same transaction as its outbox row. Non-terminal retries stay provisioning.
+	if status == "dead" && operationType == string(ClientConfigPrepare) {
+		result, updateErr := tx.ExecContext(ctx, `
+			UPDATE client_configurations
+			SET status='failed',last_error_code=$1,updated_at=now()
+			WHERE id=$2::uuid AND account_id=$3::uuid AND device_id=$4::uuid
+			  AND status IN ('pending','provisioning')`,
+			errorCode, configurationID, accountID, deviceID)
+		if updateErr != nil {
+			return fmt.Errorf("mark exhausted client configuration failed: %w", updateErr)
+		}
+		rows, rowsErr := result.RowsAffected()
+		if rowsErr != nil {
+			return fmt.Errorf("inspect failed client configuration transition: %w", rowsErr)
+		}
+		if rows == 1 {
+			if _, err = tx.ExecContext(ctx, `
+				INSERT INTO client_configuration_events
+					(configuration_id,account_id,device_id,event_type,actor_type,region_id,protocol_mode,outcome_code)
+				VALUES($1::uuid,$2::uuid,$3::uuid,'failed','system',$4,$5,$6)`,
+				configurationID, accountID, deviceID, regionID, protocolMode, errorCode); err != nil {
+				return fmt.Errorf("record failed client configuration event: %w", err)
+			}
+		}
 	}
-	if n != 1 {
-		return ErrOutboxLeaseLost
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit client configuration retry: %w", err)
 	}
 	return nil
 }
