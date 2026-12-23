@@ -27,7 +27,7 @@ func TestSupportAdminPermissions(t *testing.T) {
 func TestPostgresCommunityIntegrationTicketsGlobalChatAndAttachments(t *testing.T) {
 	store:=openRegistrationIntegrationStore(t)
 	ctx:=context.Background()
-	email1,user1:=uniqueRegistrationIdentity(t);email2,user2:=uniqueRegistrationIdentity(t)
+	email1,user1:=uniqueRegistrationIdentity(t);_,user2:=uniqueRegistrationIdentity(t)
 	if err:=store.CreateUser(user1,"customer-password-123");err!=nil{t.Fatal(err)}
 	if err:=store.CreateUser(user2,"customer-password-456");err!=nil{t.Fatal(err)}
 	token1,err:=store.Authenticate(user1,"customer-password-123");if err!=nil{t.Fatal(err)}
