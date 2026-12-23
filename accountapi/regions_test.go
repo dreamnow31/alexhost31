@@ -46,6 +46,7 @@ func (s customerRegionsHTTPStore) RegionForToken(string)(RegionBinding,error) {
 	if s.bindingErr!=nil { return RegionBinding{},s.bindingErr }
 	return s.binding,nil
 }
+func (s customerRegionsHTTPStore) RecordRegionHeartbeat(string,string,RegionHeartbeat) error { return nil }
 
 func TestAccountRegionsEndpointReturnsChoicesAndCurrentBinding(t *testing.T) {
 	_,baseStore:=testAPI(t)
