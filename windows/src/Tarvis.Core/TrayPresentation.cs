@@ -15,16 +15,13 @@ public sealed record TrayConnectionAction(TrayConnectionIntent Intent, string La
 }
 
 public sealed record TrayProfile(int Slot, string Label, bool Selected, bool Active);
-public sealed record TrayOptionalAction(string Placement, string Label);
 public sealed record TrayPresentation(string State, string Tooltip, TrayConnectionAction Connection,
     bool CanSelect, IReadOnlyList<TrayProfile> Profiles)
 {
     public TrayIndicator Indicator { get; init; }
-    public IReadOnlyList<TrayOptionalAction> OptionalActions { get; init; } = [];
-    public bool CanOpenActions { get; init; }
     public bool CanOpenCaptcha { get; init; }
     public static TrayPresentation Create(ProfileStore store, ServiceSnapshot? snapshot, bool serviceAvailable,
-        bool vaultAvailable, bool busy, bool requestPending, bool stopping, IReadOnlyList<RemoteOptionalAction>? actions = null, bool modal = false,
+        bool vaultAvailable, bool busy, bool requestPending, bool stopping, bool modal = false,
         string? serviceAccessCode = null, uint? hotspotClientCount = null, uint? hotspotClientMaximum = null)
     {
         store.Validate();
