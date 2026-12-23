@@ -75,7 +75,7 @@ public sealed class ApplicationUpdatesTests
     {
         const string file = "AlexHost31-20.0.4-x64-setup.exe";
         string json = PatchRelease("v20.0.4", [file]);
-        Assert.Null(SelectRelease(json.Replace("github.com/Ivan4537/WDTT-Plus/releases/download", "foreign.example/releases/download")));
+        Assert.Null(SelectRelease(json.Replace("github.com/dreamnow31/alexhost31/releases/download", "foreign.example/releases/download")));
         Assert.Null(SelectRelease(json.Replace("\"draft\":false", "\"draft\":true")));
         Assert.Null(SelectRelease(json.Replace("\"size\":100", "\"size\":1073741825")));
         Assert.Null(SelectRelease(PatchRelease("v20.0.4", [file, file])));
