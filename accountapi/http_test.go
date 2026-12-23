@@ -149,7 +149,7 @@ func TestFailedCreateRollsBackInMemoryUser(t *testing.T) {
 	}
 }
 
-func TestUpdateSummaryRejectsNegativeAndNonFiniteValues(t *testing.T) {
+func TestUpdateSummaryRejectsNegativeValues(t *testing.T) {
 	_, store := testAPI(t)
 	negative := -1.0
 	if err := store.UpdateSummary("test.user", Summary{BalanceRub:&negative}); err == nil {
