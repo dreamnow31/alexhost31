@@ -61,6 +61,20 @@ type RegionMoveCoordinator struct {
 	Agents RegionMoveAgentResolver
 }
 
+// RequestAccountMove validates and durably queues a customer move without
+// performing network calls in the HTTP request. The recovery worker executes it.
+func (c *RegionMoveCoordinator) RequestAccountMove(ctx context.Context, accountID, targetRegionID, idempotencyKey string) (RegionMove, error) {
+	if c == nil || c.Store == nil { return RegionMove{}, errors.New("region move coordinator is not configured") }
+	accountID = strings.TrimSpace(accountID)
+	targetRegionID = strings.TrimSpace(targetRegionID)
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if !clientConfigUUIDPattern.MatchString(accountID) || !regionIDPattern.MatchString(targetRegionID) ||
+		len(idempotencyKey) < 16 || len(idempotencyKey) > 128 {
+		return RegionMove{}, errors.New("invalid region move request")
+	}
+	return c.Store.BeginRegionMove(ctx, accountID, targetRegionID, idempotencyKey)
+}
+
 func (c *RegionMoveCoordinator) MoveAccount(ctx context.Context, accountID, targetRegionID, idempotencyKey string) (RegionMove, error) {
 	if c == nil || c.Store == nil || c.Agents == nil {
 		return RegionMove{}, errors.New("region move coordinator is not configured")
