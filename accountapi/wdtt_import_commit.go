@@ -55,7 +55,7 @@ type WDTTImportCommitter interface {
 
 func validateWDTTImportCommit(in WDTTImportCommitRequest) error {
  if strings.TrimSpace(in.PanelURL)==""||len(in.PanelURL)>2048||strings.TrimSpace(in.Username)==""||len(in.Username)>128||in.Password==""||len(in.Password)>1024||
-  !planIDPattern.MatchString(in.PlanID)||len(in.IdempotencyKey)<16||len(in.IdempotencyKey)>128||len(in.SelectedSourceKeys)==0||len(in.SelectedSourceKeys)>200 {
+  !planIDPattern.MatchString(in.PlanID)||len(in.IdempotencyKey)<16||len(in.IdempotencyKey)>128||len(in.SelectedSourceKeys)==0||len(in.SelectedSourceKeys)>20 {
   return ErrWDTTImportSelectionInvalid
  }
  seen:=make(map[string]bool,len(in.SelectedSourceKeys))
@@ -67,7 +67,7 @@ func validateWDTTImportCommit(in WDTTImportCommitRequest) error {
 }
 
 func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,idempotencyKey string,actor AdminIdentity,requestID string,users []wdttimport.PreviewUser)(WDTTImportCommitResult,error){
- if strings.TrimSpace(namespace)==""||len(namespace)>512||!planIDPattern.MatchString(planID)||len(idempotencyKey)<16||len(idempotencyKey)>128||len(users)==0||len(users)>200||actor.ID=="" {
+ if strings.TrimSpace(namespace)==""||len(namespace)>512||!planIDPattern.MatchString(planID)||len(idempotencyKey)<16||len(idempotencyKey)>128||len(users)==0||len(users)>20||actor.ID=="" {
   return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid
  }
  now:=time.Now().UTC()
