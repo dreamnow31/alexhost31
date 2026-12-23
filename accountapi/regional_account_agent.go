@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 )
@@ -144,6 +143,3 @@ func (c *RegionalAccountAgentHTTPClient) call(ctx context.Context, regionID, met
 	return nil
 }
 
-// Keep url imported in this file's contract tests and prevent accidental
-// future use of non-origin URLs in endpoint construction.
-var _ = (*url.URL)(nil)
