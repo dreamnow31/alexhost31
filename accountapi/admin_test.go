@@ -101,3 +101,13 @@ func TestWDTTImportAdminPageUsesLocalAssetsAndStrictCSP(t *testing.T) {
  if !strings.Contains(rec.Header().Get("Content-Security-Policy"),"script-src 'self'"){t.Fatalf("missing strict CSP: %s",rec.Header().Get("Content-Security-Policy"))}
  if !strings.Contains(rec.Body.String(),"/admin/import/wdtt/app.js"){t.Fatal("local app script missing")}
 }
+
+func TestImportedAccountSetupPageUsesLocalAssetsAndStrictCSP(t *testing.T) {
+ store:=&testAdminStore{identity:AdminIdentity{ID:"admin-1",Email:"admin@example.com",Role:"super_admin"}}
+ handler:=NewHTTPHandlerWithAdminAndWDTTImport(store,YooMoneyConfig{},true,nil)
+ req:=httptest.NewRequest(http.MethodGet,"/setup-password?token=sample",nil)
+ rec:=httptest.NewRecorder();handler.ServeHTTP(rec,req)
+ if rec.Code!=http.StatusOK{t.Fatalf("setup page status=%d body=%s",rec.Code,rec.Body.String())}
+ if !strings.Contains(rec.Header().Get("Content-Security-Policy"),"script-src 'self'"){t.Fatalf("missing strict CSP: %s",rec.Header().Get("Content-Security-Policy"))}
+ if !strings.Contains(rec.Body.String(),"/setup-password/app.js"){t.Fatal("local setup script missing")}
+}
