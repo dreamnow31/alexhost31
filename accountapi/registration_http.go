@@ -39,7 +39,7 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 		if !a.rateFail(w,r,a.registerLimiter,"registration-ip"){return}
 	} else if err != nil {
 		// Do not log or return the submitted address, username, password, or token.
-		a.registerLimiter.fail(ip)
+		if !a.rateFail(w,r,a.registerLimiter,"registration-ip"){return}
 		writeError(w, http.StatusServiceUnavailable, "registration is temporarily unavailable")
 		return
 	} else {
