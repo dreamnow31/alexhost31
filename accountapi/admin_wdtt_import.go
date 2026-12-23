@@ -10,7 +10,7 @@ import (
  "wg-turn-client/wdttimport"
 )
 
-type WDTTImportUsernameChecker interface { AccountUsernameExists(string)(bool,error) }
+type WDTTImportUsernameChecker interface { ExistingAccountUsernames([]string)(map[string]bool,error) }
 
 func(a *API)registerWDTTImportRoutes(m *http.ServeMux) {
  m.HandleFunc("GET /admin/import/wdtt",a.adminWDTTImportPage)
@@ -45,12 +45,13 @@ func(a *API)adminPreviewWDTTImport(w http.ResponseWriter,r *http.Request) {
   Now:time.Now().UTC(),SourceNamespace:namespace,FingerprintKey:a.wdttImportFingerprintKey,
  })
  if err!=nil {writeError(w,http.StatusInternalServerError,"could not build WDTT import preview");return}
+ usernames:=make([]string,0,len(preview.Users))
+ for _,item:=range preview.Users {if item.Username!="" {usernames=append(usernames,item.Username)}}
+ existing,checkErr:=checker.ExistingAccountUsernames(usernames)
+ if checkErr!=nil {writeError(w,http.StatusServiceUnavailable,"could not check existing AlexHost31 accounts");return}
  for i:=range preview.Users {
   item:=&preview.Users[i]
-  if item.Username=="" {continue}
-  exists,checkErr:=checker.AccountUsernameExists(item.Username)
-  if checkErr!=nil {writeError(w,http.StatusServiceUnavailable,"could not check existing AlexHost31 accounts");return}
-  if exists {item.Importable=false;item.Warnings=append(item.Warnings,"generated AlexHost31 username already exists")}
+  if item.Username!=""&&existing[item.Username] {item.Importable=false;item.Warnings=append(item.Warnings,"generated AlexHost31 username already exists")}
  }
  preview.Importable=0
  for _,item:=range preview.Users {if item.Importable {preview.Importable++}}
