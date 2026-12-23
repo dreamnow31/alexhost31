@@ -29,16 +29,16 @@ const (
 // The account's subscription, balance, ledger and device records are not copied:
 // they remain attached to AccountID in the central database.
 type RegionMove struct {
-	OperationID string
-	AccountID string
-	SourceRegionID string
-	TargetRegionID string
-	IdempotencyKey string
-	Status string
-	SourceRemoteRef string
-	TargetRemoteRef string
-	ExpiresAt time.Time
-	FailureCode string
+	OperationID string `json:"operation_id"`
+	AccountID string `json:"account_id"`
+	SourceRegionID string `json:"source_region_id"`
+	TargetRegionID string `json:"target_region_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+	Status string `json:"status"`
+	SourceRemoteRef string `json:"source_remote_ref,omitempty"`
+	TargetRemoteRef string `json:"target_remote_ref,omitempty"`
+	ExpiresAt time.Time `json:"expires_at"`
+	FailureCode string `json:"failure_code,omitempty"`
 }
 
 // RegionMoveStore methods must use transactions for BeginRegionMove and
