@@ -10,9 +10,16 @@ import (
 	"testing"
 )
 
+func privateTempPath(t *testing.T, filename string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(dir, 0700); err != nil { t.Fatal(err) }
+	return filepath.Join(dir, filename)
+}
+
 func testAPI(t *testing.T) (http.Handler, *Store) {
 	t.Helper()
-	store, err := OpenStore(filepath.Join(t.TempDir(), "accounts.json"))
+	store, err := OpenStore(privateTempPath(t, "accounts.json"))
 	if err != nil { t.Fatal(err) }
 	if err := store.CreateUser("test.user", "correct-horse-battery-42"); err != nil { t.Fatal(err) }
 	return NewHTTPHandler(store), store
@@ -64,7 +71,7 @@ func TestLoginRejectsInvalidCredentialsAndLimitsAttempts(t *testing.T) {
 }
 
 func TestStorePersistsUsersAndRevokesSessions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "private", "accounts.json")
+	path := privateTempPath(t, "accounts.json")
 	store, err := OpenStore(path)
 	if err != nil { t.Fatal(err) }
 	if err := store.CreateUser("persist.user", "a-long-test-password-123"); err != nil { t.Fatal(err) }
@@ -122,7 +129,7 @@ func TestSummaryUpdateIsValidatedAndReturned(t *testing.T) {
 func ptrInt(value int) *int { return &value }
 
 func TestPasswordIsNeverStoredInPlaintext(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "accounts.json")
+	path := privateTempPath(t, "accounts.json")
 	store, err := OpenStore(path)
 	if err != nil { t.Fatal(err) }
 	password := "do-not-store-this-password"
