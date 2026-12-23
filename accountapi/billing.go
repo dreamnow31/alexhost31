@@ -66,21 +66,24 @@ func(s *PostgresStore)processAccountBilling(ctx context.Context,accountID string
  var balance int64
  if e=tx.QueryRowContext(ctx,`SELECT COALESCE(SUM(amount_kopecks),0) FROM account_ledger WHERE account_id=$1::uuid`,accountID).Scan(&balance);e!=nil{return report,fmt.Errorf("load billing balance: %w",e)}
 
- subs,e:=tx.QueryContext(ctx,`SELECT s.id::text,s.plan_id,s.status,s.ends_at,p.monthly_price_kopecks
+ subs,e:=tx.QueryContext(ctx,`SELECT s.id::text,s.plan_id,s.status,s.ends_at,
+ COALESCE(s.price_snapshot_kopecks,p.monthly_price_kopecks),p.monthly_price_kopecks,
+ pv.id::text,p.included_devices,p.max_devices,p.extra_device_monthly_kopecks,p.billing_interval
  FROM subscriptions s JOIN plans p ON p.id=s.plan_id
+ JOIN plan_versions pv ON pv.plan_id=p.id AND pv.version=p.version
  WHERE s.account_id=$1::uuid AND s.auto_renew=TRUE AND s.status IN ('trial','active','past_due')
  AND s.ends_at<=$2 ORDER BY s.ends_at FOR UPDATE OF s`,accountID,now)
  if e!=nil{return report,fmt.Errorf("load due subscriptions: %w",e)}
- type dueSub struct{id,plan,status string;ends time.Time;price int64}
+ type dueSub struct{id,plan,status string;ends time.Time;price,nextPrice int64;nextVersionID string;included,max int;extra int64;interval string}
  due:=make([]dueSub,0)
- for subs.Next(){var x dueSub;if e:=subs.Scan(&x.id,&x.plan,&x.status,&x.ends,&x.price);e!=nil{subs.Close();return report,fmt.Errorf("read due subscription: %w",e)};due=append(due,x)}
+ for subs.Next(){var x dueSub;if e:=subs.Scan(&x.id,&x.plan,&x.status,&x.ends,&x.price,&x.nextPrice,&x.nextVersionID,&x.included,&x.max,&x.extra,&x.interval);e!=nil{subs.Close();return report,fmt.Errorf("read due subscription: %w",e)};due=append(due,x)}
  if e:=subs.Err();e!=nil{subs.Close();return report,fmt.Errorf("iterate due subscriptions: %w",e)}
  if e:=subs.Close();e!=nil{return report,fmt.Errorf("close due subscriptions: %w",e)}
  for _,sub:=range due{
-  if sub.price<0{return report,fmt.Errorf("subscription %s has a negative plan price",sub.id)}
+  if sub.price<0||sub.nextPrice<0{return report,fmt.Errorf("subscription %s has a negative plan price",sub.id)}
   periodRef:=sub.id+":"+sub.ends.UTC().Format(time.RFC3339Nano)
   if balance<sub.price{
-   _,e=tx.ExecContext(ctx,`UPDATE subscriptions SET status='past_due' WHERE id=$1::uuid`,sub.id)
+   _,e=tx.ExecContext(ctx,`UPDATE subscriptions SET status='past_due',updated_at=now() WHERE id=$1::uuid`,sub.id)
    if e!=nil{return report,fmt.Errorf("mark subscription past due: %w",e)}
    report.SubscriptionPeriodsPastDue++
    continue
@@ -93,8 +96,12 @@ func(s *PostgresStore)processAccountBilling(ctx context.Context,accountID string
    if e!=nil{return report,fmt.Errorf("record subscription charge: %w",e)}
    balance-=sub.price
   }
-  _,e=tx.ExecContext(ctx,`UPDATE subscriptions SET status='active',ends_at=ends_at+interval '1 month' WHERE id=$1::uuid`,sub.id)
-  if e!=nil{return report,fmt.Errorf("extend subscription: %w",e)}
+  _,e=tx.ExecContext(ctx,`UPDATE subscriptions SET status='active',ends_at=ends_at+interval '1 month',
+   plan_version_id=$2::uuid,price_snapshot_kopecks=$3,included_devices_snapshot=$4,
+   max_devices_snapshot=$5,extra_device_price_snapshot_kopecks=$6,
+   billing_interval_snapshot=$7,updated_at=now() WHERE id=$1::uuid`,
+   sub.id,sub.nextVersionID,sub.nextPrice,sub.included,sub.max,sub.extra,sub.interval)
+  if e!=nil{return report,fmt.Errorf("extend subscription and refresh price snapshot: %w",e)}
   report.SubscriptionPeriodsCharged++
  }
 
