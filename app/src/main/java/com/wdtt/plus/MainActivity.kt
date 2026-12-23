@@ -50,12 +50,14 @@ import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.*
@@ -114,7 +116,7 @@ import com.wdtt.plus.ui.WdttInlineNotice
 import com.wdtt.plus.ui.DeployTab
 import com.wdtt.plus.ui.DeviceCompatibilityDialog
 import com.wdtt.plus.ui.ExceptionsTab
-import com.wdtt.plus.ui.InfoTab
+import com.wdtt.plus.ui.AccountDashboard
 import com.wdtt.plus.ui.AdminImportDialog
 import com.wdtt.plus.ui.TransferCenterDialog
 import com.wdtt.plus.ui.isTelevisionDevice
@@ -1494,7 +1496,7 @@ private val navItems = listOf(
     NavItem(1, "Деплой", Icons.Filled.Cloud, Icons.Outlined.Cloud),
     NavItem(2, "Исключ.", Icons.Filled.FilterList, Icons.Outlined.FilterList),
     NavItem(3, "Логи", Icons.Filled.Terminal, Icons.Outlined.Terminal),
-    NavItem(4, "Инфо", Icons.Filled.Info, Icons.Outlined.Info),
+    NavItem(4, "Кабинет", Icons.Filled.Person, Icons.Outlined.Person),
 )
 
 internal fun isMainTabVisible(
@@ -2108,7 +2110,7 @@ private fun MainScreen(
                                 firstVisibleItemIndex = logsFirstVisibleItemIndex,
                                 firstVisibleItemScrollOffset = logsFirstVisibleItemScrollOffset
                             )
-                            4 -> InfoTab(
+                            4 -> AccountDashboard(
                                 actionsExpandedState = actionsExpanded,
                                 projectExpandedState = projectExpanded,
                                 scrollPosition = infoScrollPosition,
