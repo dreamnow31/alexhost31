@@ -87,7 +87,7 @@ func (c *RegionalAgentHTTPClient) ExecuteClientConfigOperation(ctx context.Conte
 	}
 	verified := false
 	for _, p := range caps.Protocols {
-		if p.Mode == opProtocolMode(op) && p.Verified && strings.TrimSpace(p.AdapterVersion) != "" {
+		if p.Mode == op.ProtocolMode && p.Verified && strings.TrimSpace(p.AdapterVersion) != "" {
 			verified = true
 			break
 		}
@@ -100,7 +100,7 @@ func (c *RegionalAgentHTTPClient) ExecuteClientConfigOperation(ctx context.Conte
 	request := regionalOperationRequest{
 		OperationID: op.OperationID, ConfigurationID: op.ConfigurationID,
 		AccountID: op.AccountID, DeviceID: op.DeviceID, RegionID: op.RegionID,
-		ProtocolMode: opProtocolMode(op), ConfigVersion: op.ConfigVersion,
+		ProtocolMode: op.ProtocolMode, ConfigVersion: op.ConfigVersion,
 		Payload: append(json.RawMessage(nil), op.Payload...),
 	}
 	body, err := json.Marshal(request)
@@ -114,12 +114,6 @@ func (c *RegionalAgentHTTPClient) ExecuteClientConfigOperation(ctx context.Conte
 		return "regional_response_mismatch", errors.New("regional agent returned mismatched operation metadata")
 	}
 	return "", nil
-}
-
-func opProtocolMode(op ClientConfigOperation) string {
-	var metadata struct { ProtocolMode string `json:"protocol_mode"` }
-	_ = json.Unmarshal(op.Payload, &metadata)
-	return metadata.ProtocolMode
 }
 
 func validateRegionalAgentTarget(target RegionalAgentTarget) (*url.URL, error) {
