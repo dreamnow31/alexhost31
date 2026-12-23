@@ -80,7 +80,7 @@ func(a *API)regionHeartbeat(w http.ResponseWriter,r *http.Request){
  if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid heartbeat");return}
  e:=store.RecordRegionHeartbeat(r.PathValue("regionID"),token,in)
  if errors.Is(e,ErrRegionNotFound){writeError(w,http.StatusNotFound,"region not found or disabled");return}
- if strings.Contains(fmt.Sprint(e),"invalid region agent credentials"){writeError(w,http.StatusUnauthorized,"invalid region agent credentials");return}
+ if errors.Is(e,ErrRegionAgentUnauthorized){writeError(w,http.StatusUnauthorized,"invalid region agent credentials");return}
  if e!=nil{writeError(w,http.StatusBadRequest,"invalid or unprocessable heartbeat");return}
  writeJSON(w,http.StatusOK,map[string]any{"accepted":true,"server_time":time.Now().UTC()})
 }
