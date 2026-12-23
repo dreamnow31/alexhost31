@@ -178,7 +178,7 @@ internal sealed partial class MainWindow
     private async Task ShowClientInformationAsync(AdminReply reply, ServerAccess target)
     {
         var client = reply.Client!;
-        var clean = new Redactor([target.Password, target.MainPassword, target.PrivateKey, target.Passphrase, client.Password, .. client.Hashes.Split(',')]);
+        var clean = new Redactor(new[] { target.Password, target.MainPassword, target.PrivateKey, target.Passphrase, client.Password }.Concat(client.Hashes.Split(',')));
         var panel = new StackPanel { Spacing = 14 };
         panel.Children.Add(ClientOverview(client, clean, ports: true));
         var password = new SecretBox { Header = "Пароль клиента", IsReadOnly = true, Password = client.Password };
