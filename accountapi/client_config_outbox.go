@@ -152,11 +152,28 @@ func (s *PostgresStore) ClaimClientConfigOperation(ctx context.Context, worker s
 	}
 	// Expire a crashed worker's final attempt instead of leaving it stuck.
 	_, err := s.db.ExecContext(ctx, `
-		UPDATE client_configuration_outbox
-		SET status='dead',lease_owner=NULL,lease_expires_at=NULL,
-		    last_error_code='attempts_exhausted',updated_at=now()
-		WHERE status='processing' AND lease_expires_at<=now()
-		  AND attempt_count>=max_attempts`)
+		WITH exhausted AS (
+			UPDATE client_configuration_outbox
+			SET status='dead',lease_owner=NULL,lease_expires_at=NULL,
+			    last_error_code='attempts_exhausted',updated_at=now()
+			WHERE status='processing' AND lease_expires_at<=now()
+			  AND attempt_count>=max_attempts
+			RETURNING operation_type,configuration_id,account_id,device_id,region_id,protocol_mode
+		), failed AS (
+			UPDATE client_configurations c
+			SET status='failed',last_error_code='attempts_exhausted',updated_at=now()
+			FROM exhausted o
+			WHERE c.id=o.configuration_id AND c.account_id=o.account_id AND c.device_id=o.device_id
+			  AND o.operation_type='prepare' AND c.status IN ('pending','provisioning')
+			RETURNING c.id,c.account_id,c.device_id,o.region_id,o.protocol_mode
+		), event AS (
+			INSERT INTO client_configuration_events
+				(configuration_id,account_id,device_id,event_type,actor_type,region_id,protocol_mode,outcome_code)
+			SELECT id,account_id,device_id,'failed','system',region_id,protocol_mode,'attempts_exhausted'
+			FROM failed
+			RETURNING id
+		)
+		SELECT count(*) FROM event`)
 	if err != nil {
 		return ClientConfigOperation{}, fmt.Errorf("expire exhausted client configuration operation: %w", err)
 	}
