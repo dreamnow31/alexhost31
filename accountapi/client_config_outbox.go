@@ -164,21 +164,39 @@ func (s *PostgresStore) ClaimClientConfigOperation(ctx context.Context, worker s
 	var payload []byte
 	var expires time.Time
 	err = s.db.QueryRowContext(ctx, `
-		UPDATE client_configuration_outbox
-		SET status='processing', lease_owner=$1,
-		    lease_expires_at=now()+($2 * interval '1 second'),
-		    attempt_count=attempt_count+1, updated_at=now()
-		WHERE id = (
+		WITH candidate AS (
 			SELECT id FROM client_configuration_outbox
 			WHERE attempt_count < max_attempts
 			  AND ((status='pending' AND available_at<=now())
 			       OR (status='processing' AND lease_expires_at<=now()))
 			ORDER BY available_at,id
 			FOR UPDATE SKIP LOCKED LIMIT 1
+		), claimed AS (
+			UPDATE client_configuration_outbox o
+			SET status='processing', lease_owner=$1,
+			    lease_expires_at=now()+($2 * interval '1 second'),
+			    attempt_count=o.attempt_count+1, updated_at=now()
+			FROM candidate c WHERE o.id=c.id
+			RETURNING o.operation_id::text,o.configuration_id::text,o.account_id::text,
+			          o.device_id::text,o.region_id,o.protocol_mode,o.operation_type,o.config_version,o.payload,
+			          o.attempt_count,o.max_attempts,o.lease_expires_at
+		), transitioned AS (
+			UPDATE client_configurations c
+			SET status='provisioning',updated_at=now()
+			FROM claimed o
+			WHERE c.id=o.configuration_id::uuid AND o.operation_type='prepare' AND c.status='pending'
+			RETURNING c.id,c.account_id,c.device_id,c.region_id,c.protocol_mode
+		), event AS (
+			INSERT INTO client_configuration_events
+				(configuration_id,account_id,device_id,event_type,actor_type,region_id,protocol_mode)
+			SELECT id,account_id,device_id,'provisioning_started','system',region_id,protocol_mode
+			FROM transitioned
+			RETURNING id
 		)
-		RETURNING operation_id::text,configuration_id::text,account_id::text,
-		          device_id::text,region_id,protocol_mode,operation_type,config_version,payload,
-		          attempt_count,max_attempts,lease_expires_at`,
+		SELECT o.operation_id,o.configuration_id,o.account_id,o.device_id,o.region_id,
+		       o.protocol_mode,o.operation_type,o.config_version,o.payload,o.attempt_count,
+		       o.max_attempts,o.lease_expires_at
+		FROM claimed o CROSS JOIN (SELECT count(*) FROM event) e`,
 		worker, lease.Seconds()).Scan(
 		&op.OperationID, &op.ConfigurationID, &op.AccountID, &op.DeviceID,
 		&op.RegionID, &op.ProtocolMode, &op.Type, &op.ConfigVersion, &payload,
