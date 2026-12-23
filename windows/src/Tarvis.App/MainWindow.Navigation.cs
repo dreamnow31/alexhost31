@@ -48,7 +48,7 @@ internal sealed partial class MainWindow
     {
         RefreshInterfaceModeNavigation(managedProfile);
         var presentation = (managedProfile, ownerInterface, profiles.Profiles[profiles.SelectedSlot].Server != null);
-        if (navigationPresentation == presentation || connectionsNavigation == null || serverNavigation == null || routingNavigation == null || diagnosticsNavigation == null) return;
+        if (navigationPresentation == presentation || connectionsNavigation == null || serverNavigation == null || routingNavigation == null) return;
         navigationPresentation = presentation;
         bool owner = InterfaceNavigation.CanManageServer(ownerInterface, managedProfile);
         bool previous = navigating; navigating = true;
@@ -59,7 +59,6 @@ internal sealed partial class MainWindow
             connectionsNavigation.Content = managedProfile ? "Мой профиль" : "Подключения";
             Help(connectionsNavigation, managedProfile ? "Настройки подключения по выданной ссылке. Для включения VPN и следующего шага откройте «Подключение»." : "Настроить сохранённые подключения или добавить новое по ссылке, файлу либо вручную.");
             destinations["Доступ и хеши"].Visibility = managedProfile ? Visibility.Visible : Visibility.Collapsed;
-            destinations["Диагностика сервера"].Visibility = owner && presentation.Item3 ? Visibility.Visible : Visibility.Collapsed;
             navigation.SelectedItem = destinations.GetValueOrDefault(currentSection);
         }
         finally { navigating = previous; }
