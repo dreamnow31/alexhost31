@@ -1,6 +1,10 @@
 package accountapi
 
-import "net/http"
+import (
+ "net/http"
+ "strconv"
+ "time"
+)
 
 func (a *API) rateCheck(w http.ResponseWriter, r *http.Request, local *loginLimiter, scope string) bool {
 	if a.requireSharedRateLimiter {
@@ -14,7 +18,7 @@ func (a *API) rateCheck(w http.ResponseWriter, r *http.Request, local *loginLimi
 			return false
 		}
 		if limited {
-			w.Header().Set("Retry-After", retry.String())
+			seconds:=int((retry+time.Second-1)/time.Second); if seconds<1 { seconds=1 }; w.Header().Set("Retry-After", strconv.Itoa(seconds))
 			writeError(w, http.StatusTooManyRequests, "too many attempts")
 			return false
 		}
