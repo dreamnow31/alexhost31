@@ -52,7 +52,7 @@ type regionalAccountResponse struct {
 }
 
 func (c *RegionalAccountAgentHTTPClient) ProvisionAccount(ctx context.Context, regionID, accountRef string, expiresAt time.Time) (RegionalAccountStatus, error) {
-	if expiresAt.IsZero() || !expiresAt.After(time.Now()) {
+	if !expiresAt.IsZero() && !expiresAt.After(time.Now()) {
 		return RegionalAccountStatus{}, errors.New("account expiry must be in the future")
 	}
 	var response regionalAccountResponse
@@ -61,7 +61,7 @@ func (c *RegionalAccountAgentHTTPClient) ProvisionAccount(ctx context.Context, r
 	}
 	status, err := validateRegionalAccountResponse(response, accountRef)
 	if err != nil { return RegionalAccountStatus{}, err }
-	if status.Status != "active" || status.ExpiresAt.Unix() < expiresAt.Unix() {
+	if status.Status != "active" || !regionalExpirySatisfies(status.ExpiresAt, expiresAt) {
 		return RegionalAccountStatus{}, errors.New("regional agent did not confirm active provisioned account")
 	}
 	return status, nil
@@ -98,13 +98,15 @@ func (c *RegionalAccountAgentHTTPClient) SetAccountActive(ctx context.Context, r
 
 func validateRegionalAccountResponse(response regionalAccountResponse, accountRef string) (RegionalAccountStatus, error) {
 	if response.AccountRef != accountRef || strings.TrimSpace(response.ClientPassword) == "" ||
-		strings.TrimSpace(response.Ports) == "" || response.ExpiresAt <= 0 ||
+		strings.TrimSpace(response.Ports) == "" || response.ExpiresAt < 0 ||
 		(response.Status != "active" && response.Status != "disabled") {
 		return RegionalAccountStatus{}, errors.New("regional agent returned incomplete account metadata")
 	}
+	expiry := time.Time{}
+	if response.ExpiresAt > 0 { expiry = time.Unix(response.ExpiresAt, 0).UTC() }
 	return RegionalAccountStatus{
 		AccountRef: response.AccountRef, Status: response.Status, Ports: response.Ports,
-		PublicIP: response.PublicIP, ExpiresAt: time.Unix(response.ExpiresAt, 0).UTC(),
+		PublicIP: response.PublicIP, ExpiresAt: expiry,
 	}, nil
 }
 
