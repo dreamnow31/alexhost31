@@ -2,7 +2,7 @@
 
 ## Current implementation boundary
 
-`accountapi/email.go` provides a reusable SMTP sender. It is not wired into the HTTP API and does not create accounts. There is deliberately no public registration or email-verification endpoint yet. Do not treat setting SMTP variables as enabling registration.
+`accountapi/email.go` provides a reusable SMTP sender. It is not wired into the HTTP API and does not create accounts. `accountapi/registration_delivery.go` provides AES-256-GCM protection for a token while it waits in a future durable email outbox; it is not yet wired to database persistence or a worker. There is deliberately no public registration or email-verification endpoint yet. Do not treat setting SMTP variables as enabling registration.
 
 The sender:
 - requires all SMTP settings before it is considered configured;
@@ -10,6 +10,12 @@ The sender:
 - rejects non-HTTPS verification URLs, URL userinfo, malformed recipient addresses, and header injection;
 - applies connection and session deadlines;
 - does not log the verification URL, recipient, or SMTP credentials.
+
+The delivery cipher:
+- requires a base64-encoded 32-byte key;
+- uses a fresh random nonce for every encryption;
+- authenticates the registration ID and normalized recipient as associated data, preventing ciphertext from being moved to another row or address;
+- returns generic authentication errors and never logs token material.
 
 ## SMTP environment
 
@@ -23,25 +29,40 @@ Set these values in the deployment secret manager or service environment, never 
 | `ALEXHOST31_SMTP_PASSWORD` | yes | SMTP authentication secret |
 | `ALEXHOST31_SMTP_FROM` | yes | Sender email address |
 | `ALEXHOST31_SMTP_FROM_NAME` | no | Display name |
+| `ALEXHOST31_REGISTRATION_DELIVERY_KEY` | required for durable delivery | Base64-encoded 32-byte random AES-256 key |
 
 Port 465 implicit-TLS mode is not supported by this sender. The connection must advertise STARTTLS; there is no plaintext fallback. Use a provider account authorized to send from the configured sender address.
 
+Generate the delivery key in a trusted secret manager or secure operator environment, not in application logs or source control. Keep it stable across restarts and workers. Losing it makes queued ciphertext permanently undecryptable; rotating it requires a planned key-version migration and re-encryption process. Never reuse the SMTP password as the encryption key.
+
+## Durable delivery design
+
+The intended implementation is a transactional outbox:
+1. In one PostgreSQL transaction, create the pending registration and insert an outbox row containing only the encrypted token, registration ID, normalized recipient, attempt metadata, and timestamps.
+2. Commit before contacting SMTP. A worker claims due rows with `FOR UPDATE SKIP LOCKED`, a bounded lease, and a stable operation ID.
+3. Decrypt only after claiming the row. Build the verification URL from a separately validated HTTPS origin; never accept an origin from the request.
+4. Send over mandatory STARTTLS. On success, mark the row complete and clear ciphertext. On failure, persist only a stable machine error code and schedule bounded exponential retry.
+5. Reclaim expired leases after worker crashes. Cap attempts and move exhausted rows to a dead-letter state that can be inspected without exposing recipient/token content.
+6. Resend must be a separate, rate-limited action that rotates the token and replaces its encrypted outbox payload atomically. Duplicate registration requests must not rotate a live token.
+
+SMTP delivery is at-least-once: a process can crash after the SMTP server accepts a message but before the outbox completion is committed. Duplicate email delivery is therefore possible; token redemption remains single-use and idempotent from the user's perspective.
+
 ## Requirements before public registration can be enabled
 
-1. Add a dedicated pending-registration record; do not create an active account before address verification.
+1. Keep the pending-registration record separate; do not create an active account before address verification.
 2. Normalize email addresses and enforce uniqueness in PostgreSQL with a database constraint.
-3. Generate high-entropy, short-lived, single-use verification tokens. Store only a cryptographic hash, never the raw token.
+3. Generate high-entropy, short-lived, single-use verification tokens. Store only a cryptographic hash in registration state; keep any delivery copy encrypted with the dedicated key.
 4. Consume token and create/activate the account atomically in one transaction with row locks. Replays, expiry, and concurrent redemption must fail closed.
 5. Apply resend cooldowns and rate limits by both source IP and normalized address. Keep responses neutral so callers cannot enumerate existing accounts.
 6. Do not issue a paid subscription, trial, balance, device entitlement, or VPN configuration as a side effect of registration. Any trial must use the existing explicit trial policy and its one-time grant rules.
 7. Do not trust a caller-supplied verification origin. Build HTTPS links from a separately validated public application base URL.
-8. Keep registration disabled unless the complete mail configuration and public HTTPS origin are valid. SMTP delivery failure must not activate an account.
+8. Keep registration disabled unless PostgreSQL, the complete mail configuration, the delivery key, and public HTTPS origin are valid. SMTP delivery failure must not activate an account.
 9. Add tests for duplicate addresses, enumeration resistance, token expiry/replay, concurrent redemption, rate limits, mail failure, disabled configuration, and transaction rollback.
 10. Verify delivery, link handling, TLS, and abuse controls in a non-production environment before considering production enablement.
 
 ## Operational safety
 
-- Never commit SMTP usernames, passwords, API keys, or live verification links.
+- Never commit SMTP usernames, passwords, encryption keys, API keys, or live verification links.
 - Never put raw verification tokens in logs, analytics, or database columns.
 - Keep registration closed until the complete verification flow is implemented and tested.
-- This document and the sender foundation do not authorize deployment, production configuration changes, or public registration enablement.
+- This document and the sender/cipher foundations do not authorize deployment, production configuration changes, or public registration enablement.
