@@ -231,5 +231,26 @@ type attemptState struct{count int;start time.Time;blockedUntil time.Time}
 type loginLimiter struct{mu sync.Mutex;attempts map[string]attemptState}
 func newLoginLimiter()*loginLimiter{return &loginLimiter{attempts:make(map[string]attemptState)}}
 func(l *loginLimiter)blocked(ip string)(time.Duration,bool){l.mu.Lock();defer l.mu.Unlock();now:=time.Now();s:=l.attempts[ip];if now.Before(s.blockedUntil){return time.Until(s.blockedUntil).Round(time.Second),true};if !s.start.IsZero()&&now.Sub(s.start)>15*time.Minute{delete(l.attempts,ip)};return 0,false}
-func(l *loginLimiter)fail(ip string){l.mu.Lock();defer l.mu.Unlock();now:=time.Now();if len(l.attempts)>4096{for k,v:=range l.attempts{if now.Sub(v.start)>15*time.Minute&&now.After(v.blockedUntil){delete(l.attempts,k)}}};s:=l.attempts[ip];if s.start.IsZero()||now.Sub(s.start)>15*time.Minute{s=attemptState{start:now}};s.count++;if s.count>=5{s.blockedUntil=now.Add(15*time.Minute)};l.attempts[ip]=s}
+const maxLoginLimiterEntries = 4096
+
+func(l *loginLimiter)fail(ip string){
+ l.mu.Lock()
+ defer l.mu.Unlock()
+ now:=time.Now()
+ // Bound memory when requests arrive from many distinct source addresses.
+ // Existing entries continue to be updated even when the map is at capacity.
+ if _,exists:=l.attempts[ip];!exists&&len(l.attempts)>=maxLoginLimiterEntries{
+  for key,state:=range l.attempts{
+   if !state.start.IsZero()&&now.Sub(state.start)>15*time.Minute&&!now.Before(state.blockedUntil){
+    delete(l.attempts,key)
+   }
+  }
+  if len(l.attempts)>=maxLoginLimiterEntries{return}
+ }
+ s:=l.attempts[ip]
+ if s.start.IsZero()||now.Sub(s.start)>15*time.Minute{s=attemptState{start:now}}
+ s.count++
+ if s.count>=5{s.blockedUntil=now.Add(15*time.Minute)}
+ l.attempts[ip]=s
+}
 func(l *loginLimiter)success(ip string){l.mu.Lock();delete(l.attempts,ip);l.mu.Unlock()}
