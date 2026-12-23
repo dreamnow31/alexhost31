@@ -19,13 +19,8 @@ func (s *PostgresRegionMoveStore) ListRecoverableRegionMoves(ctx context.Context
 	if limit < 1 || limit > 500 { limit = 100 }
 	rows, err := s.db.QueryContext(ctx, `SELECT m.operation_id::text,m.account_id::text,m.source_region_id,
 		m.target_region_id,m.idempotency_key,m.status,COALESCE(m.source_remote_ref,''),
-		COALESCE(m.target_remote_ref,''),COALESCE(m.failure_code,''),sub.ends_at
+		COALESCE(m.target_remote_ref,''),COALESCE(m.failure_code,''),m.subscription_expires_at
 		FROM account_region_moves m
-		LEFT JOIN LATERAL (
-			SELECT ends_at FROM subscriptions
-			WHERE account_id=m.account_id AND status IN ('trial','active')
-			ORDER BY starts_at DESC LIMIT 1
-		) sub ON TRUE
 		WHERE m.status IN ('requested','provisioning','verifying','committing','rolling_back')
 		ORDER BY m.updated_at ASC LIMIT $1`, limit)
 	if err != nil { return nil, fmt.Errorf("list recoverable region moves: %w", err) }
