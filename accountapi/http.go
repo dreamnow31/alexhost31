@@ -117,7 +117,9 @@ func(a *API)listDevices(w http.ResponseWriter,r *http.Request){
   if err!=nil{writeError(w,http.StatusUnauthorized,"session expired or revoked");return}
   maxDevices=limit
  }
- writeJSON(w,http.StatusOK,map[string]any{"devices":devices,"included_devices":includedDeviceCount,"max_devices":maxDevices,"extra_device_monthly_kopecks":extraDeviceMonthlyKopecks})
+ includedDevices:=includedDeviceCount
+ if maxDevices<includedDevices{includedDevices=maxDevices}
+ writeJSON(w,http.StatusOK,map[string]any{"devices":devices,"included_devices":includedDevices,"max_devices":maxDevices,"extra_device_monthly_kopecks":extraDeviceMonthlyKopecks})
 }
 func(a *API)registerDevice(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
