@@ -102,7 +102,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.wdtt.plus"
+        applicationId = "alexhost31.ru"
         minSdk = 28
         targetSdk = 35
         versionCode = 23
