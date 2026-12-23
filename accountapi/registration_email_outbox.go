@@ -82,7 +82,7 @@ func (s *PostgresStore) ClaimRegistrationEmail(ctx context.Context, worker strin
 		)
 		SELECT c.id,c.registration_id,p.email_normalized,c.encrypted_token,
 		       c.key_version,c.attempt_count,c.max_attempts,c.lease_expires_at
-		FROM claimed c JOIN pending_account_registrations p ON p.id=c.registration_id`,
+		FROM claimed c JOIN pending_account_registrations p ON p.id=c.registration_id::uuid`,
 		worker, lease.Seconds()).Scan(&item.ID,&item.RegistrationID,&item.Recipient,&item.Ciphertext,
 			&item.KeyVersion,&item.AttemptCount,&item.MaxAttempts,&expires)
 	if errors.Is(err, sql.ErrNoRows) {
