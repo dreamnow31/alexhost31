@@ -9,6 +9,7 @@ ALTER TABLE regions
         CHECK (active_clients >= 0),
     ADD COLUMN IF NOT EXISTS capacity_clients INTEGER NOT NULL DEFAULT 0
         CHECK (capacity_clients >= 0),
+    ADD COLUMN IF NOT EXISTS agent_version TEXT NOT NULL DEFAULT '';
     ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS regions_enabled_health_idx
