@@ -75,17 +75,31 @@ func (s *PostgresRegionMoveStore) BeginRegionMove(ctx context.Context, accountID
 	var available bool
 	err=tx.QueryRowContext(ctx,`SELECT is_enabled AND last_heartbeat_at IS NOT NULL
 		AND last_heartbeat_at>=now()-interval '2 minutes'
-		AND (capacity_clients=0 OR active_clients<capacity_clients)
+		AND (capacity_clients=0 OR active_clients + (
+			SELECT COUNT(*) FROM account_region_moves pending
+			WHERE pending.target_region_id=regions.id
+			AND pending.status NOT IN ('completed','rolled_back','failed')
+		)<capacity_clients)
 		FROM regions WHERE id=$1 FOR UPDATE`,targetRegionID).Scan(&available)
 	if errors.Is(err,sql.ErrNoRows)||!available{return RegionMove{},ErrRegionMoveUnavailable}
 	if err!=nil{return RegionMove{},fmt.Errorf("check target region availability: %w",err)}
 
 	var sourceRegionID,sourceRemoteRef string
-	err=tx.QueryRowContext(ctx,`SELECT region_id,remote_account_ref FROM vpn_account_bindings
-		WHERE account_id=$1::uuid AND status='active'
-		ORDER BY updated_at DESC LIMIT 1 FOR UPDATE`,accountID).Scan(&sourceRegionID,&sourceRemoteRef)
-	if errors.Is(err,sql.ErrNoRows){return RegionMove{},ErrRegionBindingNotFound}
-	if err!=nil{return RegionMove{},fmt.Errorf("load source VPN binding: %w",err)}
+	bindings,err:=tx.QueryContext(ctx,`SELECT region_id,remote_account_ref FROM vpn_account_bindings
+		WHERE account_id=$1::uuid AND status='active' ORDER BY updated_at DESC FOR UPDATE`,accountID)
+	if err!=nil{return RegionMove{},fmt.Errorf("lock active VPN bindings: %w",err)}
+	activeBindings:=0
+	for bindings.Next() {
+		var regionID,remoteRef string
+		if scanErr:=bindings.Scan(&regionID,&remoteRef);scanErr!=nil{bindings.Close();return RegionMove{},fmt.Errorf("read active VPN binding: %w",scanErr)}
+		activeBindings++
+		if activeBindings==1 { sourceRegionID,sourceRemoteRef=regionID,remoteRef }
+	}
+	rowsErr:=bindings.Err()
+	_ = bindings.Close()
+	if rowsErr!=nil{return RegionMove{},fmt.Errorf("iterate active VPN bindings: %w",rowsErr)}
+	if activeBindings==0{return RegionMove{},ErrRegionBindingNotFound}
+	if activeBindings!=1{return RegionMove{},errors.New("account has multiple active VPN region bindings; manual reconciliation is required")}
 	if sourceRegionID==targetRegionID{return RegionMove{},errors.New("account is already assigned to the requested region")}
 
 	operationID,err:=newUUID();if err!=nil{return RegionMove{},err}
