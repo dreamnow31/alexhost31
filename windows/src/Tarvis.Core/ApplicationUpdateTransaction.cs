@@ -38,7 +38,7 @@ public sealed class ApplicationUpdateTransaction(string root, HttpClient http, I
         string number = update.Version.ToString(3), suffix = update.Label.Length > 0 ? "-" + update.Label : "";
         string? tag = ApplicationUpdates.ReleaseTag(update);
         return tag != null &&
-            update.Download.AbsoluteUri == $"https://github.com/dreamnow31/alexhost31/releases/download/{tag}/AlexHost31-{number}-x64{suffix}-setup.exe";
+            update.Download.AbsoluteUri == $"https://github.com/dreamnow31/alexhost31/releases/download/{tag}/TARVIS-{number}-x64{suffix}-setup.exe";
     }
 
     public PendingApplicationUpdate? Recover(Version installed)
