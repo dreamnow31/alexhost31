@@ -49,7 +49,7 @@ func (w ClientConfigWorker) RunOne(ctx context.Context) (processed bool, err err
 
 	errorCode, executeErr := w.Executor.ExecuteClientConfigOperation(ctx, op)
 	if executeErr != nil {
-		if errorCode == "" { errorCode = "regional_operation_failed" }
+		if !outboxErrorCodePattern.MatchString(errorCode) { errorCode = "regional_operation_failed" }
 		delay := clientConfigRetryDelay(op.AttemptCount)
 		if retryErr := w.Store.RetryClientConfigOperation(ctx, op.OperationID, w.WorkerID, errorCode, delay); retryErr != nil {
 			return true, retryErr
