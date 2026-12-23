@@ -62,8 +62,12 @@ jobs:
         with:
           go-version: "1.26.12"
           cache: true
-      - name: Build embedded server operation helper
+      - name: Build embedded Linux server operation helper
         run: go build -o app/src/main/assets/server-operation ./server-update
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: "0"
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
