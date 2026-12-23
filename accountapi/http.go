@@ -39,7 +39,7 @@ func newHTTPHandler(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fing
  if len(shared)>0 { a.sharedLimiter=shared[0] }
  m:=http.NewServeMux()
  a.registerCustomerCabinetRoutes(m)
- a.registerAnnouncementRoutes(m)
+ a.registerPublicAnnouncementRoute(m)
  m.HandleFunc("GET /healthz",a.health)
  m.HandleFunc("GET /api/v1/plans",a.publicPlanCatalog)
  m.HandleFunc("POST /api/v1/auth/login",a.login)
