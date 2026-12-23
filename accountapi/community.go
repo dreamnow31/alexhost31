@@ -330,6 +330,32 @@ func (a *API) registerAdminCommunityRoutes(m *http.ServeMux){
 	m.Handle("DELETE /api/v1/admin/chat/global/messages",a.requireAdminPermission("support.write",http.HandlerFunc(a.adminClearGlobalChat)))
 	m.Handle("GET /api/v1/admin/support/attachments/{attachmentID}",a.requireAdminPermission("support.read",http.HandlerFunc(a.adminCommunityAttachment)))
 }
+func readCommunityTicketRequest(w http.ResponseWriter,r *http.Request)(string,string,[]CommunityUpload,error){
+	r.Body=http.MaxBytesReader(w,r.Body,maxCommunityRequestBytes)
+	contentType:=strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"),";")[0]))
+	var subject,body string
+	uploads:=make([]CommunityUpload,0)
+	if contentType=="multipart/form-data"{
+		if err:=r.ParseMultipartForm(maxCommunityRequestBytes);err!=nil{return "", "", nil, ErrCommunityInvalid}
+		subject=strings.TrimSpace(r.FormValue("subject"))
+		body=strings.TrimSpace(r.FormValue("body"))
+		files:=r.MultipartForm.File["files"]
+		if len(files)>maxCommunityAttachments{return "", "", nil, ErrCommunityInvalid}
+		for _,header:=range files{
+			upload,err:=readCommunityUpload(header);if err!=nil{return "", "", nil, err}
+			uploads=append(uploads,upload)
+		}
+	}else{
+		var in struct{Subject string `json:"subject"`;Body string `json:"body"`}
+		if err:=decodeBody(w,r,&in);err!=nil{return "", "", nil, ErrCommunityInvalid}
+		subject=strings.TrimSpace(in.Subject);body=strings.TrimSpace(in.Body)
+	}
+	if len(subject)<3||len(subject)>160||len(body)>maxCommunityMessageBytes||(body==""&&len(uploads)==0)||validateCommunityUploads(uploads)!=nil{
+		return "", "", nil, ErrCommunityInvalid
+	}
+	return subject,body,uploads,nil
+}
+
 func readCommunityMessageRequest(w http.ResponseWriter,r *http.Request)(string,[]CommunityUpload,error){
 	r.Body=http.MaxBytesReader(w,r.Body,maxCommunityRequestBytes)
 	contentType:=strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"),";")[0]))
@@ -381,10 +407,9 @@ func (a *API) customerSupportTickets(w http.ResponseWriter,r *http.Request){
 func (a *API) createCustomerSupportTicket(w http.ResponseWriter,r *http.Request){
 	token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
 	store:=a.communityStore(w);if store==nil{return}
-	r.Body=http.MaxBytesReader(w,r.Body,maxCommunityRequestBytes)
-	var in struct{Subject string `json:"subject"`;Body string `json:"body"`}
-	if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid ticket request");return}
-	conversation,message,err:=store.CreateSupportTicket(r.Context(),token,in.Subject,in.Body,nil);if err!=nil{writeCommunityError(w,err);return}
+	subject,body,uploads,err:=readCommunityTicketRequest(w,r)
+	if err!=nil{writeCommunityError(w,err);return}
+	conversation,message,err:=store.CreateSupportTicket(r.Context(),token,subject,body,uploads);if err!=nil{writeCommunityError(w,err);return}
 	writeJSON(w,http.StatusCreated,map[string]any{"ticket":conversation,"message":message})
 }
 func (a *API) customerCommunityMessages(w http.ResponseWriter,r *http.Request){
