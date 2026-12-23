@@ -55,7 +55,10 @@ type ClientConfigOperation struct {
 	LeaseExpiresAt  *time.Time
 }
 
-var outboxErrorCodePattern = regexp.MustCompile("^[a-z][a-z0-9_]{0,95}$")
+var (
+	outboxErrorCodePattern = regexp.MustCompile("^[a-z][a-z0-9_]{0,95}$")
+	clientConfigUUIDPattern = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+)
 
 var allowedOutboxMetadataKeys = map[string]struct{}{
 	"requested_by": {},
@@ -64,6 +67,12 @@ var allowedOutboxMetadataKeys = map[string]struct{}{
 }
 
 func (o ClientConfigOperation) validate() error {
+	if !clientConfigUUIDPattern.MatchString(o.OperationID) ||
+		!clientConfigUUIDPattern.MatchString(o.ConfigurationID) ||
+		!clientConfigUUIDPattern.MatchString(o.AccountID) ||
+		!clientConfigUUIDPattern.MatchString(o.DeviceID) {
+		return errors.New("operation, configuration, account and device ids must be UUIDs")
+	}
 	if !o.Type.valid() {
 		return errors.New("unsupported client configuration operation")
 	}
