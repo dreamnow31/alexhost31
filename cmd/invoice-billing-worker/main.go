@@ -20,6 +20,6 @@ func main(){
  defer store.Close()
  report,err:=store.ProcessDueInvoiceBilling(ctx,time.Now().UTC())
  if err!=nil{fmt.Fprintf(os.Stderr,"invoice billing failed: %v\n",err);os.Exit(1)}
- fmt.Printf("accounts=%d subscription_periods_paid=%d subscription_periods_past_due=%d device_periods_paid=%d device_periods_past_due=%d trials_expired=%d\n",
-  report.AccountsProcessed,report.SubscriptionPeriodsCharged,report.SubscriptionPeriodsPastDue,report.DevicePeriodsCharged,report.DevicesPastDue,report.TrialsExpired)
+ fmt.Printf("accounts=%d subscription_periods_paid=%d subscription_periods_past_due=%d device_periods_paid=%d device_periods_past_due=%d trials_expired=%d subscriptions_expired=%d\n",
+  report.AccountsProcessed,report.SubscriptionPeriodsCharged,report.SubscriptionPeriodsPastDue,report.DevicePeriodsCharged,report.DevicesPastDue,report.TrialsExpired,report.SubscriptionsExpired)
 }
