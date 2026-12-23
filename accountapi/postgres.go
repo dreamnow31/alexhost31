@@ -202,11 +202,18 @@ func (s *PostgresStore) BootstrapSuperAdmin(email,password string) error {
 }
 
 
-func (s *PostgresStore) AccountUsernameExists(username string) (bool, error) {
- username = normalizeUsername(username)
- var exists bool
- if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM accounts WHERE username_normalized=$1)", username).Scan(&exists); err != nil {
-  return false, fmt.Errorf("check imported account username: %w", err)
+func (s *PostgresStore) ExistingAccountUsernames(usernames []string) (map[string]bool, error) {
+ normalized:=make([]string,0,len(usernames))
+ seen:=make(map[string]bool,len(usernames))
+ for _,username:=range usernames {
+  username=normalizeUsername(username)
+  if username!=""&&!seen[username] {seen[username]=true;normalized=append(normalized,username)}
  }
- return exists, nil
+ rows,err:=s.db.Query(`SELECT username_normalized FROM accounts WHERE username_normalized=ANY($1)`,normalized)
+ if err!=nil{return nil,fmt.Errorf("check imported account usernames: %w",err)}
+ defer rows.Close()
+ existing:=make(map[string]bool)
+ for rows.Next(){var username string;if err:=rows.Scan(&username);err!=nil{return nil,fmt.Errorf("read existing account usernames: %w",err)};existing[username]=true}
+ if err:=rows.Err();err!=nil{return nil,fmt.Errorf("iterate existing account usernames: %w",err)}
+ return existing,nil
 }
