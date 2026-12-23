@@ -256,7 +256,7 @@ func (s *PostgresStore) UpdateSupportTicketStatus(ctx context.Context,admin Admi
 		Scan(&item.ID,&item.Kind,&item.Subject,&item.Status,&item.UpdatedAt,&item.LastMessageAt)
 	if errors.Is(err,sql.ErrNoRows){return CommunityConversation{},ErrCommunityNotFound};if err!=nil{return CommunityConversation{},err}
 	if _,err=tx.ExecContext(ctx,`INSERT INTO admin_audit_events(actor_admin_id,actor_email,actor_role,action,resource_type,resource_id,details)
-		VALUES($1::uuid,$2,$3,'support.ticket.status','support_ticket',$4,jsonb_build_object('status',$5))`,admin.ID,admin.Email,admin.Role,conversationID,status);err!=nil{return CommunityConversation{},fmt.Errorf("audit support ticket status: %w",err)}
+		VALUES($1::uuid,$2,$3,'support.ticket.status','support_ticket',$4,jsonb_build_object('status',$5::text))`,admin.ID,admin.Email,admin.Role,conversationID,status);err!=nil{return CommunityConversation{},fmt.Errorf("audit support ticket status: %w",err)}
 	if err=tx.Commit();err!=nil{return CommunityConversation{},err};return item,nil
 }
 
