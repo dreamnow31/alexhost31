@@ -3,6 +3,7 @@ package accountapi
 import (
  "context"
  "database/sql"
+ "crypto/sha256"
  "fmt"
  "time"
 )
@@ -126,4 +127,19 @@ func(s *PostgresStore)processAccountBilling(ctx context.Context,accountID string
  }
  if e=tx.Commit();e!=nil{return report,fmt.Errorf("commit billing transaction: %w",e)}
  return report,nil
+}
+
+var ErrSubscriptionNotFound = fmt.Errorf("active subscription not found")
+
+func(s *PostgresStore)SetAutoRenew(token string,enabled bool)error{
+ hash:=sha256.Sum256([]byte(token))
+ result,e:=s.db.Exec(`UPDATE subscriptions sub SET auto_renew=$1
+ FROM account_sessions x JOIN accounts a ON a.id=x.account_id
+ WHERE sub.account_id=x.account_id AND x.token_hash=$2 AND x.revoked_at IS NULL
+ AND x.expires_at>now() AND a.is_active=TRUE
+ AND sub.status IN ('trial','active','past_due')`,enabled,hash[:])
+ if e!=nil{return fmt.Errorf("update subscription auto-renew: %w",e)}
+ count,e:=result.RowsAffected();if e!=nil{return fmt.Errorf("check subscription auto-renew: %w",e)}
+ if count==0{return ErrSubscriptionNotFound}
+ return nil
 }
