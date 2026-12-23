@@ -79,7 +79,7 @@ Each registered region must have a separate agent secret in the protected proces
 
 The recovery worker starts automatically only when the opt-in flag is enabled. It processes queued and interrupted journal entries at startup and every 30 seconds. Customers poll the GET status endpoint; the HTTP request does not wait for remote agent calls. Do not enable this flag until region endpoints, tokens, agent TLS, backups and recovery procedures have been validated in a non-production environment.
 
-Subscription expiry is snapshotted in the migration journal when the request is accepted. A finite subscription keeps its exact expiry; `ends_at IS NULL` is treated as perpetual and is provisioned with the regional agent's explicit zero-expiry value. Recovery uses the snapshot rather than recalculating expiry from a later subscription row. The route has not been enabled on any production service, and no real regional agents have been contacted by CI.
+Subscription expiry is snapshotted in the migration journal when the request is accepted. A finite subscription keeps its exact expiry; `ends_at IS NULL` is marked explicitly as perpetual and is provisioned with the regional agent's zero-expiry value. The journal stores a separate perpetual marker so missing legacy expiry data cannot accidentally become permanent access. Recovery uses the snapshot rather than recalculating expiry from a later subscription row. The route has not been enabled on any production service, and no real regional agents have been contacted by CI.
 
 
 ### Concurrency and capacity safeguards
