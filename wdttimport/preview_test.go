@@ -13,7 +13,7 @@ import (
 func testPolicy()ImportPolicy{return ImportPolicy{Now:time.Unix(1_900_000_000,0),SourceNamespace:"wdtt-prod-eu",FingerprintKey:[]byte(strings.Repeat("k",32))}}
 func TestBuildPreviewMapsWithoutLegacyCredential(t *testing.T) {
  active:=true
- p,err:=BuildPreview([]User{{Password:"legacy-secret",Comment:" Imported ",DeviceIDs:[]string{"d1","d1","d2"},DevicesBound:2,MaxDevices:8,Active:&active,ExpiresAt:2_000_000_000,TotalGB:10,DownBytes:1_000_000_000,UpBytes:2_000_000_000,MaxDownMbps:15,MaxUpMbps:5}},testPolicy())
+ p,err:=BuildPreview([]User{{PasswordKey:"legacy-secret",Comment:" Imported ",DeviceIDs:[]string{"d1","d1","d2"},DevicesBound:2,MaxDevices:8,Active:&active,ExpiresAt:2_000_000_000,TotalGB:10,DownBytes:1_000_000_000,UpBytes:2_000_000_000,MaxDownMbps:15,MaxUpMbps:5}},testPolicy())
  if err!=nil{t.Fatal(err)}
  if p.Total!=1||p.Importable!=1{t.Fatalf("counts: %+v",p)}
  u:=p.Users[0]
@@ -22,7 +22,7 @@ func TestBuildPreviewMapsWithoutLegacyCredential(t *testing.T) {
  raw,_:=json.Marshal(p);if strings.Contains(string(raw),"legacy-secret"){t.Fatal("legacy credential leaked")}
 }
 func TestBuildPreviewDuplicatesAndHumanExpiry(t *testing.T) {
- active:=true;u:=User{Password:"same-id",MaxDevices:2,Active:&active,ExpiresLabel:"31.12.2027"}
+ active:=true;u:=User{PasswordKey:"same-id",MaxDevices:2,Active:&active,ExpiresLabel:"31.12.2027"}
  p,err:=BuildPreview([]User{u,u},testPolicy());if err!=nil{t.Fatal(err)}
  if p.Duplicates!=1||p.Importable!=0||!p.Users[0].ExpiryNeedsReview||p.Users[0].Importable||p.Users[1].Importable{t.Fatalf("preview: %+v",p)}
 }
@@ -32,11 +32,11 @@ func TestBuildPreviewRequiresFingerprintSecretAndNamespace(t *testing.T) {
  if _,err:=BuildPreview(nil,p);err==nil{t.Fatal("missing namespace accepted")}
 }
 func TestBuildPreviewRejectsInvalidSourceRecord(t *testing.T) {
- active:=true;p,err:=BuildPreview([]User{{Password:"x",MaxDevices:21,Active:&active}},testPolicy());if err!=nil{t.Fatal(err)}
+ active:=true;p,err:=BuildPreview([]User{{PasswordKey:"x",MaxDevices:21,Active:&active}},testPolicy());if err!=nil{t.Fatal(err)}
  if p.Invalid!=1||p.Importable!=0{t.Fatalf("preview: %+v",p)}
 }
 func TestBuildPreviewFailsClosedWhenActiveStatusMissing(t *testing.T) {
- p,err:=BuildPreview([]User{{Password:"x",MaxDevices:1}},testPolicy());if err!=nil{t.Fatal(err)}
+ p,err:=BuildPreview([]User{{PasswordKey:"x",MaxDevices:1}},testPolicy());if err!=nil{t.Fatal(err)}
  if p.Importable!=0||p.Users[0].Active||p.Users[0].ActiveKnown{t.Fatalf("preview: %+v",p)}
 }
 func TestClientFetchUsersUsesSessionCookie(t *testing.T) {
@@ -52,7 +52,7 @@ func TestClientFetchUsersUsesSessionCookie(t *testing.T) {
    _,_=w.Write([]byte(`{"success":true,"obj":{}}`))
   case "/wdtt/panel/api/users":
    c,e:=r.Cookie("wdtt-panel");cookie=e==nil&&c.Value=="session"
-   _,_=w.Write([]byte(`{"success":true,"obj":{"users":[{"password":"legacy","comment":"A","max_devices":2,"active":true}]}}`))
+   _,_=w.Write([]byte(`{"success":true,"obj":{"users":[{"password":"***","password_key":"legacy-key","comment":"A","max_devices":2,"active":true}]}}`))
   default:t.Fatalf("path %s",r.URL.Path)
   }
  }))
@@ -75,8 +75,21 @@ func TestClientRejectsCrossOriginRedirect(t *testing.T) {
 func TestBuildPreviewEstimatesExtraDevicePricing(t *testing.T) {
  active:=true
  ids:=[]string{"d1","d2","d3","d4","d5","d6","d7","d8"}
- p,err:=BuildPreview([]User{{Password:"eight-devices",DeviceIDs:ids,MaxDevices:10,Active:&active}},testPolicy())
+ p,err:=BuildPreview([]User{{PasswordKey:"eight-devices",DeviceIDs:ids,MaxDevices:10,Active:&active}},testPolicy())
  if err!=nil{t.Fatal(err)}
  u:=p.Users[0]
  if u.BillableDevices!=3||u.ExtraDeviceMonthlyKopecks!=6000{t.Fatalf("unexpected additional-device estimate: %+v",u)}
+}
+
+func TestBuildPreviewSkipsWDTTMainAccount(t *testing.T) {
+ active:=true
+ p,err:=BuildPreview([]User{{Password:"masked",PasswordKey:"actual-main-secret",IsMain:true,MaxDevices:0,Active:&active}},testPolicy())
+ if err!=nil{t.Fatal(err)}
+ if p.Total!=1||p.SkippedMain!=1||p.Importable!=0||p.Invalid!=0{t.Fatalf("main row was not skipped: %+v",p)}
+}
+func TestBuildPreviewNeverUsesMaskedPasswordField(t *testing.T) {
+ active:=true
+ p,err:=BuildPreview([]User{{Password:"masked-value",MaxDevices:1,Active:&active}},testPolicy())
+ if err!=nil{t.Fatal(err)}
+ if p.Invalid!=1||p.Importable!=0{t.Fatalf("record without password_key should be rejected: %+v",p)}
 }
