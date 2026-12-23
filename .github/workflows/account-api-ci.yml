@@ -1,0 +1,34 @@
+name: AlexHost31 Account API CI
+
+on:
+  push:
+    branches:
+      - "feature/**"
+      - "fix/**"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: account-api-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go tests and account API builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.12"
+          cache: true
+      - name: Run all Go tests
+        run: go test ./...
+      - name: Build account API
+        run: go build -o /tmp/alexhost31-account-api ./cmd/account-api
+      - name: Build account provisioning CLI
+        run: go build -o /tmp/alexhost31-account-user ./cmd/account-user
