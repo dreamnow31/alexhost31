@@ -66,3 +66,51 @@ func TestRegistrationHTTPFlowAndVerificationPage(t *testing.T) {
  }
  if strings.Contains(page.Body.String(),"https://") {t.Fatal("verification page must not load third-party resources")}
 }
+
+func TestRegistrationRateLimitCountsFailuresNotSuccesses(t *testing.T) {
+	encoded := "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+	cipher, err := NewRegistrationDeliveryCipher(encoded)
+	if err != nil { t.Fatal(err) }
+	store := &registrationHTTPTestStore{}
+	handler := NewHTTPHandlerWithRegistration(store, YooMoneyConfig{}, false, nil, cipher)
+
+	for i := 0; i < 7; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(`{"email":"new@example.test","username":"new.user","password":"correct-horse-battery-42"}`))
+		req.RemoteAddr = "192.0.2.44:1234"
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("successful request %d was rate limited: status=%d body=%s", i+1, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestVerificationRateLimitCountsFailuresAndResetsOnSuccess(t *testing.T) {
+	encoded := "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+	cipher, err := NewRegistrationDeliveryCipher(encoded)
+	if err != nil { t.Fatal(err) }
+	store := &registrationHTTPTestStore{}
+	handler := NewHTTPHandlerWithRegistration(store, YooMoneyConfig{}, false, nil, cipher)
+
+	verify := func(token string) int {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/verify-email", strings.NewReader(`{"token":"`+token+`"}`))
+		req.RemoteAddr = "192.0.2.45:1234"
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for i := 0; i < 4; i++ {
+		if got := verify("invalid-token"); got != http.StatusBadRequest {
+			t.Fatalf("invalid attempt %d status=%d", i+1, got)
+		}
+	}
+	if got := verify("one-time-token"); got != http.StatusOK {
+		t.Fatalf("valid verification should succeed before the limit, status=%d", got)
+	}
+	if got := verify("one-time-token"); got != http.StatusBadRequest {
+		t.Fatalf("replayed token should fail after reset, status=%d", got)
+	}
+	if got := verify("another-invalid-token"); got != http.StatusBadRequest {
+		t.Fatalf("failure counter should restart after successful verification, status=%d", got)
+	}
+}
