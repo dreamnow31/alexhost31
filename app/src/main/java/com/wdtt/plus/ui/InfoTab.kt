@@ -324,7 +324,7 @@ fun InfoTab(
                 Toast.makeText(context, updateDownloadStatus, Toast.LENGTH_LONG).show()
             }
         } else if (apkFile != null) {
-            updateDownloadStatus = "Разрешение на установку из TARVIS не выдано."
+            updateDownloadStatus = "Разрешение на установку из AlexHost31 не выдано."
             Toast.makeText(context, updateDownloadStatus, Toast.LENGTH_LONG).show()
         }
     }
@@ -360,7 +360,7 @@ fun InfoTab(
     fun requestDownloadedUpdateInstall(apkFile: File) {
         pendingUpdateApkPath = apkFile.absolutePath
         if (!canRequestApkInstall(context)) {
-            updateDownloadStatus = "Разрешите установку из TARVIS в настройках Android."
+            updateDownloadStatus = "Разрешите установку из AlexHost31 в настройках Android."
             updateInstallPermissionLauncher.launch(
                 Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -940,7 +940,7 @@ fun InfoTab(
 			)
 
 			ProjectLinkRow(
-				title = "Репозиторий TARVIS",
+				title = "Репозиторий AlexHost31",
 				subtitle = "Исходники и релизы приложения",
 				onClick = { openUrlInBrowser(context, RepositoryUrl) },
 				icon = {
@@ -969,7 +969,7 @@ fun InfoTab(
 
             ProjectLinkRow(
                 title = "История изменений",
-                subtitle = "Что менялось в версиях TARVIS",
+                subtitle = "Что менялось в версиях AlexHost31",
                 onClick = { openUrlInBrowser(context, ChangelogUrl) },
                 icon = {
                     Icon(
@@ -1021,7 +1021,7 @@ fun InfoTab(
             onDismiss = { deviceCheckReport = null },
             onCopy = {
                 val clipboard = context.getSystemService(ClipboardManager::class.java)
-                clipboard?.setPrimaryClip(ClipData.newPlainText("TARVIS Device Check", report.toPlainText()))
+                clipboard?.setPrimaryClip(ClipData.newPlainText("AlexHost31 Device Check", report.toPlainText()))
                 Toast.makeText(context, "Отчёт проверки скопирован", Toast.LENGTH_SHORT).show()
             },
             onAction = { action -> openDeviceCheckAction(context, action) }
@@ -1300,7 +1300,7 @@ private fun AdditionalActionsDialog(
                         )
                     } else {
                         ExternalSupportBlock(
-                            title = "TARVIS",
+                            title = "AlexHost31",
                             body = (
                                 "Поддержка помогает развивать приложение, серверную "
                                     + "часть и Telegram-бота."
