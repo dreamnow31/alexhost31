@@ -53,6 +53,7 @@ type WDTTImportCommitResult struct {
 type WDTTImportCommitter interface {
  ImportWDTTAccounts(context.Context,string,string,string,AdminIdentity,string,[]wdttimport.PreviewUser)(WDTTImportCommitResult,error)
  CompleteImportedAccountSetup(string,string)error
+ ReissueImportedAccountSetupToken(string,string,AdminIdentity,string)(WDTTImportAccountResult,error)
 }
 
 func validateWDTTImportCommit(in WDTTImportCommitRequest) error {
