@@ -25,6 +25,10 @@ internal sealed partial class MainWindow
 
     private void BuildDashboard()
     {
+        announcementCard = Card("Объявление", "", announcementTitle, announcementBody);
+        announcementCard.Visibility = Visibility.Collapsed;
+        body.Children.Add(announcementCard);
+        _ = RefreshClientAnnouncementAsync();
         gettingStarted = Card("С чего начать", "Выберите способ добавления подключения.", StartChoices());
         body.Children.Add(gettingStarted);
         serverContinue = Card("Сервер добавлен", "Получите настройки подключения с вашего сервера или откройте мастер установки TARVIS.",
