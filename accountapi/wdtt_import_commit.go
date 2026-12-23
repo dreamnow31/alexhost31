@@ -156,7 +156,6 @@ func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,id
 
 func(s *PostgresStore)CompleteImportedAccountSetup(token,password string)error{
  if len(token)<32||len(token)>128||len(password)<12||len(password)>72{return ErrPasswordSetupTokenInvalid}
- hash,err:=bcrypt.GenerateFromPassword([]byte(password),12);if err!=nil{return fmt.Errorf("hash imported account password: %w",err)}
  tokenHash:=sha256.Sum256([]byte(token))
  tx,err:=s.db.Begin();if err!=nil{return fmt.Errorf("begin imported account setup: %w",err)}
  defer tx.Rollback()
@@ -165,6 +164,7 @@ func(s *PostgresStore)CompleteImportedAccountSetup(token,password string)error{
  var usedAt sql.NullTime
  err=tx.QueryRow(`SELECT account_id::text,expires_at,used_at FROM account_password_setup_tokens WHERE token_hash=$1 FOR UPDATE`,tokenHash[:]).Scan(&accountID,&expiresAt,&usedAt)
  if err!=nil||usedAt.Valid||!time.Now().UTC().Before(expiresAt){return ErrPasswordSetupTokenInvalid}
+ hash,err:=bcrypt.GenerateFromPassword([]byte(password),12);if err!=nil{return fmt.Errorf("hash imported account password: %w",err)}
  if _,err=tx.Exec(`UPDATE accounts SET password_hash=$1,is_active=TRUE,updated_at=now() WHERE id=$2::uuid`,string(hash),accountID);err!=nil{return fmt.Errorf("activate imported account: %w",err)}
  if _,err=tx.Exec(`UPDATE account_password_setup_tokens SET used_at=now() WHERE token_hash=$1 AND used_at IS NULL`,tokenHash[:]);err!=nil{return fmt.Errorf("consume imported account setup token: %w",err)}
  if _,err=tx.Exec(`UPDATE account_password_setup_tokens SET used_at=now() WHERE account_id=$1::uuid AND token_hash<>$2 AND used_at IS NULL`,accountID,tokenHash[:]);err!=nil{return fmt.Errorf("invalidate other account setup tokens: %w",err)}
