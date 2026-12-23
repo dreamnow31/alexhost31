@@ -212,34 +212,34 @@ private fun getAppColorScheme(palette: String, isDark: Boolean): androidx.compos
 // ═══ Расширенные цвета для кастомных элементов ═══
 object WDTTColors {
     // Статус: подключено
-    val connected = Color(0xFF4CAF50)
-    val connectedContainer = Color(0xFF4CAF50).copy(alpha = 0.12f)
-    val onConnected = Color(0xFF1B5E20)
+    val connected = Color(0xFF55E6B0)
+    val connectedContainer = Color(0xFF55E6B0).copy(alpha = 0.14f)
+    val onConnected = Color(0xFF063D32)
 
-    val connectedDark = Color(0xFF81C784)
-    val connectedContainerDark = Color(0xFF81C784).copy(alpha = 0.15f)
-    val onConnectedDark = Color(0xFFC8E6C9)
+    val connectedDark = Color(0xFF55E6B0)
+    val connectedContainerDark = Color(0xFF55E6B0).copy(alpha = 0.16f)
+    val onConnectedDark = Color(0xFFB9F7DF)
 
     // Статус: предупреждение
     val warning = Color(0xFFFFA726)
     val warningDark = Color(0xFFFFCC80)
 
     // Терминал (логи)
-    val terminalBg = Color(0xFF1A1A2E)
-    val terminalBgDark = Color(0xFF0D0D1A)
+    val terminalBg = Color(0xFF101A35)
+    val terminalBgDark = Color(0xFF080F24)
     val terminalText = Color(0xFFE0E0E0)
     val terminalGreen = Color(0xFF4CAF50)
-    val terminalBlue = Color(0xFF42A5F5)
+    val terminalBlue = Color(0xFF64D8FF)
     val terminalRed = Color(0xFFEF5350)
     val terminalYellow = Color(0xFFFFC107)
-    val terminalCounter = Color(0xFF1E88E5)
+    val terminalCounter = Color(0xFF398DFF)
 
     // GitHub
     val github = Color(0xFF24292E)
     val githubDark = Color(0xFF333C47)
 
     // Donate
-    val donate = Color(0xFF8B3FFD)
+    val donate = Color(0xFFB69AFF)
 }
 
 @Composable
