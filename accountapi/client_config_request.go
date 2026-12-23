@@ -44,10 +44,7 @@ type ClientConfigRequestResult struct {
 // the configuration row, audit event and regional dispatch operation. It never
 // provisions remotely or returns credentials; the worker does that after commit.
 func (s *PostgresStore) RequestClientConfiguration(ctx context.Context, token string, in ClientConfigRequest) (ClientConfigRequestResult, error) {
-	if len(in.DeviceID) != 36 || strings.TrimSpace(in.RegionID) == "" || len(in.RegionID) > 64 ||
-		!validProtocolMode(in.ProtocolMode) || len(in.IdempotencyKey) < 16 || len(in.IdempotencyKey) > 128 {
-		return ClientConfigRequestResult{}, errors.New("invalid client configuration request")
-	}
+	if err := in.validate(); err != nil { return ClientConfigRequestResult{}, err }
 	sessionHash := sha256.Sum256([]byte(token))
 	tx, err := s.db.Begin()
 	if err != nil { return ClientConfigRequestResult{}, fmt.Errorf("begin client configuration request: %w", err) }
@@ -158,4 +155,12 @@ func validProtocolMode(mode string) bool {
 	default:
 		return false
 	}
+}
+
+func (in ClientConfigRequest) validate() error {
+	if len(in.DeviceID) != 36 || strings.TrimSpace(in.RegionID) == "" || len(in.RegionID) > 64 ||
+		!validProtocolMode(in.ProtocolMode) || len(in.IdempotencyKey) < 16 || len(in.IdempotencyKey) > 128 {
+		return errors.New("invalid client configuration request")
+	}
+	return nil
 }
