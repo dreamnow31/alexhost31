@@ -84,3 +84,20 @@ monthly traffic ledger. WDTT has no AlexHost31 wallet balance, so no balance
 or payment history is fabricated.
 
 No WDTT API mutation is called. The old panel and VPN server remain unchanged.
+
+## Administrator and user pages
+
+With the administrator API enabled on its loopback listener, open
+/admin/import/wdtt to use the built-in wizard. It authenticates through the
+separate administrator session API, loads eligible active plans, previews
+source records, allows selection, commits an atomic batch, and displays the
+one-time setup tokens and setup links. The browser keeps the administrator
+session token in memory only; it does not write credentials or tokens to
+localStorage. The page and its assets are served locally with a restrictive
+Content-Security-Policy and no third-party scripts.
+
+Users open /setup-password?token=... from the secure link delivered by the
+administrator, set a new password, and then sign in to the AlexHost31 app.
+The setup page removes the token from the browser address bar after successful
+use. Treat the link as a password-reset credential and send it only through a
+trusted private channel.
