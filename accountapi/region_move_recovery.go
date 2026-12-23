@@ -52,20 +52,26 @@ type RegionMoveRecoveryWorker struct {
 	Coordinator *RegionMoveCoordinator
 	Interval time.Duration
 	BatchSize int
+	OnError func(error)
+	OnProcessed func(int)
 }
 
 func (w *RegionMoveRecoveryWorker) Run(ctx context.Context) error {
 	if w == nil || w.Store == nil || w.Coordinator == nil { return errors.New("region move recovery worker is not configured") }
 	interval := w.Interval
 	if interval <= 0 { interval = 30 * time.Second }
-	_, _ = w.RunOnce(ctx)
+	if count, err := w.RunOnce(ctx); err != nil {
+		if w.OnError != nil { w.OnError(err) }
+	} else if count > 0 && w.OnProcessed != nil { w.OnProcessed(count) }
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done(): return ctx.Err()
 		case <-ticker.C:
-			_, _ = w.RunOnce(ctx)
+			if count, err := w.RunOnce(ctx); err != nil {
+				if w.OnError != nil { w.OnError(err) }
+			} else if count > 0 && w.OnProcessed != nil { w.OnProcessed(count) }
 		}
 	}
 }
