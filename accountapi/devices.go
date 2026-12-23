@@ -41,11 +41,12 @@ type devicePolicyQueryer interface {
 }
 
 const devicePolicySQL = `SELECT
- COALESCE(p.included_devices,5),COALESCE(p.max_devices,100),
- COALESCE(p.extra_device_monthly_kopecks,2000)
+ COALESCE(active_sub.included_devices_snapshot,p.included_devices,5),
+ COALESCE(active_sub.max_devices_snapshot,p.max_devices,100),
+ COALESCE(active_sub.extra_device_price_snapshot_kopecks,p.extra_device_monthly_kopecks,2000)
  FROM accounts a
  LEFT JOIN LATERAL (
-  SELECT s.plan_id FROM subscriptions s
+  SELECT s.plan_id,s.included_devices_snapshot,s.max_devices_snapshot,s.extra_device_price_snapshot_kopecks FROM subscriptions s
   WHERE s.account_id=a.id AND s.status IN ('trial','active','past_due')
    AND (s.status='past_due' OR s.ends_at IS NULL OR s.ends_at>now())
   ORDER BY s.starts_at DESC,s.created_at DESC LIMIT 1
@@ -63,9 +64,9 @@ func loadDevicePolicy(q devicePolicyQueryer,accountID string)(DevicePolicy,error
 func (s *PostgresStore) DevicePolicyForToken(token string)(DevicePolicy,error){
  hash:=sha256.Sum256([]byte(token))
  p:=DevicePolicy{}
- err:=s.db.QueryRow(`SELECT COALESCE(p.included_devices,5),COALESCE(p.max_devices,100),COALESCE(p.extra_device_monthly_kopecks,2000)
+ err:=s.db.QueryRow(`SELECT COALESCE(active_sub.included_devices_snapshot,p.included_devices,5),COALESCE(active_sub.max_devices_snapshot,p.max_devices,100),COALESCE(active_sub.extra_device_price_snapshot_kopecks,p.extra_device_monthly_kopecks,2000)
  FROM account_sessions x JOIN accounts a ON a.id=x.account_id
- LEFT JOIN LATERAL (SELECT sub.plan_id FROM subscriptions sub
+ LEFT JOIN LATERAL (SELECT sub.plan_id,sub.included_devices_snapshot,sub.max_devices_snapshot,sub.extra_device_price_snapshot_kopecks FROM subscriptions sub
   WHERE sub.account_id=a.id AND sub.status IN ('trial','active','past_due')
    AND (sub.status='past_due' OR sub.ends_at IS NULL OR sub.ends_at>now())
   ORDER BY sub.starts_at DESC,sub.created_at DESC LIMIT 1) active_sub ON TRUE
