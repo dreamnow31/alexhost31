@@ -7,6 +7,7 @@ import (
  "errors"
  "fmt"
  "regexp"
+ "strings"
  "time"
 )
 
@@ -50,6 +51,8 @@ type SubscriptionCheckoutStore interface{
 
 func(s *PostgresStore)CheckoutSubscription(token,quoteID,idempotencyKey string,autoRenew bool)(CheckoutResult,error){
  if !checkoutUUIDPattern.MatchString(quoteID){return CheckoutResult{},ErrCheckoutQuoteNotFound}
+ quoteID=strings.ToLower(quoteID)
+ idempotencyKey=strings.TrimSpace(idempotencyKey)
  if len(idempotencyKey)<8||len(idempotencyKey)>128{return CheckoutResult{},errors.New("invalid idempotency key")}
  tokenHash:=sha256.Sum256([]byte(token))
  tx,err:=s.db.Begin();if err!=nil{return CheckoutResult{},fmt.Errorf("begin subscription checkout: %w",err)}
