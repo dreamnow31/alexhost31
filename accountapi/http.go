@@ -18,12 +18,13 @@ type AccountStore interface {
  RevokeToken(token string)error
 }
 type YooMoneyConfig struct { NotificationSecret string; Receiver string }
-type API struct { store AccountStore; limiter *loginLimiter; adminLimiter *loginLimiter; yooMoney YooMoneyConfig }
+type API struct { store AccountStore; limiter *loginLimiter; adminLimiter *loginLimiter; yooMoney YooMoneyConfig; wdttImportFingerprintKey []byte }
 
 func NewHTTPHandler(store AccountStore)http.Handler{return NewHTTPHandlerWithYooMoney(store,YooMoneyConfig{})}
 func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handler{return NewHTTPHandlerWithAdmin(store,cfg,false)}
-func NewHTTPHandlerWithAdmin(store AccountStore,cfg YooMoneyConfig,adminEnabled bool)http.Handler{
- a:=&API{store:store,limiter:newLoginLimiter(),adminLimiter:newLoginLimiter(),yooMoney:cfg}
+func NewHTTPHandlerWithAdmin(store AccountStore,cfg YooMoneyConfig,adminEnabled bool)http.Handler{return NewHTTPHandlerWithAdminAndWDTTImport(store,cfg,adminEnabled,nil)}
+func NewHTTPHandlerWithAdminAndWDTTImport(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fingerprintKey []byte)http.Handler{
+ a:=&API{store:store,limiter:newLoginLimiter(),adminLimiter:newLoginLimiter(),yooMoney:cfg,wdttImportFingerprintKey:append([]byte(nil),fingerprintKey...)}
  m:=http.NewServeMux()
  m.HandleFunc("GET /healthz",a.health)
  m.HandleFunc("GET /api/v1/plans",a.publicPlanCatalog)
