@@ -33,7 +33,7 @@ func (s *PostgresRegionMoveStore) BeginRegionMove(ctx context.Context, accountID
 	var existingExpiry sql.NullTime
 	err = tx.QueryRowContext(ctx, `SELECT operation_id::text, account_id::text, source_region_id,
 		target_region_id, idempotency_key, status, COALESCE(source_remote_ref,''), COALESCE(target_remote_ref,''),
-		failure_code, (SELECT ends_at FROM subscriptions WHERE account_id=m.account_id
+		COALESCE(failure_code,''), (SELECT ends_at FROM subscriptions WHERE account_id=m.account_id
 			AND status IN ('trial','active') ORDER BY starts_at DESC LIMIT 1)
 		FROM account_region_moves m WHERE account_id=$1::uuid AND idempotency_key=$2`,
 		accountID, idempotencyKey).Scan(&existing.OperationID,&existing.AccountID,&existing.SourceRegionID,
