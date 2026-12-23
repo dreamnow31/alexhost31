@@ -14,6 +14,9 @@ import (
 // settle the same subscription or device period.
 func (s *PostgresStore) ProcessDueInvoiceBilling(ctx context.Context,now time.Time)(BillingReport,error){
  report:=BillingReport{}
+ expired,err:=s.expireNonRenewingInvoiceSubscriptions(ctx,now.UTC())
+ if err!=nil{return report,err}
+ report.SubscriptionsExpired=expired
  rows,err:=s.db.QueryContext(ctx,`SELECT DISTINCT account_id::text FROM subscriptions
  WHERE billing_mode='invoice' AND auto_renew=TRUE
  AND status IN ('trial','active','past_due') AND ends_at<=$1 ORDER BY 1`,now.UTC())
@@ -32,6 +35,7 @@ func (s *PostgresStore) ProcessDueInvoiceBilling(ctx context.Context,now time.Ti
   report.DevicePeriodsCharged+=one.DevicePeriodsCharged
   report.DevicesPastDue+=one.DevicesPastDue
   report.TrialsExpired+=one.TrialsExpired
+  report.SubscriptionsExpired+=one.SubscriptionsExpired
  }
  return report,nil
 }
@@ -248,4 +252,32 @@ func createDeviceAddonInvoice(tx *sql.Tx,accountID,deviceID string,policy Device
  ledgerID,accountID,-policy.ExtraDeviceMonthlyKopecks,invoiceID)
  if err!=nil{return fmt.Errorf("debit device add-on invoice: %w",err)}
  return nil
+}
+
+func(s *PostgresStore)expireNonRenewingInvoiceSubscriptions(ctx context.Context,now time.Time)(int,error){
+ var count int
+ err:=s.db.QueryRowContext(ctx,`WITH eligible AS (
+  SELECT id,account_id,status FROM subscriptions
+  WHERE billing_mode='invoice' AND auto_renew=FALSE
+   AND status IN ('trial','active','past_due','cancelled')
+   AND ends_at IS NOT NULL AND ends_at<=$1
+  FOR UPDATE
+ ), expired AS (
+  UPDATE subscriptions s SET status='expired',updated_at=$1
+  FROM eligible e WHERE s.id=e.id
+  RETURNING s.id,s.account_id,e.status AS previous_status
+ ), marked AS (
+  UPDATE trial_grants g SET expired_at=COALESCE(g.expired_at,$1)
+  FROM expired e WHERE g.subscription_id=e.id
+  RETURNING g.subscription_id
+ ), audited AS (
+  INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data)
+  SELECT gen_random_uuid(),e.account_id,'system','invoice-billing-worker',
+   CASE WHEN e.previous_status='trial' THEN 'trial.expired' ELSE 'subscription.expired' END,
+   jsonb_build_object('subscription_id',e.id::text)
+  FROM expired e RETURNING id
+ )
+ SELECT COUNT(*) FROM expired`,now.UTC()).Scan(&count)
+ if err!=nil{return 0,fmt.Errorf("expire non-renewing invoice subscriptions: %w",err)}
+ return count,nil
 }
