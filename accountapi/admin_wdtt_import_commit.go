@@ -25,8 +25,8 @@ func(a *API)adminCommitWDTTImport(w http.ResponseWriter,r *http.Request) {
  parsed,err:=url.Parse(strings.TrimSpace(in.PanelURL))
  if err!=nil {writeError(w,http.StatusBadRequest,"invalid WDTT panel URL");return}
  namespace:=parsed.Scheme+"://"+parsed.Host+strings.TrimRight(parsed.EscapedPath(),"/")
- ctx,cancel:=context.WithTimeout(r.Context(),8*time.Second);defer cancel()
- sourceUsers,err:=client.FetchUsers(ctx)
+ fetchCtx,cancel:=context.WithTimeout(r.Context(),8*time.Second);defer cancel()
+ sourceUsers,err:=client.FetchUsers(fetchCtx)
  if err!=nil {writeError(w,http.StatusBadGateway,"could not authenticate to or read the WDTT panel");return}
  preview,err:=wdttimport.BuildPreview(sourceUsers,wdttimport.ImportPolicy{
   Now:time.Now().UTC(),SourceNamespace:namespace,FingerprintKey:a.wdttImportFingerprintKey,
@@ -44,7 +44,7 @@ func(a *API)adminCommitWDTTImport(w http.ResponseWriter,r *http.Request) {
  if len(selected)!=0||len(chosen)!=len(in.SelectedSourceKeys) {writeError(w,http.StatusConflict,"WDTT source selection changed; refresh the preview");return}
  actor,ok:=adminIdentityFromRequest(r)
  if !ok {writeError(w,http.StatusUnauthorized,"administrator authentication required");return}
- result,err:=committer.ImportWDTTAccounts(ctx,namespace,in.PlanID,in.IdempotencyKey,actor,adminRequestID(r),chosen)
+ result,err:=committer.ImportWDTTAccounts(r.Context(),namespace,in.PlanID,in.IdempotencyKey,actor,adminRequestID(r),chosen)
  switch {
  case err==nil:
   w.Header().Set("Cache-Control","no-store")
