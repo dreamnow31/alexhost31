@@ -18,17 +18,30 @@ type AccountStore interface {
  RevokeToken(token string)error
 }
 type YooMoneyConfig struct { NotificationSecret string; Receiver string }
-type API struct { store AccountStore; limiter *loginLimiter; adminLimiter *loginLimiter; yooMoney YooMoneyConfig; wdttImportFingerprintKey []byte }
+type API struct { store AccountStore; limiter *loginLimiter; adminLimiter *loginLimiter; registerLimiter *loginLimiter; verifyLimiter *loginLimiter; registrationCipher *RegistrationDeliveryCipher; yooMoney YooMoneyConfig; wdttImportFingerprintKey []byte }
 
 func NewHTTPHandler(store AccountStore)http.Handler{return NewHTTPHandlerWithYooMoney(store,YooMoneyConfig{})}
 func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handler{return NewHTTPHandlerWithAdmin(store,cfg,false)}
 func NewHTTPHandlerWithAdmin(store AccountStore,cfg YooMoneyConfig,adminEnabled bool)http.Handler{return NewHTTPHandlerWithAdminAndWDTTImport(store,cfg,adminEnabled,nil)}
 func NewHTTPHandlerWithAdminAndWDTTImport(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fingerprintKey []byte)http.Handler{
- a:=&API{store:store,limiter:newLoginLimiter(),adminLimiter:newLoginLimiter(),yooMoney:cfg,wdttImportFingerprintKey:append([]byte(nil),fingerprintKey...)}
+ return newHTTPHandler(store,cfg,adminEnabled,fingerprintKey,nil)
+}
+func NewHTTPHandlerWithRegistration(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fingerprintKey []byte,cipher *RegistrationDeliveryCipher)http.Handler{
+ return newHTTPHandler(store,cfg,adminEnabled,fingerprintKey,cipher)
+}
+func newHTTPHandler(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fingerprintKey []byte,cipher *RegistrationDeliveryCipher)http.Handler{
+ a:=&API{store:store,limiter:newLoginLimiter(),adminLimiter:newLoginLimiter(),registerLimiter:newLoginLimiter(),verifyLimiter:newLoginLimiter(),registrationCipher:cipher,yooMoney:cfg,wdttImportFingerprintKey:append([]byte(nil),fingerprintKey...)}
  m:=http.NewServeMux()
  m.HandleFunc("GET /healthz",a.health)
  m.HandleFunc("GET /api/v1/plans",a.publicPlanCatalog)
  m.HandleFunc("POST /api/v1/auth/login",a.login)
+ if cipher!=nil { if _,ok:=store.(interface{CreatePendingRegistrationForDelivery(context.Context,string,string,string,*RegistrationDeliveryCipher)(string,error)});ok {
+  if _,ok:=store.(interface{CompletePendingRegistration(context.Context,string)(string,error)});ok {
+   m.HandleFunc("POST /api/v1/auth/register",a.register)
+   m.HandleFunc("POST /api/v1/auth/verify-email",a.verifyEmail)
+   m.HandleFunc("GET /verify-email",a.verifyEmailPage)
+  }
+ } }
  m.HandleFunc("POST /api/v1/auth/password-setup",a.completeImportedAccountSetup)
  m.HandleFunc("GET /setup-password",a.importedAccountSetupPage)
  m.HandleFunc("GET /setup-password/style.css",a.serveImportedAccountSetupCSS)
