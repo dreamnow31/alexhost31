@@ -60,7 +60,7 @@ func NewClient(baseURL, username, password string, supplied *http.Client) (*Clie
  }
  previous:=hc.CheckRedirect
  hc.CheckRedirect=func(req *http.Request,via []*http.Request)error {
-  if len(via)>=3 || req.URL.Scheme!="https" || !strings.EqualFold(req.URL.Host,u.Host) { return errors.New("unsafe WDTT redirect") }
+  if len(via)>=3 || req.URL.Scheme!="https" || req.URL.User!=nil || !strings.EqualFold(req.URL.Host,u.Host) { return errors.New("unsafe WDTT redirect") }
   if previous!=nil { return previous(req,via) }
   return nil
  }
