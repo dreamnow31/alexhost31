@@ -23,7 +23,7 @@ type AdminStore interface {
 }
 
 var adminPermissions = map[string]map[string]bool{
- "super_admin": {"admin.profile.read":true,"admin.audit.read":true,"admins.manage":true,"plans.read":true,"plans.write":true,"plans.publish":true,"billing.read":true,"billing.write":true,"clients.import.preview":true,"clients.import.commit":true,"regions.read":true,"regions.write":true,"support.read":true,"support.write":true},
+ "super_admin": {"admin.profile.read":true,"admin.audit.read":true,"admins.manage":true,"plans.read":true,"plans.write":true,"plans.publish":true,"billing.read":true,"billing.write":true,"clients.import.preview":true,"clients.import.commit":true,"regions.read":true,"regions.write":true,"support.read":true,"support.write":true,"announcements.read":true,"announcements.write":true},
  "billing_admin": {"admin.profile.read":true,"admin.audit.read":true,"plans.read":true,"plans.write":true,"plans.publish":true,"billing.read":true,"billing.write":true,"regions.read":true},
  "support_readonly": {"admin.profile.read":true,"admin.audit.read":true,"plans.read":true,"billing.read":true,"regions.read":true,"support.read":true},
  "support_admin": {"admin.profile.read":true,"admin.audit.read":true,"support.read":true,"support.write":true},
@@ -46,6 +46,7 @@ func (a *API) registerAdminRoutes(m *http.ServeMux) {
  a.registerWDTTImportRoutes(m)
  a.registerAdminRegionRoutes(m)
  a.registerAdminCommunityRoutes(m)
+ a.registerAnnouncementRoutes(m)
 }
 
 func (a *API) adminLogin(w http.ResponseWriter, r *http.Request) {
