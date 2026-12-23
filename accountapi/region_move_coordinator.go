@@ -72,6 +72,12 @@ func (c *RegionMoveCoordinator) MoveAccount(ctx context.Context, accountID, targ
 		len(idempotencyKey) < 16 || len(idempotencyKey) > 128 {
 		return RegionMove{}, errors.New("invalid region move request")
 	}
+	if locker, ok := c.Store.(RegionMoveExecutionLocker); ok {
+		release, acquired, lockErr := locker.AcquireRegionMoveLock(ctx, accountID)
+		if lockErr != nil { return RegionMove{}, lockErr }
+		if !acquired { return RegionMove{}, ErrRegionMoveConflict }
+		defer release()
+	}
 	move, err := c.Store.BeginRegionMove(ctx, accountID, targetRegionID, idempotencyKey)
 	if err != nil { return RegionMove{}, err }
 	if move.Status == regionMoveCompleted || move.Status == regionMoveRolledBack {
@@ -131,9 +137,20 @@ func (c *RegionMoveCoordinator) MoveAccount(ctx context.Context, accountID, targ
 		}
 	}
 	if err = c.Store.CompleteRegionMove(ctx, move); err != nil {
-		// If the central commit fails after source deactivation, restore the
-		// source first. Keep the durable journal in rolling_back if any remote
-		// compensation fails so a worker can retry after an outage.
+		// A database connection can fail after PostgreSQL has committed. Read
+		// the durable journal before compensating remote state; never undo a
+		// relocation whose central transaction actually succeeded.
+		statusStore, supportsStatus := c.Store.(RegionMoveStatusStore)
+		if !supportsStatus { return move, errors.New("central commit outcome is unknown; recovery must verify the journal before compensation") }
+		persisted, statusErr := statusStore.LatestRegionMove(ctx, move.AccountID)
+		if statusErr != nil { return move, errors.New("central commit outcome is unknown; recovery must verify the journal before compensation") }
+		if persisted.OperationID == move.OperationID && persisted.Status == regionMoveCompleted {
+			move.Status = regionMoveCompleted
+			move.FailureCode = ""
+			return move, nil
+		}
+		// The journal confirms the commit did not complete. Restore the source
+		// first, then compensate the destination.
 		if sourceAgent != nil {
 			if restoreErr := sourceAgent.SetAccountActive(ctx, move.SourceRegionID, move.SourceRemoteRef, true); restoreErr != nil {
 				move.Status = regionMoveRollingBack
