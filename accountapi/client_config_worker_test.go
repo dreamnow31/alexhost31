@@ -77,3 +77,13 @@ func TestClientConfigRetryDelayIsCapped(t *testing.T) {
 	if got:=clientConfigRetryDelay(3);got!=20*time.Second { t.Fatalf("third retry=%s",got) }
 	if got:=clientConfigRetryDelay(20);got!=5*time.Minute { t.Fatalf("retry cap=%s",got) }
 }
+
+func TestClientConfigWorkerSanitizesInvalidErrorCode(t *testing.T) {
+	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-3",AttemptCount:1}}
+	x:=&fakeClientConfigExecutor{code:"private credential: abc",err:errors.New("sensitive remote error")}
+	w:=ClientConfigWorker{Store:q,Executor:x,WorkerID:"worker-a"}
+	processed,err:=w.RunOne(context.Background())
+	if !processed||!errors.Is(err,ErrClientConfigOperationFailed)||q.retryCode!="regional_operation_failed" {
+		t.Fatalf("unsafe error code was not replaced: processed=%v err=%v code=%q",processed,err,q.retryCode)
+	}
+}
