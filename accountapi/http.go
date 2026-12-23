@@ -27,6 +27,9 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
  m.HandleFunc("POST /api/v1/auth/login",a.login)
  m.HandleFunc("POST /api/v1/auth/logout",a.logout)
  m.HandleFunc("GET /api/v1/account/summary",a.summary)
+ m.HandleFunc("GET /api/v1/account/devices",a.listDevices)
+ m.HandleFunc("POST /api/v1/account/devices",a.registerDevice)
+ m.HandleFunc("DELETE /api/v1/account/devices/{deviceID}",a.revokeDevice)
  m.HandleFunc("POST /api/v1/account/payments/yoomoney",a.createYooMoneyPayment)
  m.HandleFunc("POST /api/v1/payments/yoomoney/notify",a.yooMoneyNotification)
  return securityHeaders(m)
@@ -49,6 +52,33 @@ func(a *API)logout(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  if a.store.RevokeToken(token)!=nil{writeError(w,http.StatusInternalServerError,"could not revoke session");return};writeJSON(w,http.StatusOK,map[string]bool{"ok":true})
 }
+
+func(a *API)listDevices(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ store,ok:=a.store.(DeviceStore);if !ok{writeError(w,http.StatusNotImplemented,"device management requires PostgreSQL storage");return}
+ devices,e:=store.ListDevices(token);if e!=nil{writeError(w,http.StatusUnauthorized,"session expired or revoked");return}
+ writeJSON(w,http.StatusOK,map[string]any{"devices":devices,"included_devices":includedDeviceCount,"max_devices":maximumDeviceCount,"extra_device_monthly_kopecks":extraDeviceMonthlyKopecks})
+}
+func(a *API)registerDevice(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ store,ok:=a.store.(DeviceStore);if !ok{writeError(w,http.StatusNotImplemented,"device management requires PostgreSQL storage");return}
+ var in struct{DeviceKey string `json:"device_key"`;DisplayName string `json:"display_name"`;Platform string `json:"platform"`}
+ if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid request");return}
+ d,e:=store.RegisterDevice(token,in.DeviceKey,in.DisplayName,in.Platform)
+ if errors.Is(e,ErrDevicePaymentRequired){writeJSON(w,http.StatusPaymentRequired,map[string]any{"code":"insufficient_balance","message":"an additional device costs 20 RUB for its first month; top up your balance","monthly_price_kopecks":extraDeviceMonthlyKopecks});return}
+ if errors.Is(e,ErrDeviceLimitReached){writeError(w,http.StatusConflict,"maximum of 50 active devices reached");return}
+ if e!=nil{if strings.Contains(e.Error(),"device_key")||strings.Contains(e.Error(),"display_name")||strings.Contains(e.Error(),"platform"){writeError(w,http.StatusBadRequest,e.Error());return};if strings.Contains(e.Error(),"session"){writeError(w,http.StatusUnauthorized,"session expired or revoked");return};writeError(w,http.StatusInternalServerError,"could not register device");return}
+ writeJSON(w,http.StatusCreated,d)
+}
+func(a *API)revokeDevice(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ store,ok:=a.store.(DeviceStore);if !ok{writeError(w,http.StatusNotImplemented,"device management requires PostgreSQL storage");return}
+ e:=store.RevokeDevice(token,r.PathValue("deviceID"))
+ if errors.Is(e,ErrDeviceNotFound){writeError(w,http.StatusNotFound,"device not found");return}
+ if e!=nil{if strings.Contains(e.Error(),"invalid input syntax"){writeError(w,http.StatusBadRequest,"invalid device id");return};writeError(w,http.StatusInternalServerError,"could not revoke device");return}
+ w.WriteHeader(http.StatusNoContent)
+}
+
 func(a *API)createYooMoneyPayment(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  if strings.TrimSpace(a.yooMoney.Receiver)==""{writeError(w,http.StatusServiceUnavailable,"YooMoney checkout is not configured");return}
