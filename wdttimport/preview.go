@@ -81,15 +81,16 @@ func BuildPreview(users []User,policy ImportPolicy)(Preview,error) {
 }
 
 func mapUser(u User,p ImportPolicy)(PreviewUser,error) {
- if strings.TrimSpace(u.PasswordKey)=="" {return PreviewUser{},errors.New("missing WDTT password_key source identifier")}
+ if strings.TrimSpace(u.PasswordKey)==""||len(u.PasswordKey)>256 {return PreviewUser{},errors.New("missing or oversized WDTT password_key source identifier")}
  if u.MaxDevices<1||u.MaxDevices>WDTTMaxDevices {return PreviewUser{},errors.New("device limit is outside AlexHost31 supported range")}
- if u.ExpiresAt<0||u.TotalBytes<0||u.TrafficUsedBytes<0||u.DownBytes<0||u.UpBytes<0||u.TotalGB<0||math.IsNaN(u.TotalGB)||math.IsInf(u.TotalGB,0)||u.MaxDownMbps<0||u.MaxUpMbps<0 {return PreviewUser{},errors.New("invalid expiry, quota, or traffic value")}
+ if u.ExpiresAt<0||u.TotalBytes<0||u.TrafficUsedBytes<0||u.TrafficUsed<0||u.DownBytes<0||u.UpBytes<0||u.DevicesBound<0||u.TotalGB<0||math.IsNaN(u.TotalGB)||math.IsInf(u.TotalGB,0)||u.MaxDownMbps<0||u.MaxUpMbps<0||math.IsNaN(u.MaxDownMbps)||math.IsNaN(u.MaxUpMbps)||math.IsInf(u.MaxDownMbps,0)||math.IsInf(u.MaxUpMbps,0) {return PreviewUser{},errors.New("invalid expiry, quota, or traffic value")}
  used:=u.DownBytes+u.UpBytes;if used<u.DownBytes{return PreviewUser{},errors.New("traffic counters overflow")}
  fingerprint:=sourceKey(u.PasswordKey,p)
- item:=PreviewUser{SourceKey:fingerprint,Username:"wdtt_"+fingerprint[:20],DisplayName:safeName(u.Comment),Active:u.Active!=nil&&*u.Active,ActiveKnown:u.Active!=nil,SourceDeviceLimit:u.MaxDevices,TargetDeviceLimit:min(u.MaxDevices,MaxDevices),RequiresPasswordReset:true,MaxDownMbps:u.MaxDownMbps,MaxUpMbps:u.MaxUpMbps,Importable:true,TrafficUsedLabel:strings.TrimSpace(u.TrafficUsedFmt)}
+ item:=PreviewUser{SourceKey:fingerprint,Username:"wdtt_"+fingerprint[:20],DisplayName:safeName(u.Comment),Active:u.Active!=nil&&*u.Active,ActiveKnown:u.Active!=nil,SourceDeviceLimit:u.MaxDevices,TargetDeviceLimit:min(u.MaxDevices,MaxDevices),RequiresPasswordReset:true,MaxDownMbps:u.MaxDownMbps,MaxUpMbps:u.MaxUpMbps,Importable:true,TrafficUsedLabel:truncate(strings.TrimSpace(u.TrafficUsedFmt),64)}
  if u.Active==nil {item.Warnings=append(item.Warnings,"WDTT active status is missing; account requires review");item.Importable=false}
  if u.ExpiresAt>0 {expiry:=time.Unix(u.ExpiresAt,0).UTC();item.ExpiresAt=&expiry;if !expiry.After(p.Now){item.Active=false;item.Warnings=append(item.Warnings,"WDTT subscription has expired")}} else if label:=strings.TrimSpace(u.ExpiresLabel);label!=""&&!strings.EqualFold(label,"бессрочно")&&!strings.EqualFold(label,"never") {item.ExpiryNeedsReview=true;item.Importable=false;item.Warnings=append(item.Warnings,"human-readable expiry requires operator review")}
  item.DeviceIDs=uniqueIDs(u.DeviceIDs);item.BoundDevices=len(item.DeviceIDs)
+ for _,deviceID:=range item.DeviceIDs {if len(deviceID)>128 {return PreviewUser{},errors.New("WDTT device identifier exceeds 128 bytes")}}
  if u.DevicesBound>item.BoundDevices {item.Warnings=append(item.Warnings,"WDTT device count exceeds listed device IDs");item.BoundDevices=u.DevicesBound}
  if item.BoundDevices>item.SourceDeviceLimit {item.Warnings=append(item.Warnings,"bound devices exceed the WDTT device limit");item.Importable=false}
  if item.BoundDevices>IncludedDevices {item.BillableDevices=item.BoundDevices-IncludedDevices;item.ExtraDeviceMonthlyKopecks=int64(item.BillableDevices)*ExtraDeviceMonthlyKopecks}
@@ -98,5 +99,7 @@ func mapUser(u User,p ImportPolicy)(PreviewUser,error) {
  return item,nil
 }
 func sourceKey(v string,p ImportPolicy)string{m:=hmac.New(sha256.New,p.FingerprintKey);_,_=m.Write([]byte(p.SourceNamespace));_,_=m.Write([]byte{0});_,_=m.Write([]byte(v));return hex.EncodeToString(m.Sum(nil))}
-func safeName(v string)string{v=strings.TrimSpace(v);if len(v)>100{v=v[:100]};return v}
+func safeName(v string)string{return truncate(strings.TrimSpace(v),100)}
+func truncate(v string,n int)string{if len(v)<=n{return v};for n>0&&!isUTF8Boundary(v,n){n--};return v[:n]}
+func isUTF8Boundary(v string,n int)bool{return n>=len(v)||v[n]&0xc0!=0x80}
 func uniqueIDs(values []string)[]string{seen:=map[string]bool{};out:=make([]string,0,len(values));for _,v:=range values{v=strings.TrimSpace(v);if v!=""&&!seen[v]{seen[v]=true;out=append(out,v)}};return out}
