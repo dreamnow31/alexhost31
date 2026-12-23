@@ -249,7 +249,9 @@ func(l *loginLimiter)blocked(ip string)(time.Duration,bool){
  defer l.mu.Unlock()
  now:=time.Now()
  s,exists:=l.attempts[ip]
- if !exists&&len(l.attempts)>=maxLoginLimiterEntries {
+ if !exists {
+  // Overflow state remains authoritative even if another IP later frees a
+  // per-IP slot; otherwise an address could evade its active cooldown.
   s=l.overflow[loginLimiterOverflowIndex(ip)]
  }
  if now.Before(s.blockedUntil){return time.Until(s.blockedUntil).Round(time.Second),true}
@@ -261,6 +263,18 @@ func(l *loginLimiter)fail(ip string){
  l.mu.Lock()
  defer l.mu.Unlock()
  now:=time.Now()
+ if _,exists:=l.attempts[ip];!exists {
+  idx:=loginLimiterOverflowIndex(ip)
+  overflow:=l.overflow[idx]
+  if !overflow.start.IsZero()&&now.Sub(overflow.start)<=15*time.Minute {
+   // Keep counting in an active overflow window even if capacity becomes
+   // available, so moving entries cannot bypass the bucket's cooldown.
+   overflow.count++
+   if overflow.count>=5{overflow.blockedUntil=now.Add(15*time.Minute)}
+   l.overflow[idx]=overflow
+   return
+  }
+ }
  if _,exists:=l.attempts[ip];!exists&&len(l.attempts)>=maxLoginLimiterEntries{
   for key,state:=range l.attempts{
    if !state.start.IsZero()&&now.Sub(state.start)>15*time.Minute&&!now.Before(state.blockedUntil){delete(l.attempts,key)}
