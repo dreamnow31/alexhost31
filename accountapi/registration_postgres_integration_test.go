@@ -66,7 +66,7 @@ func TestPostgresRegistrationIntegrationExpiredTokenRejected(t *testing.T){
  _,token,err:=store.createPendingRegistration(context.Background(),email,username,"correct-horse-battery-42",nil)
  if err!=nil{t.Fatal(err)}
  hash:=sha256.Sum256([]byte(token))
- result,err:=store.db.Exec("UPDATE pending_account_registrations SET expires_at=now()-interval '1 second' WHERE verification_token_hash=$1",hash[:])
+ result,err:=store.db.Exec("UPDATE pending_account_registrations SET created_at=now()-interval '2 hours', expires_at=now()-interval '1 hour' WHERE verification_token_hash=$1",hash[:])
  if err!=nil{t.Fatal(err)}
  if n,_:=result.RowsAffected();n!=1{t.Fatalf("expired rows updated=%d",n)}
  if _,err:=store.CompletePendingRegistration(context.Background(),token);!errors.Is(err,ErrRegistrationUnavailable){t.Fatalf("expired token error=%v",err)}
