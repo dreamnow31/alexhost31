@@ -1,7 +1,6 @@
 package accountapi
 
 import (
- "errors"
  "net/http"
  "net/http/httptest"
  "strings"
@@ -66,5 +65,4 @@ func TestCheckoutMapsConflictsAndValidatesInput(t *testing.T){
  req.Header.Set("Authorization","Bearer account-token");req.Header.Set("Idempotency-Key","checkout-request-005")
  rec:=httptest.NewRecorder();h.ServeHTTP(rec,req)
  if rec.Code!=http.StatusBadRequest{t.Fatalf("invalid quote ID status=%d",rec.Code)}
- if !errors.Is(ErrCheckoutQuoteNotFound,ErrCheckoutQuoteNotFound){t.Fatal("unreachable")}
 }
