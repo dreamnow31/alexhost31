@@ -3,6 +3,7 @@ package accountapi
 import (
 	"encoding/json"
 	"testing"
+	"strings"
 )
 
 func validOutboxOperation() ClientConfigOperation {
@@ -39,7 +40,7 @@ func TestClientConfigOperationRequiresObjectPayload(t *testing.T) {
 
 func TestClientConfigOperationBoundsPayload(t *testing.T) {
 	op := validOutboxOperation()
-	op.Payload = json.RawMessage(`{"metadata":"` + string(make([]byte, 17<<10)) + `"}`)
+	op.Payload = json.RawMessage(`{"metadata":"` + strings.Repeat("a", 17<<10) + `"}`)
 	if err := op.validate(); err == nil { t.Fatal("oversized payload accepted") }
 }
 
