@@ -36,7 +36,7 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err := creator.CreatePendingRegistrationForDelivery(r.Context(), in.Email, in.Username, in.Password, a.registrationCipher)
 	if errors.Is(err, ErrRegistrationUnavailable) {
-		a.registerLimiter.fail(ip)
+		if !a.rateFail(w,r,a.registerLimiter,"registration-ip"){return}
 	} else if err != nil {
 		// Do not log or return the submitted address, username, password, or token.
 		a.registerLimiter.fail(ip)
@@ -67,7 +67,7 @@ func (a *API) verifyEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := completer.CompletePendingRegistration(r.Context(), in.Token); err != nil {
 		if errors.Is(err, ErrRegistrationUnavailable) {
-			a.verifyLimiter.fail(ip)
+			if !a.rateFail(w,r,a.verifyLimiter,"verify-ip"){return}
 			writeError(w, http.StatusBadRequest, "verification link is invalid or expired")
 			return
 		}
