@@ -33,6 +33,7 @@ func NewHTTPHandlerWithAdmin(store AccountStore,cfg YooMoneyConfig,adminEnabled 
  m.HandleFunc("GET /api/v1/account/region",a.accountRegion)
  m.HandleFunc("POST /internal/v1/regions/{regionID}/heartbeat",a.regionHeartbeat)
  m.HandleFunc("PATCH /api/v1/account/subscription/auto-renew",a.setAutoRenew)
+ m.HandleFunc("POST /api/v1/account/subscription/quote",a.createSubscriptionQuote)
  m.HandleFunc("GET /api/v1/account/devices",a.listDevices)
  m.HandleFunc("POST /api/v1/account/devices",a.registerDevice)
  m.HandleFunc("DELETE /api/v1/account/devices/{deviceID}",a.revokeDevice)
@@ -93,6 +94,28 @@ func(a *API)regionHeartbeat(w http.ResponseWriter,r *http.Request){
  if errors.Is(e,ErrRegionAgentUnauthorized){writeError(w,http.StatusUnauthorized,"invalid region agent credentials");return}
  if e!=nil{writeError(w,http.StatusBadRequest,"invalid or unprocessable heartbeat");return}
  writeJSON(w,http.StatusOK,map[string]any{"accepted":true,"server_time":time.Now().UTC()})
+}
+
+
+func(a *API)createSubscriptionQuote(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ key:=strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+ if len(key)<8||len(key)>128{writeError(w,http.StatusBadRequest,"Idempotency-Key header must contain 8-128 characters");return}
+ var in struct{PlanID string `json:"plan_id"`;PeriodCount int `json:"period_count"`}
+ if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid quote request");return}
+ store,ok:=a.store.(SubscriptionQuoteStore)
+ if !ok{writeError(w,http.StatusNotImplemented,"subscription quotes require PostgreSQL storage");return}
+ quote,err:=store.CreateSubscriptionQuote(token,in.PlanID,in.PeriodCount,key)
+ switch{
+ case errors.Is(err,ErrQuoteInvalidSession):writeError(w,http.StatusUnauthorized,"session expired or revoked")
+ case errors.Is(err,ErrQuotePlanUnavailable):writeError(w,http.StatusNotFound,"plan is not available")
+ case errors.Is(err,ErrQuotePriceOnRequest):writeError(w,http.StatusUnprocessableEntity,"plan requires a custom quote")
+ case errors.Is(err,ErrQuoteDeviceLimit):writeError(w,http.StatusConflict,"current device count exceeds this plan's limit")
+ case errors.Is(err,ErrQuoteIdempotencyConflict):writeError(w,http.StatusConflict,"Idempotency-Key was already used with a different request")
+ case errors.Is(err,ErrQuoteAmountOverflow):writeError(w,http.StatusUnprocessableEntity,"quote amount exceeds supported range")
+ case err!=nil:writeError(w,http.StatusServiceUnavailable,"could not create subscription quote")
+ default:writeJSON(w,http.StatusCreated,quote)
+ }
 }
 
 func(a *API)setAutoRenew(w http.ResponseWriter,r *http.Request){
