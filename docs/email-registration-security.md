@@ -2,7 +2,7 @@
 
 ## Current implementation boundary
 
-`accountapi/email.go` provides a reusable SMTP sender. It is not wired into the HTTP API and does not create accounts. `accountapi/registration_delivery.go` provides AES-256-GCM protection for a token while it waits in a future durable email outbox; it is not yet wired to database persistence or a worker. There is deliberately no public registration or email-verification endpoint yet. Do not treat setting SMTP variables as enabling registration.
+`accountapi/registration_http.go` adds optional registration and verification endpoints. They are registered only when the service uses a store implementing the PostgreSQL pending-registration operations and a delivery cipher is supplied. The file-backed JSON store never exposes these routes. The service supplies the cipher only when PostgreSQL, complete SMTP settings, a valid public HTTPS origin, a stable worker ID, and the delivery key are all configured; the same gate starts the background outbox worker. Registration remains disabled by default.
 
 The sender:
 - requires all SMTP settings before it is considered configured;
@@ -29,7 +29,7 @@ Set these values in the deployment secret manager or service environment, never 
 | `ALEXHOST31_SMTP_PASSWORD` | yes | SMTP authentication secret |
 | `ALEXHOST31_SMTP_FROM` | yes | Sender email address |
 | `ALEXHOST31_SMTP_FROM_NAME` | no | Display name |
-| `ALEXHOST31_REGISTRATION_DELIVERY_KEY` | required for durable delivery | Base64-encoded 32-byte random AES-256 key |
+| `ALEXHOST31_REGISTRATION_DELIVERY_KEY` | yes | Base64-encoded 32-byte random AES-256 key |\n| `ALEXHOST31_PUBLIC_HTTPS_ORIGIN` | yes | HTTPS origin only, e.g. `https://accounts.example.com` |\n| `ALEXHOST31_REGISTRATION_WORKER_ID` | yes | Stable, non-secret worker identifier |
 
 Port 465 implicit-TLS mode is not supported by this sender. The connection must advertise STARTTLS; there is no plaintext fallback. Use a provider account authorized to send from the configured sender address.
 
@@ -37,7 +37,7 @@ Generate the delivery key in a trusted secret manager or secure operator environ
 
 ## Durable delivery design
 
-Migration `015_registration_email_outbox.sql` now defines the durable outbox table. It references the pending registration (so the recipient is read from the pending row rather than duplicated in plaintext), stores only nonce-prefixed AES-GCM ciphertext, tracks key version/attempts/leases, and indexes due, expired-lease, and dead-letter work. The database schema exists; enqueueing, claiming, retries, SMTP worker integration, and key-version rotation are not implemented yet. The implemented storage/worker flow is a transactional outbox:
+Migration `015_registration_email_outbox.sql` now defines the durable outbox table. It references the pending registration (so the recipient is read from the pending row rather than duplicated in plaintext), stores only nonce-prefixed AES-GCM ciphertext, tracks key version/attempts/leases, and indexes due, expired-lease, and dead-letter work. The storage, transactional enqueue, claim/retry/complete operations, and background SMTP worker are implemented. Key-version rotation is not yet implemented. The flow is:
 1. In one PostgreSQL transaction, create the pending registration and insert an outbox row containing only the encrypted token, registration ID, normalized recipient, attempt metadata, and timestamps.
 2. Commit before contacting SMTP. A worker claims due rows with `FOR UPDATE SKIP LOCKED`, a bounded lease, and a stable operation ID.
 3. Decrypt only after claiming the row. Build the verification URL from a separately validated HTTPS origin; never accept an origin from the request.
@@ -53,11 +53,11 @@ SMTP delivery is at-least-once: a process can crash after the SMTP server accept
 2. Normalize email addresses and enforce uniqueness in PostgreSQL with a database constraint.
 3. Generate high-entropy, short-lived, single-use verification tokens. Store only a cryptographic hash in registration state; keep any delivery copy encrypted with the dedicated key.
 4. Consume token and create/activate the account atomically in one transaction with row locks. Replays, expiry, and concurrent redemption must fail closed.
-5. Apply resend cooldowns and rate limits by both source IP and normalized address. Keep responses neutral so callers cannot enumerate existing accounts.
+5. Keep responses neutral so callers cannot enumerate existing accounts. Per-process IP rate limits exist; add shared/distributed limits and address-based resend cooldowns before offering resend.
 6. Do not issue a paid subscription, trial, balance, device entitlement, or VPN configuration as a side effect of registration. Any trial must use the existing explicit trial policy and its one-time grant rules.
 7. Do not trust a caller-supplied verification origin. Build HTTPS links from a separately validated public application base URL.
 8. Keep registration disabled unless PostgreSQL, the complete mail configuration, the delivery key, and public HTTPS origin are valid. SMTP delivery failure must not activate an account.
-9. Add tests for duplicate addresses, enumeration resistance, token expiry/replay, concurrent redemption, rate limits, mail failure, disabled configuration, and transaction rollback.
+9. Extend integration tests for duplicate addresses, token expiry/replay, concurrent redemption, distributed rate limits, SMTP failure/retry, and transaction rollback. Current HTTP tests cover route gating, neutral responses, token replay, and fragment handling.
 10. Verify delivery, link handling, TLS, and abuse controls in a non-production environment before considering production enablement.
 
 ## Operational safety
