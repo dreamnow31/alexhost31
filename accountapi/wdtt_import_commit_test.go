@@ -3,6 +3,7 @@ package accountapi
 import (
  "net/http"
  "net/http/httptest"
+ "fmt"
  "strings"
  "testing"
 )
@@ -20,7 +21,7 @@ func TestValidateWDTTImportCommit(t *testing.T) {
   {"duplicate fingerprint",func(v *WDTTImportCommitRequest){v.SelectedSourceKeys=[]string{validKey,validKey}}},
   {"short idempotency key",func(v *WDTTImportCommitRequest){v.IdempotencyKey="short"}},
   {"missing plan",func(v *WDTTImportCommitRequest){v.PlanID=""}},
-  {"too many users",func(v *WDTTImportCommitRequest){v.SelectedSourceKeys=make([]string,21);for i:=range v.SelectedSourceKeys{v.SelectedSourceKeys[i]=strings.Repeat("a",63)+string(rune('a'+i%26))}}},
+  {"too many users",func(v *WDTTImportCommitRequest){v.SelectedSourceKeys=make([]string,21);for i:=range v.SelectedSourceKeys{v.SelectedSourceKeys[i]=fmt.Sprintf("%064x",i+1)}}},
  }
  for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){v:=base;v.SelectedSourceKeys=append([]string(nil),base.SelectedSourceKeys...);tc.mutate(&v);if err:=validateWDTTImportCommit(v);err==nil{t.Fatal("invalid commit request accepted")}})}
 }
