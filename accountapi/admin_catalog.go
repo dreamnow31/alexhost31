@@ -233,11 +233,11 @@ func (s *PostgresStore) UpdateAdminTrialPolicy(expected int64,p TrialPolicy,acto
  if p.Enabled && !planIDPattern.MatchString(p.PlanID){return ErrTrialPolicyInvalid}
  tx,err:=s.db.Begin();if err!=nil{return err};defer tx.Rollback()
  if p.PlanID!=""{
-  var maxDevices int;var priceOnRequest bool
-  err=tx.QueryRow("SELECT max_devices,price_on_request FROM plans WHERE id=$1 AND is_active=TRUE AND archived_at IS NULL",p.PlanID).Scan(&maxDevices,&priceOnRequest)
+  var maxDevices int;var priceOnRequest bool;var monthlyPrice int64
+  err=tx.QueryRow("SELECT max_devices,price_on_request,monthly_price_kopecks FROM plans WHERE id=$1 AND is_active=TRUE AND archived_at IS NULL",p.PlanID).Scan(&maxDevices,&priceOnRequest,&monthlyPrice)
   if errors.Is(err,sql.ErrNoRows){return ErrTrialPlanUnavailable};if err!=nil{return err}
   if p.DeviceLimit>maxDevices{return ErrTrialPolicyInvalid}
-  if p.AutoRenew&&priceOnRequest{return ErrTrialPolicyInvalid}
+  if p.AutoRenew&&(priceOnRequest||monthlyPrice<=0){return ErrTrialPolicyInvalid}
  }
  raw,err:=json.Marshal(p);if err!=nil{return err}
  res,err:=tx.Exec(`UPDATE billing_settings SET value=$1::jsonb,version=version+1,updated_by=$2,updated_at=now() WHERE key='trial_policy' AND version=$3`,string(raw),actor.Email,expected)
