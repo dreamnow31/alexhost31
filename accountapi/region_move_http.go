@@ -92,6 +92,7 @@ func (a *API) regionMoveStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	token, ok := bearerToken(r)
 	if !ok {
+		if !a.rateFail(w, r, a.limiter, "customer-region-move-status") { return }
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
@@ -102,9 +103,11 @@ func (a *API) regionMoveStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	accountID, err := identityStore.AccountIDForToken(token)
 	if err != nil {
+		if !a.rateFail(w, r, a.limiter, "customer-region-move-status") { return }
 		writeError(w, http.StatusUnauthorized, "session expired or revoked")
 		return
 	}
+	if !a.rateSuccess(w, r, a.limiter, "customer-region-move-status") { return }
 	statusStore, ok := a.regionMoveCoordinator.Store.(RegionMoveStatusStore)
 	if !ok {
 		writeError(w, http.StatusNotImplemented, "region move status lookup is unavailable")
