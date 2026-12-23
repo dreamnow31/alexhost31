@@ -16,9 +16,11 @@ const pendingRegistrationTTL = time.Hour
 
 var ErrRegistrationUnavailable = errors.New("registration is unavailable or the verification link is invalid")
 
-// CreatePendingRegistration stores only a password hash and a hash of the
-// verification token. The returned token must be delivered over email and
-// must never be persisted or logged by the caller.
+// CreatePendingRegistration is a legacy low-level helper that returns the
+// plaintext verification token to its caller. Production HTTP registration
+// must use CreatePendingRegistrationForDelivery so token delivery is encrypted
+// in the transactional outbox. Callers must never persist or log this token.
+// Deprecated: use CreatePendingRegistrationForDelivery.
 func (s *PostgresStore) CreatePendingRegistration(ctx context.Context, email, username, password string) (string, error) {
 	_, token, err := s.createPendingRegistration(ctx, email, username, password, nil)
 	return token, err
