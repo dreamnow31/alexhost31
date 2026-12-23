@@ -70,20 +70,22 @@ func (s *PostgresStore) CreatePendingRegistration(ctx context.Context, email, us
 	if exists {
 		return "", ErrRegistrationUnavailable
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO pending_account_registrations
+	result, err := tx.ExecContext(ctx, `INSERT INTO pending_account_registrations
 		(id,email_normalized,username,username_normalized,password_hash,verification_token_hash,expires_at)
 		VALUES($1::uuid,$2,$3,$4,$5,$6,$7)
-		ON CONFLICT (email_normalized) DO UPDATE SET
-			username=EXCLUDED.username,
-			username_normalized=EXCLUDED.username_normalized,
-			password_hash=EXCLUDED.password_hash,
-			verification_token_hash=EXCLUDED.verification_token_hash,
-			expires_at=EXCLUDED.expires_at,
-			last_email_sent_at=now(),
-			updated_at=now()`,
+		ON CONFLICT DO NOTHING`,
 		id, email, username, username, string(passwordHash), tokenHash[:], time.Now().UTC().Add(pendingRegistrationTTL))
 	if err != nil {
 		return "", fmt.Errorf("save pending registration: %w", err)
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return "", fmt.Errorf("check pending registration insert: %w", err)
+	}
+	if inserted != 1 {
+		// Never replace a live pending token or password hash on a repeated
+		// request. A dedicated, rate-limited resend flow must rotate tokens.
+		return "", ErrRegistrationUnavailable
 	}
 	if err = tx.Commit(); err != nil {
 		return "", fmt.Errorf("commit pending registration: %w", err)
