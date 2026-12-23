@@ -31,7 +31,7 @@ func TestRegionMoveHTTPRequiresCustomerSession(t *testing.T) {
 	if rec.Code!=http.StatusUnauthorized { t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String()) }
 }
 
-func TestRegionMoveHTTPRunsCoordinatorForAuthenticatedAccount(t *testing.T) {
+func TestRegionMoveHTTPQueuesAuthenticatedAccountMove(t *testing.T) {
 	_, accountStore := testAPI(t)
 	token,err:=accountStore.Authenticate("test.user","correct-horse-battery-42")
 	if err!=nil { t.Fatal(err) }
@@ -47,8 +47,9 @@ func TestRegionMoveHTTPRunsCoordinatorForAuthenticatedAccount(t *testing.T) {
 	req.Header.Set("Authorization","Bearer "+token)
 	rec:=httptest.NewRecorder()
 	handler.ServeHTTP(rec,req)
-	if rec.Code!=http.StatusOK { t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String()) }
-	if !strings.Contains(rec.Body.String(),`"status":"completed"`) { t.Fatalf("unexpected operation response: %s",rec.Body.String()) }
+	if rec.Code!=http.StatusAccepted { t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String()) }
+	if !strings.Contains(rec.Body.String(),`"status":"requested"`) || !strings.Contains(rec.Body.String(),`"queued":true`) { t.Fatalf("unexpected queued operation response: %s",rec.Body.String()) }
+	if len(events)!=0 { t.Fatalf("HTTP request performed remote side effects instead of queueing: %v",events) }
 }
 
 func TestRegionMoveRecoveryWorkerRetriesPendingOperations(t *testing.T) {
