@@ -38,6 +38,7 @@ func newHTTPHandler(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fing
  if _,ok:=store.(*PostgresStore);ok { a.requireSharedRateLimiter=true }
  if len(shared)>0 { a.sharedLimiter=shared[0] }
  m:=http.NewServeMux()
+ a.registerCustomerCabinetRoutes(m)
  m.HandleFunc("GET /healthz",a.health)
  m.HandleFunc("GET /api/v1/plans",a.publicPlanCatalog)
  m.HandleFunc("POST /api/v1/auth/login",a.login)
@@ -70,7 +71,13 @@ func newHTTPHandler(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fing
  if adminEnabled { if _,ok:=store.(AdminStore);ok { a.registerAdminRoutes(m) } }
  return securityHeaders(m)
 }
-func securityHeaders(next http.Handler)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Cache-Control","no-store");w.Header().Set("Referrer-Policy","no-referrer");next.ServeHTTP(w,r)})}
+func securityHeaders(next http.Handler)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+ w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Cache-Control","no-store");w.Header().Set("Referrer-Policy","no-referrer")
+ if _,err:=r.Cookie(customerSessionCookieName);err==nil && r.Method!="GET" && r.Method!="HEAD" && r.Method!="OPTIONS" && !validCustomerCSRF(r) {
+  writeError(w,http.StatusForbidden,"request verification failed");return
+ }
+ next.ServeHTTP(w,r)
+})}
 func(a *API)health(w http.ResponseWriter,_ *http.Request){writeJSON(w,http.StatusOK,map[string]string{"status":"ok"})}
 func(a *API)publicPlanCatalog(w http.ResponseWriter,_ *http.Request){
  reader,ok:=a.store.(CatalogReader)
@@ -249,7 +256,12 @@ func(a *API)yooMoneyNotification(w http.ResponseWriter,r *http.Request){
  }
  w.WriteHeader(http.StatusOK)
 }
-func bearerToken(r *http.Request)(string,bool){const prefix="Bearer ";v:=r.Header.Get("Authorization");if !strings.HasPrefix(v,prefix){return "",false};t:=strings.TrimSpace(strings.TrimPrefix(v,prefix));return t,t!=""&&len(t)<=256}
+func bearerToken(r *http.Request)(string,bool){
+ const prefix="Bearer "
+ if v:=r.Header.Get("Authorization");strings.HasPrefix(v,prefix){t:=strings.TrimSpace(strings.TrimPrefix(v,prefix));if t!=""&&len(t)<=256{return t,true}}
+ cookie,err:=r.Cookie(customerSessionCookieName);if err!=nil{return "",false}
+ token:=strings.TrimSpace(cookie.Value);return token,token!=""&&len(token)<=256
+}
 func decodeBody(w http.ResponseWriter,r *http.Request,target any)error{r.Body=http.MaxBytesReader(w,r.Body,16<<10);defer r.Body.Close();d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if e:=d.Decode(target);e!=nil{return e};var extra any;if e:=d.Decode(&extra);!errors.Is(e,io.EOF){return errors.New("request must contain one JSON object")};return nil}
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json; charset=utf-8");w.WriteHeader(status);_=json.NewEncoder(w).Encode(v)}
 func writeError(w http.ResponseWriter,status int,msg string){writeJSON(w,status,map[string]string{"message":msg})}
