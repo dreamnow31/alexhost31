@@ -91,7 +91,7 @@ func mapUser(u User,p ImportPolicy)(PreviewUser,error) {
  if u.ExpiresAt>0 {expiry:=time.Unix(u.ExpiresAt,0).UTC();item.ExpiresAt=&expiry;if !expiry.After(p.Now){item.Active=false;item.Warnings=append(item.Warnings,"WDTT subscription has expired")}} else if label:=strings.TrimSpace(u.ExpiresLabel);label!=""&&!strings.EqualFold(label,"бессрочно")&&!strings.EqualFold(label,"never") {item.ExpiryNeedsReview=true;item.Importable=false;item.Warnings=append(item.Warnings,"human-readable expiry requires operator review")}
  item.DeviceIDs=uniqueIDs(u.DeviceIDs);item.BoundDevices=len(item.DeviceIDs)
  if u.DevicesBound>item.BoundDevices {item.Warnings=append(item.Warnings,"WDTT device count exceeds listed device IDs");item.BoundDevices=u.DevicesBound}
- if item.BoundDevices>item.SourceDeviceLimit {item.Warnings=append(item.Warnings,"bound devices exceed the WDTT device limit")}
+ if item.BoundDevices>item.SourceDeviceLimit {item.Warnings=append(item.Warnings,"bound devices exceed the WDTT device limit");item.Importable=false}
  if item.BoundDevices>IncludedDevices {item.BillableDevices=item.BoundDevices-IncludedDevices;item.ExtraDeviceMonthlyKopecks=int64(item.BillableDevices)*ExtraDeviceMonthlyKopecks}
  if u.TotalBytes>0 {item.QuotaBytes=u.TotalBytes} else if u.TotalGB>0 {b:=u.TotalGB*decimalGB;if b>math.MaxInt64{return PreviewUser{},errors.New("traffic quota overflows byte counter")};item.QuotaBytes=int64(math.Round(b))}
  if u.TrafficUsedBytes>0 {item.TrafficUsedBytes=u.TrafficUsedBytes;item.TrafficUsedKnown=true} else if u.TrafficUsed>0 {item.TrafficUsedBytes=u.TrafficUsed;item.TrafficUsedKnown=true} else if used>0 {item.TrafficUsedBytes=used;item.TrafficUsedKnown=true}
