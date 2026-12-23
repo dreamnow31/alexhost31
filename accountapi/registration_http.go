@@ -30,7 +30,7 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 	}
 	creator, ok := a.store.(registrationDeliveryCreator)
 	if !ok || a.registrationCipher == nil {
-		a.registerLimiter.fail(ip)
+		if !a.rateFail(w,r,a.registerLimiter,"registration-ip"){return}
 		writeError(w, http.StatusServiceUnavailable, "registration is temporarily unavailable")
 		return
 	}
@@ -51,7 +51,6 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) verifyEmail(w http.ResponseWriter, r *http.Request) {
-	ip := clientIP(r)
 	if !a.rateCheck(w, r, a.verifyLimiter, "verify-ip") { return }
 
 	var in struct { Token string `json:"token"` }
@@ -62,7 +61,7 @@ func (a *API) verifyEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	completer, ok := a.store.(pendingRegistrationCompleter)
 	if !ok {
-		a.verifyLimiter.fail(ip)
+		if !a.rateFail(w,r,a.verifyLimiter,"verify-ip"){return}
 		writeError(w, http.StatusServiceUnavailable, "verification is temporarily unavailable")
 		return
 	}
