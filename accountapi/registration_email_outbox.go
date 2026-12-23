@@ -69,8 +69,8 @@ func (s *PostgresStore) ClaimRegistrationEmail(ctx context.Context, worker strin
 			  AND ((o.status='pending' AND o.available_at<=now())
 			       OR (o.status='sending' AND o.lease_expires_at<=now()))
 			ORDER BY o.available_at,o.created_at,o.id
-			FOR UPDATE OF o SKIP LOCKED
 			LIMIT 1
+			FOR UPDATE OF o SKIP LOCKED
 		), claimed AS (
 			UPDATE registration_email_outbox o
 			SET status='sending',lease_owner=$1,
