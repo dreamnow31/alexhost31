@@ -1,0 +1,74 @@
+package accountapi
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+)
+
+// NewHTTPHandlerWithRegionMove exposes customer-initiated region migration
+// only when the caller explicitly supplies a configured coordinator. Existing
+// constructors remain unchanged and do not enable this endpoint.
+func NewHTTPHandlerWithRegionMove(store AccountStore, cfg YooMoneyConfig, adminEnabled bool, fingerprintKey []byte, cipher *RegistrationDeliveryCipher, coordinator *RegionMoveCoordinator) http.Handler {
+	base := newHTTPHandler(store, cfg, adminEnabled, fingerprintKey, cipher)
+	api := &API{store: store, regionMoveCoordinator: coordinator}
+	mux := http.NewServeMux()
+	if coordinator != nil {
+		mux.HandleFunc("POST /api/v1/account/region/move", api.moveAccountRegion)
+	}
+	mux.Handle("/", base)
+	return securityHeaders(mux)
+}
+
+func (a *API) moveAccountRegion(w http.ResponseWriter, r *http.Request) {
+	if a.regionMoveCoordinator == nil {
+		writeError(w, http.StatusServiceUnavailable, "region migration is not configured")
+		return
+	}
+	token, ok := bearerToken(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	identityStore, ok := a.store.(interface{ AccountIDForToken(string) (string, error) })
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "account identity lookup is unavailable")
+		return
+	}
+	accountID, err := identityStore.AccountIDForToken(token)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "session expired or revoked")
+		return
+	}
+	var in struct {
+		TargetRegionID string `json:"target_region_id"`
+		IdempotencyKey string `json:"idempotency_key"`
+	}
+	if decodeBody(w, r, &in) != nil || strings.TrimSpace(in.TargetRegionID) == "" || strings.TrimSpace(in.IdempotencyKey) == "" {
+		writeError(w, http.StatusBadRequest, "target_region_id and idempotency_key are required")
+		return
+	}
+	move, err := a.regionMoveCoordinator.MoveAccount(r.Context(), accountID, in.TargetRegionID, in.IdempotencyKey)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrRegionMoveConflict):
+			writeJSON(w, http.StatusConflict, map[string]any{"message": "another region move is active or the idempotency key conflicts", "operation": move})
+		case errors.Is(err, ErrRegionMoveUnavailable):
+			writeError(w, http.StatusServiceUnavailable, "target region is unavailable")
+		case errors.Is(err, ErrClientConfigSubscriptionRequired):
+			writeError(w, http.StatusPaymentRequired, "an active subscription is required")
+		default:
+			if move.Status == regionMoveRollingBack {
+				writeJSON(w, http.StatusAccepted, map[string]any{"operation": move, "recovery_pending": true})
+				return
+			}
+			if move.Status == regionMoveRolledBack {
+				writeJSON(w, http.StatusConflict, map[string]any{"operation": move, "message": "region move was rolled back"})
+				return
+			}
+			writeError(w, http.StatusBadRequest, "region move could not be completed")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"operation": move})
+}
