@@ -2,7 +2,7 @@
 
 ## Scope
 
-This stage adds PostgreSQL storage and an opt-in administrator authentication plane. It provides login/logout, an authenticated identity endpoint, role-permission middleware, and a one-time operator bootstrap CLI. It does not yet provide plan CRUD, trial management, or an audit viewer. No administrator is provisioned by migration.
+This stage adds PostgreSQL storage and an opt-in administrator authentication plane. It provides login/logout, an authenticated identity endpoint, role-permission middleware, and a one-time operator bootstrap CLI. Plan catalog and trial-policy management are implemented in the follow-up admin plan-management stage. No administrator is provisioned by migration.
 
 ## Roles and permissions
 
