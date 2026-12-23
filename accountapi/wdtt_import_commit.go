@@ -71,7 +71,9 @@ func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,id
   return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid
  }
  now:=time.Now().UTC()
+ seenSources:=make(map[string]bool,len(users))
  for _,u:=range users {
+  if seenSources[u.SourceKey] {return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid};seenSources[u.SourceKey]=true
   if !wdttFingerprintPattern.MatchString(u.SourceKey)||!usernamePattern.MatchString(u.Username)||!u.Importable||!u.ActiveKnown||u.ExpiryNeedsReview||
    u.TargetDeviceLimit<1||u.TargetDeviceLimit>wdttimport.WDTTMaxDevices||u.BoundDevices<0||u.BoundDevices>u.TargetDeviceLimit||u.QuotaBytes<0||u.TrafficUsedBytes<0 {
    return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid
@@ -96,7 +98,6 @@ func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,id
  for _,u:=range users {
   if err=tx.QueryRowContext(ctx,`SELECT EXISTS(SELECT 1 FROM wdtt_import_records WHERE source_namespace=$1 AND source_fingerprint=$2)`,namespace,u.SourceKey).Scan(&duplicate);err!=nil{return WDTTImportCommitResult{},fmt.Errorf("check WDTT source duplicate: %w",err)}
   if duplicate{return WDTTImportCommitResult{},ErrWDTTImportSourceAlreadyImported}
-  for _,other:=range users {if other.SourceKey==u.SourceKey&&&other!=&u { /* duplicate selection is rejected by API */ }}
  }
  batchID,err:=newUUID();if err!=nil{return WDTTImportCommitResult{},err}
  _,err=tx.ExecContext(ctx,`INSERT INTO wdtt_import_batches(id,source_namespace,idempotency_key,source_version,plan_id,actor_admin_id,imported_count)
@@ -139,8 +140,9 @@ func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,id
    VALUES($1,$2,$3::uuid,$4::uuid,'1.5.76',$5,$6,$7::jsonb)`,namespace,u.SourceKey,batchID,accountID,u.Active,endsAt,string(raw));err!=nil{return WDTTImportCommitResult{},fmt.Errorf("record WDTT source mapping: %w",err)}
   auditData:=map[string]any{"source":"wdtt","source_version":"1.5.76","source_fingerprint":u.SourceKey,"batch_id":batchID,"plan_id":planID,"subscription_status":subscriptionStatus,"device_limit":u.TargetDeviceLimit}
   auditJSON,err:=json.Marshal(auditData);if err!=nil{return WDTTImportCommitResult{},err}
+  auditID,err:=newUUID();if err!=nil{return WDTTImportCommitResult{},err}
   if _,err=tx.ExecContext(ctx,`INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data)
-   VALUES($1::uuid,$2::uuid,'admin',$3,'account.imported.wdtt',$4::jsonb)`,mustUUID(),accountID,actor.Email,string(auditJSON));err!=nil{return WDTTImportCommitResult{},fmt.Errorf("record imported account audit event: %w",err)}
+   VALUES($1::uuid,$2::uuid,'admin',$3,'account.imported.wdtt',$4::jsonb)`,auditID,accountID,actor.Email,string(auditJSON));err!=nil{return WDTTImportCommitResult{},fmt.Errorf("record imported account audit event: %w",err)}
   result.Accounts=append(result.Accounts,WDTTImportAccountResult{Username:u.Username,SetupToken:setupToken,SetupTokenExpiresAt:setupExpires,SourceFingerprint:u.SourceKey,RequiresDeviceReenrollment:true})
  }
  if err=insertAdminAudit(tx,actor,requestID,"wdtt_import.completed","wdtt_import_batch",batchID,map[string]any{"source_namespace":namespace,"source_version":"1.5.76","plan_id":planID,"imported_count":len(users)});err!=nil{return WDTTImportCommitResult{},fmt.Errorf("record WDTT batch audit event: %w",err)}
@@ -162,9 +164,9 @@ func(s *PostgresStore)CompleteImportedAccountSetup(token,password string)error{
  if _,err=tx.Exec(`UPDATE accounts SET password_hash=$1,is_active=TRUE,updated_at=now() WHERE id=$2::uuid`,string(hash),accountID);err!=nil{return fmt.Errorf("activate imported account: %w",err)}
  if _,err=tx.Exec(`UPDATE account_password_setup_tokens SET used_at=now() WHERE token_hash=$1 AND used_at IS NULL`,tokenHash[:]);err!=nil{return fmt.Errorf("consume imported account setup token: %w",err)}
  if _,err=tx.Exec(`UPDATE account_password_setup_tokens SET used_at=now() WHERE account_id=$1::uuid AND token_hash<>$2 AND used_at IS NULL`,accountID,tokenHash[:]);err!=nil{return fmt.Errorf("invalidate other account setup tokens: %w",err)}
+ auditID,err:=newUUID();if err!=nil{return err}
  if _,err=tx.Exec(`INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data)
-  VALUES($1::uuid,$2::uuid,'account',$2,'account.password_setup_completed','{}'::jsonb)`,mustUUID(),accountID);err!=nil{return fmt.Errorf("record imported account setup: %w",err)}
+  VALUES($1::uuid,$2::uuid,'account',$2,'account.password_setup_completed','{}'::jsonb)`,auditID,accountID);err!=nil{return fmt.Errorf("record imported account setup: %w",err)}
  return tx.Commit()
 }
 
-func mustUUID()string{id,err:=newUUID();if err!=nil{panic("cryptographic UUID generation failed")};return id}
