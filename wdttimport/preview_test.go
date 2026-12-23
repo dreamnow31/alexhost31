@@ -10,9 +10,10 @@ import (
  "time"
 )
 
+func testPolicy()ImportPolicy{return ImportPolicy{Now:time.Unix(1_900_000_000,0),SourceNamespace:"wdtt-prod-eu",FingerprintKey:[]byte(strings.Repeat("k",32))}}
 func TestBuildPreviewMapsWithoutLegacyCredential(t *testing.T) {
  active:=true
- p,err:=BuildPreview([]User{{Password:"legacy-secret",Comment:" Imported ",DeviceIDs:[]string{"d1","d1","d2"},DevicesBound:2,MaxDevices:8,Active:&active,ExpiresAt:2_000_000_000,TotalGB:10,DownBytes:1_000_000_000,UpBytes:2_000_000_000,MaxDownMbps:15,MaxUpMbps:5}},ImportPolicy{Now:time.Unix(1_900_000_000,0)})
+ p,err:=BuildPreview([]User{{Password:"legacy-secret",Comment:" Imported ",DeviceIDs:[]string{"d1","d1","d2"},DevicesBound:2,MaxDevices:8,Active:&active,ExpiresAt:2_000_000_000,TotalGB:10,DownBytes:1_000_000_000,UpBytes:2_000_000_000,MaxDownMbps:15,MaxUpMbps:5}},testPolicy())
  if err!=nil{t.Fatal(err)}
  if p.Total!=1||p.Importable!=1{t.Fatalf("counts: %+v",p)}
  u:=p.Users[0]
@@ -21,13 +22,22 @@ func TestBuildPreviewMapsWithoutLegacyCredential(t *testing.T) {
  raw,_:=json.Marshal(p);if strings.Contains(string(raw),"legacy-secret"){t.Fatal("legacy credential leaked")}
 }
 func TestBuildPreviewDuplicatesAndHumanExpiry(t *testing.T) {
- u:=User{Password:"same-id",MaxDevices:2,ExpiresLabel:"31.12.2027"}
- p,err:=BuildPreview([]User{u,u},ImportPolicy{Now:time.Now()});if err!=nil{t.Fatal(err)}
- if p.Duplicates!=1||p.Importable!=1||!p.Users[0].ExpiryNeedsReview||p.Users[1].Importable{t.Fatalf("preview: %+v",p)}
+ active:=true;u:=User{Password:"same-id",MaxDevices:2,Active:&active,ExpiresLabel:"31.12.2027"}
+ p,err:=BuildPreview([]User{u,u},testPolicy());if err!=nil{t.Fatal(err)}
+ if p.Duplicates!=1||p.Importable!=0||!p.Users[0].ExpiryNeedsReview||p.Users[0].Importable||p.Users[1].Importable{t.Fatalf("preview: %+v",p)}
+}
+func TestBuildPreviewRequiresFingerprintSecretAndNamespace(t *testing.T) {
+ if _,err:=BuildPreview(nil,ImportPolicy{});err==nil{t.Fatal("missing fingerprint secret accepted")}
+ p:=testPolicy();p.SourceNamespace=""
+ if _,err:=BuildPreview(nil,p);err==nil{t.Fatal("missing namespace accepted")}
 }
 func TestBuildPreviewRejectsInvalidSourceRecord(t *testing.T) {
- p,err:=BuildPreview([]User{{Password:"x",MaxDevices:21}},ImportPolicy{});if err!=nil{t.Fatal(err)}
+ active:=true;p,err:=BuildPreview([]User{{Password:"x",MaxDevices:21,Active:&active}},testPolicy());if err!=nil{t.Fatal(err)}
  if p.Invalid!=1||p.Importable!=0{t.Fatalf("preview: %+v",p)}
+}
+func TestBuildPreviewFailsClosedWhenActiveStatusMissing(t *testing.T) {
+ p,err:=BuildPreview([]User{{Password:"x",MaxDevices:1}},testPolicy());if err!=nil{t.Fatal(err)}
+ if p.Importable!=0||p.Users[0].Active||p.Users[0].ActiveKnown{t.Fatalf("preview: %+v",p)}
 }
 func TestClientFetchUsersUsesSessionCookie(t *testing.T) {
  var login,cookie bool
