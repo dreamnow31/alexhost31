@@ -47,6 +47,7 @@ func (a *API) registerAdminRoutes(m *http.ServeMux) {
  a.registerAdminRegionRoutes(m)
  a.registerAdminCommunityRoutes(m)
  a.registerAdminAnnouncementRoutes(m)
+ a.registerAdminAnnouncementUIRoutes(m)
 }
 
 func (a *API) adminLogin(w http.ResponseWriter, r *http.Request) {
