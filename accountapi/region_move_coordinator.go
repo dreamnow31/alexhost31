@@ -73,9 +73,11 @@ func (c *RegionMoveCoordinator) MoveAccount(ctx context.Context, accountID, targ
 		return RegionMove{}, errors.New("invalid region move request")
 	}
 	if locker, ok := c.Store.(RegionMoveExecutionLocker); ok {
-		release, acquired, lockErr := locker.AcquireRegionMoveLock(ctx, accountID)
+		lockedCtx, release, acquired, lockErr := locker.AcquireRegionMoveLock(ctx, accountID)
 		if lockErr != nil { return RegionMove{}, lockErr }
 		if !acquired { return RegionMove{}, ErrRegionMoveConflict }
+		if lockedCtx == nil { release(); return RegionMove{}, errors.New("region move lock returned no execution context") }
+		ctx = lockedCtx
 		defer release()
 	}
 	move, err := c.Store.BeginRegionMove(ctx, accountID, targetRegionID, idempotencyKey)
