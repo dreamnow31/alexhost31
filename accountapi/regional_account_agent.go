@@ -13,6 +13,8 @@ import (
 
 // RegionalAccountAgent is the narrow account-level contract used by the
 // migration coordinator. Implementations must make every operation idempotent.
+var ErrRegionalAccountNotFound = errors.New("regional account not found")
+
 type RegionalAccountAgent interface {
 	ProvisionAccount(context.Context, string, string, time.Time) (RegionalAccountStatus, error)
 	AccountStatus(context.Context, string, string) (RegionalAccountStatus, error)
@@ -133,6 +135,7 @@ func (c *RegionalAccountAgentHTTPClient) call(ctx context.Context, regionID, met
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4<<10))
+		if response.StatusCode == http.StatusNotFound { return ErrRegionalAccountNotFound }
 		return errors.New("regional account agent rejected the operation")
 	}
 	decoder := json.NewDecoder(io.LimitReader(response.Body, 32<<10))
