@@ -56,3 +56,11 @@ No production server, DNS, payment provider, APK release, or Windows release is 
 A first PostgreSQL schema draft is in `migrations/postgres/001_account_core.sql`. It defines accounts, hashed sessions, plans, subscriptions, devices, an append-only money ledger, payments, idempotent webhook events, traffic usage, and audit events. Money is stored in integer kopecks. The agreed device policy is encoded as 5 included devices, 50 maximum, and 2,000 kopecks (20 ₽) per additional device per month.
 
 This migration is a design artifact only: the current service does not yet execute it and does not connect to PostgreSQL. Do not apply it to a live database until the PostgreSQL repository adapter, migration runner, transactional billing operations, and integration tests are ready.
+
+## Multi-region VPN identity boundary
+
+The regional WDTT server database contains VPN-specific credentials and peer material (including VPN passwords and WireGuard private keys). Those values must remain on the VPN node and must never be copied into the central account database, Android app, Windows app, or public repository.
+
+The target migration `migrations/postgres/002_regions_and_account_moves.sql` introduces a region registry, a mapping from a central account UUID to a non-secret remote account reference, and a durable account-move operation journal. The journal supports idempotent retries and explicit rollback states. A transfer implementation must provision and verify the target region first, then switch the central binding, and only then disable the old binding. If verification fails, the old access remains active.
+
+The current API does not yet expose location listing or migration routes, and the schema is not connected to the running JSON store. No regional server has been modified.
