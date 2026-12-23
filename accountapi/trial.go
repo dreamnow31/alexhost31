@@ -15,6 +15,7 @@ var (
  ErrTrialAlreadyGranted = errors.New("trial already granted")
  ErrTrialPlanUnavailable = errors.New("trial plan unavailable")
  ErrTrialSessionInvalid = errors.New("invalid or expired account session")
+ ErrTrialSubscriptionActive = errors.New("account already has an active subscription")
 )
 
 type TrialGrant struct {
@@ -66,7 +67,7 @@ func (s *PostgresStore) GrantTrial(token,planID string)(TrialGrant,error) {
 
  var active bool
  if err=tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM subscriptions WHERE account_id=$1::uuid AND status IN ('trial','active','past_due'))`,accountID).Scan(&active);err!=nil{return TrialGrant{},fmt.Errorf("check active subscription: %w",err)}
- if active{return TrialGrant{},errors.New("account already has an active subscription")}
+ if active{return TrialGrant{},ErrTrialSubscriptionActive}
 
  subscriptionID,err:=newUUID()
  if err!=nil{return TrialGrant{},err}
@@ -88,7 +89,7 @@ func (s *PostgresStore) GrantTrial(token,planID string)(TrialGrant,error) {
  auditID,err:=newUUID()
  if err!=nil{return TrialGrant{},err}
  _,err=tx.Exec(`INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data)
- VALUES($1::uuid,$2::uuid,'account',$2,'trial.granted',jsonb_build_object(
+ VALUES($1::uuid,$2::uuid,'account',$2::text,'trial.granted',jsonb_build_object(
  'subscription_id',$3::text,'plan_id',$4::text,'policy_version',$5::bigint,'device_limit',$6::int,'ends_at',$7::timestamptz))`,
  auditID,accountID,result.SubscriptionID,result.PlanID,policyVersion,deviceLimit,result.EndsAt)
  if err!=nil{return TrialGrant{},fmt.Errorf("write trial grant audit event: %w",err)}
@@ -115,6 +116,8 @@ func(a *API)grantTrial(w http.ResponseWriter,r *http.Request){
   writeError(w,http.StatusConflict,"trial has already been used for this account");return
  case errors.Is(err,ErrTrialPlanUnavailable):
   writeError(w,http.StatusNotFound,"selected plan is not available for trial");return
+ case errors.Is(err,ErrTrialSubscriptionActive):
+  writeError(w,http.StatusConflict,"account already has an active subscription");return
  case err!=nil:
   if strings.Contains(err.Error(),"invalid plan id"){writeError(w,http.StatusBadRequest,"invalid plan id")}else{writeError(w,http.StatusInternalServerError,"could not grant trial")}
   return
