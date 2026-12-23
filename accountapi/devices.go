@@ -25,6 +25,10 @@ type DevicePolicy struct {
  IncludedDevices int `json:"included_devices"`
  MaxDevices int `json:"max_devices"`
  ExtraDeviceMonthlyKopecks int64 `json:"extra_device_monthly_kopecks"`
+ BillingMode string `json:"-"`
+ SubscriptionID string `json:"-"`
+ PlanVersionID string `json:"-"`
+ SubscriptionEndsAt *time.Time `json:"-"`
 }
 
 func validateDevicePolicy(p DevicePolicy) error {
@@ -43,10 +47,12 @@ type devicePolicyQueryer interface {
 const devicePolicySQL = `SELECT
  COALESCE(active_sub.included_devices_snapshot,p.included_devices,5),
  COALESCE(active_sub.max_devices_snapshot,p.max_devices,100),
- COALESCE(active_sub.extra_device_price_snapshot_kopecks,p.extra_device_monthly_kopecks,2000)
+ COALESCE(active_sub.extra_device_price_snapshot_kopecks,p.extra_device_monthly_kopecks,2000),
+ COALESCE(active_sub.billing_mode,'legacy'),COALESCE(active_sub.subscription_id,''),COALESCE(active_sub.plan_version_id,''),active_sub.ends_at
  FROM accounts a
  LEFT JOIN LATERAL (
-  SELECT s.plan_id,s.included_devices_snapshot,s.max_devices_snapshot,s.extra_device_price_snapshot_kopecks FROM subscriptions s
+  SELECT s.id::text AS subscription_id,s.plan_id,s.billing_mode,s.plan_version_id::text AS plan_version_id,
+   s.ends_at,s.included_devices_snapshot,s.max_devices_snapshot,s.extra_device_price_snapshot_kopecks FROM subscriptions s
   WHERE s.account_id=a.id AND s.status IN ('trial','active','past_due','cancelled')
    AND (s.status IN ('past_due','trial') OR s.ends_at IS NULL OR s.ends_at>now())
   ORDER BY s.starts_at DESC,s.created_at DESC LIMIT 1
@@ -56,7 +62,9 @@ const devicePolicySQL = `SELECT
 
 func loadDevicePolicy(q devicePolicyQueryer,accountID string)(DevicePolicy,error){
  p:=DevicePolicy{}
- if err:=q.QueryRow(devicePolicySQL,accountID).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks);err!=nil{return DevicePolicy{},fmt.Errorf("load plan device policy: %w",err)}
+ var endsAt sql.NullTime
+ if err:=q.QueryRow(devicePolicySQL,accountID).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks,&p.BillingMode,&p.SubscriptionID,&p.PlanVersionID,&endsAt);err!=nil{return DevicePolicy{},fmt.Errorf("load plan device policy: %w",err)}
+ if endsAt.Valid{v:=endsAt.Time;p.SubscriptionEndsAt=&v}
  if err:=validateDevicePolicy(p);err!=nil{return DevicePolicy{},err}
  return p,nil
 }
@@ -64,15 +72,19 @@ func loadDevicePolicy(q devicePolicyQueryer,accountID string)(DevicePolicy,error
 func (s *PostgresStore) DevicePolicyForToken(token string)(DevicePolicy,error){
  hash:=sha256.Sum256([]byte(token))
  p:=DevicePolicy{}
- err:=s.db.QueryRow(`SELECT COALESCE(active_sub.included_devices_snapshot,p.included_devices,5),COALESCE(active_sub.max_devices_snapshot,p.max_devices,100),COALESCE(active_sub.extra_device_price_snapshot_kopecks,p.extra_device_monthly_kopecks,2000)
+ var endsAt sql.NullTime
+ err:=s.db.QueryRow(`SELECT COALESCE(active_sub.included_devices_snapshot,p.included_devices,5),COALESCE(active_sub.max_devices_snapshot,p.max_devices,100),COALESCE(active_sub.extra_device_price_snapshot_kopecks,p.extra_device_monthly_kopecks,2000),
+ COALESCE(active_sub.billing_mode,'legacy'),COALESCE(active_sub.subscription_id,''),COALESCE(active_sub.plan_version_id,''),active_sub.ends_at
  FROM account_sessions x JOIN accounts a ON a.id=x.account_id
- LEFT JOIN LATERAL (SELECT sub.plan_id,sub.included_devices_snapshot,sub.max_devices_snapshot,sub.extra_device_price_snapshot_kopecks FROM subscriptions sub
+ LEFT JOIN LATERAL (SELECT sub.id::text AS subscription_id,sub.plan_id,sub.billing_mode,sub.plan_version_id::text AS plan_version_id,
+  sub.ends_at,sub.included_devices_snapshot,sub.max_devices_snapshot,sub.extra_device_price_snapshot_kopecks FROM subscriptions sub
   WHERE sub.account_id=a.id AND sub.status IN ('trial','active','past_due','cancelled')
    AND (sub.status IN ('past_due','trial') OR sub.ends_at IS NULL OR sub.ends_at>now())
   ORDER BY sub.starts_at DESC,sub.created_at DESC LIMIT 1) active_sub ON TRUE
  LEFT JOIN plans p ON p.id=active_sub.plan_id
- WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks)
+ WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks,&p.BillingMode,&p.SubscriptionID,&p.PlanVersionID,&endsAt)
  if err!=nil{return DevicePolicy{},errors.New("invalid or expired session")}
+ if endsAt.Valid{v:=endsAt.Time;p.SubscriptionEndsAt=&v}
  if err=validateDevicePolicy(p);err!=nil{return DevicePolicy{},err}
  return p,nil
 }
