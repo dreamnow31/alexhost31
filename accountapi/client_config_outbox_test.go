@@ -78,3 +78,22 @@ func TestOutboxErrorCodeIsMachineReadable(t *testing.T) {
 		}
 	}
 }
+
+func TestClientConfigRequestValidation(t *testing.T) {
+	valid := ClientConfigRequest{
+		DeviceID: "00000000-0000-4000-8000-000000000001",
+		RegionID: "eu1", ProtocolMode: "srtp-wrap-a",
+		IdempotencyKey: "0123456789abcdef",
+	}
+	if err := valid.validate(); err != nil { t.Fatalf("valid request rejected: %v", err) }
+	for _, mutate := range []func(*ClientConfigRequest){
+		func(v *ClientConfigRequest) { v.DeviceID = "bad" },
+		func(v *ClientConfigRequest) { v.RegionID = "" },
+		func(v *ClientConfigRequest) { v.ProtocolMode = "unknown" },
+		func(v *ClientConfigRequest) { v.IdempotencyKey = "short" },
+	} {
+		in := valid
+		mutate(&in)
+		if err := in.validate(); err == nil { t.Fatalf("invalid request accepted: %+v", in) }
+	}
+}
