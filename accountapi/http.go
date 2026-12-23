@@ -19,7 +19,7 @@ type AccountStore interface {
  RevokeToken(token string)error
 }
 type YooMoneyConfig struct { NotificationSecret string; Receiver string }
-type API struct { store AccountStore; limiter *loginLimiter; adminLimiter *loginLimiter; registerLimiter *loginLimiter; verifyLimiter *loginLimiter; registrationCipher *RegistrationDeliveryCipher; yooMoney YooMoneyConfig; wdttImportFingerprintKey []byte }
+type API struct { store AccountStore; limiter *loginLimiter; adminLimiter *loginLimiter; registerLimiter *loginLimiter; verifyLimiter *loginLimiter; registrationCipher *RegistrationDeliveryCipher; yooMoney YooMoneyConfig; wdttImportFingerprintKey []byte; sharedLimiter *SharedRateLimiter; requireSharedRateLimiter bool }
 
 func NewHTTPHandler(store AccountStore)http.Handler{return NewHTTPHandlerWithYooMoney(store,YooMoneyConfig{})}
 func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handler{return NewHTTPHandlerWithAdmin(store,cfg,false)}
@@ -30,8 +30,13 @@ func NewHTTPHandlerWithAdminAndWDTTImport(store AccountStore,cfg YooMoneyConfig,
 func NewHTTPHandlerWithRegistration(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fingerprintKey []byte,cipher *RegistrationDeliveryCipher)http.Handler{
  return newHTTPHandler(store,cfg,adminEnabled,fingerprintKey,cipher)
 }
-func newHTTPHandler(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fingerprintKey []byte,cipher *RegistrationDeliveryCipher)http.Handler{
+func NewHTTPHandlerWithSharedRateLimiter(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fingerprintKey []byte,cipher *RegistrationDeliveryCipher, limiter *SharedRateLimiter) http.Handler {
+ return newHTTPHandler(store,cfg,adminEnabled,fingerprintKey,cipher,limiter)
+}
+func newHTTPHandler(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fingerprintKey []byte,cipher *RegistrationDeliveryCipher, shared ...*SharedRateLimiter)http.Handler{
  a:=&API{store:store,limiter:newLoginLimiter(),adminLimiter:newLoginLimiter(),registerLimiter:newLoginLimiter(),verifyLimiter:newLoginLimiter(),registrationCipher:cipher,yooMoney:cfg,wdttImportFingerprintKey:append([]byte(nil),fingerprintKey...)}
+ if _,ok:=store.(*PostgresStore);ok { a.requireSharedRateLimiter=true }
+ if len(shared)>0 { a.sharedLimiter=shared[0] }
  m:=http.NewServeMux()
  m.HandleFunc("GET /healthz",a.health)
  m.HandleFunc("GET /api/v1/plans",a.publicPlanCatalog)
@@ -73,12 +78,12 @@ func(a *API)publicPlanCatalog(w http.ResponseWriter,_ *http.Request){
  writeJSON(w,http.StatusOK,catalog)
 }
 func(a *API)login(w http.ResponseWriter,r *http.Request){
- ip:=clientIP(r); if retry,limited:=a.limiter.blocked(ip);limited{w.Header().Set("Retry-After",retry.String());writeError(w,http.StatusTooManyRequests,"too many login attempts");return}
+ ip:=clientIP(r); if !a.rateCheck(w,r,a.limiter,"customer-login"){return}
  var in struct{Username string `json:"username"`;Password string `json:"password"`}
- if decodeBody(w,r,&in)!=nil{a.limiter.fail(ip);writeError(w,http.StatusBadRequest,"invalid request");return}
- if strings.TrimSpace(in.Username)==""||in.Password==""{a.limiter.fail(ip);writeError(w,http.StatusUnauthorized,"invalid credentials");return}
- token,e:=a.store.Authenticate(in.Username,in.Password);if e!=nil{a.limiter.fail(ip);writeError(w,http.StatusUnauthorized,"invalid credentials");return}
- a.limiter.success(ip);writeJSON(w,http.StatusOK,map[string]string{"access_token":token,"token_type":"Bearer"})
+ if decodeBody(w,r,&in)!=nil{if !a.rateFail(w,r,a.limiter,"customer-login"){return};writeError(w,http.StatusBadRequest,"invalid request");return}
+ if strings.TrimSpace(in.Username)==""||in.Password==""{if !a.rateFail(w,r,a.limiter,"customer-login"){return};writeError(w,http.StatusUnauthorized,"invalid credentials");return}
+ token,e:=a.store.Authenticate(in.Username,in.Password);if e!=nil{if !a.rateFail(w,r,a.limiter,"customer-login"){return};writeError(w,http.StatusUnauthorized,"invalid credentials");return}
+ if !a.rateSuccess(w,r,a.limiter,"customer-login"){ _ = a.store.RevokeToken(token); return };writeJSON(w,http.StatusOK,map[string]string{"access_token":token,"token_type":"Bearer"})
 }
 func(a *API)summary(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
