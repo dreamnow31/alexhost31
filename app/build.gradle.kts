@@ -102,7 +102,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "alexhost31.ru"
+        applicationId = "alexhost31"
         minSdk = 28
         targetSdk = 35
         versionCode = 23
