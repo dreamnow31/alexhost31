@@ -27,6 +27,9 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
  m.HandleFunc("POST /api/v1/auth/login",a.login)
  m.HandleFunc("POST /api/v1/auth/logout",a.logout)
  m.HandleFunc("GET /api/v1/account/summary",a.summary)
+ m.HandleFunc("GET /api/v1/regions",a.listRegions)
+ m.HandleFunc("GET /api/v1/account/region",a.accountRegion)
+ m.HandleFunc("POST /internal/v1/regions/{regionID}/heartbeat",a.regionHeartbeat)
  m.HandleFunc("PATCH /api/v1/account/subscription/auto-renew",a.setAutoRenew)
  m.HandleFunc("GET /api/v1/account/devices",a.listDevices)
  m.HandleFunc("POST /api/v1/account/devices",a.registerDevice)
@@ -54,6 +57,33 @@ func(a *API)logout(w http.ResponseWriter,r *http.Request){
  if a.store.RevokeToken(token)!=nil{writeError(w,http.StatusInternalServerError,"could not revoke session");return};writeJSON(w,http.StatusOK,map[string]bool{"ok":true})
 }
 
+
+
+func(a *API)listRegions(w http.ResponseWriter,r *http.Request){
+ store,ok:=a.store.(RegionStore);if !ok{writeError(w,http.StatusNotImplemented,"region registry requires PostgreSQL storage");return}
+ regions,e:=store.ListRegions();if e!=nil{writeError(w,http.StatusInternalServerError,"could not load regions");return}
+ writeJSON(w,http.StatusOK,map[string]any{"regions":regions,"heartbeat_ttl_seconds":120})
+}
+func(a *API)accountRegion(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ store,ok:=a.store.(RegionStore);if !ok{writeError(w,http.StatusNotImplemented,"region registry requires PostgreSQL storage");return}
+ binding,e:=store.RegionForToken(token)
+ if errors.Is(e,ErrRegionSessionInvalid){writeError(w,http.StatusUnauthorized,"session expired or revoked");return}
+ if errors.Is(e,ErrRegionBindingNotFound){writeError(w,http.StatusNotFound,"account has no active VPN region");return}
+ if e!=nil{writeError(w,http.StatusInternalServerError,"could not load account region");return}
+ writeJSON(w,http.StatusOK,binding)
+}
+func(a *API)regionHeartbeat(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"region agent authentication required");return}
+ store,ok:=a.store.(RegionStore);if !ok{writeError(w,http.StatusNotImplemented,"region registry requires PostgreSQL storage");return}
+ var in RegionHeartbeat
+ if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid heartbeat");return}
+ e:=store.RecordRegionHeartbeat(r.PathValue("regionID"),token,in)
+ if errors.Is(e,ErrRegionNotFound){writeError(w,http.StatusNotFound,"region not found or disabled");return}
+ if strings.Contains(fmt.Sprint(e),"invalid region agent credentials"){writeError(w,http.StatusUnauthorized,"invalid region agent credentials");return}
+ if e!=nil{writeError(w,http.StatusBadRequest,"invalid or unprocessable heartbeat");return}
+ writeJSON(w,http.StatusOK,map[string]any{"accepted":true,"server_time":time.Now().UTC()})
+}
 
 func(a *API)setAutoRenew(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
