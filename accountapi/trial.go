@@ -7,7 +7,6 @@ import (
  "errors"
  "fmt"
  "time"
- "strings"
 )
 
 var (
@@ -72,9 +71,9 @@ func (s *PostgresStore) GrantTrial(token,planID string)(TrialGrant,error) {
  if err!=nil{return TrialGrant{},err}
  var result TrialGrant
  err=tx.QueryRow(`INSERT INTO subscriptions(id,account_id,plan_id,status,starts_at,ends_at,device_limit_snapshot)
- VALUES($1::uuid,$2::uuid,$3,'trial',now(),now()+($4::text||' days')::interval,$5)
+ VALUES($1::uuid,$2::uuid,$3,'trial',now(),now()+($4 * interval '1 day'),$5)
  RETURNING id::text,plan_id,status,starts_at,ends_at,device_limit_snapshot`,
- subscriptionID,accountID,planID,fmt.Sprint(policy.DurationDays),deviceLimit).Scan(
+ subscriptionID,accountID,planID,policy.DurationDays,deviceLimit).Scan(
  &result.SubscriptionID,&result.PlanID,&result.Status,&result.GrantedAt,&result.EndsAt,&result.DeviceLimit)
  if err!=nil{return TrialGrant{},fmt.Errorf("create trial subscription: %w",err)}
 
@@ -83,9 +82,15 @@ func (s *PostgresStore) GrantTrial(token,planID string)(TrialGrant,error) {
  if err!=nil{
   // Unique account_id is the final concurrency guard if two independent sessions
   // race before taking the account row lock.
-  if strings.Contains(err.Error(),"trial_grants_account_id_key"){return TrialGrant{},ErrTrialAlreadyGranted}
   return TrialGrant{},fmt.Errorf("record one-time trial grant: %w",err)
  }
+ auditID,err:=newUUID()
+ if err!=nil{return TrialGrant{},err}
+ _,err=tx.Exec(`INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data)
+ VALUES($1::uuid,$2::uuid,'account',$2,'trial.granted',jsonb_build_object(
+ 'subscription_id',$3::text,'plan_id',$4::text,'policy_version',$5::bigint,'device_limit',$6::int,'ends_at',$7::timestamptz))`,
+ auditID,accountID,result.SubscriptionID,result.PlanID,policyVersion,deviceLimit,result.EndsAt)
+ if err!=nil{return TrialGrant{},fmt.Errorf("write trial grant audit event: %w",err)}
  if err=tx.Commit();err!=nil{return TrialGrant{},fmt.Errorf("commit trial grant: %w",err)}
  return result,nil
 }
