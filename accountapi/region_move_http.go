@@ -10,7 +10,11 @@ import (
 // only when the caller explicitly supplies a configured coordinator. Existing
 // constructors remain unchanged and do not enable this endpoint.
 func NewHTTPHandlerWithRegionMove(store AccountStore, cfg YooMoneyConfig, adminEnabled bool, fingerprintKey []byte, cipher *RegistrationDeliveryCipher, coordinator *RegionMoveCoordinator) http.Handler {
-	base := newHTTPHandler(store, cfg, adminEnabled, fingerprintKey, cipher)
+	return NewHTTPHandlerWithRegionMoveAndSharedRateLimiter(store, cfg, adminEnabled, fingerprintKey, cipher, nil, coordinator)
+}
+
+func NewHTTPHandlerWithRegionMoveAndSharedRateLimiter(store AccountStore, cfg YooMoneyConfig, adminEnabled bool, fingerprintKey []byte, cipher *RegistrationDeliveryCipher, limiter *SharedRateLimiter, coordinator *RegionMoveCoordinator) http.Handler {
+	base := newHTTPHandler(store, cfg, adminEnabled, fingerprintKey, cipher, limiter)
 	api := &API{store: store, regionMoveCoordinator: coordinator}
 	mux := http.NewServeMux()
 	if coordinator != nil {
