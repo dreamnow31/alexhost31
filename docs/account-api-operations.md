@@ -66,3 +66,17 @@ The regional WDTT server database contains VPN-specific credentials and peer mat
 The target migration `migrations/postgres/002_regions_and_account_moves.sql` introduces a region registry, a mapping from a central account UUID to a non-secret remote account reference, and a durable account-move operation journal. The journal supports idempotent retries and explicit rollback states. A transfer implementation must provision and verify the target region first, then switch the central binding, and only then disable the old binding. If verification fails, the old access remains active.
 
 The current API does not yet expose location listing or migration routes. Region-binding and transfer-journal tables are present in PostgreSQL migrations but are not yet used by runtime routes. No regional server has been modified.
+
+
+## Regional account migration (opt-in)
+
+The customer migration API and restart recovery worker are available only when the process is explicitly started with `ALEXHOST31_REGION_MOVE_ENABLED=true` and PostgreSQL storage is configured. The flag is off by default. When enabled, the API exposes:
+
+- `POST /api/v1/account/region/move` — authenticated customer request with `target_region_id` and a 16–128 character `idempotency_key`.
+- `GET /api/v1/account/region/move` — authenticated status of the customer's latest move.
+
+Each registered region must have a separate agent secret in the protected process environment named `ALEXHOST31_REGION_AGENT_TOKEN_<REGION_ID>`, where the region ID is uppercased and hyphens become underscores (for example, `de-frankfurt` becomes `ALEXHOST31_REGION_AGENT_TOKEN_DE_FRANKFURT`). Secrets are read at request time and are not written to PostgreSQL or returned to customers. The region API endpoint must be HTTPS and the agent must be reachable from the account API host.
+
+The recovery worker starts automatically only when the opt-in flag is enabled. It retries pending journal entries at startup and every 30 seconds. Do not enable this flag until region endpoints, tokens, agent TLS, backups and recovery procedures have been validated in a non-production environment.
+
+Current limitation: migration provisioning requires a finite future subscription `ends_at` timestamp because the regional agent contract provisions an expiry. Accounts with non-expiring subscriptions are rejected rather than assigned an invented expiry. The route has not been enabled on any production service, and no real regional agents have been contacted by CI.
