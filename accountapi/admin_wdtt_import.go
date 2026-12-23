@@ -33,7 +33,6 @@ func(a *API)adminPreviewWDTTImport(w http.ResponseWriter,r *http.Request) {
  parsed,err:=url.Parse(strings.TrimSpace(in.PanelURL))
  if err!=nil {writeError(w,http.StatusBadRequest,"invalid WDTT panel URL");return}
  namespace:=parsed.Scheme+"://"+parsed.Host+strings.TrimRight(parsed.EscapedPath(),"/")
- if namespace==parsed.Scheme+"://"+parsed.Host { /* root panel path is a valid namespace */ }
  ctx,cancel:=context.WithTimeout(r.Context(),30*time.Second);defer cancel()
  users,err:=client.FetchUsers(ctx)
  if err!=nil {writeError(w,http.StatusBadGateway,"could not authenticate to or read the WDTT panel");return}
