@@ -29,6 +29,7 @@ func NewHTTPHandlerWithAdminAndWDTTImport(store AccountStore,cfg YooMoneyConfig,
  m.HandleFunc("GET /healthz",a.health)
  m.HandleFunc("GET /api/v1/plans",a.publicPlanCatalog)
  m.HandleFunc("POST /api/v1/auth/login",a.login)
+ m.HandleFunc("POST /api/v1/auth/password-setup",a.completeImportedAccountSetup)
  m.HandleFunc("POST /api/v1/auth/logout",a.logout)
  m.HandleFunc("GET /api/v1/account/summary",a.summary)
  m.HandleFunc("POST /api/v1/account/trial",a.grantTrial)
