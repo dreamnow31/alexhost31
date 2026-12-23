@@ -73,7 +73,7 @@ func TestAdminCreateRegionRequiresHTTPSAndReturnsTokenOnce(t *testing.T) {
 	good:=request(`{"id":"de-berlin","display_name":"Berlin","country_code":"DE","api_base_url":"https://agent.example.com"}`)
 	if good.Code!=http.StatusCreated { t.Fatalf("create status=%d body=%s",good.Code,good.Body.String()) }
 	if !strings.Contains(good.Body.String(),`"agent_token":"one-time-agent-token"`) { t.Fatalf("one-time token missing: %s",good.Body.String()) }
-	if !store.lastInput.Enabled!=true { t.Fatal("new region should default to enabled") }
+	if store.lastInput.Enabled==nil || !*store.lastInput.Enabled { t.Fatal("new region should default to enabled") }
 }
 
 func TestAdminRegionUpdateKeepsEnabledWhenOmitted(t *testing.T) {
