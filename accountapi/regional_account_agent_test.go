@@ -80,3 +80,31 @@ func TestRegionalAccountAgentRejectsExpiredAndInvalidRequests(t *testing.T) {
 		t.Fatal("invalid region id was accepted")
 	}
 }
+
+func TestRegionalAccountAgentSupportsPerpetualExpiry(t *testing.T) {
+	const token = "tttttttttttttttttttttttttttttttt"
+	const accountRef = "123e4567-e89b-12d3-a456-426614174000"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token { t.Fatal("missing regional bearer token") }
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/accounts/provision" {
+			var request regionalAccountRequest
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil { t.Fatal(err) }
+			if request.AccountRef != accountRef || request.ExpiresAt != 0 { t.Fatalf("perpetual expiry was not sent as zero: %+v", request) }
+			_ = json.NewEncoder(w).Encode(regionalAccountResponse{AccountRef:accountRef,ClientPassword:"secret",Ports:"443",Status:"active",ExpiresAt:0})
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/accounts/"+accountRef+"/connection" {
+			_ = json.NewEncoder(w).Encode(regionalAccountResponse{AccountRef:accountRef,ClientPassword:"secret",Ports:"443",Status:"active",ExpiresAt:0})
+			return
+		}
+		t.Fatalf("unexpected request %s %s",r.Method,r.URL.Path)
+	}))
+	defer server.Close()
+	client:=&RegionalAccountAgentHTTPClient{Resolver:staticRegionalResolver{target:RegionalAgentTarget{BaseURL:server.URL,BearerToken:token}},HTTPClient:server.Client()}
+	provisioned,err:=client.ProvisionAccount(context.Background(),"de-frankfurt",accountRef,time.Time{})
+	if err!=nil { t.Fatal(err) }
+	if !provisioned.ExpiresAt.IsZero() { t.Fatalf("perpetual expiry must remain zero: %v",provisioned.ExpiresAt) }
+	verified,err:=client.AccountStatus(context.Background(),"de-frankfurt",accountRef)
+	if err!=nil { t.Fatal(err) }
+	if !verified.ExpiresAt.IsZero() { t.Fatalf("verified perpetual expiry must remain zero: %v",verified.ExpiresAt) }
+}
