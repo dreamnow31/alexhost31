@@ -109,7 +109,7 @@ func(a *API)registerDevice(w http.ResponseWriter,r *http.Request){
  if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid request");return}
  d,e:=store.RegisterDevice(token,in.DeviceKey,in.DisplayName,in.Platform)
  if errors.Is(e,ErrDevicePaymentRequired){writeJSON(w,http.StatusPaymentRequired,map[string]any{"code":"insufficient_balance","message":"an additional device costs 20 RUB for its first month; top up your balance","monthly_price_kopecks":extraDeviceMonthlyKopecks});return}
- if errors.Is(e,ErrDeviceLimitReached){writeError(w,http.StatusConflict,"maximum of 50 active devices reached");return}
+ if errors.Is(e,ErrDeviceLimitReached){writeError(w,http.StatusConflict,"maximum of 100 active devices reached");return}
  if e!=nil{if strings.Contains(e.Error(),"device_key")||strings.Contains(e.Error(),"display_name")||strings.Contains(e.Error(),"platform"){writeError(w,http.StatusBadRequest,e.Error());return};if strings.Contains(e.Error(),"session"){writeError(w,http.StatusUnauthorized,"session expired or revoked");return};writeError(w,http.StatusInternalServerError,"could not register device");return}
  writeJSON(w,http.StatusCreated,d)
 }
