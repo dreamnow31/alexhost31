@@ -2,7 +2,7 @@
 
 ## Scope
 
-This stage adds PostgreSQL storage for a separate administrator identity plane. It does not expose admin HTTP endpoints, create a bootstrap account, or change the public plan catalog. No administrator is provisioned by migration.
+This stage adds PostgreSQL storage and an opt-in administrator authentication plane. It provides login/logout, an authenticated identity endpoint, role-permission middleware, and a one-time operator bootstrap CLI. It does not yet provide plan CRUD, trial management, or an audit viewer. No administrator is provisioned by migration.
 
 ## Roles and permissions
 
@@ -26,7 +26,7 @@ Administrator deletion should be implemented as deactivation, not row deletion, 
 
 ## Authentication requirements for the API stage
 
-- Separate admin login/logout endpoints; never accept customer account tokens as admin credentials.
+- Separate admin login/logout endpoints (`/api/v1/admin/auth/login` and `/api/v1/admin/auth/logout`); never accept customer account tokens as admin credentials.\n- `GET /api/v1/admin/me` returns the authenticated administrator identity; role checks are performed server-side by permission middleware.
 - Passwords are verified with bcrypt; login failures are rate-limited independently from customer login.
 - Generate at least 256 bits of cryptographic randomness for bearer tokens; store only SHA-256 hashes.
 - Use short-lived admin sessions (target 8 hours), revoke on logout, and support global revocation by deactivating an administrator.
@@ -48,6 +48,6 @@ No default password, seeded administrator, or public self-registration is create
 4. Add publication/archive operations and transactional audit events.
 5. Add integration tests for privilege escalation, expired/revoked sessions, inactive admins, stale versions and audit rollback.
 
-## Migration safety
+## Runtime enablement\n\nThe admin routes are not registered by default. Enable them only with `ALEXHOST31_ADMIN_API_ENABLED=true`; the account API refuses this setting unless its listener address is a loopback IP. Keep the listener private and place it behind an explicitly configured TLS-terminating reverse proxy with strict access controls. The default listener remains `127.0.0.1:8090`. The feature flag is not a substitute for TLS or network isolation.\n\n## Migration safety
 
 The migration is additive. It does not seed users, alter existing customer sessions, change plan prices, publish existing plans, or run itself. It must be reviewed and applied only through the normal controlled migration process.
