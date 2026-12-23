@@ -32,6 +32,7 @@ type Preview struct {
  Importable int `json:"importable"`
  Duplicates int `json:"duplicates"`
  Invalid int `json:"invalid"`
+ SkippedMain int `json:"skipped_main"`
  Users []PreviewUser `json:"users"`
 }
 type PreviewUser struct {
@@ -67,6 +68,7 @@ func BuildPreview(users []User,policy ImportPolicy)(Preview,error) {
  out:=Preview{SourceVersion:"1.5.76",Total:len(users),Users:make([]PreviewUser,0,len(users))}
  seen:=make(map[string]bool,len(users))
  for i,u:=range users {
+  if u.IsMain {out.SkippedMain++;continue}
   item,err:=mapUser(u,policy)
   if err!=nil {out.Invalid++;out.Users=append(out.Users,PreviewUser{DisplayName:safeName(u.Comment),Warnings:[]string{fmt.Sprintf("record %d: %s",i+1,err.Error())}});continue}
   if seen[item.SourceKey]||policy.ExistingSourceKeys[item.SourceKey] {item.Duplicate=true;item.Warnings=append(item.Warnings,"WDTT account already exists in this import or was imported earlier");out.Duplicates++} else {seen[item.SourceKey]=true}
@@ -79,11 +81,11 @@ func BuildPreview(users []User,policy ImportPolicy)(Preview,error) {
 }
 
 func mapUser(u User,p ImportPolicy)(PreviewUser,error) {
- if strings.TrimSpace(u.Password)=="" {return PreviewUser{},errors.New("missing legacy account identifier")}
+ if strings.TrimSpace(u.PasswordKey)=="" {return PreviewUser{},errors.New("missing WDTT password_key source identifier")}
  if u.MaxDevices<1||u.MaxDevices>WDTTMaxDevices {return PreviewUser{},errors.New("device limit is outside AlexHost31 supported range")}
  if u.ExpiresAt<0||u.TotalBytes<0||u.TrafficUsedBytes<0||u.DownBytes<0||u.UpBytes<0||u.TotalGB<0||math.IsNaN(u.TotalGB)||math.IsInf(u.TotalGB,0)||u.MaxDownMbps<0||u.MaxUpMbps<0 {return PreviewUser{},errors.New("invalid expiry, quota, or traffic value")}
  used:=u.DownBytes+u.UpBytes;if used<u.DownBytes{return PreviewUser{},errors.New("traffic counters overflow")}
- fingerprint:=sourceKey(u.Password,p)
+ fingerprint:=sourceKey(u.PasswordKey,p)
  item:=PreviewUser{SourceKey:fingerprint,Username:"wdtt_"+fingerprint[:20],DisplayName:safeName(u.Comment),Active:u.Active!=nil&&*u.Active,ActiveKnown:u.Active!=nil,SourceDeviceLimit:u.MaxDevices,TargetDeviceLimit:min(u.MaxDevices,MaxDevices),RequiresPasswordReset:true,MaxDownMbps:u.MaxDownMbps,MaxUpMbps:u.MaxUpMbps,Importable:true,TrafficUsedLabel:strings.TrimSpace(u.TrafficUsedFmt)}
  if u.Active==nil {item.Warnings=append(item.Warnings,"WDTT active status is missing; account requires review");item.Importable=false}
  if u.ExpiresAt>0 {expiry:=time.Unix(u.ExpiresAt,0).UTC();item.ExpiresAt=&expiry;if !expiry.After(p.Now){item.Active=false;item.Warnings=append(item.Warnings,"WDTT subscription has expired")}} else if label:=strings.TrimSpace(u.ExpiresLabel);label!=""&&!strings.EqualFold(label,"бессрочно")&&!strings.EqualFold(label,"never") {item.ExpiryNeedsReview=true;item.Importable=false;item.Warnings=append(item.Warnings,"human-readable expiry requires operator review")}
@@ -92,7 +94,7 @@ func mapUser(u User,p ImportPolicy)(PreviewUser,error) {
  if item.BoundDevices>item.SourceDeviceLimit {item.Warnings=append(item.Warnings,"bound devices exceed the WDTT device limit")}
  if item.BoundDevices>IncludedDevices {item.BillableDevices=item.BoundDevices-IncludedDevices;item.ExtraDeviceMonthlyKopecks=int64(item.BillableDevices)*ExtraDeviceMonthlyKopecks}
  if u.TotalBytes>0 {item.QuotaBytes=u.TotalBytes} else if u.TotalGB>0 {b:=u.TotalGB*decimalGB;if b>math.MaxInt64{return PreviewUser{},errors.New("traffic quota overflows byte counter")};item.QuotaBytes=int64(math.Round(b))}
- if u.TrafficUsedBytes>0 {item.TrafficUsedBytes=u.TrafficUsedBytes;item.TrafficUsedKnown=true} else if used>0 {item.TrafficUsedBytes=used;item.TrafficUsedKnown=true}
+ if u.TrafficUsedBytes>0 {item.TrafficUsedBytes=u.TrafficUsedBytes;item.TrafficUsedKnown=true} else if u.TrafficUsed>0 {item.TrafficUsedBytes=u.TrafficUsed;item.TrafficUsedKnown=true} else if used>0 {item.TrafficUsedBytes=used;item.TrafficUsedKnown=true}
  return item,nil
 }
 func sourceKey(v string,p ImportPolicy)string{m:=hmac.New(sha256.New,p.FingerprintKey);_,_=m.Write([]byte(p.SourceNamespace));_,_=m.Write([]byte{0});_,_=m.Write([]byte(v));return hex.EncodeToString(m.Sum(nil))}
