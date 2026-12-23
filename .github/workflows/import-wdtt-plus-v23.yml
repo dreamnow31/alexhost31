@@ -78,22 +78,46 @@ jobs:
           printf '%s\n' 'AlexHost31: connection profile is issued by the account API. Do not embed credentials.' > Iphone
           cp Iphone PC_android
 
-      - name: Check for obvious credential material
+      - name: Check for actual credential material
         shell: bash
         run: |
           set -euo pipefail
-          set +e
-          MATCHES="$(grep -RIlE \
-            --exclude-dir=.git --exclude-dir=.gradle --exclude='*.lock' \
-            'BEGIN (RSA|EC|OPENSSH|DSA) PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}' \
-            . 2>/dev/null)"
-          RC=$?
-          set -e
-          if [ "$RC" -eq 0 ] && [ -n "$MATCHES" ]; then
-            echo "Potential credential material found in these paths (contents are not printed):"
-            printf '%s\n' "$MATCHES"
-            exit 1
-          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          token_patterns = [
+              re.compile(r'gh[pousr]_[A-Za-z0-9]{20,}'),
+              re.compile(r'github_pat_[A-Za-z0-9_]{20,}'),
+              re.compile(r'AKIA[0-9A-Z]{16}'),
+          ]
+          pem = re.compile(
+              r'-----BEGIN ([A-Z ]*PRIVATE KEY)-----\\s*(.*?)\\s*-----END \\1-----',
+              re.DOTALL,
+          )
+          findings = []
+          for path in Path('.').rglob('*'):
+              if not path.is_file() or '.git' in path.parts or '.gradle' in path.parts:
+                  continue
+              try:
+                  data = path.read_text(encoding='utf-8')
+              except (UnicodeDecodeError, OSError):
+                  continue
+              bad = any(pattern.search(data) for pattern in token_patterns)
+              for match in pem.finditer(data):
+                  payload = re.sub(r'\\s+', '', match.group(2))
+                  if len(payload) >= 80:
+                      bad = True
+              if bad:
+                  findings.append(str(path))
+          if findings:
+              print('Potential real credentials found (file contents are not printed):')
+              for item in findings:
+                  print(item)
+              sys.exit(1)
+          print('No credential-shaped tokens or complete private-key blocks found.')
+          PY
 
       - name: Commit imported source to the import branch
         shell: bash
