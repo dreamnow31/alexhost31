@@ -123,14 +123,19 @@ func(s *PostgresStore)CheckoutSubscription(token,quoteID,idempotencyKey string,a
  if err!=nil{return CheckoutResult{},err}
  if expectedPlan!=planSubtotal||expectedDevices!=deviceSubtotal||expectedTotal!=total||paidDevices!=quote.PaidDeviceCount{return CheckoutResult{},ErrCheckoutQuoteStale}
 
- var activeSubID,activeSubStatus string
- err=tx.QueryRow(`SELECT id::text,status FROM subscriptions
- WHERE account_id=$1::uuid AND status IN ('trial','active','past_due','cancelled')
- AND (status='trial' OR status='past_due' OR ends_at IS NULL OR ends_at>now())
- ORDER BY starts_at DESC LIMIT 1 FOR UPDATE`,accountID).Scan(&activeSubID,&activeSubStatus)
- if err==nil{
-  if activeSubStatus!="trial"{return CheckoutResult{},ErrCheckoutActiveSubscription}
- }else if !errors.Is(err,sql.ErrNoRows){return CheckoutResult{},fmt.Errorf("check active subscription: %w",err)}
+ var activePaidSub string
+ err=tx.QueryRow(`SELECT id::text FROM subscriptions
+ WHERE account_id=$1::uuid AND status IN ('active','past_due','cancelled')
+ AND (status='past_due' OR ends_at IS NULL OR ends_at>now())
+ ORDER BY starts_at DESC LIMIT 1 FOR UPDATE`,accountID).Scan(&activePaidSub)
+ if err==nil{return CheckoutResult{},ErrCheckoutActiveSubscription}
+ if !errors.Is(err,sql.ErrNoRows){return CheckoutResult{},fmt.Errorf("check active paid subscription: %w",err)}
+ var activeSubID string
+ err=tx.QueryRow(`SELECT id::text FROM subscriptions
+ WHERE account_id=$1::uuid AND status='trial'
+ ORDER BY starts_at DESC LIMIT 1 FOR UPDATE`,accountID).Scan(&activeSubID)
+ if err!=nil&&!errors.Is(err,sql.ErrNoRows){return CheckoutResult{},fmt.Errorf("check active trial subscription: %w",err)}
+ if errors.Is(err,sql.ErrNoRows){activeSubID=""}
 
  var balance int64
  if err=tx.QueryRow(`SELECT COALESCE(SUM(amount_kopecks),0) FROM account_ledger WHERE account_id=$1::uuid`,accountID).Scan(&balance);err!=nil{return CheckoutResult{},fmt.Errorf("load checkout balance: %w",err)}
