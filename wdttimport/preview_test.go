@@ -2,6 +2,7 @@ package wdttimport
 
 import (
  "context"
+ "math"
  "encoding/json"
  "net/http"
  "net/http/httptest"
@@ -92,4 +93,15 @@ func TestBuildPreviewNeverUsesMaskedPasswordField(t *testing.T) {
  p,err:=BuildPreview([]User{{Password:"masked-value",MaxDevices:1,Active:&active}},testPolicy())
  if err!=nil{t.Fatal(err)}
  if p.Invalid!=1||p.Importable!=0{t.Fatalf("record without password_key should be rejected: %+v",p)}
+}
+
+func TestBuildPreviewRejectsInvalidTrafficAndSpeedCounters(t *testing.T) {
+ active:=true
+ cases:=[]User{
+  {PasswordKey:"negative-traffic",MaxDevices:1,Active:&active,TrafficUsed:-1},
+  {PasswordKey:"nan-speed",MaxDevices:1,Active:&active,MaxDownMbps:math.NaN()},
+  {PasswordKey:"infinite-speed",MaxDevices:1,Active:&active,MaxUpMbps:math.Inf(1)},
+  {PasswordKey:"negative-device-count",MaxDevices:1,Active:&active,DevicesBound:-1},
+ }
+ for _,u:=range cases {p,err:=BuildPreview([]User{u},testPolicy());if err!=nil{t.Fatal(err)};if p.Invalid!=1||p.Importable!=0{t.Fatalf("invalid source values accepted: %+v",p)}}
 }
