@@ -50,3 +50,9 @@ The initial account records have no billing or traffic values, so the dashboard 
 - Add integration tests against the production-like database and reverse-proxy configuration.
 
 No production server, DNS, payment provider, APK release, or Windows release is changed by this branch.
+
+## PostgreSQL target schema
+
+A first PostgreSQL schema draft is in `migrations/postgres/001_account_core.sql`. It defines accounts, hashed sessions, plans, subscriptions, devices, an append-only money ledger, payments, idempotent webhook events, traffic usage, and audit events. Money is stored in integer kopecks. The agreed device policy is encoded as 5 included devices, 50 maximum, and 2,000 kopecks (20 ₽) per additional device per month.
+
+This migration is a design artifact only: the current service does not yet execute it and does not connect to PostgreSQL. Do not apply it to a live database until the PostgreSQL repository adapter, migration runner, transactional billing operations, and integration tests are ready.
