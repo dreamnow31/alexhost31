@@ -33,8 +33,7 @@ func (s *PostgresRegionMoveStore) BeginRegionMove(ctx context.Context, accountID
 	var existingExpiry sql.NullTime
 	err = tx.QueryRowContext(ctx, `SELECT operation_id::text, account_id::text, source_region_id,
 		target_region_id, idempotency_key, status, COALESCE(source_remote_ref,''), COALESCE(target_remote_ref,''),
-		COALESCE(failure_code,''), (SELECT ends_at FROM subscriptions WHERE account_id=m.account_id
-			AND status IN ('trial','active') ORDER BY starts_at DESC LIMIT 1)
+		COALESCE(failure_code,''), subscription_expires_at
 		FROM account_region_moves m WHERE account_id=$1::uuid AND idempotency_key=$2`,
 		accountID, idempotencyKey).Scan(&existing.OperationID,&existing.AccountID,&existing.SourceRegionID,
 		&existing.TargetRegionID,&existing.IdempotencyKey,&existing.Status,&existing.SourceRemoteRef,
@@ -67,10 +66,11 @@ func (s *PostgresRegionMoveStore) BeginRegionMove(ctx context.Context, accountID
 		ORDER BY starts_at DESC LIMIT 1 FOR UPDATE`,accountID).Scan(&subscriptionExpiry)
 	if errors.Is(err,sql.ErrNoRows){return RegionMove{},ErrClientConfigSubscriptionRequired}
 	if err!=nil{return RegionMove{},fmt.Errorf("load active subscription expiry: %w",err)}
-	if !subscriptionExpiry.Valid || !subscriptionExpiry.Time.After(time.Now()) {
-		return RegionMove{},errors.New("subscription must have a finite future expiry for regional provisioning")
+	var expiresAt time.Time
+	if subscriptionExpiry.Valid {
+		expiresAt = subscriptionExpiry.Time
+		if !expiresAt.After(time.Now()) { return RegionMove{}, ErrClientConfigSubscriptionRequired }
 	}
-	expiresAt := subscriptionExpiry.Time
 
 	var available bool
 	err=tx.QueryRowContext(ctx,`SELECT is_enabled AND last_heartbeat_at IS NOT NULL
@@ -104,9 +104,9 @@ func (s *PostgresRegionMoveStore) BeginRegionMove(ctx context.Context, accountID
 
 	operationID,err:=newUUID();if err!=nil{return RegionMove{},err}
 	_,err=tx.ExecContext(ctx,`INSERT INTO account_region_moves
-		(operation_id,account_id,source_region_id,target_region_id,idempotency_key,status,source_remote_ref)
-		VALUES($1::uuid,$2::uuid,$3,$4,$5,'requested',$6)`,
-		operationID,accountID,sourceRegionID,targetRegionID,idempotencyKey,sourceRemoteRef)
+		(operation_id,account_id,source_region_id,target_region_id,idempotency_key,status,source_remote_ref,subscription_expires_at)
+		VALUES($1::uuid,$2::uuid,$3,$4,$5,'requested',$6,$7)`,
+		operationID,accountID,sourceRegionID,targetRegionID,idempotencyKey,sourceRemoteRef,nullTimeValue(subscriptionExpiry))
 	if err!=nil{return RegionMove{},fmt.Errorf("create region move journal: %w",err)}
 	if err=tx.Commit();err!=nil{return RegionMove{},fmt.Errorf("commit region move request: %w",err)}
 	return RegionMove{OperationID:operationID,AccountID:accountID,SourceRegionID:sourceRegionID,
@@ -161,3 +161,8 @@ func (s *PostgresRegionMoveStore) CompleteRegionMove(ctx context.Context, move R
 	return nil
 }
 
+
+func nullTimeValue(value sql.NullTime) any {
+	if !value.Valid { return nil }
+	return value.Time
+}
