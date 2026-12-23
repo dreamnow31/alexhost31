@@ -108,7 +108,7 @@ func (c *RegionMoveCoordinator) MoveAccount(ctx context.Context, accountID, targ
 	if move.AccountID != accountID || move.TargetRegionID != targetRegionID || move.IdempotencyKey != idempotencyKey {
 		return RegionMove{}, ErrRegionMoveConflict
 	}
-	if move.ExpiresAt.IsZero() || !move.ExpiresAt.After(time.Now()) {
+	if !move.ExpiresAt.IsZero() && !move.ExpiresAt.After(time.Now()) {
 		return c.rollback(ctx, move, errors.New("account subscription expiry is not valid"))
 	}
 
@@ -129,7 +129,7 @@ func (c *RegionMoveCoordinator) MoveAccount(ctx context.Context, accountID, targ
 		if err = c.Store.SaveRegionMoveProgress(ctx, move); err != nil { return move, err }
 		status, provisionErr := targetAgent.ProvisionAccount(ctx, move.TargetRegionID, move.AccountID, move.ExpiresAt)
 		if provisionErr != nil { return c.rollback(ctx, move, provisionErr) }
-		if status.AccountRef != move.AccountID || status.Status != "active" || status.ExpiresAt.Unix() < move.ExpiresAt.Unix() {
+		if status.AccountRef != move.AccountID || status.Status != "active" || !regionalExpirySatisfies(status.ExpiresAt, move.ExpiresAt) {
 			return c.rollback(ctx, move, errors.New("target agent did not confirm the requested active account"))
 		}
 		move.TargetRemoteRef = status.AccountRef
@@ -141,7 +141,7 @@ func (c *RegionMoveCoordinator) MoveAccount(ctx context.Context, accountID, targ
 	}
 	verified, err := targetAgent.AccountStatus(ctx, move.TargetRegionID, move.TargetRemoteRef)
 	if err != nil { return c.rollback(ctx, move, err) }
-	if verified.AccountRef != move.TargetRemoteRef || verified.Status != "active" || verified.ExpiresAt.Unix() < move.ExpiresAt.Unix() {
+	if verified.AccountRef != move.TargetRemoteRef || verified.Status != "active" || !regionalExpirySatisfies(verified.ExpiresAt, move.ExpiresAt) {
 		return c.rollback(ctx, move, errors.New("target account verification failed"))
 	}
 
@@ -222,4 +222,11 @@ func (c *RegionMoveCoordinator) rollback(ctx context.Context, move RegionMove, c
 		return move, errors.New("remote rollback succeeded but journal finalization failed")
 	}
 	return move, cause
+}
+
+func regionalExpirySatisfies(actual, requested time.Time) bool {
+	if requested.IsZero() {
+		return actual.IsZero()
+	}
+	return !actual.IsZero() && !actual.Before(requested)
 }
