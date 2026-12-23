@@ -96,7 +96,7 @@ session token in memory only; it does not write credentials or tokens to
 localStorage. The page and its assets are served locally with a restrictive
 Content-Security-Policy and no third-party scripts.
 
-Users open /setup-password?token=... from the secure link delivered by the
+Users open /setup-password#token=... from the secure link delivered by the
 administrator, set a new password, and then sign in to the AlexHost31 app.
 The setup page removes the token from the browser address bar after successful
 use. Treat the link as a password-reset credential and send it only through a
