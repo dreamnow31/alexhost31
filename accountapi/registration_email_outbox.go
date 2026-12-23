@@ -142,9 +142,9 @@ func (w RegistrationEmailWorker) RunOne(ctx context.Context) (bool,error) {
 	if w.Store==nil || w.Cipher==nil || w.WorkerID=="" {
 		return false,errors.New("registration email worker is not configured")
 	}
-	origin,err:=url.Parse(w.PublicHTTPSOrigin)
-	if err!=nil || origin.Scheme!="https" || origin.Host=="" || origin.User!=nil || origin.RawQuery!="" || origin.Fragment!="" {
-		return false,errors.New("registration email public origin must be an absolute HTTPS URL without query or fragment")
+	verificationURL,err:=registrationVerificationURL(w.PublicHTTPSOrigin,"validation-token")
+	if err!=nil {
+		return false,err
 	}
 	lease:=w.Lease
 	if lease==0{lease=45*time.Second}
@@ -160,12 +160,12 @@ func (w RegistrationEmailWorker) RunOne(ctx context.Context) (bool,error) {
 		if retryErr:=w.Store.RetryRegistrationEmail(ctx,item.RegistrationID,w.WorkerID,"ciphertext_invalid",time.Hour);retryErr!=nil{return true,retryErr}
 		return true,errors.New("registration email ciphertext could not be authenticated")
 	}
-	link:=*origin
-	link.Path=strings.TrimRight(link.Path,"/")+"/verify-email"
-	query:=link.Query()
-	query.Set("token",token)
-	link.RawQuery=query.Encode()
-	sendErr:=w.SMTP.SendVerificationEmail(ctx,item.Recipient,link.String())
+	verificationURL,err=registrationVerificationURL(w.PublicHTTPSOrigin,token)
+	if err!=nil {
+		if retryErr:=w.Store.RetryRegistrationEmail(ctx,item.RegistrationID,w.WorkerID,"invalid_public_origin",time.Hour);retryErr!=nil{return true,retryErr}
+		return true,err
+	}
+	sendErr:=w.SMTP.SendVerificationEmail(ctx,item.Recipient,verificationURL)
 	if sendErr!=nil {
 		delay:=registrationEmailRetryDelay(item.AttemptCount)
 		if retryErr:=w.Store.RetryRegistrationEmail(ctx,item.RegistrationID,w.WorkerID,"smtp_delivery_failed",delay);retryErr!=nil{return true,retryErr}
@@ -182,3 +182,20 @@ func registrationEmailRetryDelay(attempt int) time.Duration {
 	if delay>30*time.Minute{delay=30*time.Minute}
 	return delay
 }
+
+func registrationVerificationURL(publicOrigin, token string) (string,error) {
+	if token=="" || len(token)>128 {
+		return "",errors.New("invalid registration verification token")
+	}
+	origin,err:=url.Parse(publicOrigin)
+	if err!=nil || origin.Scheme!="https" || origin.Host=="" || origin.User!=nil ||
+		origin.RawQuery!="" || origin.Fragment!="" || (origin.Path!="" && origin.Path!="/") {
+		return "",errors.New("registration email public origin must be an HTTPS origin without path, query, or fragment")
+	}
+	origin.Path="/verify-email"
+	query:=url.Values{}
+	query.Set("token",token)
+	origin.RawQuery=query.Encode()
+	return origin.String(),nil
+}
+
