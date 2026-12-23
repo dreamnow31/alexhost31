@@ -110,3 +110,7 @@ jobs:
         env:
           ALEXHOST31_DATABASE_URL: postgres://alexhost31:ci-only-password@localhost:5432/alexhost31_ci?sslmode=disable
         run: go run ./cmd/account-migrate
+      - name: Run registration and outbox integration tests
+        env:
+          ALEXHOST31_TEST_DATABASE_URL: postgres://alexhost31:ci-only-password@localhost:5432/alexhost31_ci?sslmode=disable
+        run: go test ./accountapi -run '^TestPostgresRegistrationIntegration' -count=1 -v
