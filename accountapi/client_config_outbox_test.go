@@ -13,6 +13,7 @@ func validOutboxOperation() ClientConfigOperation {
 		AccountID: "123e4567-e89b-12d3-a456-426614174002",
 		DeviceID: "123e4567-e89b-12d3-a456-426614174003",
 		RegionID: "eu-central-1",
+		ProtocolMode: "srtp-wrap-a",
 		Type: ClientConfigPrepare,
 		ConfigVersion: 1,
 		Payload: json.RawMessage(`{"requested_by":"account"}`),
