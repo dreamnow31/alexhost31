@@ -30,6 +30,14 @@ func createRegionMoveIntegrationFixture(t *testing.T, store *PostgresStore, perp
 		targetRegionID: "nl-" + compact[:16],
 	}
 	username := "rm" + compact[:20]
+	t.Cleanup(func() {
+		_, _ = store.db.Exec("DELETE FROM account_region_moves WHERE account_id=$1::uuid",fixture.accountID)
+		_, _ = store.db.Exec("DELETE FROM vpn_account_bindings WHERE account_id=$1::uuid",fixture.accountID)
+		_, _ = store.db.Exec("DELETE FROM subscriptions WHERE account_id=$1::uuid",fixture.accountID)
+		_, _ = store.db.Exec("DELETE FROM accounts WHERE id=$1::uuid",fixture.accountID)
+		_, _ = store.db.Exec("DELETE FROM plans WHERE id=$1",fixture.planID)
+		_, _ = store.db.Exec("DELETE FROM regions WHERE id IN ($1,$2)",fixture.sourceRegionID,fixture.targetRegionID)
+	})
 	if _, err := store.db.Exec(`INSERT INTO accounts(id,username,username_normalized,password_hash)
 		VALUES($1::uuid,$2,$2,'integration-test-hash')`, fixture.accountID, username); err != nil { t.Fatal(err) }
 	if _, err := store.db.Exec(`INSERT INTO plans(id,name,monthly_price_kopecks)
@@ -54,14 +62,7 @@ func createRegionMoveIntegrationFixture(t *testing.T, store *PostgresStore, perp
 		(id,account_id,region_id,remote_account_ref,status)
 		VALUES($1::uuid,$2::uuid,$3,$4,'active')`,
 		bindingID,fixture.accountID,fixture.sourceRegionID,fixture.accountID); err != nil { t.Fatal(err) }
-	t.Cleanup(func() {
-		_, _ = store.db.Exec("DELETE FROM account_region_moves WHERE account_id=$1::uuid",fixture.accountID)
-		_, _ = store.db.Exec("DELETE FROM vpn_account_bindings WHERE account_id=$1::uuid",fixture.accountID)
-		_, _ = store.db.Exec("DELETE FROM subscriptions WHERE account_id=$1::uuid",fixture.accountID)
-		_, _ = store.db.Exec("DELETE FROM accounts WHERE id=$1::uuid",fixture.accountID)
-		_, _ = store.db.Exec("DELETE FROM plans WHERE id=$1",fixture.planID)
-		_, _ = store.db.Exec("DELETE FROM regions WHERE id IN ($1,$2)",fixture.sourceRegionID,fixture.targetRegionID)
-	})
+
 	return fixture
 }
 
