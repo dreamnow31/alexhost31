@@ -23,6 +23,9 @@ func (s *testAdminStore) AdminForToken(token string)(AdminIdentity,error) {
 }
 func (s *testAdminStore) RevokeAdminToken(token string)error { if token!="admin-token" { return errors.New("invalid token") };s.revoked=true;return nil }
 func (s *testAdminStore) BootstrapSuperAdmin(string,string)error{return nil}
+func (s *testAdminStore) Authenticate(string,string)(string,error){return "",errors.New("customer authentication is not implemented in this test fake")}
+func (s *testAdminStore) SummaryForToken(string)(Summary,error){return Summary{},errors.New("customer session not found")}
+func (s *testAdminStore) RevokeToken(string)error{return nil}
 
 func TestAdminPermissionMatrix(t *testing.T) {
 	tests:=[]struct{role,permission string;want bool}{
