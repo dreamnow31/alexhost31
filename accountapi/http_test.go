@@ -123,7 +123,8 @@ func TestSummaryUpdateIsValidatedAndReturned(t *testing.T) {
 	if got.BalanceRub == nil || *got.BalanceRub != balance { t.Fatalf("balance=%v", got.BalanceRub) }
 	if got.DeviceCount == nil || *got.DeviceCount != 7 { t.Fatalf("device count=%v", got.DeviceCount) }
 	if got.TrafficQuotaBytes == nil || *got.TrafficQuotaBytes != quota { t.Fatalf("traffic quota=%v", got.TrafficQuotaBytes) }
-	if err := store.UpdateSummary("test.user", Summary{DeviceCount:ptrInt(51)}); err == nil { t.Fatal("accepted more than 50 devices") }
+	if err := store.UpdateSummary("test.user", Summary{DeviceCount:ptrInt(101)}); err == nil { t.Fatal("accepted more than 100 devices") }
+	if err := store.UpdateSummary("test.user", Summary{DeviceCount:ptrInt(100)}); err != nil { t.Fatalf("rejected 100 devices: %v", err) }
 }
 
 func ptrInt(value int) *int { return &value }
