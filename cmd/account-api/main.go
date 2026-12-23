@@ -14,14 +14,21 @@ import (
 )
 
 func main() {
-	dbPath := os.Getenv("ALEXHOST31_ACCOUNT_DB")
-	if dbPath == "" {
-		log.Fatal("ALEXHOST31_ACCOUNT_DB must point to a private persistent account database file")
+	var store accountapi.AccountStore
+	var closeStore func() error
+	if dsn := os.Getenv("ALEXHOST31_DATABASE_URL"); dsn != "" {
+		postgres, err := accountapi.OpenPostgresStore(context.Background(), dsn)
+		if err != nil { log.Fatalf("open PostgreSQL account store: %v", err) }
+		store = postgres
+		closeStore = postgres.Close
+	} else {
+		dbPath := os.Getenv("ALEXHOST31_ACCOUNT_DB")
+		if dbPath == "" { log.Fatal("set ALEXHOST31_DATABASE_URL or ALEXHOST31_ACCOUNT_DB") }
+		fileStore, err := accountapi.OpenStore(dbPath)
+		if err != nil { log.Fatalf("open file account store: %v", err) }
+		store = fileStore
 	}
-	store, err := accountapi.OpenStore(dbPath)
-	if err != nil {
-		log.Fatalf("open account store: %v", err)
-	}
+	if closeStore != nil { defer closeStore() }
 	addr := os.Getenv("ALEXHOST31_ACCOUNT_API_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8090"
