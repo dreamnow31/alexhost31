@@ -13,7 +13,7 @@ public sealed class ApplicationUpdateTransactionTests : IDisposable
     private static readonly Version Installed = new(20, 0, 4);
     private ApplicationUpdate Update => new(new(20, 0, 5),
         new(ApplicationUpdates.Releases + "/tag/v20.0.5-beta.5"),
-        new("https://github.com/Ivan4537/WDTT-Plus/releases/download/v20.0.5-beta.5/TARVIS-20.0.5-x64-beta.5-setup.exe"),
+        new("https://github.com/dreamnow31/alexhost31/releases/download/v20.0.5-beta.5/AlexHost31-20.0.5-x64-beta.5-setup.exe"),
         bytes.Length, "beta.5", true, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
     private sealed class Verifier : IUpdatePackageVerifier
     {
