@@ -109,7 +109,10 @@ func (c *RegionMoveCoordinator) MoveAccount(ctx context.Context, accountID, targ
 		move.TargetRemoteRef = status.AccountRef
 	}
 	move.Status = regionMoveVerifying
-	if err = c.Store.SaveRegionMoveProgress(ctx, move); err != nil { return move, err }
+	if err = c.Store.SaveRegionMoveProgress(ctx, move); err != nil {
+		_ = targetAgent.SetAccountActive(ctx, move.TargetRegionID, move.TargetRemoteRef, false)
+		return move, errors.New("could not persist target account reference")
+	}
 	verified, err := targetAgent.AccountStatus(ctx, move.TargetRegionID, move.TargetRemoteRef)
 	if err != nil { return c.rollback(ctx, move, err) }
 	if verified.AccountRef != move.TargetRemoteRef || verified.Status != "active" || verified.ExpiresAt.Before(move.ExpiresAt) {
@@ -148,15 +151,33 @@ func (c *RegionMoveCoordinator) rollback(ctx context.Context, move RegionMove, c
 	if err := c.Store.SaveRegionMoveProgress(ctx, move); err != nil {
 		return move, errors.New("region move failed and rollback journal could not be saved")
 	}
-	var rollbackErr error
+	// Restore the source before deactivating the destination. This also covers
+	// ambiguous network timeouts on source deactivation and is safe to retry.
+	if move.SourceRegionID != "" && move.SourceRemoteRef != "" {
+		source, err := c.Agents.RegionalAccountAgentForRegion(move.SourceRegionID)
+		if err != nil {
+			move.FailureCode = "source_restore_pending"
+			_ = c.Store.SaveRegionMoveProgress(ctx, move)
+			return move, errors.New("source restoration is pending; destination remains available")
+		}
+		if err = source.SetAccountActive(ctx, move.SourceRegionID, move.SourceRemoteRef, true); err != nil {
+			move.FailureCode = "source_restore_pending"
+			_ = c.Store.SaveRegionMoveProgress(ctx, move)
+			return move, errors.New("source restoration is pending; destination remains available")
+		}
+	}
 	if move.TargetRemoteRef != "" {
 		agent, err := c.Agents.RegionalAccountAgentForRegion(move.TargetRegionID)
-		if err != nil { rollbackErr = err } else if err = agent.SetAccountActive(ctx, move.TargetRegionID, move.TargetRemoteRef, false); err != nil { rollbackErr = err }
-	}
-	if rollbackErr != nil {
-		move.FailureCode = "target_deactivation_pending"
-		_ = c.Store.SaveRegionMoveProgress(ctx, move)
-		return move, errors.New("region move rollback is pending; retry is required")
+		if err != nil {
+			move.FailureCode = "target_deactivation_pending"
+			_ = c.Store.SaveRegionMoveProgress(ctx, move)
+			return move, errors.New("target deactivation is pending; retry is required")
+		}
+		if err = agent.SetAccountActive(ctx, move.TargetRegionID, move.TargetRemoteRef, false); err != nil {
+			move.FailureCode = "target_deactivation_pending"
+			_ = c.Store.SaveRegionMoveProgress(ctx, move)
+			return move, errors.New("target deactivation is pending; retry is required")
+		}
 	}
 	move.Status = regionMoveRolledBack
 	move.FailureCode = ""
