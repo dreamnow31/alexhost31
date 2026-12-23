@@ -34,6 +34,7 @@ func NewHTTPHandlerWithAdmin(store AccountStore,cfg YooMoneyConfig,adminEnabled 
  m.HandleFunc("POST /internal/v1/regions/{regionID}/heartbeat",a.regionHeartbeat)
  m.HandleFunc("PATCH /api/v1/account/subscription/auto-renew",a.setAutoRenew)
  m.HandleFunc("POST /api/v1/account/subscription/quote",a.createSubscriptionQuote)
+ m.HandleFunc("POST /api/v1/account/subscription/checkout",a.checkoutSubscription)
  m.HandleFunc("POST /api/v1/account/trial",a.createTrialGrant)
  m.HandleFunc("GET /api/v1/account/devices",a.listDevices)
  m.HandleFunc("POST /api/v1/account/devices",a.registerDevice)
@@ -113,6 +114,32 @@ func(a *API)createTrialGrant(w http.ResponseWriter,r *http.Request){
  default:
   status:=http.StatusCreated;if grant.AlreadyGranted{status=http.StatusOK}
   writeJSON(w,status,grant)
+ }
+}
+
+func(a *API)checkoutSubscription(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ key:=strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+ if len(key)<8||len(key)>128{writeError(w,http.StatusBadRequest,"Idempotency-Key header must contain 8-128 characters");return}
+ var in struct{QuoteID string `json:"quote_id"`;AutoRenew bool `json:"auto_renew"`}
+ if decodeBody(w,r,&in)!=nil||!checkoutUUIDPattern.MatchString(in.QuoteID){writeError(w,http.StatusBadRequest,"valid quote_id is required");return}
+ store,ok:=a.store.(SubscriptionCheckoutStore)
+ if !ok{writeError(w,http.StatusNotImplemented,"subscription checkout requires PostgreSQL storage");return}
+ result,err:=store.CheckoutSubscription(token,in.QuoteID,key,in.AutoRenew)
+ var insufficient *InsufficientBalanceError
+ switch{
+ case errors.Is(err,ErrCheckoutInvalidSession):writeError(w,http.StatusUnauthorized,"session expired or revoked")
+ case errors.Is(err,ErrCheckoutQuoteNotFound):writeError(w,http.StatusNotFound,"quote not found")
+ case errors.Is(err,ErrCheckoutQuoteExpired):writeError(w,http.StatusGone,"quote expired; create a new quote")
+ case errors.Is(err,ErrCheckoutQuoteConsumed):writeError(w,http.StatusConflict,"quote has already been used")
+ case errors.Is(err,ErrCheckoutQuoteStale):writeError(w,http.StatusConflict,"quote no longer matches the account or plan; recalculate")
+ case errors.Is(err,ErrCheckoutActiveSubscription):writeError(w,http.StatusConflict,"an active subscription already exists")
+ case errors.Is(err,ErrCheckoutIdempotencyConflict):writeError(w,http.StatusConflict,"Idempotency-Key was already used for a different quote")
+ case errors.As(err,&insufficient):writeJSON(w,http.StatusPaymentRequired,map[string]any{"code":"insufficient_balance","required_kopecks":insufficient.Required,"available_kopecks":insufficient.Available})
+ case err!=nil:writeError(w,http.StatusServiceUnavailable,"could not complete subscription checkout")
+ default:
+  status:=http.StatusCreated;if result.AlreadyPurchased{status=http.StatusOK}
+  writeJSON(w,status,result)
  }
 }
 
