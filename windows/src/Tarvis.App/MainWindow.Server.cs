@@ -60,11 +60,11 @@ internal sealed partial class MainWindow
             if (closing) return;
             attempt++;
             var after = snapshot;
-            string path = after?.State == "vpn_ready" ? RuntimePathSample.Describe(after.TransportPath) : "VPN TARVIS не готов";
+            string path = after?.State == "vpn_ready" ? RuntimePathSample.Describe(after.TransportPath) : "VPN AlexHost31 не готов";
             bool changed = before?.Generation != after?.Generation || before?.TransportEpoch != after?.TransportEpoch;
             journalHistory.AddAction(slot, result.Code == "reply_received" ? "info" : "warning",
-                journalOperation.Describe(result.Summary) + $" · попытка {attempt}. Канал TARVIS: {path}." +
-                (changed ? " Состояние подключения TARVIS менялось во время запроса." : "") +
+                journalOperation.Describe(result.Summary) + $" · попытка {attempt}. Канал AlexHost31: {path}." +
+                (changed ? " Состояние подключения AlexHost31 менялось во время запроса." : "") +
                 " Маршрут SSH выбирает Windows.", "ssh_request");
             if (currentSection == "Журнал") RefreshLogs();
         })));
@@ -98,7 +98,7 @@ internal sealed partial class MainWindow
         void SelectAuthentication() { bool byKey = auth.SelectedIndex == 1; pass.Visibility = byKey ? Visibility.Collapsed : Visibility.Visible; keyFields.Visibility = byKey ? Visibility.Visible : Visibility.Collapsed; }
         auth.SelectionChanged += (_, _) => SelectAuthentication(); SelectAuthentication();
         panel.Children.Add(FormSection("2. Вход в Linux", "Выберите один способ. Для ключа используйте файл или вставьте его текст.", auth, pass, keyFields));
-        panel.Children.Add(FormSection("3. Управление TARVIS", "Главный пароль TARVIS обязателен и отличается от пароля SSH. Для существующего TARVIS укажите текущий; для новой установки задайте новый.", main,
+        panel.Children.Add(FormSection("3. Управление AlexHost31", "Главный пароль AlexHost31 обязателен и отличается от пароля SSH. Для существующего AlexHost31 укажите текущий; для новой установки задайте новый.", main,
             Details("Дополнительно: права Linux", Paragraph("Для root менять ничего не нужно. Для другого пользователя заранее настройте sudo без запроса пароля."), sudo)));
         panel.Children.Add(FormSection("Проверка подлинности сервера", "После нажатия «Сохранить» приложение получит ключ сервера. При первом подключении попросим подтвердить доверие; затем проверим вход по SSH. Команды на сервере при этом не запускаются."));
         if (saved != null) panel.Children.Add(Details("Сохранённый ключ сервера", Paragraph($"{saved.Host}:{saved.Port}"), new TextBox { Text = saved.HostKey, IsReadOnly = true }));
@@ -193,7 +193,7 @@ internal sealed partial class MainWindow
                 using var loginCancellation = new CancellationTokenSource(); serverCancellation = loginCancellation;
                 var loginPanel = new StackPanel { Spacing = 12 };
                 loginPanel.Children.Add(new ProgressRing { IsActive = true, Width = 32, Height = 32 });
-                loginPanel.Children.Add(Paragraph("Проверяем вход по SSH с подтверждённым ключом сервера. Команды TARVIS и изменения настроек не выполняются."));
+                loginPanel.Children.Add(Paragraph("Проверяем вход по SSH с подтверждённым ключом сервера. Команды AlexHost31 и изменения настроек не выполняются."));
                 var loginProgress = Dialog("Проверяем вход в Linux", loginPanel); loginProgress.CloseButtonText = "Отмена";
                 loginProgress.Closing += (_, _) => loginCancellation.Cancel();
                 var loginShown = loginProgress.ShowAsync();
@@ -215,8 +215,8 @@ internal sealed partial class MainWindow
                 var candidate = ProfileEdits.Clone(profiles); candidate.Profiles[candidate.SelectedSlot].Server = access;
                 if (!ConnectionPresentation.HasConnection(candidate.Profiles[candidate.SelectedSlot])) candidate.Profiles[candidate.SelectedSlot].Mode = "vpn";
                 Commit(candidate);
-                RecordJournalSuccess("SSH-доступ сохранён: ключ сервера и вход в Linux проверены. Главный пароль TARVIS ещё не проверен.");
-                ShowSuccess("SSH-доступ сохранён: вход в Linux проверен. Главный пароль TARVIS ещё не проверен.");
+                RecordJournalSuccess("SSH-доступ сохранён: ключ сервера и вход в Linux проверены. Главный пароль AlexHost31 ещё не проверен.");
+                ShowSuccess("SSH-доступ сохранён: вход в Linux проверен. Главный пароль AlexHost31 ещё не проверен.");
                 return;
             }
         }
@@ -339,8 +339,8 @@ internal sealed partial class MainWindow
     {
         var selected = SelectedServerClient(); var target = ServerTarget();
         if (!await ConfirmAsync("Экспортировать клиента?", "Файл содержит пароль клиента и VK-хеши. Передавайте его только получателю. SSH-доступ и главный пароль в него не входят.", "Выбрать файл")) return;
-        var picker = SavePicker("Clients", "TARVIS-client");
-        picker.FileTypeChoices.Add("Запись клиента TARVIS", new List<string> { ".wdtt" });
+        var picker = SavePicker("Clients", "AlexHost31-client");
+        picker.FileTypeChoices.Add("Запись клиента AlexHost31", new List<string> { ".wdtt" });
         var file = await WithFilePickerAsync(async () => await picker.PickSaveFileAsync()); if (file == null) return;
         var result = await ServerCallAsync(target, AdminOperation.Client("details", selected.Password));
         await LocalDocuments.WriteAsync(file.Path, result.Client!.Export(), overwrite: true);
