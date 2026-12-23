@@ -19,6 +19,7 @@ func NewHTTPHandlerWithRegionMoveAndSharedRateLimiter(store AccountStore, cfg Yo
 	mux := http.NewServeMux()
 	if coordinator != nil {
 		mux.HandleFunc("POST /api/v1/account/region/move", api.moveAccountRegion)
+		mux.HandleFunc("GET /api/v1/account/region/move", api.regionMoveStatus)
 	}
 	mux.Handle("/", base)
 	return securityHeaders(mux)
@@ -72,6 +73,43 @@ func (a *API) moveAccountRegion(w http.ResponseWriter, r *http.Request) {
 			}
 			writeError(w, http.StatusBadRequest, "region move could not be completed")
 		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"operation": move})
+}
+
+func (a *API) regionMoveStatus(w http.ResponseWriter, r *http.Request) {
+	if a.regionMoveCoordinator == nil {
+		writeError(w, http.StatusServiceUnavailable, "region migration is not configured")
+		return
+	}
+	token, ok := bearerToken(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	identityStore, ok := a.store.(interface{ AccountIDForToken(string) (string, error) })
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "account identity lookup is unavailable")
+		return
+	}
+	accountID, err := identityStore.AccountIDForToken(token)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "session expired or revoked")
+		return
+	}
+	statusStore, ok := a.regionMoveCoordinator.Store.(RegionMoveStatusStore)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "region move status lookup is unavailable")
+		return
+	}
+	move, err := statusStore.LatestRegionMove(r.Context(), accountID)
+	if errors.Is(err, ErrRegionMoveNotFound) {
+		writeError(w, http.StatusNotFound, "no region move operation found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load region move status")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"operation": move})
