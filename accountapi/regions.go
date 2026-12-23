@@ -14,6 +14,7 @@ var (
  ErrRegionNotFound = errors.New("region not found")
  ErrRegionBindingNotFound = errors.New("active region binding not found")
  ErrRegionSessionInvalid = errors.New("invalid or expired account session")
+ ErrRegionAgentUnauthorized = errors.New("invalid region agent credentials")
 )
 
 var regionIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,63}$`)
@@ -110,7 +111,7 @@ func(s *PostgresStore)RecordRegionHeartbeat(regionID,token string,h RegionHeartb
  e:=s.db.QueryRow(`SELECT agent_token_hash FROM regions WHERE id=$1 AND is_enabled=TRUE`,regionID).Scan(&expected)
  if errors.Is(e,sql.ErrNoRows){return ErrRegionNotFound}
  if e!=nil{return fmt.Errorf("load region agent credentials: %w",e)}
- if len(expected)!=sha256.Size||!equalHash(expected,hash[:]){return errors.New("invalid region agent credentials")}
+ if len(expected)!=sha256.Size||!equalHash(expected,hash[:]){return ErrRegionAgentUnauthorized}
  result,e:=s.db.Exec(`UPDATE regions SET load_percent=$1,active_clients=$2,capacity_clients=$3,agent_version=$4,last_heartbeat_at=now(),updated_at=now()
  WHERE id=$5 AND is_enabled=TRUE`,h.LoadPercent,h.ActiveClients,h.CapacityClients,strings.TrimSpace(h.AgentVersion),regionID)
  if e!=nil{return fmt.Errorf("record region heartbeat: %w",e)}
