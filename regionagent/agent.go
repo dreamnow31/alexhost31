@@ -65,6 +65,11 @@ type AdminServer struct {
  PublicIP string `json:"public_ip"`
  EffectivePublicIP string `json:"effective_public_ip"`
  DefaultPorts string `json:"default_ports"`
+ ActivePasswordCount int `json:"active_password_count"`
+ MaxPasswords int `json:"max_passwords"`
+ CPUPercent float64 `json:"cpu_percent"`
+ MemoryPercent float64 `json:"memory_percent"`
+ WDTTPlusVersion string `json:"wdtt_plus_version"`
 }
 type AdminResponse struct {
  OK bool `json:"ok"`
