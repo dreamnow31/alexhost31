@@ -15,7 +15,7 @@ public sealed record ApplicationUpdate(Version Version, Uri Release, Uri Downloa
 public sealed class ApplicationUpdates(HttpClient http, IReadOnlyDictionary<string, string>? verificationKeys = null)
 {
     public const string Releases = "https://github.com/dreamnow31/alexhost31/releases";
-    public const string Endpoint = "https://api.github.com/repos/Ivan4537/WDTT-Plus/releases?per_page=100";
+    public const string Endpoint = "https://api.github.com/repos/dreamnow31/alexhost31/releases?per_page=100";
     public async Task<ApplicationUpdate?> CheckAsync(Version installed, CancellationToken token = default, bool includePrereleases = false)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
