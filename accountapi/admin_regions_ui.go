@@ -60,9 +60,6 @@ func(a *API) registerAdminRegionUIRoutes(m *http.ServeMux) {
 	m.HandleFunc("GET /admin/regions", a.adminRegionsPage)
 	m.HandleFunc("GET /admin/regions/style.css", a.adminRegionsCSS)
 	m.HandleFunc("GET /admin/regions/app.js", a.adminRegionsJS)
-	m.Handle("POST /api/v1/admin/regions", a.requireAdminPermission("regions.write", http.HandlerFunc(a.adminCreateRegion)))
-	m.Handle("PATCH /api/v1/admin/regions/{regionID}", a.requireAdminPermission("regions.write", http.HandlerFunc(a.adminUpdateRegion)))
-	m.Handle("POST /api/v1/admin/regions/{regionID}/rotate-token", a.requireAdminPermission("regions.write", http.HandlerFunc(a.adminRotateRegionToken)))
 }
 func(a *API) adminRegionsPage(w http.ResponseWriter,_ *http.Request){w.Header().Set("Content-Type","text/html; charset=utf-8");w.Header().Set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");w.Header().Set("Cache-Control","no-store");_,_=w.Write([]byte(adminRegionsHTML))}
 func(a *API) adminRegionsCSS(w http.ResponseWriter,_ *http.Request){w.Header().Set("Content-Type","text/css; charset=utf-8");w.Header().Set("Cache-Control","no-store");_,_=w.Write([]byte(adminRegionsCSS))}
