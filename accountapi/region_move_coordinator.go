@@ -109,7 +109,7 @@ func (c *RegionMoveCoordinator) MoveAccount(ctx context.Context, accountID, targ
 	if move.AccountID != accountID || move.TargetRegionID != targetRegionID || move.IdempotencyKey != idempotencyKey {
 		return RegionMove{}, ErrRegionMoveConflict
 	}
-	if move.Perpetual == move.ExpiresAt.IsZero() {
+	if move.Perpetual != move.ExpiresAt.IsZero() {
 		return c.rollback(ctx, move, errors.New("subscription expiry snapshot is missing or inconsistent"))
 	}
 	if !move.Perpetual && !move.ExpiresAt.After(time.Now()) {
