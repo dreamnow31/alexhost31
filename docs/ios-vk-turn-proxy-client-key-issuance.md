@@ -1,95 +1,108 @@
-# iOS VK TURN Proxy compatible client-key issuance and admin delivery
+# Automatic iOS VK TURN Proxy-compatible configuration generation
 
 ## Goal
 
-Add a supported way to issue a client connection credential from the AlexHost31 customer card for the iOS app [anton48/vk-turn-proxy-ios](https://github.com/anton48/vk-turn-proxy-ios), using its documented connection-link import flow. An administrator must be able to open a customer's card, generate or retrieve an eligible client configuration, copy the delivery value, and send it to that customer.
+AlexHost31 must automatically generate and provision a personal connection configuration for the user in the format accepted by the iOS client [anton48/vk-turn-proxy-ios](https://github.com/anton48/vk-turn-proxy-ios).
 
-This is an implementation task/specification. It does not modify the upstream iOS repository and does not imply that the current AlexHost31 backend already supports these protocols.
+This is a user self-service flow. The customer must not ask an administrator to create a key, open the admin panel, copy a link from an admin, or receive a manually prepared configuration. The AlexHost31 client initiates configuration generation automatically after the user selects a supported connection mode/region (or taps Connect when defaults are configured).
 
-## Customer-card workflow
+The AlexHost31 backend performs authoritative account checks and server-side provisioning, then returns the generated client configuration in the exact compatible format. The AlexHost31 app applies/imports it automatically where the platform integration permits, without asking the user to edit IPs, keys, passwords or configuration text.
 
-1. Admin opens **Customers → customer card → Connections / Keys**.
-2. Admin selects **iOS · VK TURN Proxy** as the client type.
-3. Admin selects a server/region and a protocol mode supported by that server.
-4. Backend validates subscription, device allowance, account status, region health and mode capability.
-5. Backend provisions a unique client identity/peer and prepares an import payload.
-6. Admin presses **Copy connection link**. The UI displays the value only as long as needed for copying; it is not placed in ordinary customer lists, audit text, logs, analytics or browser URLs.
-7. Admin securely delivers the copied link to the customer (outside AlexHost31 unless a separately approved messaging integration is added).
-8. The customer opens the link on iOS or pastes it into **Settings → Import from connection link**. The iOS app shows its own import confirmation before applying the profile.
-9. Admin can see issuance state, protocol, region, created/expiry/revocation timestamps and device binding, but not retrieve a previously revealed long-term secret.
+This document specifies the required behavior; it does not claim that the implementation already exists.
 
-Provide a separate **Revoke / regenerate** action. Reissue must revoke the prior credential/peer only after the replacement is provisioned successfully, unless the administrator explicitly revokes immediately.
+## User workflow
+
+1. User signs in to AlexHost31. The app already knows the account and registered device.
+2. The app loads available regions and protocol modes from the central API. It displays only modes actually supported by the selected region/agent.
+3. User chooses a region and connection type, or uses the configured default and taps **Connect**.
+4. AlexHost31 automatically requests a configuration for the authenticated account and this device. No admin action is involved.
+5. The central backend validates account status, active subscription/trial, device allowance, region health, protocol capability and any applicable limits.
+6. Backend creates a unique per-user/per-device identity and provisions it on the selected region through the durable regional-agent workflow.
+7. After successful provisioning, backend generates the exact client configuration/link format required by the selected VK TURN Proxy mode and returns it over the authenticated TLS API to the requesting app.
+8. The app validates the response, stores secrets in the platform secure storage, and applies/imports the profile automatically. The user sees connection progress and then connection status; they do not handle raw configuration text.
+9. On later launches, the app reuses a still-valid device configuration and checks its version/status. It requests regeneration or rotation when missing, expired, revoked or outdated.
+10. User can switch region/mode or reinstall/register a new device. AlexHost31 automatically provisions the replacement. The previous working credential is revoked only after the replacement has been provisioned and validated, unless the user/admin explicitly requests immediate revocation.
+
+The admin panel is for policy, region capability, diagnostics and revocation/support only. It is not the normal configuration-generation path.
 
 ## Compatibility contract
 
 The reference iOS application documents six server modes: Legacy, SRTP, SRTP-WRAP, SRTP-WRAP-A (WDTT-compatible), SRTP-WRAP-S (FreeTurn-compatible), and csqtt. The server-side implementation must expose only modes actually supported by the selected AlexHost31 region/agent. Never present an unsupported mode as available.
 
-- Default integration target: **SRTP-WRAP-A / WDTT-compatible**, because it matches the existing WDTT-derived server family and its server-managed WireGuard provisioning model.
-- Additional modes may be enabled per region only after a compatibility test against the upstream iOS parser and a live non-production server.
-- Preserve the upstream import contract and schemes where applicable: `vkturnproxy://`, `wdtt://`, `csqtt://`, and `freeturn://`. The actual scheme and payload must be selected by the protocol adapter; do not assume one payload works for all modes.
-- Use the upstream app's connection-link import path and field semantics. For example, SRTP-style modes require a matching WireGuard peer/config; WDTT SRTP-WRAP-A uses the WDTT server's own provisioning model and device identity; csqtt has its own password/device binding and does not use WireGuard.
-- The upstream project is GPL-3.0. Any copied or adapted code must receive a license review and comply with GPL-3.0; prefer implementing a clean server-side protocol adapter against the documented public link contract.
+- Default integration target: **SRTP-WRAP-A / WDTT-compatible**, subject to compatibility tests against the exact upstream client parser and the deployed region agent.
+- Additional modes may be enabled per region only after automated schema tests and a live non-production compatibility test.
+- Preserve the exact upstream import contract and schemes where applicable: `vkturnproxy://`, `wdtt://`, `csqtt://`, and `freeturn://`. The protocol adapter selects the actual scheme and payload; do not assume one payload works for all modes.
+- Use the upstream app's documented connection-link import field semantics. SRTP-style modes require a matching WireGuard peer/config; WDTT SRTP-WRAP-A uses the WDTT server's provisioning model and device identity; csqtt has its own password/device binding and does not use WireGuard.
+- The upstream project is GPL-3.0. Any copied or adapted code requires license review and GPL-3.0 compliance. Prefer a clean server-side protocol adapter against the documented public link contract.
+- Base64 is encoding, not encryption. A self-contained URI containing credentials is a bearer secret and must be treated as such.
 
-## Credential and link security
+## API and automatic provisioning
 
-- Do not expose VPN1 managed-tunnel administrator/master keys through this feature. VPN1 remains a separate hidden service channel.
-- Generate client credentials per account and device/profile; do not share one private key or password across customers.
-- Prefer short-lived, single-use, device-bound claim links that resolve server-side to the iOS-compatible import payload. If a protocol requires a self-contained connection link, encrypt/sign it where the client protocol supports that; base64 alone is encoding, not encryption.
-- If the upstream iOS format necessarily embeds reusable secrets in a URI, treat the URI as a bearer secret: show only on explicit admin action, use short TTL and one-time issuance where feasible, redact it from logs, avoid persistent browser storage, and revoke/rotate on exposure.
-- Store server-side secrets encrypted at rest; return them only through the dedicated authorized issuance response. Never put private keys, passwords, PSKs, claim tokens or full connection links into audit payloads.
-- Bind claims to customer, target device (when known), selected region, protocol and expiry. Reject replay, expired, revoked, mismatched-account and mismatched-device claims.
-- Rate-limit issuance and failed claim attempts. Use TLS end-to-end.
-- Admin copy/reveal is permission-gated and audited (actor, customer, credential ID, protocol, region, action, timestamp, outcome); the audit record must not contain the secret.
-- Separate permissions: `client_credentials:issue`, `client_credentials:reveal`, `client_credentials:revoke`. Support-readonly must not reveal or issue credentials. Require elevated confirmation for reveal/revoke.
+The app-facing API should be authenticated by the user's session and bound to the calling device. Suggested endpoints (final route naming follows existing API conventions):
 
-## API and data model work
+- `GET /api/v1/client-config/capabilities` — list regions and modes supported for this account/device.
+- `POST /api/v1/client-configs` — idempotently request or create a configuration for the authenticated account, device, region and mode.
+- `GET /api/v1/client-configs/{configID}` — return non-secret status/version metadata.
+- `POST /api/v1/client-configs/{configID}/refresh` — rotate/regenerate when required.
+- `POST /api/v1/client-configs/{configID}/revoke` — revoke the current device configuration (subject to account/device authorization).
 
-Add an issuance record with at least:
-- opaque credential ID;
-- account ID and optional device ID;
-- region ID and protocol/mode;
-- server-side secret reference (encrypted secret material stored separately);
-- status: pending, active, revealed, claimed, expired, revoked, failed;
-- created_at, expires_at, revealed_at, claimed_at, revoked_at;
-- idempotency key and provisioning operation ID;
-- actor/admin audit reference.
+The create request must not accept an arbitrary account ID or caller-supplied server secret. Account identity comes from the authenticated session; device identity must be registered and authorized. Validate subscription/trial state, device limit, account status, region health, mode capability and abuse/rate limits before provisioning.
 
-Suggested endpoints (final route naming follows existing API conventions):
-- Admin: `POST /api/v1/admin/accounts/{accountID}/client-credentials` — provision and issue a link.
-- Admin: `POST /api/v1/admin/client-credentials/{credentialID}/reveal` — explicit short-lived reveal/copy response.
-- Admin: `POST /api/v1/admin/client-credentials/{credentialID}/revoke`.
-- Admin: `GET /api/v1/admin/accounts/{accountID}/client-credentials` — metadata only, never secrets.
-- Public claim: `POST /api/v1/client-credentials/claim` — one-time claim exchange where the chosen iOS protocol adapter can support it.
+Use a durable outbox and idempotent regional-agent calls. Do not call a region agent inside a database transaction. Track provisioning operation IDs and reconcile uncertain outcomes before retrying. Do not return an active configuration until the region confirms successful provisioning and the generated payload passes server-side schema validation.
 
-Provisioning must use a durable outbox and idempotent regional-agent calls. Do not call a region agent inside a database transaction. If provisioning fails, do not mark the credential active and do not leave a partial peer. Reconcile uncertain outcomes before retrying.
+## Configuration lifecycle and security
 
-## Admin UI
+- Generate unique client credentials/peer per account and device. Never reuse a private key/password across customers.
+- Store server-side secrets encrypted at rest. Return only the minimum client payload needed by the authenticated device over TLS.
+- Bind every configuration to account, device, region, mode, version and expiry. Reject cross-account/device access, replayed claim tokens, expired and revoked credentials.
+- Keep secrets out of logs, audit records, metrics, traces, crash reports, analytics, URLs and ordinary account/list responses.
+- Store client-side secrets only in Android Keystore / iOS Keychain / Windows protected credential storage as appropriate; never in plaintext preferences or logs.
+- Prefer short-lived, device-bound claim exchanges when the upstream client format permits. If the upstream format requires a self-contained connection URI, return it only to the authenticated requesting app, do not persist it in browser history or telemetry, and revoke/rotate on exposure.
+- Configuration creation and refresh must be idempotent. Repeated requests for the same device/region/mode and idempotency key must not create duplicate peers.
+- On failed provisioning, do not activate the new configuration and do not revoke the previous working configuration. Clean up partial peer state through reconciliation.
+- Revocation must invalidate the credential at the regional server, not merely hide it in the central database.
+- Audit security-relevant events using metadata only: account/device/config IDs, actor (user/system/admin), mode, region, action, timestamp and outcome. Never include secrets.
+- Admin permissions may inspect metadata and revoke credentials according to RBAC; support-readonly cannot reveal secrets. Admin manual reveal/copy is not part of the ordinary customer workflow.
 
-On the customer card add a **Connection keys** section:
-- platform selector: iOS (VK TURN Proxy), Android, Windows (future adapters);
-- region and protocol selectors filtered by real capabilities;
-- device selector / new-device option;
-- issue button and clear progress/error states;
-- one-time copy panel with explicit warning that the link grants access;
-- copy action, reveal expiry countdown, revoke/regenerate actions;
-- credential history showing metadata only;
-- no secret in page initial state, HTML attributes, telemetry or general account API.
+## Client application behavior
+
+- Add a connection type/mode and region selection UI using only server-advertised capabilities.
+- On Connect, automatically obtain or refresh the configuration before starting the tunnel.
+- Show clear progress states: checking account, preparing configuration, provisioning region, applying profile, connecting, connected/error.
+- Do not ask the user to enter server IP, peer keys, PSK, password, tunnel address or paste a config link.
+- Cache only the minimum metadata and protected secret material needed for reconnect. Revalidate configuration version/revocation status on app start, network restoration and before reconnect; use bounded refresh polling rather than tight loops.
+- On region/mode switch, provision and validate the replacement first; only then disconnect/revoke the old profile, avoiding unnecessary loss of working connectivity.
+- Respect platform VPN lifecycle and consent restrictions. Android and Windows must arbitrate one full-device VPN tunnel at a time; iOS behavior must follow the actual integration/extension capabilities of the upstream app and Apple platform APIs. Do not claim silent import or background activation if the platform requires user consent.
+- If the upstream iOS client is a separate app and cannot be controlled/imported programmatically by AlexHost31, provide a one-tap secure handoff/import link only as the platform-supported fallback. The link is generated automatically by the backend and presented by AlexHost31; it is not created or copied by an administrator.
+
+## Admin panel
+
+The admin panel manages policy and support, not routine per-user issuance:
+- configure which regions support which protocol modes;
+- inspect configuration metadata, provisioning health and last error without viewing secrets;
+- revoke a compromised configuration/credential;
+- trigger a user-notified repair/regeneration only when needed;
+- audit automatic generation, refresh and revocation events without secret material.
+
+Do not add a required admin "issue key" step to the customer onboarding or connect flow.
 
 ## Acceptance criteria
 
-- An authorized admin can open a customer card, issue a compatible iOS connection link and copy it for delivery.
-- A read-only/support role cannot reveal, issue or revoke.
-- The generated link imports successfully into a supported upstream iOS app build and creates the expected profile with the selected mode and region.
-- The link is not treated as secure merely because it is base64 encoded.
-- The generated peer/credential is unique, device/account-bound where supported, revocable and expiry-aware.
-- Failed provisioning leaves no active credential and does not revoke the previous working credential.
-- Repeated requests with the same idempotency key do not create duplicate peers.
+- A normal eligible user can sign in, select a supported region/mode and connect without contacting an administrator.
+- Tapping Connect automatically causes AlexHost31 to generate/provision a unique device-bound configuration in the exact format accepted by the selected VK TURN Proxy mode.
+- The user never has to manually create, paste, edit or copy keys, IPs, passwords or configuration text.
+- The app automatically applies the generated profile where platform APIs permit; any unavoidable external-app handoff is one-tap and initiated by the app.
+- A generated profile imports successfully into the exact supported upstream iOS client build and produces the expected mode/region.
+- Unsupported modes are never offered for a region.
+- Failed provisioning leaves no active partial credential and preserves the previous working configuration.
+- Idempotent retries do not create duplicate peers.
+- Expired/revoked/device-mismatched credentials are rejected by both central API and regional server.
 - Secrets are absent from logs, audit records, metrics, errors and ordinary account/admin list responses.
-- Automated tests cover each supported mode's link schema, expiry, replay, RBAC, revocation, retries and provisioning rollback.
+- Automated tests cover each supported mode's payload schema, device/account binding, expiry, replay, revocation, RBAC, retries and provisioning rollback.
 - Compatibility tests are run against the exact upstream iOS parser contract; do not claim support for a mode until tested.
 
 ## Explicit non-goals
 
 - No changes to the third-party `anton48/vk-turn-proxy-ios` repository.
+- No exposing VPN1's hidden managed key through this feature.
 - No production provisioning, live key rotation, migration or deployment in this specification slice.
-- No exposing VPN1's hidden managed key through customer cards.
