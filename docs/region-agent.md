@@ -5,6 +5,7 @@ The regional agent is a small local HTTP service that exposes a narrowly scoped 
 ## Operations
 
 - `GET /healthz`: process health only; no secrets or server details.
+- `GET /v1/capabilities`: authenticated, metadata-only capability handshake. Reports agent/contract versions and an empty protocol list until adapters are implemented and verified.
 - `POST /v1/accounts/provision`: idempotently creates or renews a region-local client and returns its connection credential, ports and public IP.
 - `GET /v1/accounts/{accountRef}/connection`: returns the same connection details for an existing account.
 - `POST /v1/accounts/deactivate` and `POST /v1/accounts/activate`: change the region-local client's access state.
@@ -28,6 +29,10 @@ The separate `ALEXHOST31_REGION_AGENT_TOKEN` authenticates central heartbeat req
 - `ALEXHOST31_REGION_ID`: ID matching the central `regions` row.
 
 The agent reads the existing main admin password from `passwords.json` only after verifying that the config directory and file are private, regular, non-symlink paths. It passes the password to the local WDTT admin command over stdin, never in process arguments or logs. Run the service with the permissions required to access the protected config and WDTT admin socket.
+
+## Capability handshake
+
+`GET /v1/capabilities` requires the region Bearer token and returns the configured `ALEXHOST31_REGION_ID`, agent version, contract version and installed/verified protocol adapters. The current implementation deliberately returns an empty `protocols` array: the legacy WDTT account/password implementation is not a VK TURN Proxy per-device adapter, so it must not be advertised as one. A mode may be listed only after its adapter is implemented and its upstream and non-production regional integration tests pass.
 
 ## Heartbeats
 
