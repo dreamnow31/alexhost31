@@ -21,6 +21,61 @@ const (
  extraDeviceMonthlyKopecks int64 = 2000
 )
 
+type DevicePolicy struct {
+ IncludedDevices int `json:"included_devices"`
+ MaxDevices int `json:"max_devices"`
+ ExtraDeviceMonthlyKopecks int64 `json:"extra_device_monthly_kopecks"`
+}
+
+func validateDevicePolicy(p DevicePolicy) error {
+ if p.IncludedDevices < 1 || p.IncludedDevices > maximumDeviceCount ||
+  p.MaxDevices < p.IncludedDevices || p.MaxDevices > maximumDeviceCount ||
+  p.ExtraDeviceMonthlyKopecks < 0 {
+  return errors.New("stored plan device policy is outside supported limits")
+ }
+ return nil
+}
+
+type devicePolicyQueryer interface {
+ QueryRow(query string,args ...any) *sql.Row
+}
+
+const devicePolicySQL = `SELECT
+ COALESCE(p.included_devices,5),COALESCE(p.max_devices,100),
+ COALESCE(p.extra_device_monthly_kopecks,2000)
+ FROM accounts a
+ LEFT JOIN LATERAL (
+  SELECT s.plan_id FROM subscriptions s
+  WHERE s.account_id=a.id AND s.status IN ('trial','active','past_due')
+   AND (s.ends_at IS NULL OR s.ends_at>now())
+  ORDER BY s.starts_at DESC,s.created_at DESC LIMIT 1
+ ) active_sub ON TRUE
+ LEFT JOIN plans p ON p.id=active_sub.plan_id
+ WHERE a.id=$1::uuid`
+
+func loadDevicePolicy(q devicePolicyQueryer,accountID string)(DevicePolicy,error){
+ p:=DevicePolicy{}
+ if err:=q.QueryRow(devicePolicySQL,accountID).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks);err!=nil{return DevicePolicy{},fmt.Errorf("load plan device policy: %w",err)}
+ if err:=validateDevicePolicy(p);err!=nil{return DevicePolicy{},err}
+ return p,nil
+}
+
+func (s *PostgresStore) DevicePolicyForToken(token string)(DevicePolicy,error){
+ hash:=sha256.Sum256([]byte(token))
+ p:=DevicePolicy{}
+ err:=s.db.QueryRow(`SELECT COALESCE(p.included_devices,5),COALESCE(p.max_devices,100),COALESCE(p.extra_device_monthly_kopecks,2000)
+ FROM account_sessions x JOIN accounts a ON a.id=x.account_id
+ LEFT JOIN LATERAL (SELECT sub.plan_id FROM subscriptions sub
+  WHERE sub.account_id=a.id AND sub.status IN ('trial','active','past_due')
+   AND (sub.ends_at IS NULL OR sub.ends_at>now())
+  ORDER BY sub.starts_at DESC,sub.created_at DESC LIMIT 1) active_sub ON TRUE
+ LEFT JOIN plans p ON p.id=active_sub.plan_id
+ WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks)
+ if err!=nil{return DevicePolicy{},errors.New("invalid or expired session")}
+ if err=validateDevicePolicy(p);err!=nil{return DevicePolicy{},err}
+ return p,nil
+}
+
 type Device struct {
  ID string `json:"id"`
  DisplayName string `json:"display_name"`
@@ -90,12 +145,14 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
  }
  var activeCount int
  if e=tx.QueryRow(`SELECT COUNT(*) FROM account_devices WHERE account_id=$1::uuid AND revoked_at IS NULL`,accountID).Scan(&activeCount);e!=nil{return Device{},fmt.Errorf("count active devices: %w",e)}
- if activeCount>=maximumDeviceCount{return Device{},ErrDeviceLimitReached}
- paid:=activeCount>=includedDeviceCount
- if paid{
+ policy,e:=loadDevicePolicy(tx,accountID)
+ if e!=nil{return Device{},e}
+ if activeCount>=policy.MaxDevices{return Device{},ErrDeviceLimitReached}
+ paid:=activeCount>=policy.IncludedDevices
+ if paid && policy.ExtraDeviceMonthlyKopecks>0{
   var balance int64
   if e=tx.QueryRow(`SELECT COALESCE(SUM(amount_kopecks),0) FROM account_ledger WHERE account_id=$1::uuid`,accountID).Scan(&balance);e!=nil{return Device{},fmt.Errorf("load account balance: %w",e)}
-  if balance<extraDeviceMonthlyKopecks{return Device{},ErrDevicePaymentRequired}
+  if balance<policy.ExtraDeviceMonthlyKopecks{return Device{},ErrDevicePaymentRequired}
  }
  if !found{d.ID,e=newUUID();if e!=nil{return Device{},e}}
  if paid{
@@ -117,11 +174,11 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
    d.ID,accountID,deviceHash[:],strings.TrimSpace(displayName),platform).Scan(&d.ID,&d.DisplayName,&d.Platform,&d.CreatedAt,&lastSeen,&d.BillingStatus)
  }
  if e!=nil{return Device{},fmt.Errorf("activate account device: %w",e)}
- if paid{
+ if paid && policy.ExtraDeviceMonthlyKopecks>0{
   activationID,e:=newUUID();if e!=nil{return Device{},e}
   _,e=tx.Exec(`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description)
    VALUES($1::uuid,$2::uuid,'extra_device_charge',$3,'RUB','device_activation',$4,'Additional device first month')`,
-   activationID,accountID,-extraDeviceMonthlyKopecks,d.ID+":"+activationID)
+   activationID,accountID,-policy.ExtraDeviceMonthlyKopecks,d.ID+":"+activationID)
   if e!=nil{return Device{},fmt.Errorf("charge first device month: %w",e)}
  }
  if lastSeen.Valid{d.LastSeenAt=&lastSeen.Time};if periodEnd.Valid{d.BillingPeriodEndsAt=&periodEnd.Time}
