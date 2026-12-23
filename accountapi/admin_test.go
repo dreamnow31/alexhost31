@@ -73,3 +73,21 @@ func TestAdminSessionRevocation(t *testing.T) {
 	if err:=store.RevokeAdminToken("admin-token");err!=nil{t.Fatal(err)}
 	if _,err:=store.AdminForToken("admin-token");err==nil{t.Fatal("revoked session accepted")}
 }
+
+func TestWDTTImportPreviewIsSuperAdminOnly(t *testing.T) {
+ store:=&testAdminStore{identity:AdminIdentity{ID:"admin-1",Email:"support@example.com",Role:"support_readonly"}}
+ handler:=NewHTTPHandlerWithAdminAndWDTTImport(store,YooMoneyConfig{},true,[]byte(strings.Repeat("k",32)))
+ req:=httptest.NewRequest(http.MethodPost,"/api/v1/admin/import/wdtt/preview",strings.NewReader(`{"panel_url":"https://wdtt.example","username":"admin","password":"secret"}`))
+ req.Header.Set("Authorization","Bearer admin-token")
+ rec:=httptest.NewRecorder();handler.ServeHTTP(rec,req)
+ if rec.Code!=http.StatusForbidden {t.Fatalf("read-only administrator status=%d body=%s",rec.Code,rec.Body.String())}
+}
+
+func TestWDTTImportPreviewRequiresFingerprintSecret(t *testing.T) {
+ store:=&testAdminStore{identity:AdminIdentity{ID:"admin-1",Email:"admin@example.com",Role:"super_admin"}}
+ handler:=NewHTTPHandlerWithAdminAndWDTTImport(store,YooMoneyConfig{},true,nil)
+ req:=httptest.NewRequest(http.MethodPost,"/api/v1/admin/import/wdtt/preview",strings.NewReader(`{"panel_url":"https://wdtt.example","username":"admin","password":"secret"}`))
+ req.Header.Set("Authorization","Bearer admin-token")
+ rec:=httptest.NewRecorder();handler.ServeHTTP(rec,req)
+ if rec.Code!=http.StatusServiceUnavailable {t.Fatalf("missing fingerprint secret status=%d body=%s",rec.Code,rec.Body.String())}
+}
