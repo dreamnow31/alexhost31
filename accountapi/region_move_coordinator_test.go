@@ -13,9 +13,15 @@ type fakeRegionMoveStore struct {
 	events *[]string
 	failComplete bool
 	commitThenFail bool
+	expiry time.Time
+	perpetual bool
 }
 func (s *fakeRegionMoveStore) BeginRegionMove(_ context.Context, accountID, target, key string) (RegionMove,error) {
-	if s.move.OperationID=="" { s.move=RegionMove{OperationID:"op-1",AccountID:accountID,SourceRegionID:"de-old",TargetRegionID:target,IdempotencyKey:key,Status:regionMoveRequested,SourceRemoteRef:accountID,ExpiresAt:time.Now().Add(24*time.Hour)} }
+	if s.move.OperationID=="" {
+		expiry:=s.expiry
+		if expiry.IsZero() && !s.perpetual { expiry=time.Now().Add(24*time.Hour) }
+		s.move=RegionMove{OperationID:"op-1",AccountID:accountID,SourceRegionID:"de-old",TargetRegionID:target,IdempotencyKey:key,Status:regionMoveRequested,SourceRemoteRef:accountID,ExpiresAt:expiry}
+	}
 	if s.move.AccountID!=accountID||s.move.TargetRegionID!=target||s.move.IdempotencyKey!=key{return RegionMove{},ErrRegionMoveConflict}
 	return s.move,nil
 }
@@ -161,4 +167,25 @@ func TestRegionMoveCoordinatorDoesNotRollbackAfterAmbiguousSuccessfulCommit(t *t
 	if indexOfEvent(events,"activate:de-old")>=0 || indexOfEvent(events,"deactivate:nl-new")>=0 {
 		t.Fatalf("completed relocation was incorrectly rolled back: %v",events)
 	}
+}
+
+func TestRegionMoveCoordinatorSupportsPerpetualSubscription(t *testing.T) {
+	events:=[]string{}
+	accountID:="123e4567-e89b-12d3-a456-426614174000"
+	store:=&fakeRegionMoveStore{events:&events,perpetual:true}
+	source:=&fakeRegionMoveAgent{region:"de-old",events:&events}
+	target:=&fakeRegionMoveAgent{region:"nl-new",events:&events}
+	coordinator:=RegionMoveCoordinator{Store:store,Agents:fakeRegionMoveAgents{"de-old":source,"nl-new":target}}
+	got,err:=coordinator.MoveAccount(context.Background(),accountID,"nl-new","idempotency-key-0013")
+	if err!=nil { t.Fatalf("perpetual subscription move failed: %v",err) }
+	if got.Status!=regionMoveCompleted { t.Fatalf("status=%s, want completed",got.Status) }
+	if !target.status.ExpiresAt.IsZero() { t.Fatalf("target should remain perpetual, got expiry %v",target.status.ExpiresAt) }
+	if indexOfEvent(events,"verify:nl-new")<0 || indexOfEvent(events,"deactivate:de-old")<0 { t.Fatalf("missing migration events: %v",events) }
+}
+
+func TestRegionalExpirySatisfiesRequiresMatchingPerpetualState(t *testing.T) {
+	if !regionalExpirySatisfies(time.Time{},time.Time{}) { t.Fatal("perpetual should satisfy perpetual") }
+	if regionalExpirySatisfies(time.Now().Add(24*time.Hour),time.Time{}) { t.Fatal("finite expiry must not satisfy perpetual request") }
+	if regionalExpirySatisfies(time.Time{},time.Now().Add(time.Hour)) { t.Fatal("perpetual response must not satisfy finite request") }
+	if !regionalExpirySatisfies(time.Now().Add(2*time.Hour),time.Now().Add(time.Hour)) { t.Fatal("later finite expiry should satisfy request") }
 }
