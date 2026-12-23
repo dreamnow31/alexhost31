@@ -84,3 +84,20 @@ Before exposing resend, implement all of the following together:
 - Test concurrent resends, registration-vs-resend races, old-token invalidation, outbox lease races, cooldown across multiple API instances, neutral responses, and SMTP retry behavior.
 
 Until these conditions and tests exist, users whose verification email was not delivered must use the support/recovery process; do not weaken duplicate-registration protections to work around delivery failures.
+
+## Shared rate limiting — implementation plan
+
+The current login, administrator-login, registration, and email-verification limiters are process-local. They are bounded in memory, but their counters are not shared across API replicas. Do not expose a multi-replica deployment relying on these counters alone.
+
+The PostgreSQL-backed design should be implemented as follows before public exposure:
+- Add a dedicated migration for a compact rate-limit counter table. Store only a keyed digest of the normalized subject (IP address or email), a scope name, a fixed window start, count, and expiry/block timestamps. Never store raw IPs or email addresses in this table.
+- Derive subject digests with HMAC-SHA-256 using a dedicated secret named ALEXHOST31_RATE_LIMIT_HMAC_KEY, not the registration-delivery key. Require a random key of at least 32 bytes, keep it stable across replicas, and fail closed for protected endpoints if PostgreSQL mode is configured without it.
+- Use one atomic PostgreSQL statement/transaction to increment a subject+scope+window counter and return the resulting count and retry duration. Concurrent requests across replicas must not lose increments. Define and test window boundaries and expiry cleanup.
+- Apply independent scopes for customer login, administrator login, registration IP, email verification IP, and (before resend exists) future resend IP/email/global limits. Do not share a success reset across unrelated scopes.
+- Keep the existing in-memory limiter only for file-backed development/test mode. PostgreSQL-backed production mode must not silently fall back to per-process counters when the database limiter fails.
+- Use the same trusted client-IP extraction policy for customer and administrator endpoints. Only honor forwarded client IP headers when the immediate peer is a configured trusted reverse proxy; otherwise use RemoteAddr. Do not trust arbitrary X-Real-IP or X-Forwarded-For values.
+- Bound table growth with indexed expiry and periodic opportunistic cleanup; cleanup must be batched and must not run a full-table delete on every request.
+- Preserve neutral registration responses. A database outage must not reveal account existence or permit unthrottled retries; protected auth/registration endpoints should return a generic temporary-unavailable response when their shared limiter cannot be consulted.
+- Add PostgreSQL integration tests using two independent store/handler instances against the same database. Verify shared counts, concurrent increments, expiry, separate scopes, HMAC-key mismatch behavior, and fail-closed behavior.
+
+Do not implement resend until the shared limiter and the lease-safe outbox token-generation design are in place.
