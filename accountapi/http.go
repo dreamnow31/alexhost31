@@ -82,7 +82,7 @@ func securityHeaders(next http.Handler)http.Handler{return http.HandlerFunc(func
  // the existing bearer-authenticated account/community handlers without
  // exposing the token to JavaScript or changing the native-client API.
  if sessionErr==nil && sessionCookie.Value!="" && r.Header.Get("Authorization")=="" &&
-  (strings.HasPrefix(r.URL.Path,"/api/v1/account/") || strings.HasPrefix(r.URL.Path,"/api/v1/chat/")) {
+  (strings.HasPrefix(r.URL.Path,"/api/v1/account/") || strings.HasPrefix(r.URL.Path,"/api/v1/chat/") || r.URL.Path=="/cabinet/auth/logout") {
   cloned:=r.Clone(r.Context())
   cloned.Header=r.Header.Clone()
   cloned.Header.Set("Authorization","Bearer "+sessionCookie.Value)
