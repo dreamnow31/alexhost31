@@ -47,7 +47,7 @@ const devicePolicySQL = `SELECT
  LEFT JOIN LATERAL (
   SELECT s.plan_id FROM subscriptions s
   WHERE s.account_id=a.id AND s.status IN ('trial','active','past_due')
-   AND (s.ends_at IS NULL OR s.ends_at>now())
+   AND (s.status='past_due' OR s.ends_at IS NULL OR s.ends_at>now())
   ORDER BY s.starts_at DESC,s.created_at DESC LIMIT 1
  ) active_sub ON TRUE
  LEFT JOIN plans p ON p.id=active_sub.plan_id
@@ -67,7 +67,7 @@ func (s *PostgresStore) DevicePolicyForToken(token string)(DevicePolicy,error){
  FROM account_sessions x JOIN accounts a ON a.id=x.account_id
  LEFT JOIN LATERAL (SELECT sub.plan_id FROM subscriptions sub
   WHERE sub.account_id=a.id AND sub.status IN ('trial','active','past_due')
-   AND (sub.ends_at IS NULL OR sub.ends_at>now())
+   AND (sub.status='past_due' OR sub.ends_at IS NULL OR sub.ends_at>now())
   ORDER BY sub.starts_at DESC,sub.created_at DESC LIMIT 1) active_sub ON TRUE
  LEFT JOIN plans p ON p.id=active_sub.plan_id
  WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks)
