@@ -52,7 +52,7 @@ func runHeartbeat(ctx context.Context,executor regionagent.AdminExecutor,token s
   callCtx,cancel:=context.WithTimeout(ctx,10*time.Second);defer cancel()
   snapshot,err:=executor.Execute(callCtx,[]string{"list"});if err!=nil{log.Printf("region heartbeat snapshot failed: %v",err);return}
   active,capacity:=0,0;load:=0.0
-  if snapshot.Server!=nil{active=snapshot.Server.ActivePasswordCount;capacity=snapshot.Server.MaxPasswords;load=max(snapshot.Server.CPUPercent,snapshot.Server.MemoryPercent)}
+  if snapshot.Server!=nil{active=snapshot.Server.ActiveConnections;capacity=snapshot.Server.MaxPasswords;load=max(snapshot.Server.CPUPercent,snapshot.Server.MemoryPercent)}
   if load<0{load=0};if load>100{load=100}
   payload:=struct{LoadPercent int `json:"load_percent"`;ActiveClients int `json:"active_clients"`;CapacityClients int `json:"capacity_clients"`;AgentVersion string `json:"agent_version"`}{int(load+0.5),active,capacity,"1.0.0"}
   body,err:=json.Marshal(payload);if err!=nil{return}
