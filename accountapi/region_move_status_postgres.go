@@ -17,7 +17,7 @@ func (s *PostgresRegionMoveStore) LatestRegionMove(ctx context.Context, accountI
 	if !clientConfigUUIDPattern.MatchString(accountID) { return RegionMove{}, errors.New("invalid account id") }
 	var move RegionMove
 	var expiry sql.NullTime
-	err := s.db.QueryRowContext(ctx, `SELECT operation_id::text,account_id::text,source_region_id,target_region_id,
+	err := s.executor(ctx).QueryRowContext(ctx, `SELECT operation_id::text,account_id::text,source_region_id,target_region_id,
 		idempotency_key,status,COALESCE(source_remote_ref,''),COALESCE(target_remote_ref,''),
 		COALESCE(failure_code,''),(SELECT ends_at FROM subscriptions
 			WHERE account_id=m.account_id AND status IN ('trial','active')
