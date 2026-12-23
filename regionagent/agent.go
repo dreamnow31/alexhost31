@@ -42,6 +42,7 @@ type AdminServer struct {
  EffectivePublicIP string `json:"effective_public_ip"`
  DefaultPorts string `json:"default_ports"`
  ActivePasswordCount int `json:"active_password_count"`
+ ActiveConnections int `json:"active_connections"`
  MaxPasswords int `json:"max_passwords"`
  CPUPercent float64 `json:"cpu_percent"`
  MemoryPercent float64 `json:"memory_percent"`
