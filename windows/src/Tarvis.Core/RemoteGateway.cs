@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Tarvis.Protocol;
 
 namespace Tarvis.Core;
@@ -28,6 +29,8 @@ public interface IRemoteGateway
 }
 
 // User frontend only. Neither the service nor transport RPC receives capabilities.
+public sealed record RemoteAnnouncement(string Title, string Body);
+
 public sealed class RemoteGateway : IRemoteGateway, IDisposable
 {
     private readonly HttpClient client;
@@ -47,6 +50,28 @@ public sealed class RemoteGateway : IRemoteGateway, IDisposable
             timezone = TimeZoneInfo.Local.Id, bindings, platform = "windows"
         }, token), RemoteDocuments.Parse);
     }
+    public async Task<RemoteAnnouncement?> AnnouncementAsync(CancellationToken token = default)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(timeout);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://{RemoteDocuments.TrustedHost}/api/v1/announcements/current");
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength is > RemoteDocuments.MaxResponseBytes) throw new InvalidDataException();
+        var bytes = await response.Content.ReadAsByteArrayAsync(deadline.Token);
+        if (bytes.Length > RemoteDocuments.MaxResponseBytes) throw new InvalidDataException();
+        using var document = JsonDocument.Parse(bytes);
+        var root = document.RootElement;
+        bool enabled = root.ValueKind == JsonValueKind.Object &&
+            root.TryGetProperty("enabled", out var enabledValue) && enabledValue.ValueKind == JsonValueKind.True;
+        if (!enabled) return null;
+        string title = root.TryGetProperty("title", out var titleValue) && titleValue.ValueKind == JsonValueKind.String ? titleValue.GetString() ?? "" : "";
+        string body = root.TryGetProperty("body", out var bodyValue) && bodyValue.ValueKind == JsonValueKind.String ? bodyValue.GetString() ?? "" : "";
+        title = title.Trim(); body = body.Trim();
+        if (title.Length is < 1 or > 120 || body.Length is < 1 or > 2000) throw new InvalidDataException();
+        return new RemoteAnnouncement(title, body);
+    }
+
     public async Task<IReadOnlyList<RemoteOptionalAction>> CatalogAsync(CancellationToken token = default)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token); deadline.CancelAfter(timeout);
