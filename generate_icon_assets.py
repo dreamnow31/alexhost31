@@ -11,7 +11,7 @@ from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--source", type=Path, default=ROOT / "docs/icon-sources/wdtt_plus_icon.png")
+parser.add_argument("--source", type=Path, default=ROOT / "docs/icon-sources/alexhost31_anime_icon.jpg")
 parser.add_argument("--monochrome-source", type=Path, default=ROOT / "docs/icon-sources/wdtt_plus_monochrome.svg")
 parser.add_argument("--tv-banner-source", type=Path, default=ROOT / "docs/icon-sources/wdtt_tv_banner.png")
 args = parser.parse_args()
