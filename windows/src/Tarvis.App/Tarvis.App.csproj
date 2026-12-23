@@ -40,11 +40,11 @@
   <ItemGroup>
     <Content Update="Assets/Flags/*.svg;Assets/Flags/LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(ApplicationIcon)" Link="Tarvis.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Update="Assets/Brand/Desktop.png" Link="Tarvis.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Update="Assets/Brand/Anime.jpg" Link="Tarvis.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Remove="Assets/Brand/Qr.png" />
   </ItemGroup>
-  <Target Name="GenerateLauncherIcon" BeforeTargets="PrepareForBuild;GetCopyToOutputDirectoryItems" Inputs="$(MSBuildProjectFullPath);Assets/Brand/Desktop.png;../../installer/create-icon.ps1" Outputs="$(ApplicationIcon)">
-    <Exec Command="&quot;$(SystemRoot)\System32\WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../../installer/create-icon.ps1&quot; -Source &quot;$(MSBuildProjectDirectory)/Assets/Brand/Desktop.png&quot; -Destination &quot;$(ApplicationIcon)&quot;" />
+  <Target Name="GenerateLauncherIcon" BeforeTargets="PrepareForBuild;GetCopyToOutputDirectoryItems" Inputs="$(MSBuildProjectFullPath);Assets/Brand/Anime.jpg;../../installer/create-icon.ps1" Outputs="$(ApplicationIcon)">
+    <Exec Command="&quot;$(SystemRoot)\System32\WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../../installer/create-icon.ps1&quot; -Source &quot;$(MSBuildProjectDirectory)/Assets/Brand/Anime.jpg&quot; -Destination &quot;$(ApplicationIcon)&quot;" />
   </Target>
   <ItemGroup>
     <ProjectReference Include="..\Tarvis.Admin\Tarvis.Admin.csproj" />
