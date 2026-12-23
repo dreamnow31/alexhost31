@@ -32,6 +32,7 @@ func TestPostgresRegistrationIntegrationLifecycleAndOutbox(t *testing.T){
  store:=openRegistrationIntegrationStore(t)
  cipher,err:=NewRegistrationDeliveryCipher("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");if err!=nil{t.Fatal(err)}
  email,username:=uniqueRegistrationIdentity(t)
+ t.Cleanup(func(){_,_ = store.db.Exec("DELETE FROM pending_account_registrations WHERE email_normalized=$1",strings.ToLower(email))})
  registrationID,err:=store.CreatePendingRegistrationForDelivery(context.Background(),email,username,"correct-horse-battery-42",cipher)
  if err!=nil{t.Fatal(err)}
  var pendingCount,outboxCount int
@@ -48,6 +49,7 @@ func TestPostgresRegistrationIntegrationLifecycleAndOutbox(t *testing.T){
 func TestPostgresRegistrationIntegrationConcurrentRedemption(t *testing.T){
  store:=openRegistrationIntegrationStore(t)
  email,username:=uniqueRegistrationIdentity(t)
+ t.Cleanup(func(){_,_ = store.db.Exec("DELETE FROM pending_account_registrations WHERE email_normalized=$1",strings.ToLower(email))})
  _,token,err:=store.createPendingRegistration(context.Background(),email,username,"correct-horse-battery-42",nil)
  if err!=nil{t.Fatal(err)}
  const contenders=8
@@ -63,6 +65,7 @@ func TestPostgresRegistrationIntegrationConcurrentRedemption(t *testing.T){
 func TestPostgresRegistrationIntegrationExpiredTokenRejected(t *testing.T){
  store:=openRegistrationIntegrationStore(t)
  email,username:=uniqueRegistrationIdentity(t)
+ t.Cleanup(func(){_,_ = store.db.Exec("DELETE FROM pending_account_registrations WHERE email_normalized=$1",strings.ToLower(email))})
  _,token,err:=store.createPendingRegistration(context.Background(),email,username,"correct-horse-battery-42",nil)
  if err!=nil{t.Fatal(err)}
  hash:=sha256.Sum256([]byte(token))
@@ -79,6 +82,7 @@ func TestPostgresRegistrationIntegrationOutboxLeaseAndCompletion(t *testing.T){
  store:=openRegistrationIntegrationStore(t)
  cipher,err:=NewRegistrationDeliveryCipher("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");if err!=nil{t.Fatal(err)}
  email,username:=uniqueRegistrationIdentity(t)
+ t.Cleanup(func(){_,_ = store.db.Exec("DELETE FROM pending_account_registrations WHERE email_normalized=$1",strings.ToLower(email))})
  registrationID,err:=store.CreatePendingRegistrationForDelivery(context.Background(),email,username,"correct-horse-battery-42",cipher)
  if err!=nil{t.Fatal(err)}
  first,err:=store.ClaimRegistrationEmail(context.Background(),"worker-a",30*time.Second);if err!=nil{t.Fatal(err)}
