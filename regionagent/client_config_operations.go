@@ -36,30 +36,6 @@ type ClientConfigurationAdapter interface {
  Execute(context.Context,string,ClientConfigurationOperation)(ClientConfigurationOperationResult,error)
 }
 
-func NewHandlerWithConfigAdapter(cfg Config, executor AdminExecutor, adapter ClientConfigurationAdapter)(http.Handler,error){
- handler,err:=NewHandler(cfg,executor);if err!=nil{return nil,err}
- h,ok:=handler.(*Handler);if !ok{return nil,errors.New("unexpected region agent handler")}
- h.configAdapter=adapter
- mux:=http.NewServeMux()
- mux.HandleFunc("GET /healthz",h.health)
- mux.HandleFunc("GET /v1/capabilities",h.capabilities)
- mux.HandleFunc("POST /v1/accounts/provision",h.provision)
- mux.HandleFunc("POST /v1/accounts/deactivate",h.deactivate)
- mux.HandleFunc("POST /v1/accounts/activate",h.activate)
- mux.HandleFunc("GET /v1/accounts/{accountRef}/connection",h.connection)
- mux.HandleFunc("POST /v1/configurations/{configurationID}/{operation}",h.clientConfigurationOperation)
- return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
-  if r.URL.Path!="/healthz"{
-   const prefix="Bearer "
-   authorization:=r.Header.Get("Authorization")
-   supplied:=strings.TrimSpace(strings.TrimPrefix(authorization,prefix))
-   got:=sha256Token(supplied)
-   if !strings.HasPrefix(authorization,prefix)||subtleTokenCompare(got[:],h.tokenHash[:])!=1{writeError(w,http.StatusUnauthorized,"region agent authentication required");return}
-  }
-  mux.ServeHTTP(w,r)
- }),nil
-}
-
 func(h *Handler)clientConfigurationOperation(w http.ResponseWriter,r *http.Request){
  if h.configAdapter==nil{writeError(w,http.StatusNotImplemented,"verified per-device configuration adapter is not installed");return}
  operation:=r.PathValue("operation")
