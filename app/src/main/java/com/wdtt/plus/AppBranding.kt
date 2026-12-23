@@ -2,7 +2,7 @@ package com.wdtt.plus
 
 /** Display names are independent of the installed package and the server protocol. */
 internal object AppBranding {
-    const val NAME = "TARVIS"
+    const val NAME = "AlexHost31"
     const val PREVIOUS_NAME = "WDTT Plus"
     const val DEFAULT_PROXY_USERNAME = "tarvis"
     const val COMPATIBILITY_MESSAGE =
