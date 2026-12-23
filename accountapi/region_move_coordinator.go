@@ -100,6 +100,10 @@ func (c *RegionMoveCoordinator) MoveAccount(ctx context.Context, accountID, targ
 
 	if move.TargetRemoteRef == "" {
 		move.Status = regionMoveProvisioning
+		// The regional agent uses the central account UUID as its deterministic
+		// remote reference. Persist it before the network call so an ambiguous
+		// timeout can still be compensated safely.
+		move.TargetRemoteRef = move.AccountID
 		if err = c.Store.SaveRegionMoveProgress(ctx, move); err != nil { return move, err }
 		status, provisionErr := targetAgent.ProvisionAccount(ctx, move.TargetRegionID, move.AccountID, move.ExpiresAt)
 		if provisionErr != nil { return c.rollback(ctx, move, provisionErr) }
