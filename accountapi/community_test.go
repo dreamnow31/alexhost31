@@ -1,11 +1,37 @@
 package accountapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"mime/multipart"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func TestReadCommunityTicketRequestMultipartAttachments(t *testing.T) {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	if err := writer.WriteField("subject", "VPN connection problem"); err != nil { t.Fatal(err) }
+	if err := writer.WriteField("body", "The connection fails after startup."); err != nil { t.Fatal(err) }
+	file, err := writer.CreateFormFile("files", "screen.txt")
+	if err != nil { t.Fatal(err) }
+	if _, err := file.Write([]byte("diagnostic screenshot text")); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+
+	request := httptest.NewRequest("POST", "/api/v1/account/support/tickets", &body)
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	response := httptest.NewRecorder()
+	subject, message, uploads, err := readCommunityTicketRequest(response, request)
+	if err != nil { t.Fatalf("multipart ticket request rejected: %v", err) }
+	if subject != "VPN connection problem" || message != "The connection fails after startup." {
+		t.Fatalf("unexpected ticket fields: subject=%q body=%q", subject, message)
+	}
+	if len(uploads) != 1 || uploads[0].FileName != "screen.txt" || string(uploads[0].Data) != "diagnostic screenshot text" {
+		t.Fatalf("unexpected ticket uploads: %+v", uploads)
+	}
+}
 
 func TestCommunityUploadValidation(t *testing.T) {
 	if err:=validateCommunityUploads([]CommunityUpload{{FileName:"screen.txt",ContentType:"text/plain",Data:[]byte("diagnostic")}});err!=nil { t.Fatalf("valid text attachment rejected: %v",err) }
