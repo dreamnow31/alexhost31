@@ -49,3 +49,32 @@ func TestClientConfigOperationRequiresPositiveVersion(t *testing.T) {
 	op.ConfigVersion = 0
 	if err := op.validate(); err == nil { t.Fatal("zero version accepted") }
 }
+
+func TestClientConfigOperationRejectsSecretLikeMetadata(t *testing.T) {
+	for _, payload := range []string{
+		`{"private_key":"not-allowed"}`,
+		`{"password":"not-allowed"}`,
+		`{"payload":"not-allowed"}`,
+		`{"requested_by":{"nested":"value"}}`,
+		`{"requested_by":123}`,
+	} {
+		op := validOutboxOperation()
+		op.Payload = json.RawMessage(payload)
+		if err := op.validate(); err == nil {
+			t.Fatalf("unsafe payload accepted: %s", payload)
+		}
+	}
+}
+
+func TestOutboxErrorCodeIsMachineReadable(t *testing.T) {
+	for _, code := range []string{"remote_timeout", "invalid_region"} {
+		if !outboxErrorCodePattern.MatchString(code) {
+			t.Fatalf("valid machine code rejected: %s", code)
+		}
+	}
+	for _, code := range []string{"Bearer-secret", "remote error: private data", "../secret", ""} {
+		if outboxErrorCodePattern.MatchString(code) {
+			t.Fatalf("unsafe error code accepted: %q", code)
+		}
+	}
+}
