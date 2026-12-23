@@ -11,7 +11,7 @@ import (
 
 var (
  ErrDevicePaymentRequired = errors.New("additional device requires billing")
- ErrDeviceLimitReached = errors.New("maximum of 100 active devices reached")
+ ErrDeviceLimitReached = errors.New("plan device limit reached")
  ErrDeviceNotFound = errors.New("device not found")
 )
 
