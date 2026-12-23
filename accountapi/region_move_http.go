@@ -15,7 +15,8 @@ func NewHTTPHandlerWithRegionMove(store AccountStore, cfg YooMoneyConfig, adminE
 
 func NewHTTPHandlerWithRegionMoveAndSharedRateLimiter(store AccountStore, cfg YooMoneyConfig, adminEnabled bool, fingerprintKey []byte, cipher *RegistrationDeliveryCipher, limiter *SharedRateLimiter, coordinator *RegionMoveCoordinator) http.Handler {
 	base := newHTTPHandler(store, cfg, adminEnabled, fingerprintKey, cipher, limiter)
-	api := &API{store: store, regionMoveCoordinator: coordinator}
+	api := &API{store: store, regionMoveCoordinator: coordinator, limiter: newLoginLimiter(), sharedLimiter: limiter}
+	if _, ok := store.(*PostgresStore); ok { api.requireSharedRateLimiter = true }
 	mux := http.NewServeMux()
 	if coordinator != nil {
 		mux.HandleFunc("POST /api/v1/account/region/move", api.moveAccountRegion)
@@ -26,12 +27,14 @@ func NewHTTPHandlerWithRegionMoveAndSharedRateLimiter(store AccountStore, cfg Yo
 }
 
 func (a *API) moveAccountRegion(w http.ResponseWriter, r *http.Request) {
+	if !a.rateCheck(w, r, a.limiter, "customer-region-move") { return }
 	if a.regionMoveCoordinator == nil {
 		writeError(w, http.StatusServiceUnavailable, "region migration is not configured")
 		return
 	}
 	token, ok := bearerToken(r)
 	if !ok {
+		if !a.rateFail(w, r, a.limiter, "customer-region-move") { return }
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
@@ -42,6 +45,7 @@ func (a *API) moveAccountRegion(w http.ResponseWriter, r *http.Request) {
 	}
 	accountID, err := identityStore.AccountIDForToken(token)
 	if err != nil {
+		if !a.rateFail(w, r, a.limiter, "customer-region-move") { return }
 		writeError(w, http.StatusUnauthorized, "session expired or revoked")
 		return
 	}
@@ -50,9 +54,11 @@ func (a *API) moveAccountRegion(w http.ResponseWriter, r *http.Request) {
 		IdempotencyKey string `json:"idempotency_key"`
 	}
 	if decodeBody(w, r, &in) != nil || strings.TrimSpace(in.TargetRegionID) == "" || strings.TrimSpace(in.IdempotencyKey) == "" {
+		if !a.rateFail(w, r, a.limiter, "customer-region-move") { return }
 		writeError(w, http.StatusBadRequest, "target_region_id and idempotency_key are required")
 		return
 	}
+	if !a.rateSuccess(w, r, a.limiter, "customer-region-move") { return }
 	move, err := a.regionMoveCoordinator.MoveAccount(r.Context(), accountID, in.TargetRegionID, in.IdempotencyKey)
 	if err != nil {
 		switch {
@@ -79,6 +85,7 @@ func (a *API) moveAccountRegion(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) regionMoveStatus(w http.ResponseWriter, r *http.Request) {
+	if !a.rateCheck(w, r, a.limiter, "customer-region-move-status") { return }
 	if a.regionMoveCoordinator == nil {
 		writeError(w, http.StatusServiceUnavailable, "region migration is not configured")
 		return
