@@ -52,6 +52,21 @@ jobs:
           chmod +x ./gradlew
           ./gradlew :app:assembleDebug --no-daemon
 
+  windows-build:
+    name: Build Windows client and run .NET tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build Windows client
+        run: dotnet build windows/src/Tarvis.App/Tarvis.App.csproj --configuration Debug
+      - name: Run Windows protocol and core tests
+        run: |
+          dotnet test windows/tests/Tarvis.Protocol.Tests/Tarvis.Protocol.Tests.csproj --configuration Debug
+          dotnet test windows/tests/Tarvis.Core.Tests/Tarvis.Core.Tests.csproj --configuration Debug
+
   android-icons:
     name: Generate and verify Android anime icons
     runs-on: ubuntu-latest
