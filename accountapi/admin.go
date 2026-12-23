@@ -54,7 +54,7 @@ func (a *API) adminLogin(w http.ResponseWriter, r *http.Request) {
  store, ok := a.store.(AdminStore)
  if !ok { writeError(w,http.StatusServiceUnavailable,"administrator authentication is unavailable"); return }
  token, err := store.AuthenticateAdmin(in.Email,in.Password)
- if err != nil { a.adminLimiter.fail(ip); writeError(w,http.StatusUnauthorized,"invalid credentials"); return }
+ if err != nil { if !a.rateFail(w,r,a.adminLimiter,"admin-login"){return}; writeError(w,http.StatusUnauthorized,"invalid credentials"); return }
  if !a.rateSuccess(w,r,a.adminLimiter,"admin-login"){ _ = store.RevokeAdminToken(token); return }
  writeJSON(w,http.StatusOK,map[string]any{"access_token":token,"token_type":"Bearer","expires_in":int(adminSessionTTL.Seconds())})
 }
