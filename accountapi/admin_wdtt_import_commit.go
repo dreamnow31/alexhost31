@@ -12,6 +12,7 @@ import (
 
 func(a *API)registerWDTTImportCommitRoutes(m *http.ServeMux) {
  m.Handle("POST /api/v1/admin/import/wdtt/commit",a.requireAdminPermission("clients.import.commit",http.HandlerFunc(a.adminCommitWDTTImport)))
+ m.Handle("POST /api/v1/admin/import/wdtt/setup-token/reissue",a.requireAdminPermission("clients.import.commit",http.HandlerFunc(a.adminReissueWDTTSetupToken)))
 }
 
 func(a *API)adminCommitWDTTImport(w http.ResponseWriter,r *http.Request) {
@@ -76,4 +77,27 @@ func(a *API)completeImportedAccountSetup(w http.ResponseWriter,r *http.Request) 
  }
  a.limiter.success(ip)
  writeJSON(w,http.StatusOK,map[string]bool{"password_set":true,"account_activated":true})
+}
+
+func(a *API)adminReissueWDTTSetupToken(w http.ResponseWriter,r *http.Request){
+ committer,ok:=a.store.(WDTTImportCommitter)
+ if !ok{writeError(w,http.StatusServiceUnavailable,"WDTT import storage is unavailable");return}
+ var in struct{SourceNamespace string `json:"source_namespace"`;SourceFingerprint string `json:"source_fingerprint"`}
+ if decodeBody(w,r,&in)!=nil||strings.TrimSpace(in.SourceNamespace)==""||len(in.SourceNamespace)>512||!wdttFingerprintPattern.MatchString(in.SourceFingerprint){
+  writeError(w,http.StatusBadRequest,"source namespace and fingerprint are required");return
+ }
+ actor,ok:=adminIdentityFromRequest(r);if !ok{writeError(w,http.StatusUnauthorized,"administrator authentication required");return}
+ result,err:=committer.ReissueImportedAccountSetupToken(in.SourceNamespace,in.SourceFingerprint,actor,adminRequestID(r))
+ switch{
+ case err==nil:
+  w.Header().Set("Cache-Control","no-store");writeJSON(w,http.StatusOK,result)
+ case err==ErrWDTTImportSourceNotFound:
+  writeError(w,http.StatusNotFound,"imported account not found")
+ case err==ErrImportedAccountAlreadyActive:
+  writeError(w,http.StatusConflict,"account has already completed password setup")
+ case err==ErrWDTTImportSelectionInvalid:
+  writeError(w,http.StatusBadRequest,"invalid imported account reference")
+ default:
+  writeError(w,http.StatusInternalServerError,"could not reissue imported account setup token")
+ }
 }
