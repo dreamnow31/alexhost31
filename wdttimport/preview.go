@@ -1,0 +1,85 @@
+package wdttimport
+
+import (
+ "crypto/sha256"
+ "encoding/hex"
+ "errors"
+ "fmt"
+ "math"
+ "strings"
+ "time"
+)
+
+const (
+ IncludedDevices=5
+ MaxDevices=50
+ ExtraDeviceMonthlyKopecks=int64(2000)
+ decimalGB=float64(1_000_000_000)
+)
+
+type ImportPolicy struct { Now time.Time; ExistingSourceKeys map[string]bool; ExistingUsernames map[string]bool }
+type Preview struct {
+ SourceVersion string `json:"source_version"`
+ Total int `json:"total"`
+ Importable int `json:"importable"`
+ Duplicates int `json:"duplicates"`
+ Invalid int `json:"invalid"`
+ Users []PreviewUser `json:"users"`
+}
+type PreviewUser struct {
+ SourceKey string `json:"source_key"`
+ Username string `json:"username"`
+ DisplayName string `json:"display_name"`
+ Active bool `json:"active"`
+ ActiveKnown bool `json:"active_known"`
+ ExpiresAt *time.Time `json:"expires_at,omitempty"`
+ ExpiryNeedsReview bool `json:"expiry_needs_review"`
+ DeviceIDs []string `json:"device_ids,omitempty"`
+ BoundDevices int `json:"bound_devices"`
+ SourceDeviceLimit int `json:"source_device_limit"`
+ TargetDeviceLimit int `json:"target_device_limit"`
+ QuotaBytes int64 `json:"quota_bytes"`
+ TrafficUsedBytes int64 `json:"traffic_used_bytes"`
+ TrafficUsedKnown bool `json:"traffic_used_known"`
+ MaxDownMbps float64 `json:"max_down_mbps"`
+ MaxUpMbps float64 `json:"max_up_mbps"`
+ RequiresPasswordReset bool `json:"requires_password_reset"`
+ Duplicate bool `json:"duplicate"`
+ Importable bool `json:"importable"`
+ Warnings []string `json:"warnings,omitempty"`
+}
+
+func BuildPreview(users []User,policy ImportPolicy)(Preview,error) {
+ if policy.Now.IsZero(){policy.Now=time.Now().UTC()}else{policy.Now=policy.Now.UTC()}
+ out:=Preview{SourceVersion:"1.5.76",Total:len(users),Users:make([]PreviewUser,0,len(users))}
+ seen:=make(map[string]bool,len(users))
+ for i,u:=range users {
+  item,err:=mapUser(u,policy.Now)
+  if err!=nil {out.Invalid++;out.Users=append(out.Users,PreviewUser{DisplayName:safeName(u.Comment),Warnings:[]string{fmt.Sprintf("record %d: %s",i+1,err.Error())}});continue}
+  if seen[item.SourceKey]||policy.ExistingSourceKeys[item.SourceKey] {item.Duplicate=true;item.Warnings=append(item.Warnings,"WDTT account already exists in this import or was imported earlier");out.Duplicates++} else {seen[item.SourceKey]=true}
+  if policy.ExistingUsernames[item.Username] {item.Warnings=append(item.Warnings,"generated AlexHost31 username conflicts with an existing account");item.Importable=false}
+  if item.Duplicate {item.Importable=false}
+  if item.Importable {out.Importable++}
+  out.Users=append(out.Users,item)
+ }
+ return out,nil
+}
+
+func mapUser(u User,now time.Time)(PreviewUser,error) {
+ if strings.TrimSpace(u.Password)=="" {return PreviewUser{},errors.New("missing legacy account identifier")}
+ if u.MaxDevices<1||u.MaxDevices>MaxDevices {return PreviewUser{},errors.New("device limit is outside AlexHost31 supported range")}
+ if u.ExpiresAt<0||u.TotalBytes<0||u.TrafficUsedBytes<0||u.DownBytes<0||u.UpBytes<0||u.TotalGB<0||math.IsNaN(u.TotalGB)||math.IsInf(u.TotalGB,0)||u.MaxDownMbps<0||u.MaxUpMbps<0 {return PreviewUser{},errors.New("invalid expiry, quota, or traffic value")}
+ used:=u.DownBytes+u.UpBytes;if used<u.DownBytes{return PreviewUser{},errors.New("traffic counters overflow")}
+ item:=PreviewUser{SourceKey:sourceKey(u.Password),Username:generatedUsername(u.Password),DisplayName:safeName(u.Comment),Active:u.Active==nil||*u.Active,ActiveKnown:u.Active!=nil,SourceDeviceLimit:u.MaxDevices,TargetDeviceLimit:min(u.MaxDevices,MaxDevices),RequiresPasswordReset:true,MaxDownMbps:u.MaxDownMbps,MaxUpMbps:u.MaxUpMbps,Importable:true}
+ if u.ExpiresAt>0 {expiry:=time.Unix(u.ExpiresAt,0).UTC();item.ExpiresAt=&expiry;if !expiry.After(now){item.Active=false;item.Warnings=append(item.Warnings,"WDTT subscription has expired")}} else if label:=strings.TrimSpace(u.ExpiresLabel);label!=""&&!strings.EqualFold(label,"бессрочно")&&!strings.EqualFold(label,"never") {item.ExpiryNeedsReview=true;item.Warnings=append(item.Warnings,"human-readable expiry requires operator review")}
+ item.DeviceIDs=uniqueIDs(u.DeviceIDs);item.BoundDevices=len(item.DeviceIDs)
+ if u.DevicesBound>item.BoundDevices {item.Warnings=append(item.Warnings,"WDTT device count exceeds listed device IDs");item.BoundDevices=u.DevicesBound}
+ if item.BoundDevices>item.SourceDeviceLimit {item.Warnings=append(item.Warnings,"bound devices exceed the WDTT device limit")}
+ if u.TotalBytes>0 {item.QuotaBytes=u.TotalBytes} else if u.TotalGB>0 {b:=u.TotalGB*decimalGB;if b>math.MaxInt64{return PreviewUser{},errors.New("traffic quota overflows byte counter")};item.QuotaBytes=int64(math.Round(b))}
+ if u.TrafficUsedBytes>0 {item.TrafficUsedBytes=u.TrafficUsedBytes;item.TrafficUsedKnown=true} else if used>0 {item.TrafficUsedBytes=used;item.TrafficUsedKnown=true}
+ return item,nil
+}
+func sourceKey(v string)string{s:=sha256.Sum256([]byte(v));return hex.EncodeToString(s[:])}
+func generatedUsername(v string)string{return "wdtt_"+sourceKey(v)[:20]}
+func safeName(v string)string{v=strings.TrimSpace(v);if len(v)>100{v=v[:100]};return v}
+func uniqueIDs(values []string)[]string{seen:=map[string]bool{};out:=make([]string,0,len(values));for _,v:=range values{v=strings.TrimSpace(v);if v!=""&&!seen[v]{seen[v]=true;out=append(out,v)}};return out}
