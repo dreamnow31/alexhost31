@@ -32,7 +32,7 @@ internal sealed partial class MainWindow
         catch (Exception error)
         {
             FailureLog.Record(error, FailureArea.Operation, "application_error", new("Действие в трее", "Подключение", snapshot?.Slot ?? profiles.SelectedSlot, "error"));
-            notice.Text = "Не удалось выполнить действие подключения из трея. Откройте TARVIS и проверьте состояние подключения.";
+            notice.Text = "Не удалось выполнить действие подключения из трея. Откройте AlexHost31 и проверьте состояние подключения.";
             if (notification != null) notification.Severity = InfoBarSeverity.Error;
         }
         finally { NotifyTrayProblem(); }
@@ -137,7 +137,7 @@ internal sealed partial class MainWindow
             string problem = AutomaticStartupProfile.Problem(saved);
             if (problem.Length > 0) { StartupNotice(new(false, "profile_incomplete", problem), slot); return; }
             if (!preferences.MatchesResume(saved, slot))
-            { StartupNotice(new(false, "profile_changed", "Сохранённый профиль изменился после завершения Windows. Откройте TARVIS и подключитесь вручную."), slot); return; }
+            { StartupNotice(new(false, "profile_changed", "Сохранённый профиль изменился после завершения Windows. Откройте AlexHost31 и подключитесь вручную."), slot); return; }
             string identity = AutomaticStartupProfile.Identity(saved);
             bool Current()
             {
@@ -156,7 +156,7 @@ internal sealed partial class MainWindow
                 cancellation.Token.ThrowIfCancellationRequested(); EnsureTray();
                 if (tray == null) await Task.Delay(1000, cancellation.Token);
             }
-            if (tray == null) { StartupNotice(new(false, "tray_unavailable", "Не удалось подготовить значок приложения. Откройте TARVIS и подключитесь вручную."), slot); return; }
+            if (tray == null) { StartupNotice(new(false, "tray_unavailable", "Не удалось подготовить значок приложения. Откройте AlexHost31 и подключитесь вручную."), slot); return; }
             // Wait for a local network without generating probe traffic or repeating a start.
             waitingForNetwork = !System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable();
             while (!System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable())
@@ -192,7 +192,7 @@ internal sealed partial class MainWindow
         {
             if (!closing && !automaticStartupCancelledByUser)
                 StartupNotice(waitingForNetwork
-                    ? new(false, "network_unavailable", "Сеть не появилась вовремя. Откройте TARVIS и подключитесь после восстановления сети.")
+                    ? new(false, "network_unavailable", "Сеть не появилась вовремя. Откройте AlexHost31 и подключитесь после восстановления сети.")
                     : AutomaticStartupConnection.Failed(cancellation.IsCancellationRequested ? "start_not_confirmed" : "profile_changed"), slot);
         }
         catch (ProfileEditException error)
@@ -204,7 +204,7 @@ internal sealed partial class MainWindow
         {
             FailureLog.Record(error, FailureArea.Operation, "application_error", new("Выполнить автоподключение", "Подключение", slot, "error"));
             if (!closing && !automaticStartupCancelledByUser)
-                StartupNotice(new(false, "startup_failed", "Не удалось запустить выбранный профиль. Откройте TARVIS и проверьте параметры и службу подключения."), slot);
+                StartupNotice(new(false, "startup_failed", "Не удалось запустить выбранный профиль. Откройте AlexHost31 и проверьте параметры и службу подключения."), slot);
         }
         finally
         {
