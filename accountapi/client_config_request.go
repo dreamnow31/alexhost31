@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -21,6 +22,8 @@ var (
 )
 
 const clientConfigRequestTTL = 24 * time.Hour
+
+var clientConfigRequestUUIDPattern = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 type ClientConfigRequest struct {
 	DeviceID string `json:"device_id"`
@@ -158,7 +161,7 @@ func validProtocolMode(mode string) bool {
 }
 
 func (in ClientConfigRequest) validate() error {
-	if len(in.DeviceID) != 36 || strings.TrimSpace(in.RegionID) == "" || len(in.RegionID) > 64 ||
+	if !clientConfigRequestUUIDPattern.MatchString(in.DeviceID) || strings.TrimSpace(in.RegionID) == "" || len(in.RegionID) > 64 ||
 		!validProtocolMode(in.ProtocolMode) || len(in.IdempotencyKey) < 16 || len(in.IdempotencyKey) > 128 {
 		return errors.New("invalid client configuration request")
 	}

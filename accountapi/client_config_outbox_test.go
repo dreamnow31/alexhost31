@@ -89,6 +89,7 @@ func TestClientConfigRequestValidation(t *testing.T) {
 	if err := valid.validate(); err != nil { t.Fatalf("valid request rejected: %v", err) }
 	for _, mutate := range []func(*ClientConfigRequest){
 		func(v *ClientConfigRequest) { v.DeviceID = "bad" },
+		func(v *ClientConfigRequest) { v.DeviceID = "zzzzzzzz-zzzz-4zzz-8zzz-zzzzzzzzzzzz" },
 		func(v *ClientConfigRequest) { v.RegionID = "" },
 		func(v *ClientConfigRequest) { v.ProtocolMode = "unknown" },
 		func(v *ClientConfigRequest) { v.IdempotencyKey = "short" },
@@ -97,4 +98,17 @@ func TestClientConfigRequestValidation(t *testing.T) {
 		mutate(&in)
 		if err := in.validate(); err == nil { t.Fatalf("invalid request accepted: %+v", in) }
 	}
+}
+
+func TestClientConfigOperationRejectsNonUUIDIdentifiers(t *testing.T) {
+ for _, mutate := range []func(*ClientConfigOperation){
+  func(v *ClientConfigOperation) { v.OperationID = "not-a-uuid" },
+  func(v *ClientConfigOperation) { v.ConfigurationID = "not-a-uuid" },
+  func(v *ClientConfigOperation) { v.AccountID = "not-a-uuid" },
+  func(v *ClientConfigOperation) { v.DeviceID = "not-a-uuid" },
+ } {
+  op:=validOutboxOperation()
+  mutate(&op)
+  if err:=op.validate();err==nil { t.Fatalf("invalid identifier accepted: %+v",op) }
+ }
 }

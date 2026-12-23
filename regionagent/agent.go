@@ -30,6 +30,7 @@ type Config struct {
  AccountKey []byte
  ConfigDir string
  AdminBinary string
+ ClientConfigAdapter ClientConfigurationAdapter
 }
 
 type AdminPassword struct {
@@ -92,6 +93,7 @@ type Handler struct {
  cfg Config
  tokenHash [32]byte
  executor AdminExecutor
+ configAdapter ClientConfigurationAdapter
  mu sync.Mutex
 }
 
@@ -101,7 +103,7 @@ func NewHandler(cfg Config, executor AdminExecutor)(http.Handler,error){
  if len(cfg.AccountKey)<32{return nil,errors.New("region account derivation key must contain at least 32 bytes")}
  if strings.TrimSpace(cfg.ConfigDir)==""||strings.TrimSpace(cfg.AdminBinary)==""{return nil,errors.New("WDTT config directory and admin binary are required")}
  if executor==nil{executor=&LocalAdminExecutor{ConfigDir:cfg.ConfigDir,AdminBinary:cfg.AdminBinary}}
- h:=&Handler{cfg:cfg,executor:executor,tokenHash:sha256.Sum256([]byte(cfg.AuthToken))}
+ h:=&Handler{cfg:cfg,executor:executor,configAdapter:cfg.ClientConfigAdapter,tokenHash:sha256.Sum256([]byte(cfg.AuthToken))}
  mux:=http.NewServeMux()
  mux.HandleFunc("GET /healthz",h.health)
  mux.HandleFunc("GET /v1/capabilities",h.capabilities)
@@ -109,6 +111,7 @@ func NewHandler(cfg Config, executor AdminExecutor)(http.Handler,error){
  mux.HandleFunc("POST /v1/accounts/deactivate",h.deactivate)
  mux.HandleFunc("POST /v1/accounts/activate",h.activate)
  mux.HandleFunc("GET /v1/accounts/{accountRef}/connection",h.connection)
+ mux.HandleFunc("POST /v1/configurations/{configurationID}/{operation}",h.clientConfigurationOperation)
  return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if r.URL.Path!="/healthz"{
    const prefix="Bearer "
@@ -123,8 +126,10 @@ func NewHandler(cfg Config, executor AdminExecutor)(http.Handler,error){
 
 func(h *Handler)health(w http.ResponseWriter,_ *http.Request){writeJSON(w,http.StatusOK,map[string]string{"status":"ok"})}
 func(h *Handler)capabilities(w http.ResponseWriter,_ *http.Request){
- // The legacy WDTT account adapter is not a verified per-device protocol adapter.
- writeJSON(w,http.StatusOK,CapabilityResponse{RegionID:h.cfg.RegionID,AgentVersion:AgentVersion,ContractVersion:ContractVersion,Protocols:[]AdapterCapability{}})
+ // Advertise only adapters explicitly supplied and verified by the operator.
+ protocols:=[]AdapterCapability{}
+ if h.configAdapter!=nil { protocols=h.configAdapter.Capabilities() }
+ writeJSON(w,http.StatusOK,CapabilityResponse{RegionID:h.cfg.RegionID,AgentVersion:AgentVersion,ContractVersion:ContractVersion,Protocols:protocols})
 }
 func(h *Handler)provision(w http.ResponseWriter,r *http.Request){
  var in ProvisionRequest

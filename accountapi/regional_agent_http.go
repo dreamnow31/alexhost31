@@ -85,14 +85,14 @@ func (c *RegionalAgentHTTPClient) ExecuteClientConfigOperation(ctx context.Conte
 	if caps.RegionID != op.RegionID || caps.ContractVersion != expectedContract {
 		return "regional_contract_mismatch", errors.New("regional agent identity or contract version mismatch")
 	}
-	verified := false
+	verifiedAdapterVersion := ""
 	for _, p := range caps.Protocols {
 		if p.Mode == op.ProtocolMode && p.Verified && strings.TrimSpace(p.AdapterVersion) != "" {
-			verified = true
+			verifiedAdapterVersion = p.AdapterVersion
 			break
 		}
 	}
-	if !verified { return "regional_protocol_not_verified", errors.New("regional agent has no verified adapter for requested protocol") }
+	if verifiedAdapterVersion == "" { return "regional_protocol_not_verified", errors.New("regional agent has no verified adapter for requested protocol") }
 
 	action := string(op.Type)
 	if !op.Type.valid() { return "invalid_operation", errors.New("unsupported regional operation") }
@@ -110,7 +110,7 @@ func (c *RegionalAgentHTTPClient) ExecuteClientConfigOperation(ctx context.Conte
 		return "regional_operation_rejected", err
 	}
 	if response.OperationID != op.OperationID || response.ConfigurationID != op.ConfigurationID ||
-		response.ConfigVersion != op.ConfigVersion || strings.TrimSpace(response.Status) == "" {
+		response.ConfigVersion != op.ConfigVersion || strings.TrimSpace(response.Status) == "" || response.AdapterVersion != verifiedAdapterVersion {
 		return "regional_response_mismatch", errors.New("regional agent returned mismatched operation metadata")
 	}
 	return "", nil
