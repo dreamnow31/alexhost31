@@ -65,7 +65,7 @@ The regional WDTT server database contains VPN-specific credentials and peer mat
 
 The target migration `migrations/postgres/002_regions_and_account_moves.sql` introduces a region registry, a mapping from a central account UUID to a non-secret remote account reference, and a durable account-move operation journal. The journal supports idempotent retries and explicit rollback states. A transfer implementation must provision and verify the target region first, then switch the central binding, and only then disable the old binding. If verification fails, the old access remains active.
 
-The current API does not yet expose location listing or migration routes. Region-binding and transfer-journal tables are present in PostgreSQL migrations but are not yet used by runtime routes. No regional server has been modified.
+The customer location listing and migration endpoints are described in the opt-in section below. Region-binding and transfer-journal tables are used only when the explicit migration feature flag is enabled. No regional server is modified by default.
 
 
 ## Regional account migration (opt-in)
