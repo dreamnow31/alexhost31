@@ -48,11 +48,11 @@ func(a *API)importedAccountSetupPage(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Cache-Control","no-store")
  _,_=w.Write([]byte(importedAccountSetupHTML))
 }
-func(a *API)importedAccountSetupCSS(w http.ResponseWriter,r *http.Request){
+func(a *API)serveImportedAccountSetupCSS(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Content-Type","text/css; charset=utf-8");w.Header().Set("Cache-Control","no-store")
  _,_=w.Write([]byte(importedAccountSetupCSS))
 }
-func(a *API)importedAccountSetupJS(w http.ResponseWriter,r *http.Request){
+func(a *API)serveImportedAccountSetupJS(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Content-Type","application/javascript; charset=utf-8");w.Header().Set("Cache-Control","no-store")
  w.Header().Set("Content-Security-Policy","default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'")
  _,_=w.Write([]byte(importedAccountSetupJS))
