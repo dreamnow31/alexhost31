@@ -71,12 +71,16 @@ func(a *API)completeImportedAccountSetup(w http.ResponseWriter,r *http.Request) 
  }
  committer,ok:=a.store.(WDTTImportCommitter)
  if !ok {writeError(w,http.StatusNotImplemented,"account password setup requires PostgreSQL storage");return}
+ usernameReader,ok:=a.store.(interface{ImportedAccountUsernameForSetupToken(string)(string,error)})
+ if !ok {writeError(w,http.StatusNotImplemented,"account credential export requires PostgreSQL storage");return}
+ username,lookupErr:=usernameReader.ImportedAccountUsernameForSetupToken(in.Token)
+ if lookupErr!=nil {a.limiter.fail(ip);writeError(w,http.StatusUnauthorized,"password setup token is invalid or expired");return}
  if err:=committer.CompleteImportedAccountSetup(in.Token,in.Password);err!=nil {
   if err==ErrPasswordSetupTokenInvalid {a.limiter.fail(ip);writeError(w,http.StatusUnauthorized,"password setup token is invalid or expired");return}
   writeError(w,http.StatusInternalServerError,"could not complete account password setup");return
  }
  a.limiter.success(ip)
- writeJSON(w,http.StatusOK,map[string]bool{"password_set":true,"account_activated":true})
+ writeJSON(w,http.StatusOK,map[string]any{"password_set":true,"account_activated":true,"username":username})
 }
 
 func(a *API)adminReissueWDTTSetupToken(w http.ResponseWriter,r *http.Request){
