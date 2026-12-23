@@ -13,7 +13,7 @@ internal sealed partial class MainWindow
     private InfoBar? notification;
     private readonly Dictionary<string, StackPanel> pages = [];
     private readonly Dictionary<string, NavigationViewItem> destinations = [];
-    private NavigationViewItem? connectionsNavigation, serverNavigation, routingNavigation, diagnosticsNavigation;
+    private NavigationViewItem? connectionsNavigation, serverNavigation, routingNavigation;
     private (bool Managed, bool Owner, bool HasServer)? navigationPresentation;
     private readonly TextBlock pageTitle = new() { FontSize = 26, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
     private readonly TextBlock pageDescription = Paragraph("");
@@ -83,8 +83,8 @@ internal sealed partial class MainWindow
         serverNavigation = Group("Свой сервер", "Мой сервер", "Клиенты сервера", "Профиль владельца", "SSH-доступ", "Резервные копии", "Обслуживание", "Установка сервера");
         navigation.MenuItems.Add(serverNavigation);
         routingNavigation = Group("Правила сети", "Правила VPN", "Доверенные сети");
-        diagnosticsNavigation = Group("Диагностика", "Состояние подключения", "Приложение и устройство", "Диагностика сервера", "Журнал");
-        navigation.MenuItems.Add(routingNavigation); navigation.MenuItems.Add(diagnosticsNavigation);
+        navigation.MenuItems.Add(routingNavigation);
+        navigation.MenuItems.Add(Destination("Журнал"));
         navigation.PaneFooter = BuildNavigationFooter();
         navigation.ItemInvoked += (_, e) =>
         {
@@ -252,8 +252,6 @@ internal sealed partial class MainWindow
         "Параметры профиля" => "Адрес сервера, режим подключения и дополнительные параметры выбранного профиля.",
         "Импорт и экспорт" => "Откройте ссылку, файл .wdtt или QR-код. Подключения и резервные копии обрабатываются по своему назначению.",
         "Доступ и хеши" => "Состояние готового профиля, ВК-хеши и восстановление доступа.",
-        "Приложение и устройство" => "Сведения для разбора ошибок приложения на этом компьютере.",
-        "Диагностика сервера" => "Проверка собственного сервера через сохранённый SSH-доступ. Настройки сервера не меняются.",
         "Правила VPN" => "Выберите, какие адреса должны проходить через системный VPN.",
         "Доверенные сети" => "Приостанавливайте системный VPN в выбранных Wi-Fi сетях.",
         "Мой сервер" => "Добавьте свой Linux-сервер, затем настройте подключение или управляйте клиентами.",
@@ -294,10 +292,6 @@ internal sealed partial class MainWindow
                     ActionRow("Установить или обновить", "Выполнить проверенный план с возможностью отката.", "Открыть план", DeployServerAsync));
                 AddCard("Восстановление", "Используйте после разрыва связи или незавершённого обновления.",
                     ActionRow("Незавершённая операция", "Проверить журнал и выбрать безопасное продолжение.", "Восстановить", RecoverDeploymentAsync)); break;
-            case "Состояние подключения":
-                BuildDiagnosticsPage(); break;
-            case "Приложение и устройство": BuildSupportDiagnosticsPage(); break;
-            case "Диагностика сервера": BuildServerDiagnosticsPage(); break;
             case "Журнал":
                 logLevel.MaxWidth = 260; logLevel.HorizontalAlignment = HorizontalAlignment.Left;
                 BuildJournalPage(); break;
