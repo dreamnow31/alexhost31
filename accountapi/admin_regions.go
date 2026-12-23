@@ -65,6 +65,7 @@ func validateAdminRegionInput(in AdminRegionInput, creating bool) (AdminRegionIn
 }
 
 func (a *API) registerAdminRegionRoutes(m *http.ServeMux) {
+	a.registerAdminRegionUIRoutes(m)
 	m.Handle("GET /api/v1/admin/regions", a.requireAdminPermission("regions.read", http.HandlerFunc(a.adminListRegions)))
 	m.Handle("POST /api/v1/admin/regions", a.requireAdminPermission("regions.write", http.HandlerFunc(a.adminCreateRegion)))
 	m.Handle("PATCH /api/v1/admin/regions/{regionID}", a.requireAdminPermission("regions.write", http.HandlerFunc(a.adminUpdateRegion)))
