@@ -11,13 +11,13 @@ import (
 
 var (
  ErrDevicePaymentRequired = errors.New("additional device requires billing")
- ErrDeviceLimitReached = errors.New("maximum of 50 active devices reached")
+ ErrDeviceLimitReached = errors.New("maximum of 100 active devices reached")
  ErrDeviceNotFound = errors.New("device not found")
 )
 
 const (
  includedDeviceCount = 5
- maximumDeviceCount = 50
+ maximumDeviceCount = 100
  extraDeviceMonthlyKopecks int64 = 2000
 )
 
@@ -113,8 +113,8 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
  }else{
   e=tx.QueryRow(`INSERT INTO account_devices(id,account_id,device_key_hash,display_name,platform,last_seen_at,billing_status)
    VALUES($1::uuid,$2::uuid,$3,$4,$5,now(),'active')
-   RETURNING id::text,display_name,platform,created_at,last_seen_at,billing_period_ends_at,billing_status`,
-   d.ID,accountID,deviceHash[:],strings.TrimSpace(displayName),platform).Scan(&d.ID,&d.DisplayName,&d.Platform,&d.CreatedAt,&lastSeen,&periodEnd,&d.BillingStatus)
+   RETURNING id::text,display_name,platform,created_at,last_seen_at,billing_status`,
+   d.ID,accountID,deviceHash[:],strings.TrimSpace(displayName),platform).Scan(&d.ID,&d.DisplayName,&d.Platform,&d.CreatedAt,&lastSeen,&d.BillingStatus)
  }
  if e!=nil{return Device{},fmt.Errorf("activate account device: %w",e)}
  if paid{
