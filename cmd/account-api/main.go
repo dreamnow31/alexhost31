@@ -90,7 +90,7 @@ func main(){
  }
 
  handler:=accountapi.NewHTTPHandlerWithAdminAndWDTTImport(store,cfg,adminEnabled,wdttFingerprintKey)
- if postgres,ok:=store.(*accountapi.PostgresStore);ok {
+ if _,ok:=store.(*accountapi.PostgresStore);ok {
   if regionMoveCoordinator != nil {
    handler=accountapi.NewHTTPHandlerWithRegionMoveAndSharedRateLimiter(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher,sharedLimiter,regionMoveCoordinator)
   } else {
