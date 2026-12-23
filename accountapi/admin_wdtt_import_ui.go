@@ -127,7 +127,7 @@ var renderPreview=function(data){
  (data.users||[]).forEach(function(u){
   var tr=document.createElement("tr");
   var selectCell=document.createElement("td");
-  var check=document.createElement("input");check.type="checkbox";check.className="source-select";check.value=u.source_key||"";check.disabled=!u.importable;check.addEventListener("change",updateCommitButton);selectCell.appendChild(check);tr.appendChild(selectCell);
+  var check=document.createElement("input");check.type="checkbox";check.className="source-select";check.value=u.source_key||"";check.disabled=!u.importable;check.addEventListener("change",function(){if(check.checked&&document.querySelectorAll(".source-select:checked").length>20){check.checked=false;notice("Один пакет импорта ограничен 20 клиентами. Выполните несколько пакетов.","error")}updateCommitButton()});selectCell.appendChild(check);tr.appendChild(selectCell);
   var name=cell(tr,u.display_name||"Без комментария");var small=document.createElement("span");small.className="subtext";small.textContent=u.username||"Запись не готова";name.appendChild(small);
   var status=cell(tr,u.active?"Активна":"Неактивна");var badge=document.createElement("span");badge.className="status "+(u.expires_at&&new Date(u.expires_at)<new Date()?"expired":(u.active?"active":"inactive"));badge.textContent=u.expires_at&&new Date(u.expires_at)<new Date()?"Истекла":(u.active?"Активна":"Отключена");status.textContent="";status.appendChild(badge);
   cell(tr,dateLabel(u.expires_at));
@@ -144,8 +144,8 @@ var renderPreview=function(data){
 };
 var updateCommitButton=function(){
  var count=document.querySelectorAll(".source-select:checked").length;
- el("commitButton").disabled=count===0||!el("planSelect").value;
- el("commitButton").textContent=count?"Импортировать выбранных ("+count+")":"Импортировать выбранных";
+ el("commitButton").disabled=count===0||count>20||!el("planSelect").value;
+ el("commitButton").textContent=count>20?"Снимите выбор: максимум 20":(count?"Импортировать выбранных ("+count+")":"Импортировать выбранных");
 };
 var showAccounts=function(data){
  lastAccounts=data.accounts||[];
@@ -176,7 +176,7 @@ el("previewForm").addEventListener("submit",async function(e){
  try{var data=await post("/api/v1/admin/import/wdtt/preview",{panel_url:el("panelURL").value,username:el("wdttUsername").value,password:el("wdttPassword").value});renderPreview(data);notice("Предпросмотр готов. Ничего не импортировано и старая панель не изменена.","success")}
  catch(err){notice(err.message,"error")}
 });
-el("selectAll").addEventListener("change",function(){document.querySelectorAll(".source-select:not(:disabled)").forEach(function(c){c.checked=el("selectAll").checked});updateCommitButton()});
+el("selectAll").addEventListener("change",function(){var count=0;document.querySelectorAll(".source-select:not(:disabled)").forEach(function(c){if(el("selectAll").checked&&count<20){c.checked=true;count++}else{c.checked=false}});if(el("selectAll").checked&&document.querySelectorAll(".source-select:not(:disabled)").length>20)notice("Выбраны первые 20 клиентов. Остальных можно импортировать следующим пакетом.","");updateCommitButton()});
 el("planSelect").addEventListener("change",updateCommitButton);
 el("commitButton").addEventListener("click",async function(){
  var keys=Array.prototype.map.call(document.querySelectorAll(".source-select:checked"),function(c){return c.value});
