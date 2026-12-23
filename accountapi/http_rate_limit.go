@@ -1,7 +1,6 @@
 package accountapi
 
-import (
-	"net/http")
+import "net/http"
 
 func (a *API) rateCheck(w http.ResponseWriter, r *http.Request, local *loginLimiter, scope string) bool {
 	if a.requireSharedRateLimiter {
