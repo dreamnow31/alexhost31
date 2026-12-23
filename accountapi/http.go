@@ -102,7 +102,7 @@ func(a *API)createSubscriptionQuote(w http.ResponseWriter,r *http.Request){
  key:=strings.TrimSpace(r.Header.Get("Idempotency-Key"))
  if len(key)<8||len(key)>128{writeError(w,http.StatusBadRequest,"Idempotency-Key header must contain 8-128 characters");return}
  var in struct{PlanID string `json:"plan_id"`;PeriodCount int `json:"period_count"`}
- if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid quote request");return}
+ if decodeBody(w,r,&in)!=nil||!planIDPattern.MatchString(in.PlanID)||in.PeriodCount<1||in.PeriodCount>12{writeError(w,http.StatusBadRequest,"plan_id and period_count (1-12) are required");return}
  store,ok:=a.store.(SubscriptionQuoteStore)
  if !ok{writeError(w,http.StatusNotImplemented,"subscription quotes require PostgreSQL storage");return}
  quote,err:=store.CreateSubscriptionQuote(token,in.PlanID,in.PeriodCount,key)
