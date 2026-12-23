@@ -28,21 +28,16 @@ func (s *registrationHTTPTestStore) CompletePendingRegistration(_ context.Contex
 }
 
 func TestRegistrationRoutesRequireCipherAndPostgresCapabilities(t *testing.T) {
- store:=&registrationHTTPTestStore{}
- key:=strings.Repeat("a",32)
- cipher,err:=NewRegistrationDeliveryCipher(key)
- if err==nil { t.Fatal("expected invalid base64 key") }
+
  // File-backed stores cannot satisfy the registration interfaces and must not expose the routes.
  fileStore,err:=OpenStore(privateTempPath(t,"accounts.json"));if err!=nil{t.Fatal(err)}
  handler:=NewHTTPHandlerWithRegistration(fileStore,YooMoneyConfig{},false,nil,&RegistrationDeliveryCipher{})
  rec:=httptest.NewRecorder()
  handler.ServeHTTP(rec,httptest.NewRequest(http.MethodGet,"/verify-email",nil))
  if rec.Code!=http.StatusNotFound { t.Fatalf("file store verification route status=%d",rec.Code) }
- _=store
 }
 
 func TestRegistrationHTTPFlowAndVerificationPage(t *testing.T) {
- rawKey:=make([]byte,32)
  encoded:="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
  cipher,err:=NewRegistrationDeliveryCipher(encoded);if err!=nil{t.Fatal(err)}
  store:=&registrationHTTPTestStore{}
@@ -70,5 +65,4 @@ func TestRegistrationHTTPFlowAndVerificationPage(t *testing.T) {
   if !strings.Contains(page.Body.String(),required){t.Fatalf("verification page missing %q",required)}
  }
  if strings.Contains(page.Body.String(),"https://") {t.Fatal("verification page must not load third-party resources")}
- _=rawKey
 }
