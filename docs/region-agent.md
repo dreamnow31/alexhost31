@@ -46,3 +46,10 @@ go test ./regionagent ./cmd/region-agent
 ```
 
 This PR adds the agent binary and API contract, but does not install or start it on any VPS. Before use, deploy it to a disposable staging region, configure a unique token and derivation key, put it behind HTTPS, and verify create/renew/disable/enable and heartbeat behavior. Central account orchestration and region migration remain separate integration work; the agent is not yet automatically called by the central Account API.
+
+
+## Subscription expiry contract
+
+The central account database treats a subscription with `ends_at IS NULL` as perpetual. The migration journal snapshots this value: finite expiries remain fixed for the duration of a move, while a perpetual subscription is sent to the agent as `expires_at: 0`. The WDTT account representation uses zero expiry for a non-expiring credential; the agent passes `--expires-at=0` to its configured admin executor and verifies that the returned account still has zero expiry. Negative timestamps and expired finite timestamps are rejected.
+
+Before staging activation, verify that the installed WDTT admin executor supports setting an existing account's expiry to zero and creating a new account with zero expiry. The automated agent tests validate the command contract using a fake executor; they do not prove compatibility with a live WDTT binary.
