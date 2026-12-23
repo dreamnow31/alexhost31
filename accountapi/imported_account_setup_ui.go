@@ -24,10 +24,12 @@ const importedAccountSetupJS = `
 var el=function(id){return document.getElementById(id)};
 var message=function(text,ok){var m=el("message");m.textContent=text;m.className="message"+(ok?" success":"");m.hidden=false};
 var params=new URLSearchParams(window.location.hash.slice(1));
-if(params.get("token"))el("token").value=params.get("token");
+var tokenFromHash=params.get("token");
+if(tokenFromHash){el("token").value=tokenFromHash;window.history.replaceState({},document.title,window.location.pathname);}
 el("setupForm").addEventListener("submit",async function(e){
  e.preventDefault();
  if(el("password").value!==el("confirm").value){message("Пароли не совпадают.");return}
+ if(new TextEncoder().encode(el("password").value).length<12||new TextEncoder().encode(el("password").value).length>72){message("Пароль должен содержать от 12 до 72 байт в UTF-8.");return}
  el("submit").disabled=true;
  try{
   var response=await fetch("/api/v1/auth/password-setup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:el("token").value,password:el("password").value})});
@@ -42,7 +44,6 @@ el("setupForm").addEventListener("submit",async function(e){
   link.click();el("password").value="";
   setTimeout(function(){URL.revokeObjectURL(url)},600000);
   message("Регистрация завершена. Загрузка файла начата. Если браузер не скачал файл автоматически, нажмите ссылку «Скачать файл с логином и паролем» ниже. Храните файл в безопасном месте.","success");
-  window.history.replaceState({},document.title,window.location.pathname);
  }catch(err){message(err.message)}
  finally{el("submit").disabled=false}
 });
