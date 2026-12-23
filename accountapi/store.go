@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -173,6 +174,29 @@ func (s *Store) Authenticate(username, password string) (string, error) {
 		return "", fmt.Errorf("save account session: %w", err)
 	}
 	return token, nil
+}
+
+func (s *Store) UpdateSummary(username string, summary Summary) error {
+	username = normalizeUsername(username)
+	if summary.BalanceRub != nil && (math.IsNaN(*summary.BalanceRub) || math.IsInf(*summary.BalanceRub, 0) || *summary.BalanceRub < 0) {
+		return errors.New("balance must be a finite non-negative amount")
+	}
+	if summary.SubscriptionStatus != nil && len(*summary.SubscriptionStatus) > 32 {
+		return errors.New("subscription status is too long")
+	}
+	if summary.RemainingDays != nil && *summary.RemainingDays < 0 { return errors.New("remaining days cannot be negative") }
+	if summary.TrafficUsedBytes != nil && *summary.TrafficUsedBytes < 0 { return errors.New("traffic used cannot be negative") }
+	if summary.TrafficQuotaBytes != nil && *summary.TrafficQuotaBytes < 0 { return errors.New("traffic quota cannot be negative") }
+	if summary.PingMs != nil && *summary.PingMs < 0 { return errors.New("ping cannot be negative") }
+	if summary.DeviceCount != nil && (*summary.DeviceCount < 0 || *summary.DeviceCount > 50) { return errors.New("device count must be between 0 and 50") }
+	if summary.PlanName != nil && len(*summary.PlanName) > 80 { return errors.New("plan name is too long") }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	user, ok := s.state.Users[username]
+	if !ok { return errors.New("account not found") }
+	user.Summary = summary
+	s.state.Users[username] = user
+	return s.persistLocked()
 }
 
 func (s *Store) SummaryForToken(token string) (Summary, error) {
