@@ -11,6 +11,7 @@ import (
 
 var (
  ErrDevicePaymentRequired = errors.New("additional device requires billing")
+ ErrSubscriptionPastDue = errors.New("subscription invoice is past due")
  ErrDeviceLimitReached = errors.New("plan device limit reached")
  ErrDeviceNotFound = errors.New("device not found")
 )
@@ -25,6 +26,11 @@ type DevicePolicy struct {
  IncludedDevices int `json:"included_devices"`
  MaxDevices int `json:"max_devices"`
  ExtraDeviceMonthlyKopecks int64 `json:"extra_device_monthly_kopecks"`
+ BillingMode string `json:"-"`
+ SubscriptionStatus string `json:"-"`
+ SubscriptionID string `json:"-"`
+ PlanVersionID string `json:"-"`
+ SubscriptionEndsAt *time.Time `json:"-"`
 }
 
 func validateDevicePolicy(p DevicePolicy) error {
@@ -43,10 +49,12 @@ type devicePolicyQueryer interface {
 const devicePolicySQL = `SELECT
  COALESCE(active_sub.included_devices_snapshot,p.included_devices,5),
  COALESCE(active_sub.max_devices_snapshot,p.max_devices,100),
- COALESCE(active_sub.extra_device_price_snapshot_kopecks,p.extra_device_monthly_kopecks,2000)
+ COALESCE(active_sub.extra_device_price_snapshot_kopecks,p.extra_device_monthly_kopecks,2000),
+ COALESCE(active_sub.billing_mode,'legacy'),COALESCE(active_sub.status,''),COALESCE(active_sub.subscription_id,''),COALESCE(active_sub.plan_version_id,''),active_sub.ends_at
  FROM accounts a
  LEFT JOIN LATERAL (
-  SELECT s.plan_id,s.included_devices_snapshot,s.max_devices_snapshot,s.extra_device_price_snapshot_kopecks FROM subscriptions s
+  SELECT s.id::text AS subscription_id,s.plan_id,s.billing_mode,s.status,s.plan_version_id::text AS plan_version_id,
+   s.ends_at,s.included_devices_snapshot,s.max_devices_snapshot,s.extra_device_price_snapshot_kopecks FROM subscriptions s
   WHERE s.account_id=a.id AND s.status IN ('trial','active','past_due','cancelled')
    AND (s.status IN ('past_due','trial') OR s.ends_at IS NULL OR s.ends_at>now())
   ORDER BY s.starts_at DESC,s.created_at DESC LIMIT 1
@@ -56,7 +64,9 @@ const devicePolicySQL = `SELECT
 
 func loadDevicePolicy(q devicePolicyQueryer,accountID string)(DevicePolicy,error){
  p:=DevicePolicy{}
- if err:=q.QueryRow(devicePolicySQL,accountID).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks);err!=nil{return DevicePolicy{},fmt.Errorf("load plan device policy: %w",err)}
+ var endsAt sql.NullTime
+ if err:=q.QueryRow(devicePolicySQL,accountID).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks,&p.BillingMode,&p.SubscriptionStatus,&p.SubscriptionID,&p.PlanVersionID,&endsAt);err!=nil{return DevicePolicy{},fmt.Errorf("load plan device policy: %w",err)}
+ if endsAt.Valid{v:=endsAt.Time;p.SubscriptionEndsAt=&v}
  if err:=validateDevicePolicy(p);err!=nil{return DevicePolicy{},err}
  return p,nil
 }
@@ -64,15 +74,19 @@ func loadDevicePolicy(q devicePolicyQueryer,accountID string)(DevicePolicy,error
 func (s *PostgresStore) DevicePolicyForToken(token string)(DevicePolicy,error){
  hash:=sha256.Sum256([]byte(token))
  p:=DevicePolicy{}
- err:=s.db.QueryRow(`SELECT COALESCE(active_sub.included_devices_snapshot,p.included_devices,5),COALESCE(active_sub.max_devices_snapshot,p.max_devices,100),COALESCE(active_sub.extra_device_price_snapshot_kopecks,p.extra_device_monthly_kopecks,2000)
+ var endsAt sql.NullTime
+ err:=s.db.QueryRow(`SELECT COALESCE(active_sub.included_devices_snapshot,p.included_devices,5),COALESCE(active_sub.max_devices_snapshot,p.max_devices,100),COALESCE(active_sub.extra_device_price_snapshot_kopecks,p.extra_device_monthly_kopecks,2000),
+ COALESCE(active_sub.billing_mode,'legacy'),COALESCE(active_sub.status,''),COALESCE(active_sub.subscription_id,''),COALESCE(active_sub.plan_version_id,''),active_sub.ends_at
  FROM account_sessions x JOIN accounts a ON a.id=x.account_id
- LEFT JOIN LATERAL (SELECT sub.plan_id,sub.included_devices_snapshot,sub.max_devices_snapshot,sub.extra_device_price_snapshot_kopecks FROM subscriptions sub
+ LEFT JOIN LATERAL (SELECT sub.id::text AS subscription_id,sub.plan_id,sub.billing_mode,sub.status,sub.plan_version_id::text AS plan_version_id,
+  sub.ends_at,sub.included_devices_snapshot,sub.max_devices_snapshot,sub.extra_device_price_snapshot_kopecks FROM subscriptions sub
   WHERE sub.account_id=a.id AND sub.status IN ('trial','active','past_due','cancelled')
    AND (sub.status IN ('past_due','trial') OR sub.ends_at IS NULL OR sub.ends_at>now())
   ORDER BY sub.starts_at DESC,sub.created_at DESC LIMIT 1) active_sub ON TRUE
  LEFT JOIN plans p ON p.id=active_sub.plan_id
- WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks)
+ WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks,&p.BillingMode,&p.SubscriptionStatus,&p.SubscriptionID,&p.PlanVersionID,&endsAt)
  if err!=nil{return DevicePolicy{},errors.New("invalid or expired session")}
+ if endsAt.Valid{v:=endsAt.Time;p.SubscriptionEndsAt=&v}
  if err=validateDevicePolicy(p);err!=nil{return DevicePolicy{},err}
  return p,nil
 }
@@ -148,6 +162,7 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
  if e=tx.QueryRow(`SELECT COUNT(*) FROM account_devices WHERE account_id=$1::uuid AND revoked_at IS NULL`,accountID).Scan(&activeCount);e!=nil{return Device{},fmt.Errorf("count active devices: %w",e)}
  policy,e:=loadDevicePolicy(tx,accountID)
  if e!=nil{return Device{},e}
+ if policy.BillingMode=="invoice"&&policy.SubscriptionStatus=="past_due"{return Device{},ErrSubscriptionPastDue}
  if activeCount>=policy.MaxDevices{return Device{},ErrDeviceLimitReached}
  paid:=activeCount>=policy.IncludedDevices
  if paid && policy.ExtraDeviceMonthlyKopecks>0{
@@ -158,11 +173,11 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
  if !found{d.ID,e=newUUID();if e!=nil{return Device{},e}}
  if paid{
   e=tx.QueryRow(`INSERT INTO account_devices(id,account_id,device_key_hash,display_name,platform,last_seen_at,billing_period_ends_at,billing_status)
-  VALUES($1::uuid,$2::uuid,$3,$4,$5,now(),now()+interval '1 month','active')
+  VALUES($1::uuid,$2::uuid,$3,$4,$5,now(),CASE WHEN $6='invoice' THEN NULL ELSE now()+interval '1 month' END,'active')
   ON CONFLICT(account_id,device_key_hash) DO UPDATE SET display_name=EXCLUDED.display_name,platform=EXCLUDED.platform,
-   last_seen_at=now(),revoked_at=NULL,billing_period_ends_at=now()+interval '1 month',billing_status='active'
+   last_seen_at=now(),revoked_at=NULL,billing_period_ends_at=EXCLUDED.billing_period_ends_at,billing_status='active'
   RETURNING id::text,display_name,platform,created_at,last_seen_at,billing_period_ends_at,billing_status`,
-  d.ID,accountID,deviceHash[:],strings.TrimSpace(displayName),platform).Scan(&d.ID,&d.DisplayName,&d.Platform,&d.CreatedAt,&lastSeen,&periodEnd,&d.BillingStatus)
+  d.ID,accountID,deviceHash[:],strings.TrimSpace(displayName),platform,policy.BillingMode).Scan(&d.ID,&d.DisplayName,&d.Platform,&d.CreatedAt,&lastSeen,&periodEnd,&d.BillingStatus)
  }else if found{
   e=tx.QueryRow(`UPDATE account_devices SET display_name=$1,platform=$2,last_seen_at=now(),revoked_at=NULL,
    billing_period_ends_at=NULL,billing_status='active' WHERE id=$3::uuid
@@ -176,11 +191,15 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
  }
  if e!=nil{return Device{},fmt.Errorf("activate account device: %w",e)}
  if paid && policy.ExtraDeviceMonthlyKopecks>0{
-  activationID,e:=newUUID();if e!=nil{return Device{},e}
-  _,e=tx.Exec(`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description)
-   VALUES($1::uuid,$2::uuid,'extra_device_charge',$3,'RUB','device_activation',$4,'Additional device first month')`,
-   activationID,accountID,-policy.ExtraDeviceMonthlyKopecks,d.ID+":"+activationID)
-  if e!=nil{return Device{},fmt.Errorf("charge first device month: %w",e)}
+  if policy.BillingMode=="invoice"{
+   if e=createDeviceAddonInvoice(tx,accountID,d.ID,policy);e!=nil{return Device{},e}
+  }else{
+   activationID,e:=newUUID();if e!=nil{return Device{},e}
+   _,e=tx.Exec(`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description)
+    VALUES($1::uuid,$2::uuid,'extra_device_charge',$3,'RUB','device_activation',$4,'Additional device first month')`,
+    activationID,accountID,-policy.ExtraDeviceMonthlyKopecks,d.ID+":"+activationID)
+   if e!=nil{return Device{},fmt.Errorf("charge first device month: %w",e)}
+  }
  }
  if lastSeen.Valid{d.LastSeenAt=&lastSeen.Time};if periodEnd.Valid{d.BillingPeriodEndsAt=&periodEnd.Time}
  if e=tx.Commit();e!=nil{return Device{},fmt.Errorf("commit device activation: %w",e)}

@@ -165,6 +165,9 @@ func(a *API)registerDevice(w http.ResponseWriter,r *http.Request){
  var in struct{DeviceKey string `json:"device_key"`;DisplayName string `json:"display_name"`;Platform string `json:"platform"`}
  if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid request");return}
  d,e:=store.RegisterDevice(token,in.DeviceKey,in.DisplayName,in.Platform)
+ if errors.Is(e,ErrSubscriptionPastDue){
+  writeJSON(w,http.StatusPaymentRequired,map[string]any{"code":"subscription_past_due","message":"settle the outstanding subscription invoice before adding devices"});return
+ }
  if errors.Is(e,ErrDevicePaymentRequired){
   fee:=extraDeviceMonthlyKopecks
   if reader,ok:=a.store.(interface{DevicePolicyForToken(string)(DevicePolicy,error)});ok{if policy,err:=reader.DevicePolicyForToken(token);err==nil{fee=policy.ExtraDeviceMonthlyKopecks}}

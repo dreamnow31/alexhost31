@@ -38,3 +38,5 @@ jobs:
         run: go build -o /tmp/alexhost31-admin-bootstrap ./cmd/admin-bootstrap
       - name: Build trial expiry CLI
         run: go build -o /tmp/alexhost31-trial-expiry ./cmd/trial-expiry
+      - name: Build invoice billing worker
+        run: go build -o /tmp/alexhost31-invoice-billing-worker ./cmd/invoice-billing-worker

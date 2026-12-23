@@ -52,3 +52,12 @@ func TestDevicePaymentAndLimitErrorsReturnPlanPolicy(t *testing.T){
   if !strings.Contains(rec.Body.String(),expected){t.Fatalf("expected %s in %s",expected,rec.Body.String())}
  }
 }
+
+func TestDeviceRegistrationBlockedWhenInvoiceSubscriptionPastDue(t *testing.T){
+ h:=newPlanPolicyHandler(t,ErrSubscriptionPastDue)
+ req:=httptest.NewRequest(http.MethodPost,"/api/v1/account/devices",strings.NewReader(`{"device_key":"1234567890123456","display_name":"Tablet","platform":"android"}`))
+ req.Header.Set("Authorization","Bearer test-session")
+ rec:=httptest.NewRecorder();h.ServeHTTP(rec,req)
+ if rec.Code!=http.StatusPaymentRequired{t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String())}
+ if !strings.Contains(rec.Body.String(),`"code":"subscription_past_due"`){t.Fatalf("missing past due code: %s",rec.Body.String())}
+}
