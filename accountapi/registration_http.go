@@ -16,11 +16,7 @@ type pendingRegistrationCompleter interface {
 
 func (a *API) register(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
-	if retry, limited := a.registerLimiter.blocked(ip); limited {
-		w.Header().Set("Retry-After", retry.String())
-		writeError(w, http.StatusTooManyRequests, "too many registration attempts")
-		return
-	}
+	if !a.rateCheck(w, r, a.registerLimiter, "registration-ip") { return }
 
 	var in struct {
 		Email string `json:"email"`
@@ -29,7 +25,7 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 	}
 	if decodeBody(w, r, &in) != nil || strings.TrimSpace(in.Email) == "" ||
 		strings.TrimSpace(in.Username) == "" || in.Password == "" {
-		a.registerLimiter.fail(ip)
+		if !a.rateFail(w,r,a.registerLimiter,"registration-ip"){return}
 		writeError(w, http.StatusBadRequest, "invalid registration request")
 		return
 	}
@@ -48,7 +44,7 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "registration is temporarily unavailable")
 		return
 	} else {
-		a.registerLimiter.success(ip)
+		if !a.rateSuccess(w,r,a.registerLimiter,"registration-ip"){return}
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{
 		"message": "If the details can be registered, a confirmation email will be sent.",
@@ -57,15 +53,11 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) verifyEmail(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
-	if retry, limited := a.verifyLimiter.blocked(ip); limited {
-		w.Header().Set("Retry-After", retry.String())
-		writeError(w, http.StatusTooManyRequests, "too many verification attempts")
-		return
-	}
+	if !a.rateCheck(w, r, a.verifyLimiter, "verify-ip") { return }
 
 	var in struct { Token string `json:"token"` }
 	if decodeBody(w, r, &in) != nil || in.Token == "" || len(in.Token) > 128 {
-		a.verifyLimiter.fail(ip)
+		if !a.rateFail(w,r,a.verifyLimiter,"verify-ip"){return}
 		writeError(w, http.StatusBadRequest, "verification link is invalid or expired")
 		return
 	}
@@ -84,7 +76,7 @@ func (a *API) verifyEmail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "verification is temporarily unavailable")
 		return
 	}
-	a.verifyLimiter.success(ip)
+	if !a.rateSuccess(w,r,a.verifyLimiter,"verify-ip"){return}
 	writeJSON(w, http.StatusOK, map[string]string{"message": "Email confirmed. You can now sign in."})
 }
 
