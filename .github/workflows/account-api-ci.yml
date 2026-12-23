@@ -34,3 +34,5 @@ jobs:
         run: go build -o /tmp/alexhost31-account-user ./cmd/account-user
       - name: Build PostgreSQL migration runner
         run: go build -o /tmp/alexhost31-account-migrate ./cmd/account-migrate
+      - name: Build administrator bootstrap CLI
+        run: go build -o /tmp/alexhost31-admin-bootstrap ./cmd/admin-bootstrap

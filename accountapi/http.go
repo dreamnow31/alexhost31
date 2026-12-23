@@ -17,11 +17,12 @@ type AccountStore interface {
  RevokeToken(token string)error
 }
 type YooMoneyConfig struct { NotificationSecret string; Receiver string }
-type API struct { store AccountStore; limiter *loginLimiter; yooMoney YooMoneyConfig }
+type API struct { store AccountStore; limiter *loginLimiter; adminLimiter *loginLimiter; yooMoney YooMoneyConfig }
 
 func NewHTTPHandler(store AccountStore)http.Handler{return NewHTTPHandlerWithYooMoney(store,YooMoneyConfig{})}
-func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handler{
- a:=&API{store:store,limiter:newLoginLimiter(),yooMoney:cfg}
+func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handler{return NewHTTPHandlerWithAdmin(store,cfg,false)}
+func NewHTTPHandlerWithAdmin(store AccountStore,cfg YooMoneyConfig,adminEnabled bool)http.Handler{
+ a:=&API{store:store,limiter:newLoginLimiter(),adminLimiter:newLoginLimiter(),yooMoney:cfg}
  m:=http.NewServeMux()
  m.HandleFunc("GET /healthz",a.health)
  m.HandleFunc("GET /api/v1/plans",a.publicPlanCatalog)
@@ -37,6 +38,7 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
  m.HandleFunc("DELETE /api/v1/account/devices/{deviceID}",a.revokeDevice)
  m.HandleFunc("POST /api/v1/account/payments/yoomoney",a.createYooMoneyPayment)
  m.HandleFunc("POST /api/v1/payments/yoomoney/notify",a.yooMoneyNotification)
+ if adminEnabled { if _,ok:=store.(AdminStore);ok { a.registerAdminRoutes(m) } }
  return securityHeaders(m)
 }
 func securityHeaders(next http.Handler)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Cache-Control","no-store");w.Header().Set("Referrer-Policy","no-referrer");next.ServeHTTP(w,r)})}
