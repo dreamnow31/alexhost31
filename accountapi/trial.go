@@ -83,10 +83,10 @@ func (s *PostgresStore) CreateTrialGrant(token string)(TrialGrant,error){
  priceSnapshot:=int64(0)
  if policy.AutoRenew{priceSnapshot=monthlyPrice}
  _,err=tx.Exec(`INSERT INTO subscriptions(
- id,account_id,plan_id,status,starts_at,ends_at,traffic_quota_bytes,auto_renew,
+ id,account_id,plan_id,status,starts_at,ends_at,traffic_quota_bytes,auto_renew,billing_mode,
  plan_version_id,price_snapshot_kopecks,included_devices_snapshot,max_devices_snapshot,
  extra_device_price_snapshot_kopecks,billing_interval_snapshot,updated_at)
- VALUES($1::uuid,$2::uuid,$3,'trial',$4,$5,NULL,$6,$7::uuid,$8,$9,$9,0,'month',now())`,
+ VALUES($1::uuid,$2::uuid,$3,'trial',$4,$5,NULL,$6,'invoice',$7::uuid,$8,$9,$9,0,'month',now())`,
  subscriptionID,accountID,policy.PlanID,now,ends,policy.AutoRenew,planVersionID,priceSnapshot,policy.DeviceLimit)
  if err!=nil{return TrialGrant{},fmt.Errorf("create trial subscription: %w",err)}
 
