@@ -58,12 +58,12 @@ func(a *API)logout(w http.ResponseWriter,r *http.Request){
 func(a *API)setAutoRenew(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  store,ok:=a.store.(interface{SetAutoRenew(string,bool)error});if !ok{writeError(w,http.StatusNotImplemented,"subscription billing requires PostgreSQL storage");return}
- var in struct{Enabled bool `json:"enabled"`}
- if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid request");return}
- e:=store.SetAutoRenew(token,in.Enabled)
+ var in struct{Enabled *bool `json:"enabled"`}
+ if decodeBody(w,r,&in)!=nil||in.Enabled==nil{writeError(w,http.StatusBadRequest,"enabled must be a boolean");return}
+ e:=store.SetAutoRenew(token,*in.Enabled)
  if errors.Is(e,ErrSubscriptionNotFound){writeError(w,http.StatusNotFound,"active subscription not found");return}
  if e!=nil{writeError(w,http.StatusInternalServerError,"could not update automatic renewal");return}
- writeJSON(w,http.StatusOK,map[string]bool{"auto_renew":in.Enabled})
+ writeJSON(w,http.StatusOK,map[string]bool{"auto_renew":*in.Enabled})
 }
 
 func(a *API)listDevices(w http.ResponseWriter,r *http.Request){
