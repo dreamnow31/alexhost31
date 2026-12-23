@@ -26,6 +26,7 @@ type DevicePolicy struct {
  MaxDevices int `json:"max_devices"`
  ExtraDeviceMonthlyKopecks int64 `json:"extra_device_monthly_kopecks"`
  BillingMode string `json:"-"`
+ SubscriptionStatus string `json:"-"`
  SubscriptionID string `json:"-"`
  PlanVersionID string `json:"-"`
  SubscriptionEndsAt *time.Time `json:"-"`
@@ -48,10 +49,10 @@ const devicePolicySQL = `SELECT
  COALESCE(active_sub.included_devices_snapshot,p.included_devices,5),
  COALESCE(active_sub.max_devices_snapshot,p.max_devices,100),
  COALESCE(active_sub.extra_device_price_snapshot_kopecks,p.extra_device_monthly_kopecks,2000),
- COALESCE(active_sub.billing_mode,'legacy'),COALESCE(active_sub.subscription_id,''),COALESCE(active_sub.plan_version_id,''),active_sub.ends_at
+ COALESCE(active_sub.billing_mode,'legacy'),COALESCE(active_sub.status,''),COALESCE(active_sub.subscription_id,''),COALESCE(active_sub.plan_version_id,''),active_sub.ends_at
  FROM accounts a
  LEFT JOIN LATERAL (
-  SELECT s.id::text AS subscription_id,s.plan_id,s.billing_mode,s.plan_version_id::text AS plan_version_id,
+  SELECT s.id::text AS subscription_id,s.plan_id,s.billing_mode,s.status,s.plan_version_id::text AS plan_version_id,
    s.ends_at,s.included_devices_snapshot,s.max_devices_snapshot,s.extra_device_price_snapshot_kopecks FROM subscriptions s
   WHERE s.account_id=a.id AND s.status IN ('trial','active','past_due','cancelled')
    AND (s.status IN ('past_due','trial') OR s.ends_at IS NULL OR s.ends_at>now())
@@ -63,7 +64,7 @@ const devicePolicySQL = `SELECT
 func loadDevicePolicy(q devicePolicyQueryer,accountID string)(DevicePolicy,error){
  p:=DevicePolicy{}
  var endsAt sql.NullTime
- if err:=q.QueryRow(devicePolicySQL,accountID).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks,&p.BillingMode,&p.SubscriptionID,&p.PlanVersionID,&endsAt);err!=nil{return DevicePolicy{},fmt.Errorf("load plan device policy: %w",err)}
+ if err:=q.QueryRow(devicePolicySQL,accountID).Scan(&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks,&p.BillingMode,&p.SubscriptionStatus,&p.SubscriptionID,&p.PlanVersionID,&endsAt);err!=nil{return DevicePolicy{},fmt.Errorf("load plan device policy: %w",err)}
  if endsAt.Valid{v:=endsAt.Time;p.SubscriptionEndsAt=&v}
  if err:=validateDevicePolicy(p);err!=nil{return DevicePolicy{},err}
  return p,nil
@@ -160,6 +161,7 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
  if e=tx.QueryRow(`SELECT COUNT(*) FROM account_devices WHERE account_id=$1::uuid AND revoked_at IS NULL`,accountID).Scan(&activeCount);e!=nil{return Device{},fmt.Errorf("count active devices: %w",e)}
  policy,e:=loadDevicePolicy(tx,accountID)
  if e!=nil{return Device{},e}
+ if policy.BillingMode=="invoice"&&policy.SubscriptionStatus=="past_due"{return Device{},ErrSubscriptionPastDue}
  if activeCount>=policy.MaxDevices{return Device{},ErrDeviceLimitReached}
  paid:=activeCount>=policy.IncludedDevices
  if paid && policy.ExtraDeviceMonthlyKopecks>0{
