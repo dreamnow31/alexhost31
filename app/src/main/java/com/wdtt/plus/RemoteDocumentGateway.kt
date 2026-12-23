@@ -136,6 +136,7 @@ object RemoteDocumentGateway {
             val url = URL("https://${BuildConfig.WDTT_PLUS_DOMAIN}/api/v1/announcements/current")
             connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
+            connection.instanceFollowRedirects = false
             connection.connectTimeout = 4_000
             connection.readTimeout = 6_000
             connection.setRequestProperty("Accept", "application/json")
@@ -154,6 +155,8 @@ object RemoteDocumentGateway {
                 return@withContext null
             }
             ClientAnnouncement(title, body)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             null
         } finally {
