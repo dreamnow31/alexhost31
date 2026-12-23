@@ -55,3 +55,22 @@ func TestRegionalAgentTargetRejectsInsecureURL(t *testing.T){
   if _,err:=validateRegionalAgentTarget(RegionalAgentTarget{BaseURL:raw,BearerToken:strings.Repeat("t",32)});err==nil{t.Fatalf("unsafe URL accepted: %s",raw)}
  }
 }
+
+func TestRegionalAgentHTTPClientRejectsAdapterVersionDowngrade(t *testing.T) {
+ token:=strings.Repeat("t",32)
+ server:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  w.Header().Set("Content-Type","application/json")
+  switch r.URL.Path {
+  case "/v1/capabilities":
+   _,_=w.Write([]byte(`{"region_id":"eu1","agent_version":"1.0","contract_version":"1","protocols":[{"mode":"srtp-wrap-a","adapter_version":"verified-2","verified":true}]}`))
+  case "/v1/configurations/cfg-1/prepare":
+   _,_=w.Write([]byte(`{"operation_id":"op-1","configuration_id":"cfg-1","config_version":1,"status":"prepared","adapter_version":"unverified-1"}`))
+  default: t.Fatalf("unexpected endpoint %s",r.URL.Path)
+  }
+ }))
+ defer server.Close()
+ c:=RegionalAgentHTTPClient{Resolver:staticRegionalResolver{target:RegionalAgentTarget{BaseURL:server.URL,BearerToken:token}},HTTPClient:server.Client()}
+ op:=ClientConfigOperation{OperationID:"op-1",ConfigurationID:"cfg-1",AccountID:"acct-1",DeviceID:"dev-1",RegionID:"eu1",ProtocolMode:"srtp-wrap-a",Type:ClientConfigPrepare,ConfigVersion:1,Payload:json.RawMessage(`{}`)}
+ code,err:=c.ExecuteClientConfigOperation(context.Background(),op)
+ if err==nil||code!="regional_response_mismatch"{t.Fatalf("expected adapter version mismatch, got code=%q err=%v",code,err)}
+}
