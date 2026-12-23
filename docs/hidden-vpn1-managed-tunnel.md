@@ -98,3 +98,45 @@ The central service must use a durable outbox for region operations. Never call 
 ## Safety and rollout boundary
 
 This is a design/contract slice only. No migration is run, no key is created, no VPN account is provisioned, no production service is restarted, and no APK/Windows installer or release is published by this change.
+
+
+## Automatic VPN1 credential retrieval and rotation
+
+VPN1 credentials are managed centrally. The administrator must never need to distribute a raw key manually to individual clients.
+
+### Admin workflow
+
+- The admin panel allows an authorized administrator to add the first credential, add an optional second credential, replace either credential, revoke a credential, and inspect only its masked identifier, generation, status and last-rotation metadata.
+- Credential material is write-only: after submission, the panel cannot retrieve the original secret again.
+- Every add/replace/revoke operation increments a monotonically increasing credential_generation and the managed-tunnel policy version, and writes an audit event.
+- A replacement is staged as pending. The regional agent provisions a new device/account-bound credential and reports readiness before the central service marks that generation active.
+- Keep the previous generation valid only for a short, bounded overlap window needed for safe handover. Revoke it after the client confirms successful activation or when the overlap expires. Never leave superseded credentials valid indefinitely.
+- If provisioning or validation fails, retain the last known-good generation, report rotation failure to the admin panel, and retry through the durable outbox. Do not send an unusable key to clients.
+
+### Client retrieval and update algorithm
+
+- On app/service startup, after account authentication, fetch the current managed-tunnel policy and credential generation.
+- While VPN1 is eligible to run, refresh policy at least every 30 seconds, after network connectivity is restored, and before using a credential whose remaining lifetime is near its refresh threshold. Use bounded backoff when the API is unreachable.
+- Compare policy_version and credential_generation monotonically. Ignore any response or queued command older than the highest version already applied. A newer disable command always takes precedence over an older enable or credential response.
+- If the server reports a newer generation, request a fresh short-lived payload bound to the authenticated account, this device and the current policy version. Do not reuse another device's payload.
+- Download the new payload over authenticated TLS, validate its signature/issuer, device binding, policy version, generation, expiry and expected tunnel parameters, then stage it in OS-protected storage.
+- Apply the new credential using a controlled handover: establish/validate the new VPN1 configuration, confirm that it is usable, then mark the new generation active and erase/revoke the old local material. If the platform cannot safely overlap credentials within one tunnel, perform an atomic stop/update/start sequence with rollback to the still-valid previous generation on failure.
+- A failed download, invalid payload, expired payload or failed activation must not overwrite the last known-good credential. Report a non-secret error code and retry safely.
+- Never write raw keys or decrypted payloads to logs, crash reports, analytics, clipboard, backups or ordinary app preferences. Clear transient plaintext from memory as soon as practical.
+
+### Expiry, offline behavior and disable priority
+
+- Short-lived client payloads include issued_at, expires_at, policy_version and credential_generation. The client must stop VPN1 and discard expired material when policy cannot be refreshed before the configured expiry/grace boundary (fail closed).
+- When offline, the client cannot learn about a new admin key or disable command immediately. It must not claim otherwise; it may use only the currently valid credential and policy until their expiry boundary, then stop VPN1.
+- On network restoration, refresh immediately before attempting VPN1 restart. A remotely disabled policy must prevent restart even if an old local credential remains.
+- Android background execution, Doze, force-stop and OS VPN consent restrictions, and Windows service/network lifecycle can delay polling. The 30-second interval is a target while the app/service is allowed to run, not a guarantee of immediate delivery while the device is offline or suspended.
+- Reboot recovery must fetch authoritative policy before starting VPN1; do not blindly resume from a cached enable flag or stale key.
+
+### Additional acceptance tests
+
+13. Admin adds or rotates a key; connected clients detect the higher generation and fetch/apply it without user interaction.
+14. A new credential is not made active until regional provisioning and client-side validation/activation succeed; failed rotation preserves the previous working generation.
+15. A stale response or delayed enable command cannot overwrite a newer disable or credential generation.
+16. The client refreshes on startup, periodically (nominally every 30 seconds while permitted), and immediately after network restoration.
+17. Offline/suspended clients are documented as unable to receive immediate changes; VPN1 stops when the signed policy/credential expires and does not restart until a fresh enabled policy is obtained.
+18. Revoked and superseded credentials are rejected by the regional agent, and credential rotation is audited without recording secret material.
