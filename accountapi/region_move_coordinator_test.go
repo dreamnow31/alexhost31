@@ -188,4 +188,7 @@ func TestRegionalExpirySatisfiesRequiresMatchingPerpetualState(t *testing.T) {
 	if regionalExpirySatisfies(time.Now().Add(24*time.Hour),time.Time{}) { t.Fatal("finite expiry must not satisfy perpetual request") }
 	if regionalExpirySatisfies(time.Time{},time.Now().Add(time.Hour)) { t.Fatal("perpetual response must not satisfy finite request") }
 	if !regionalExpirySatisfies(time.Now().Add(2*time.Hour),time.Now().Add(time.Hour)) { t.Fatal("later finite expiry should satisfy request") }
+	requested:=time.Now()
+	actualAtAgentPrecision:=time.Unix(requested.Unix(),0).UTC()
+	if !regionalExpirySatisfies(actualAtAgentPrecision,requested) { t.Fatal("agent second precision should satisfy the same requested Unix expiry") }
 }
