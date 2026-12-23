@@ -29,6 +29,7 @@ func NewHTTPHandlerWithAdmin(store AccountStore,cfg YooMoneyConfig,adminEnabled 
  m.HandleFunc("POST /api/v1/auth/login",a.login)
  m.HandleFunc("POST /api/v1/auth/logout",a.logout)
  m.HandleFunc("GET /api/v1/account/summary",a.summary)
+ m.HandleFunc("POST /api/v1/account/trial",a.grantTrial)
  m.HandleFunc("GET /api/v1/regions",a.listRegions)
  m.HandleFunc("GET /api/v1/account/region",a.accountRegion)
  m.HandleFunc("POST /internal/v1/regions/{regionID}/heartbeat",a.regionHeartbeat)
