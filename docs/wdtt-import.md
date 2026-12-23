@@ -64,9 +64,11 @@ POST /api/v1/auth/password-setup with the returned one-time setup token and a
 new 12-72 byte password. The token is returned once in the commit response,
 stored only as a SHA-256 hash, expires after seven days, and is invalidated
 after use. The administrator must deliver it to the correct user over a
-separate secure channel; do not put it in tickets or public chat. If the
-response is lost, the batch is still committed and cannot be replayed; a
-separate audited token reissue workflow is required.
+separate secure channel; do not put it in tickets or public chat. If the response is lost, the batch is still committed and cannot be replayed.
+A super administrator can issue a replacement token with
+POST /api/v1/admin/import/wdtt/setup-token/reissue using source_namespace and
+source_fingerprint. Reissue is audited, invalidates older unused tokens, and
+is refused after password setup has been completed.
 
 The selected active AlexHost31 plan is applied to each imported subscription,
 but automatic renewal is disabled to avoid unexpected charges. The imported
