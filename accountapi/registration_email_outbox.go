@@ -193,9 +193,9 @@ func registrationVerificationURL(publicOrigin, token string) (string,error) {
 		return "",errors.New("registration email public origin must be an HTTPS origin without path, query, or fragment")
 	}
 	origin.Path="/verify-email"
-	query:=url.Values{}
-	query.Set("token",token)
-	origin.RawQuery=query.Encode()
+	fragment:=url.Values{}
+	fragment.Set("token",token)
+	origin.Fragment=fragment.Encode()
 	return origin.String(),nil
 }
 
