@@ -161,6 +161,8 @@ func(a *API)requestClientConfiguration(w http.ResponseWriter,r *http.Request){
   writeError(w,http.StatusForbidden,"device is not active for this account");return
  case errors.Is(err,ErrClientConfigSubscriptionRequired):
   writeError(w,http.StatusPaymentRequired,"an active subscription or trial is required");return
+ case errors.Is(err,ErrDeviceLimitReached):
+  writeError(w,http.StatusConflict,"subscription device limit reached");return
  case errors.Is(err,ErrClientConfigRegionUnavailable):
   writeError(w,http.StatusServiceUnavailable,"selected region is unavailable");return
  case errors.Is(err,ErrClientConfigModeUnavailable):
