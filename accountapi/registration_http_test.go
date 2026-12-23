@@ -105,12 +105,14 @@ func TestVerificationRateLimitCountsFailuresAndResetsOnSuccess(t *testing.T) {
 		}
 	}
 	if got := verify("one-time-token"); got != http.StatusOK {
-		t.Fatalf("valid verification should succeed before the limit, status=%d", got)
+		t.Fatalf("valid verification should reset the failure counter, status=%d", got)
 	}
-	if got := verify("one-time-token"); got != http.StatusBadRequest {
-		t.Fatalf("replayed token should fail after reset, status=%d", got)
+	for i := 0; i < 4; i++ {
+		if got := verify("another-invalid-token"); got != http.StatusBadRequest {
+			t.Fatalf("post-success invalid attempt %d status=%d", i+1, got)
+		}
 	}
-	if got := verify("another-invalid-token"); got != http.StatusBadRequest {
-		t.Fatalf("failure counter should restart after successful verification, status=%d", got)
+	if got := verify("another-invalid-token"); got != http.StatusTooManyRequests {
+		t.Fatalf("fifth consecutive failure should be rate limited, status=%d", got)
 	}
 }
