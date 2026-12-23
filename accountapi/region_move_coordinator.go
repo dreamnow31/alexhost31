@@ -232,5 +232,5 @@ func regionalExpirySatisfies(actual, requested time.Time) bool {
 	if requested.IsZero() {
 		return actual.IsZero()
 	}
-	return !actual.IsZero() && !actual.Before(requested)
+	return !actual.IsZero() && actual.Unix() >= requested.Unix()
 }
