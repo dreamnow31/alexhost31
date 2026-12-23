@@ -7,6 +7,7 @@ import (
  "errors"
  "fmt"
  "time"
+ "strings"
 )
 
 var (
@@ -93,4 +94,30 @@ func (s *PostgresStore) GrantTrial(token,planID string)(TrialGrant,error) {
  if err!=nil{return TrialGrant{},fmt.Errorf("write trial grant audit event: %w",err)}
  if err=tx.Commit();err!=nil{return TrialGrant{},fmt.Errorf("commit trial grant: %w",err)}
  return result,nil
+}
+
+func(a *API)grantTrial(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r)
+ if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ var in struct{PlanID string `json:"plan_id"`}
+ if decodeBody(w,r,&in)!=nil||strings.TrimSpace(in.PlanID)==""{
+  writeError(w,http.StatusBadRequest,"plan_id is required");return
+ }
+ store,ok:=a.store.(TrialStore)
+ if !ok{writeError(w,http.StatusNotImplemented,"trial grants require PostgreSQL storage");return}
+ grant,err:=store.GrantTrial(token,in.PlanID)
+ switch {
+ case errors.Is(err,ErrTrialSessionInvalid):
+  writeError(w,http.StatusUnauthorized,"session expired or revoked");return
+ case errors.Is(err,ErrTrialDisabled):
+  writeError(w,http.StatusConflict,"trial is currently disabled");return
+ case errors.Is(err,ErrTrialAlreadyGranted):
+  writeError(w,http.StatusConflict,"trial has already been used for this account");return
+ case errors.Is(err,ErrTrialPlanUnavailable):
+  writeError(w,http.StatusNotFound,"selected plan is not available for trial");return
+ case err!=nil:
+  if strings.Contains(err.Error(),"invalid plan id"){writeError(w,http.StatusBadRequest,"invalid plan id")}else{writeError(w,http.StatusInternalServerError,"could not grant trial")}
+  return
+ }
+ writeJSON(w,http.StatusCreated,grant)
 }
