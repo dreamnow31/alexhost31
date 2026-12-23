@@ -70,7 +70,8 @@ func (s *PostgresStore) createPendingRegistration(ctx context.Context, email, us
 
 	// Serialize attempts for the same address. This avoids races between two
 	// concurrent registrations before the unique constraints are evaluated.
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 4815162342))`, email); err != nil {
+	var lockAcquired int
+	if err = tx.QueryRowContext(ctx, `SELECT 1 FROM pg_advisory_xact_lock(hashtextextended($1, 4815162342))`, email).Scan(&lockAcquired); err != nil {
 		return "", "", fmt.Errorf("lock registration email: %w", err)
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM pending_account_registrations WHERE expires_at <= now()`); err != nil {
