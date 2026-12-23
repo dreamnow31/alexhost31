@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS wdtt_import_records (
     metadata JSONB NOT NULL DEFAULT '{}'::jsonb
         CHECK (jsonb_typeof(metadata) = 'object' AND pg_column_size(metadata) <= 32768),
     imported_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    password_setup_completed_at TIMESTAMPTZ,
     PRIMARY KEY (source_namespace, source_fingerprint)
 );
 
