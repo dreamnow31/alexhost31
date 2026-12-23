@@ -123,10 +123,14 @@ func(s *PostgresStore)CheckoutSubscription(token,quoteID,idempotencyKey string,a
  if err!=nil{return CheckoutResult{},err}
  if expectedPlan!=planSubtotal||expectedDevices!=deviceSubtotal||expectedTotal!=total||paidDevices!=quote.PaidDeviceCount{return CheckoutResult{},ErrCheckoutQuoteStale}
 
+ _,err=tx.Exec(`UPDATE subscriptions SET status='expired',updated_at=now()
+  WHERE account_id=$1::uuid AND status IN ('active','cancelled') AND auto_renew=FALSE
+   AND ends_at IS NOT NULL AND ends_at<=now()`,accountID)
+ if err!=nil{return CheckoutResult{},fmt.Errorf("expire previous non-renewing subscription: %w",err)}
  var activePaidSub string
  err=tx.QueryRow(`SELECT id::text FROM subscriptions
  WHERE account_id=$1::uuid AND status IN ('active','past_due','cancelled')
- AND (status='past_due' OR ends_at IS NULL OR ends_at>now())
+ AND (status='past_due' OR auto_renew=TRUE OR ends_at IS NULL OR ends_at>now())
  ORDER BY starts_at DESC LIMIT 1 FOR UPDATE`,accountID).Scan(&activePaidSub)
  if err==nil{return CheckoutResult{},ErrCheckoutActiveSubscription}
  if !errors.Is(err,sql.ErrNoRows){return CheckoutResult{},fmt.Errorf("check active paid subscription: %w",err)}
