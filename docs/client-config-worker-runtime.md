@@ -4,6 +4,21 @@ The worker runtime consumes the durable outbox using a lease-based store and a
 separately supplied executor. It processes at most one operation per
 `RunOne` call, so a process can control polling, shutdown and concurrency.
 
+## Central lifecycle transitions
+
+- The first claimed `prepare` operation atomically moves a `pending`
+  configuration to `provisioning` and writes the `provisioning_started`
+  audit event in the same PostgreSQL statement as the lease claim.
+- Retries retain the same configuration state and operation UUID.
+- When a `prepare` operation exhausts its attempts, the outbox row becomes
+  `dead`, the configuration becomes `failed`, and a metadata-only
+  `failed` event is written atomically. This also applies when the final
+  worker lease expires before the next claim.
+- A successful `prepare` acknowledgement deliberately does **not** mark a
+  configuration active. Payload validation, envelope encryption, and the
+  explicit activation operation are still required; no credentials are
+  delivered by this worker.
+
 ## Execution contract
 
 - Claims one due operation with a bounded lease (default 45 seconds).
