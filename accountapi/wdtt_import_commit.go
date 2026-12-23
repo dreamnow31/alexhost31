@@ -220,13 +220,18 @@ func(s *PostgresStore)CompleteImportedAccountSetup(token,password string)error{
  tx,err:=s.db.Begin();if err!=nil{return fmt.Errorf("begin imported account setup: %w",err)}
  defer tx.Rollback()
  var accountID string
+ if err=tx.QueryRow(`SELECT account_id::text FROM account_password_setup_tokens WHERE token_hash=$1`,tokenHash[:]).Scan(&accountID);err!=nil{return ErrPasswordSetupTokenInvalid}
+ var accountActive bool
+ if err=tx.QueryRow(`SELECT is_active FROM accounts WHERE id=$1::uuid FOR UPDATE`,accountID).Scan(&accountActive);err!=nil||accountActive{return ErrPasswordSetupTokenInvalid}
  var expiresAt time.Time
  var usedAt sql.NullTime
- err=tx.QueryRow(`SELECT account_id::text,expires_at,used_at FROM account_password_setup_tokens WHERE token_hash=$1 FOR UPDATE`,tokenHash[:]).Scan(&accountID,&expiresAt,&usedAt)
+ err=tx.QueryRow(`SELECT expires_at,used_at FROM account_password_setup_tokens WHERE token_hash=$1 AND account_id=$2::uuid FOR UPDATE`,tokenHash[:],accountID).Scan(&expiresAt,&usedAt)
  if err!=nil||usedAt.Valid||!time.Now().UTC().Before(expiresAt){return ErrPasswordSetupTokenInvalid}
  hash,err:=bcrypt.GenerateFromPassword([]byte(password),12);if err!=nil{return fmt.Errorf("hash imported account password: %w",err)}
- if _,err=tx.Exec(`UPDATE accounts SET password_hash=$1,is_active=TRUE,updated_at=now() WHERE id=$2::uuid`,string(hash),accountID);err!=nil{return fmt.Errorf("activate imported account: %w",err)}
- if _,err=tx.Exec(`UPDATE wdtt_import_records SET password_setup_completed_at=now() WHERE account_id=$1::uuid AND password_setup_completed_at IS NULL`,accountID);err!=nil{return fmt.Errorf("mark imported account setup complete: %w",err)}
+ if _,err=tx.Exec(`UPDATE accounts SET password_hash=$1,is_active=TRUE,updated_at=now() WHERE id=$2::uuid AND is_active=FALSE`,string(hash),accountID);err!=nil{return fmt.Errorf("activate imported account: %w",err)}
+ marker,err:=tx.Exec(`UPDATE wdtt_import_records SET password_setup_completed_at=now() WHERE account_id=$1::uuid AND password_setup_completed_at IS NULL`,accountID)
+ if err!=nil{return fmt.Errorf("mark imported account setup complete: %w",err)}
+ marked,err:=marker.RowsAffected();if err!=nil||marked!=1{return ErrPasswordSetupTokenInvalid}
  if _,err=tx.Exec(`UPDATE account_password_setup_tokens SET used_at=now() WHERE token_hash=$1 AND used_at IS NULL`,tokenHash[:]);err!=nil{return fmt.Errorf("consume imported account setup token: %w",err)}
  if _,err=tx.Exec(`UPDATE account_password_setup_tokens SET used_at=now() WHERE account_id=$1::uuid AND token_hash<>$2 AND used_at IS NULL`,accountID,tokenHash[:]);err!=nil{return fmt.Errorf("invalidate other account setup tokens: %w",err)}
  auditID,err:=newUUID();if err!=nil{return err}
