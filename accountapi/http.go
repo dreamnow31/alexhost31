@@ -7,6 +7,7 @@ import (
  "net"
  "net/http"
  "strings"
+ "strconv"
  "sync"
  "time"
 )
@@ -29,6 +30,8 @@ func NewHTTPHandlerWithAdmin(store AccountStore,cfg YooMoneyConfig,adminEnabled 
  m.HandleFunc("POST /api/v1/auth/login",a.login)
  m.HandleFunc("POST /api/v1/auth/logout",a.logout)
  m.HandleFunc("GET /api/v1/account/summary",a.summary)
+ m.HandleFunc("GET /api/v1/account/billing",a.billingSummary)
+ m.HandleFunc("GET /api/v1/account/invoices",a.listInvoices)
  m.HandleFunc("GET /api/v1/regions",a.listRegions)
  m.HandleFunc("GET /api/v1/account/region",a.accountRegion)
  m.HandleFunc("POST /internal/v1/regions/{regionID}/heartbeat",a.regionHeartbeat)
@@ -61,6 +64,26 @@ func(a *API)login(w http.ResponseWriter,r *http.Request){
  token,e:=a.store.Authenticate(in.Username,in.Password);if e!=nil{a.limiter.fail(ip);writeError(w,http.StatusUnauthorized,"invalid credentials");return}
  a.limiter.success(ip);writeJSON(w,http.StatusOK,map[string]string{"access_token":token,"token_type":"Bearer"})
 }
+func(a *API)billingSummary(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ store,ok:=a.store.(AccountBillingViewStore);if !ok{writeError(w,http.StatusNotImplemented,"account billing views require PostgreSQL storage");return}
+ summary,err:=store.BillingSummaryForToken(token)
+ if errors.Is(err,ErrBillingViewSessionInvalid){writeError(w,http.StatusUnauthorized,"session expired or revoked");return}
+ if err!=nil{writeError(w,http.StatusServiceUnavailable,"could not load billing summary");return}
+ writeJSON(w,http.StatusOK,summary)
+}
+func(a *API)listInvoices(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ limit:=20;offset:=0
+ if value:=r.URL.Query().Get("limit");value!=""{n,err:=strconv.Atoi(value);if err!=nil||n<1||n>50{writeError(w,http.StatusBadRequest,"limit must be between 1 and 50");return};limit=n}
+ if value:=r.URL.Query().Get("offset");value!=""{n,err:=strconv.Atoi(value);if err!=nil||n<0||n>10000{writeError(w,http.StatusBadRequest,"offset must be between 0 and 10000");return};offset=n}
+ store,ok:=a.store.(AccountBillingViewStore);if !ok{writeError(w,http.StatusNotImplemented,"invoice history requires PostgreSQL storage");return}
+ list,err:=store.InvoicesForToken(token,limit,offset)
+ if errors.Is(err,ErrBillingViewSessionInvalid){writeError(w,http.StatusUnauthorized,"session expired or revoked");return}
+ if err!=nil{writeError(w,http.StatusServiceUnavailable,"could not load invoice history");return}
+ writeJSON(w,http.StatusOK,list)
+}
+
 func(a *API)summary(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  s,e:=a.store.SummaryForToken(token);if e!=nil{writeError(w,http.StatusUnauthorized,"session expired or revoked");return};writeJSON(w,http.StatusOK,s)
