@@ -33,11 +33,11 @@ func (s *PostgresRegionMoveStore) BeginRegionMove(ctx context.Context, accountID
 	var existingExpiry sql.NullTime
 	err = tx.QueryRowContext(ctx, `SELECT operation_id::text, account_id::text, source_region_id,
 		target_region_id, idempotency_key, status, COALESCE(source_remote_ref,''), COALESCE(target_remote_ref,''),
-		COALESCE(failure_code,''), subscription_expires_at
+		COALESCE(failure_code,''), subscription_expires_at, subscription_is_perpetual
 		FROM account_region_moves m WHERE account_id=$1::uuid AND idempotency_key=$2`,
 		accountID, idempotencyKey).Scan(&existing.OperationID,&existing.AccountID,&existing.SourceRegionID,
 		&existing.TargetRegionID,&existing.IdempotencyKey,&existing.Status,&existing.SourceRemoteRef,
-		&existing.TargetRemoteRef,&existing.FailureCode,&existingExpiry)
+		&existing.TargetRemoteRef,&existing.FailureCode,&existingExpiry,&existing.Perpetual)
 	if err == nil {
 		if existing.TargetRegionID != targetRegionID { return RegionMove{}, ErrRegionMoveConflict }
 		if existingExpiry.Valid { existing.ExpiresAt=existingExpiry.Time }
@@ -67,6 +67,7 @@ func (s *PostgresRegionMoveStore) BeginRegionMove(ctx context.Context, accountID
 	if errors.Is(err,sql.ErrNoRows){return RegionMove{},ErrClientConfigSubscriptionRequired}
 	if err!=nil{return RegionMove{},fmt.Errorf("load active subscription expiry: %w",err)}
 	var expiresAt time.Time
+	perpetual := !subscriptionExpiry.Valid
 	if subscriptionExpiry.Valid {
 		expiresAt = subscriptionExpiry.Time
 		if !expiresAt.After(time.Now()) { return RegionMove{}, ErrClientConfigSubscriptionRequired }
@@ -104,14 +105,14 @@ func (s *PostgresRegionMoveStore) BeginRegionMove(ctx context.Context, accountID
 
 	operationID,err:=newUUID();if err!=nil{return RegionMove{},err}
 	_,err=tx.ExecContext(ctx,`INSERT INTO account_region_moves
-		(operation_id,account_id,source_region_id,target_region_id,idempotency_key,status,source_remote_ref,subscription_expires_at)
-		VALUES($1::uuid,$2::uuid,$3,$4,$5,'requested',$6,$7)`,
-		operationID,accountID,sourceRegionID,targetRegionID,idempotencyKey,sourceRemoteRef,nullTimeValue(subscriptionExpiry))
+		(operation_id,account_id,source_region_id,target_region_id,idempotency_key,status,source_remote_ref,subscription_expires_at,subscription_is_perpetual)
+		VALUES($1::uuid,$2::uuid,$3,$4,$5,'requested',$6,$7,$8)`,
+		operationID,accountID,sourceRegionID,targetRegionID,idempotencyKey,sourceRemoteRef,nullTimeValue(subscriptionExpiry),perpetual)
 	if err!=nil{return RegionMove{},fmt.Errorf("create region move journal: %w",err)}
 	if err=tx.Commit();err!=nil{return RegionMove{},fmt.Errorf("commit region move request: %w",err)}
 	return RegionMove{OperationID:operationID,AccountID:accountID,SourceRegionID:sourceRegionID,
 		TargetRegionID:targetRegionID,IdempotencyKey:idempotencyKey,Status:regionMoveRequested,
-		SourceRemoteRef:sourceRemoteRef,ExpiresAt:expiresAt},nil
+		SourceRemoteRef:sourceRemoteRef,ExpiresAt:expiresAt,Perpetual:perpetual},nil
 }
 
 func (s *PostgresRegionMoveStore) SaveRegionMoveProgress(ctx context.Context, move RegionMove) error {
