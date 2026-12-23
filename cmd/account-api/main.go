@@ -74,8 +74,7 @@ func main(){
   }
  }
  handler:=accountapi.NewHTTPHandlerWithAdminAndWDTTImport(store,cfg,adminEnabled,wdttFingerprintKey)
- if postgres,ok:=store.(*accountapi.PostgresStore);ok {
-  _=postgres
+ if _,ok:=store.(*accountapi.PostgresStore);ok {
   handler=accountapi.NewHTTPHandlerWithSharedRateLimiter(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher,sharedLimiter)
  } else if registrationCipher!=nil {
   handler=accountapi.NewHTTPHandlerWithRegistration(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher)
