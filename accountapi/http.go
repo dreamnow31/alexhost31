@@ -4,6 +4,7 @@ import (
  "context"
  "encoding/json"
  "errors"
+ "hash/fnv"
  "io"
  "net"
  "net/http"
@@ -228,24 +229,53 @@ func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-T
 func writeError(w http.ResponseWriter,status int,msg string){writeJSON(w,status,map[string]string{"message":msg})}
 func clientIP(r *http.Request)string{host,_,e:=net.SplitHostPort(r.RemoteAddr);if e==nil{ip:=net.ParseIP(host);if ip!=nil&&ip.IsLoopback(){if forwarded:=net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP")));forwarded!=nil{return forwarded.String()}};return host};return r.RemoteAddr}
 type attemptState struct{count int;start time.Time;blockedUntil time.Time}
-type loginLimiter struct{mu sync.Mutex;attempts map[string]attemptState}
+type loginLimiter struct{
+ mu sync.Mutex
+ attempts map[string]attemptState
+ overflow [256]attemptState
+}
 func newLoginLimiter()*loginLimiter{return &loginLimiter{attempts:make(map[string]attemptState)}}
-func(l *loginLimiter)blocked(ip string)(time.Duration,bool){l.mu.Lock();defer l.mu.Unlock();now:=time.Now();s:=l.attempts[ip];if now.Before(s.blockedUntil){return time.Until(s.blockedUntil).Round(time.Second),true};if !s.start.IsZero()&&now.Sub(s.start)>15*time.Minute{delete(l.attempts,ip)};return 0,false}
 const maxLoginLimiterEntries = 4096
+const loginLimiterOverflowBuckets = 256
+
+func loginLimiterOverflowIndex(ip string) uint32 {
+ h:=fnv.New32a()
+ _,_=h.Write([]byte(ip))
+ return h.Sum32()%loginLimiterOverflowBuckets
+}
+
+func(l *loginLimiter)blocked(ip string)(time.Duration,bool){
+ l.mu.Lock()
+ defer l.mu.Unlock()
+ now:=time.Now()
+ s,exists:=l.attempts[ip]
+ if !exists&&len(l.attempts)>=maxLoginLimiterEntries {
+  s=l.overflow[loginLimiterOverflowIndex(ip)]
+ }
+ if now.Before(s.blockedUntil){return time.Until(s.blockedUntil).Round(time.Second),true}
+ if exists&&!s.start.IsZero()&&now.Sub(s.start)>15*time.Minute{delete(l.attempts,ip)}
+ return 0,false
+}
 
 func(l *loginLimiter)fail(ip string){
  l.mu.Lock()
  defer l.mu.Unlock()
  now:=time.Now()
- // Bound memory when requests arrive from many distinct source addresses.
- // Existing entries continue to be updated even when the map is at capacity.
  if _,exists:=l.attempts[ip];!exists&&len(l.attempts)>=maxLoginLimiterEntries{
   for key,state:=range l.attempts{
-   if !state.start.IsZero()&&now.Sub(state.start)>15*time.Minute&&!now.Before(state.blockedUntil){
-    delete(l.attempts,key)
-   }
+   if !state.start.IsZero()&&now.Sub(state.start)>15*time.Minute&&!now.Before(state.blockedUntil){delete(l.attempts,key)}
   }
-  if len(l.attempts)>=maxLoginLimiterEntries{return}
+  if len(l.attempts)>=maxLoginLimiterEntries{
+   // Fixed-size overflow buckets preserve throttling for new IPs without
+   // allowing attacker-controlled address cardinality to grow memory.
+   idx:=loginLimiterOverflowIndex(ip)
+   s:=l.overflow[idx]
+   if s.start.IsZero()||now.Sub(s.start)>15*time.Minute{s=attemptState{start:now}}
+   s.count++
+   if s.count>=5{s.blockedUntil=now.Add(15*time.Minute)}
+   l.overflow[idx]=s
+   return
+  }
  }
  s:=l.attempts[ip]
  if s.start.IsZero()||now.Sub(s.start)>15*time.Minute{s=attemptState{start:now}}
@@ -253,4 +283,9 @@ func(l *loginLimiter)fail(ip string){
  if s.count>=5{s.blockedUntil=now.Add(15*time.Minute)}
  l.attempts[ip]=s
 }
-func(l *loginLimiter)success(ip string){l.mu.Lock();delete(l.attempts,ip);l.mu.Unlock()}
+func(l *loginLimiter)success(ip string){
+ l.mu.Lock()
+ defer l.mu.Unlock()
+ if _,exists:=l.attempts[ip];exists{delete(l.attempts,ip)}
+ // Do not clear a shared overflow bucket: other addresses may collide there.
+}
