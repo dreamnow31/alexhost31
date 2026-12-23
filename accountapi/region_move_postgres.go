@@ -61,12 +61,16 @@ func (s *PostgresRegionMoveStore) BeginRegionMove(ctx context.Context, accountID
 	if err==nil{return RegionMove{},ErrRegionMoveConflict}
 	if !errors.Is(err,sql.ErrNoRows){return RegionMove{},fmt.Errorf("check in-flight region move: %w",err)}
 
-	var expiresAt time.Time
+	var subscriptionExpiry sql.NullTime
 	err=tx.QueryRowContext(ctx,`SELECT ends_at FROM subscriptions WHERE account_id=$1::uuid
 		AND status IN ('trial','active') AND (ends_at IS NULL OR ends_at>now())
-		ORDER BY starts_at DESC LIMIT 1 FOR UPDATE`,accountID).Scan(&expiresAt)
+		ORDER BY starts_at DESC LIMIT 1 FOR UPDATE`,accountID).Scan(&subscriptionExpiry)
 	if errors.Is(err,sql.ErrNoRows){return RegionMove{},ErrClientConfigSubscriptionRequired}
 	if err!=nil{return RegionMove{},fmt.Errorf("load active subscription expiry: %w",err)}
+	if !subscriptionExpiry.Valid || !subscriptionExpiry.Time.After(time.Now()) {
+		return RegionMove{},errors.New("subscription must have a finite future expiry for regional provisioning")
+	}
+	expiresAt := subscriptionExpiry.Time
 
 	var available bool
 	err=tx.QueryRowContext(ctx,`SELECT is_enabled AND last_heartbeat_at IS NOT NULL
@@ -121,12 +125,14 @@ func (s *PostgresRegionMoveStore) CompleteRegionMove(ctx context.Context, move R
 	if status!=regionMoveCommitting{return ErrRegionMoveConflict}
 	if move.TargetRemoteRef==""||move.TargetRemoteRef!=move.AccountID{return errors.New("verified target account reference is invalid")}
 
+	bindingID,err:=newUUID()
+	if err!=nil{return err}
 	_,err=tx.ExecContext(ctx,`INSERT INTO vpn_account_bindings
 		(id,account_id,region_id,remote_account_ref,status)
 		VALUES($1::uuid,$2::uuid,$3,$4,'active')
 		ON CONFLICT(account_id,region_id) DO UPDATE SET
 		remote_account_ref=EXCLUDED.remote_account_ref,status='active',updated_at=now()`,
-		mustNewUUID(),move.AccountID,move.TargetRegionID,move.TargetRemoteRef)
+		bindingID,move.AccountID,move.TargetRegionID,move.TargetRemoteRef)
 	if err!=nil{return fmt.Errorf("activate target VPN binding: %w",err)}
 	result,err:=tx.ExecContext(ctx,`UPDATE vpn_account_bindings SET status='disabled',updated_at=now()
 		WHERE account_id=$1::uuid AND region_id=$2 AND remote_account_ref=$3 AND status='active'`,
@@ -141,8 +147,3 @@ func (s *PostgresRegionMoveStore) CompleteRegionMove(ctx context.Context, move R
 	return nil
 }
 
-func mustNewUUID() string {
-	id,err:=newUUID()
-	if err!=nil { return "00000000-0000-4000-8000-000000000000" }
-	return id
-}
