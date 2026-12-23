@@ -1,0 +1,43 @@
+# AlexHost31 regional agent
+
+The regional agent is a small local HTTP service that exposes a narrowly scoped account-provisioning API over the existing WDTT admin socket. It does not expose the WDTT admin socket itself and never accepts arbitrary admin commands.
+
+## Operations
+
+- `GET /healthz`: process health only; no secrets or server details.
+- `POST /v1/accounts/provision`: idempotently creates or renews a region-local client and returns its connection credential, ports and public IP.
+- `GET /v1/accounts/{accountRef}/connection`: returns the same connection details for an existing account.
+- `POST /v1/accounts/deactivate` and `POST /v1/accounts/activate`: change the region-local client's access state.
+
+All operations except `/healthz` require the region Bearer token. The listener is restricted to a loopback IP; expose it remotely only through a TLS reverse proxy. The service has no arbitrary shell/command endpoint.
+
+## Stable per-region credentials
+
+The agent derives the 16-character WDTT client password deterministically from the account UUID using HMAC-SHA256 and a per-region account derivation key. This makes provisioning idempotent and avoids storing a plaintext VPN password in the central account database. Keep `ALEXHOST31_REGION_ACCOUNT_KEY_BASE64` stable for the lifetime of the region; rotating it requires a controlled credential migration.
+
+The separate `ALEXHOST31_REGION_AGENT_TOKEN` authenticates central heartbeat requests and incoming regional API calls. The central registry stores only its SHA-256 hash in `regions.agent_token_hash`. Use a unique random token for each region.
+
+## Required environment
+
+- `ALEXHOST31_REGION_AGENT_TOKEN`: random 32–256 character token.
+- `ALEXHOST31_REGION_ACCOUNT_KEY_BASE64`: base64-encoded random key, at least 32 bytes.
+- `ALEXHOST31_WDTT_CONFIG_DIR`: defaults to `/etc/wdtt`.
+- `ALEXHOST31_WDTT_ADMIN_BINARY`: defaults to `/usr/local/bin/wdtt-server`.
+- `ALEXHOST31_REGION_AGENT_LISTEN`: defaults to `127.0.0.1:8787`; non-loopback binds are rejected.
+- `ALEXHOST31_CENTRAL_API_URL`: HTTPS URL of the central Account API.
+- `ALEXHOST31_REGION_ID`: ID matching the central `regions` row.
+
+The agent reads the existing main admin password from `passwords.json` only after verifying that the config directory and file are private, regular, non-symlink paths. It passes the password to the local WDTT admin command over stdin, never in process arguments or logs. Run the service with the permissions required to access the protected config and WDTT admin socket.
+
+## Heartbeats
+
+When central URL and region ID are configured, the agent sends an authenticated heartbeat immediately and every 30 seconds. It reports server load, active password count, configured capacity and agent version. The central API marks a region offline when heartbeats are older than 120 seconds.
+
+## Build
+
+```bash
+go build -o region-agent ./cmd/region-agent
+go test ./regionagent ./cmd/region-agent
+```
+
+This PR adds the agent binary and API contract, but does not install or start it on any VPS. Before use, deploy it to a disposable staging region, configure a unique token and derivation key, put it behind HTTPS, and verify create/renew/disable/enable and heartbeat behavior. Central account orchestration and region migration remain separate integration work; the agent is not yet automatically called by the central Account API.
