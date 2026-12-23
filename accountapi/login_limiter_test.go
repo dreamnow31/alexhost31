@@ -1,7 +1,8 @@
 package accountapi
 
 import (
-	"fmt"\n\t"testing"
+	"fmt",
+	"testing"
 	"time"
 )
 
