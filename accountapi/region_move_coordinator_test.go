@@ -20,7 +20,7 @@ func (s *fakeRegionMoveStore) BeginRegionMove(_ context.Context, accountID, targ
 	if s.move.OperationID=="" {
 		expiry:=s.expiry
 		if expiry.IsZero() && !s.perpetual { expiry=time.Now().Add(24*time.Hour) }
-		s.move=RegionMove{OperationID:"op-1",AccountID:accountID,SourceRegionID:"de-old",TargetRegionID:target,IdempotencyKey:key,Status:regionMoveRequested,SourceRemoteRef:accountID,ExpiresAt:expiry}
+		s.move=RegionMove{OperationID:"op-1",AccountID:accountID,SourceRegionID:"de-old",TargetRegionID:target,IdempotencyKey:key,Status:regionMoveRequested,SourceRemoteRef:accountID,ExpiresAt:expiry,Perpetual:s.perpetual}
 	}
 	if s.move.AccountID!=accountID||s.move.TargetRegionID!=target||s.move.IdempotencyKey!=key{return RegionMove{},ErrRegionMoveConflict}
 	return s.move,nil
