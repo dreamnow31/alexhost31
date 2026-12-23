@@ -21,7 +21,7 @@ internal sealed class TrayIcon : IDisposable
     private bool disposed;
     private TrayPresentation? presentation;
     private TrayMenuTooltip? menuTooltip;
-    private string tooltip = "TARVIS";
+    private string tooltip = "AlexHost31";
     private static readonly uint TaskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private const uint Message = 0x8001;
     private TrayIcon(Window owner, Action open, Action<TrayConnectionAction> connection, Action<int> select, Action exit, Action<string> optionalAction, Func<string, string> optionalGlyph, Action captcha)
@@ -33,7 +33,7 @@ internal sealed class TrayIcon : IDisposable
         if (icon == 0) throw new InvalidOperationException();
         currentIcon = icon;
         if (!SetWindowSubclass(window, callback, 1, 0)) { DestroyIcon(icon); throw new InvalidOperationException(); }
-        var data = Data("TARVIS");
+        var data = Data("AlexHost31");
         added = ShellNotifyIcon(0, ref data);
         if (!added) { RemoveWindowSubclass(window, callback, 1); DestroyIcon(icon); throw new InvalidOperationException(); }
     }
@@ -69,7 +69,7 @@ internal sealed class TrayIcon : IDisposable
     {
         if (disposed || !added) return false;
         var data = Data(tooltip); data.Flags = 0x10;
-        data.InfoTitle = "Автоподключение TARVIS";
+        data.InfoTitle = "Автоподключение AlexHost31";
         data.Info = message.Length > 255 ? message[..252] + "…" : message;
         data.InfoFlags = (informational ? 1u : 2u) | 0x80; // Honor Windows quiet-time settings.
         return ShellNotifyIcon(1, ref data);
@@ -78,7 +78,7 @@ internal sealed class TrayIcon : IDisposable
     {
         if (disposed || !added) return false;
         var data = Data(tooltip); data.Flags = 0x10;
-        data.InfoTitle = "Подключение TARVIS";
+        data.InfoTitle = "Подключение AlexHost31";
         data.Info = message.Length > 255 ? message[..252] + "…" : message;
         data.InfoFlags = 2u | 0x80;
         return ShellNotifyIcon(1, ref data);
@@ -116,7 +116,7 @@ internal sealed class TrayIcon : IDisposable
             try
             {
                 var current = presentation;
-                AppendMenu(menu, 0, 1, "Открыть TARVIS");
+                AppendMenu(menu, 0, 1, "Открыть AlexHost31");
                 SetMenuDefaultItem(menu, 1, false);
                 AppendMenu(menu, 0x800, 0, "");
                 var action = current?.Connection;
