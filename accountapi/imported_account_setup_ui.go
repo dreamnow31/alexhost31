@@ -38,7 +38,7 @@ el("setupForm").addEventListener("submit",async function(e){
   var blob=new Blob([credentials],{type:"text/plain;charset=utf-8"});
   var url=URL.createObjectURL(blob);
   var link=document.createElement("a");link.href=url;link.download="AlexHost31-login.txt";
-  document.body.appendChild(link);link.click();link.remove();
+  document.body.appendChild(link);link.click();link.remove();el("password").value="";
   setTimeout(function(){URL.revokeObjectURL(url)},1000);
   message("Регистрация завершена. Файл AlexHost31-login.txt сформирован для сохранения. Храните его в безопасном месте.","success");
   window.history.replaceState({},document.title,window.location.pathname);
