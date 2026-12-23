@@ -14,6 +14,7 @@ import (
 const (
  IncludedDevices=5
  MaxDevices=50
+ WDTTMaxDevices=20
  ExtraDeviceMonthlyKopecks=int64(2000)
  decimalGB=float64(1_000_000_000)
 )
@@ -77,7 +78,7 @@ func BuildPreview(users []User,policy ImportPolicy)(Preview,error) {
 
 func mapUser(u User,p ImportPolicy)(PreviewUser,error) {
  if strings.TrimSpace(u.Password)=="" {return PreviewUser{},errors.New("missing legacy account identifier")}
- if u.MaxDevices<1||u.MaxDevices>MaxDevices {return PreviewUser{},errors.New("device limit is outside AlexHost31 supported range")}
+ if u.MaxDevices<1||u.MaxDevices>WDTTMaxDevices {return PreviewUser{},errors.New("device limit is outside AlexHost31 supported range")}
  if u.ExpiresAt<0||u.TotalBytes<0||u.TrafficUsedBytes<0||u.DownBytes<0||u.UpBytes<0||u.TotalGB<0||math.IsNaN(u.TotalGB)||math.IsInf(u.TotalGB,0)||u.MaxDownMbps<0||u.MaxUpMbps<0 {return PreviewUser{},errors.New("invalid expiry, quota, or traffic value")}
  used:=u.DownBytes+u.UpBytes;if used<u.DownBytes{return PreviewUser{},errors.New("traffic counters overflow")}
  fingerprint:=sourceKey(u.Password,p)
