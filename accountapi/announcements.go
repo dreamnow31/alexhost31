@@ -43,8 +43,11 @@ func (s *PostgresStore) SaveAnnouncement(item ClientAnnouncement, actor AdminIde
 	return nil
 }
 
-func (a *API) registerAnnouncementRoutes(m *http.ServeMux) {
+func (a *API) registerPublicAnnouncementRoute(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/announcements/current", a.currentAnnouncement)
+}
+
+func (a *API) registerAdminAnnouncementRoutes(m *http.ServeMux) {
 	m.Handle("GET /api/v1/admin/announcement", a.requireAdminPermission("announcements.read", http.HandlerFunc(a.adminGetAnnouncement)))
 	m.Handle("PUT /api/v1/admin/announcement", a.requireAdminPermission("announcements.write", http.HandlerFunc(a.adminSaveAnnouncement)))
 }
