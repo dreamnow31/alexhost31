@@ -78,16 +78,17 @@ func OpenStore(path string) (*Store, error) {
 func (s *Store) load() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return fmt.Errorf("create account data directory: %w", err)
 	}
-	dirInfo, err := os.Lstat(filepath.Dir(s.path))
+	dirInfo, err := os.Lstat(dir)
 	if err != nil { return fmt.Errorf("inspect account data directory: %w", err) }
 	if !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 {
 		return errors.New("account data directory must not be a symlink")
 	}
-	if err := os.Chmod(filepath.Dir(s.path), 0700); err != nil {
-		return fmt.Errorf("secure account data directory: %w", err)
+	if dirInfo.Mode().Perm()&0077 != 0 {
+		return errors.New("account data directory must have permissions 0700 or stricter")
 	}
 	info, err := os.Lstat(s.path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -99,6 +100,9 @@ func (s *Store) load() error {
 	}
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() <= 0 || info.Size() > maxStoreBytes {
 		return errors.New("account database must be a non-empty regular file within the size limit")
+	}
+	if err := os.Chmod(s.path, 0600); err != nil {
+		return fmt.Errorf("secure account database file: %w", err)
 	}
 	data, err := os.ReadFile(s.path)
 	if err != nil {
