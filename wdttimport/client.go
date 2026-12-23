@@ -38,6 +38,7 @@ type User struct {
  UpBytes int64 `json:"up_bytes"`
  MaxDownMbps float64 `json:"max_down_mbps"`
  MaxUpMbps float64 `json:"max_up_mbps"`
+ TrafficUsedFmt string `json:"traffic_used_fmt"`
 }
 
 func NewClient(baseURL, username, password string, supplied *http.Client) (*Client,error) {
