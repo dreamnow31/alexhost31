@@ -50,3 +50,52 @@ func TestCapabilitiesDoNotAdvertiseUnverifiedAdapters(t *testing.T) {
  if got.Protocols==nil||len(got.Protocols)!=0{t.Fatalf("unverified adapters must not be advertised: %+v",got.Protocols)}
  if response.Header().Get("Cache-Control")!="no-store"{t.Fatal("capability response must not be cached")}
 }
+
+type recordingExecutor struct {
+	calls [][]string
+	responses []AdminResponse
+}
+func (e *recordingExecutor) Execute(_ context.Context,args []string)(AdminResponse,error) {
+	e.calls=append(e.calls,append([]string(nil),args...))
+	if len(e.responses)==0 { return AdminResponse{OK:true},nil }
+	response:=e.responses[0]
+	e.responses=e.responses[1:]
+	return response,nil
+}
+
+func TestProvisionPerpetualAccountUsesZeroExpiry(t *testing.T) {
+	key:=[]byte(strings.Repeat("k",32))
+	account:="123e4567-e89b-12d3-a456-426614174000"
+	password:=deriveClientPassword(key,account)
+	executor:=&recordingExecutor{responses:[]AdminResponse{
+		{OK:true,Passwords:nil},
+		{OK:true},
+		{OK:true,Password:&AdminPassword{Password:password,Ports:"wg",Status:"active",ExpiresAt:0}},
+	}}
+	handler,err:=NewHandler(Config{RegionID:"eu-central-1",AuthToken:strings.Repeat("t",32),AccountKey:key,ConfigDir:"/unused",AdminBinary:"/unused"},executor)
+	if err!=nil { t.Fatal(err) }
+	request:=httptest.NewRequest(http.MethodPost,"/v1/accounts/provision",strings.NewReader(`{"account_ref":"123e4567-e89b-12d3-a456-426614174000","expires_at":0}`))
+	request.Header.Set("Authorization","Bearer "+strings.Repeat("t",32))
+	response:=httptest.NewRecorder()
+	handler.ServeHTTP(response,request)
+	if response.Code!=http.StatusOK { t.Fatalf("status=%d body=%s",response.Code,response.Body.String()) }
+	if !strings.Contains(response.Body.String(),`"expires_at":0`) { t.Fatalf("perpetual expiry not returned: %s",response.Body.String()) }
+	found:=false
+	for _,args:=range executor.calls {
+		for _,arg:=range args { if arg=="--expires-at=0" { found=true } }
+	}
+	if !found { t.Fatalf("perpetual expiry was not passed to WDTT admin: %#v",executor.calls) }
+}
+
+func TestProvisionRejectsNegativeExpiry(t *testing.T) {
+	token:=strings.Repeat("t",32)
+	executor:=&recordingExecutor{}
+	handler,err:=NewHandler(Config{RegionID:"eu-central-1",AuthToken:token,AccountKey:[]byte(strings.Repeat("k",32)),ConfigDir:"/unused",AdminBinary:"/unused"},executor)
+	if err!=nil { t.Fatal(err) }
+	request:=httptest.NewRequest(http.MethodPost,"/v1/accounts/provision",strings.NewReader(`{"account_ref":"123e4567-e89b-12d3-a456-426614174000","expires_at":-1}`))
+	request.Header.Set("Authorization","Bearer "+token)
+	response:=httptest.NewRecorder()
+	handler.ServeHTTP(response,request)
+	if response.Code!=http.StatusBadRequest { t.Fatalf("status=%d body=%s",response.Code,response.Body.String()) }
+	if len(executor.calls)!=0 { t.Fatalf("invalid expiry reached WDTT admin: %#v",executor.calls) }
+}
