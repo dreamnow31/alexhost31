@@ -34,7 +34,8 @@ func(a *API)adminPreviewWDTTImport(w http.ResponseWriter,r *http.Request) {
  parsed,err:=url.Parse(strings.TrimSpace(in.PanelURL))
  if err!=nil {writeError(w,http.StatusBadRequest,"invalid WDTT panel URL");return}
  namespace:=parsed.Scheme+"://"+parsed.Host+strings.TrimRight(parsed.EscapedPath(),"/")
- ctx,cancel:=context.WithTimeout(r.Context(),30*time.Second);defer cancel()
+ if len(namespace)>512 {writeError(w,http.StatusBadRequest,"WDTT panel URL path is too long");return}
+ ctx,cancel:=context.WithTimeout(r.Context(),8*time.Second);defer cancel()
  users,err:=client.FetchUsers(ctx)
  if err!=nil {writeError(w,http.StatusBadGateway,"could not authenticate to or read the WDTT panel");return}
  preview,err:=wdttimport.BuildPreview(users,wdttimport.ImportPolicy{
