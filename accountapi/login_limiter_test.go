@@ -35,3 +35,28 @@ func TestLoginLimiterReclaimsExpiredEntriesAtCapacity(t *testing.T) {
 		t.Fatal("new IP state was not allocated after stale entries were reclaimed")
 	}
 }
+
+func TestLoginLimiterOverflowBucketsThrottleNewIPs(t *testing.T) {
+ limiter:=newLoginLimiter()
+ now:=time.Now()
+ for i:=0;i<maxLoginLimiterEntries;i++ {
+  limiter.attempts[fmt.Sprintf("192.0.2.%d",i)]=attemptState{count:1,start:now}
+ }
+ ip:="198.51.100.44"
+ for i:=0;i<5;i++ { limiter.fail(ip) }
+ if len(limiter.attempts)!=maxLoginLimiterEntries { t.Fatalf("per-IP entries=%d, want cap %d",len(limiter.attempts),maxLoginLimiterEntries) }
+ if _,blocked:=limiter.blocked(ip); !blocked { t.Fatal("overflow IP should be throttled after five failures") }
+ limiter.success(ip)
+ if _,blocked:=limiter.blocked(ip); !blocked { t.Fatal("successful request must not clear a shared overflow bucket") }
+}
+
+func TestLoginLimiterOverflowStorageIsFixedSize(t *testing.T) {
+ limiter:=newLoginLimiter()
+ now:=time.Now()
+ for i:=0;i<maxLoginLimiterEntries;i++ {
+  limiter.attempts[fmt.Sprintf("192.0.2.%d",i)]=attemptState{count:1,start:now}
+ }
+ for i:=0;i<10000;i++ { limiter.fail(fmt.Sprintf("198.51.%d.%d",i/256,i%256)) }
+ if len(limiter.attempts)!=maxLoginLimiterEntries { t.Fatalf("per-IP entries=%d, want cap %d",len(limiter.attempts),maxLoginLimiterEntries) }
+ if len(limiter.overflow)!=loginLimiterOverflowBuckets { t.Fatalf("overflow buckets=%d, want %d",len(limiter.overflow),loginLimiterOverflowBuckets) }
+}
