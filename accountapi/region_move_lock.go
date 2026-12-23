@@ -2,6 +2,8 @@ package accountapi
 
 import (
     "context"
+    "database/sql/driver"
+    "time"
     "errors"
     "fmt"
 )
@@ -24,8 +26,14 @@ func (s *PostgresRegionMoveStore) AcquireRegionMoveLock(ctx context.Context, acc
     }
     if !acquired { _ = conn.Close(); return nil, false, nil }
     release := func() {
+        unlockCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+        defer cancel()
         var unlocked bool
-        _ = conn.QueryRowContext(context.Background(), "SELECT pg_advisory_unlock(hashtextextended($1, 731905))", accountID).Scan(&unlocked)
+        unlockErr := conn.QueryRowContext(unlockCtx, "SELECT pg_advisory_unlock(hashtextextended($1, 731905))", accountID).Scan(&unlocked)
+        if unlockErr != nil || !unlocked {
+            // Never return a possibly locked session to database/sql's pool.
+            _ = conn.Raw(func(any) error { return driver.ErrBadConn })
+        }
         _ = conn.Close()
     }
     return release, true, nil
