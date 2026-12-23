@@ -156,3 +156,11 @@ func TestUpdateSummaryRejectsNegativeValues(t *testing.T) {
 		t.Fatal("negative balance was accepted")
 	}
 }
+
+func TestSummaryRejectsUnknownSubscriptionState(t *testing.T) {
+	_, store := testAPI(t)
+	status := "paid_forever"
+	if err := store.UpdateSummary("test.user", Summary{SubscriptionStatus:&status}); err == nil {
+		t.Fatal("unknown subscription state was accepted")
+	}
+}
