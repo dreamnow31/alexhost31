@@ -1,0 +1,58 @@
+package accountapi
+
+import (
+	"net/http"
+	"time"
+)
+
+func (a *API) rateCheck(w http.ResponseWriter, r *http.Request, local *loginLimiter, scope string) bool {
+	if a.requireSharedRateLimiter {
+		if a.sharedLimiter == nil {
+			writeError(w, http.StatusServiceUnavailable, "authentication protection is temporarily unavailable")
+			return false
+		}
+		retry, limited, err := a.sharedLimiter.Check(r.Context(), scope, clientIP(r))
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "authentication protection is temporarily unavailable")
+			return false
+		}
+		if limited {
+			w.Header().Set("Retry-After", retry.String())
+			writeError(w, http.StatusTooManyRequests, "too many attempts")
+			return false
+		}
+		return true
+	}
+	if retry, limited := local.blocked(clientIP(r)); limited {
+		w.Header().Set("Retry-After", retry.String())
+		writeError(w, http.StatusTooManyRequests, "too many attempts")
+		return false
+	}
+	return true
+}
+
+func (a *API) rateFail(w http.ResponseWriter, r *http.Request, local *loginLimiter, scope string) bool {
+	if a.requireSharedRateLimiter {
+		if a.sharedLimiter == nil || a.sharedLimiter.Fail(r.Context(), scope, clientIP(r)) != nil {
+			writeError(w, http.StatusServiceUnavailable, "authentication protection is temporarily unavailable")
+			return false
+		}
+		return true
+	}
+	local.fail(clientIP(r))
+	return true
+}
+
+func (a *API) rateSuccess(w http.ResponseWriter, r *http.Request, local *loginLimiter, scope string) bool {
+	if a.requireSharedRateLimiter {
+		if a.sharedLimiter == nil || a.sharedLimiter.Success(r.Context(), scope, clientIP(r)) != nil {
+			writeError(w, http.StatusServiceUnavailable, "authentication protection is temporarily unavailable")
+			return false
+		}
+		return true
+	}
+	local.success(clientIP(r))
+	return true
+}
+
+var _ = time.Second
