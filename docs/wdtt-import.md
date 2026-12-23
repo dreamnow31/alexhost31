@@ -39,10 +39,7 @@ request, source control, or logs. The fingerprint namespace includes the WDTT
 panel origin and path. If the key is absent, the preview endpoint remains
 unavailable.
 
-Current scope: authenticated read-only retrieval and administrator preview.
-Account creation, subscriptions, ledger entries, region provisioning, and
-final import execution still require a separate transactional commit workflow
-and an audit record.
+Current scope: authenticated read-only retrieval, administrator preview, and transactional central account/subscription import. Regional VPN provisioning remains a separate follow-up requiring verified adapter capabilities and safe device re-enrollment.
 
 ## Transactional import
 
