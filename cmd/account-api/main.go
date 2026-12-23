@@ -79,6 +79,9 @@ func main(){
  } else if registrationCipher!=nil {
   handler=accountapi.NewHTTPHandlerWithRegistration(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher)
  }
+ if postgres,ok:=store.(*accountapi.PostgresStore);ok && sharedLimiter!=nil {
+  go runRateLimitCleanup(ctx,postgres)
+ }
  if registrationWorker!=nil {
   go runRegistrationEmailWorker(ctx,*registrationWorker)
   log.Printf("email registration enabled")
@@ -117,6 +120,21 @@ func runRegistrationEmailWorker(ctx context.Context, worker accountapi.Registrat
   if err!=nil { log.Printf("registration email worker iteration failed") }
   if !worked || err!=nil {
    select { case <-ctx.Done(): return; case <-ticker.C: }
+  }
+ }
+}
+
+func runRateLimitCleanup(ctx context.Context, store *accountapi.PostgresStore) {
+ ticker:=time.NewTicker(time.Minute)
+ defer ticker.Stop()
+ for {
+  select {
+  case <-ctx.Done(): return
+  case <-ticker.C:
+   cleanupCtx,cancel:=context.WithTimeout(ctx,5*time.Second)
+   _,err:=store.CleanupRateLimits(cleanupCtx,1000)
+   cancel()
+   if err!=nil { log.Printf("shared rate-limit cleanup failed") }
   }
  }
 }
