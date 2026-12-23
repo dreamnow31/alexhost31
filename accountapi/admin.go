@@ -2,6 +2,7 @@ package accountapi
 
 import (
  "context"
+ "net"
  "net/http"
  "strings"
  "time"
@@ -44,7 +45,7 @@ func (a *API) registerAdminRoutes(m *http.ServeMux) {
 }
 
 func (a *API) adminLogin(w http.ResponseWriter, r *http.Request) {
- ip := clientIP(r)
+ ip := adminClientIP(r)
  if retry, limited := a.adminLimiter.blocked(ip); limited {
   w.Header().Set("Retry-After", retry.String())
   writeError(w, http.StatusTooManyRequests, "too many administrator login attempts")
@@ -94,4 +95,10 @@ func (a *API) adminLogout(w http.ResponseWriter,r *http.Request) {
  if !ok { writeError(w,http.StatusServiceUnavailable,"administrator authentication is unavailable"); return }
  if err:=store.RevokeAdminToken(token); err!=nil { writeError(w,http.StatusInternalServerError,"could not revoke administrator session"); return }
  writeJSON(w,http.StatusOK,map[string]bool{"ok":true})
+}
+
+func adminClientIP(r *http.Request) string {
+ host,_,err:=net.SplitHostPort(r.RemoteAddr)
+ if err==nil { return host }
+ return r.RemoteAddr
 }
