@@ -100,7 +100,7 @@ internal sealed partial class MainWindow
             (updateSettings.Enabled || updateNoticeManual || updateRestartRequired) && UpdateNow >= updateSettings.PostponedUntil);
         if (update == null || updateActionButton == null || updateLaterButton == null || updateCancelButton == null) return;
         bool verifiable = UpdateInstaller().CanVerify(update) && ApplicationUpdateTransaction.CanDownload(update, InstalledUpdateVersion);
-        applicationUpdateNotice.Title = updateRestartRequired ? "Обновление установлено" : $"Доступен TARVIS {update.DisplayVersion}";
+        applicationUpdateNotice.Title = updateRestartRequired ? "Обновление установлено" : $"Доступен AlexHost31 {update.DisplayVersion}";
         applicationUpdateDescription.Text = updateRestartRequired ? "Закройте приложение через меню трея и откройте новую версию. Если установщик попросил перезагрузку, перезагрузите Windows." :
             updateInstalling ? "Установщик работает. Дождитесь завершения операции Windows." :
             updatePackageReady ? "Установщик скачан. Перед запуском приложение повторно проверит его подлинность." :
@@ -230,10 +230,10 @@ internal sealed partial class MainWindow
             HorizontalAlignment = HorizontalAlignment.Right };
         var bar = new ProgressBar { Minimum = 0, Maximum = 100, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 240 };
         var panel = new StackPanel { Spacing = 16 };
-        panel.Children.Add(Paragraph($"TARVIS {update.DisplayVersion} · GitHub"));
+        panel.Children.Add(Paragraph($"AlexHost31 {update.DisplayVersion} · GitHub"));
         panel.Children.Add(stage); panel.Children.Add(percent); panel.Children.Add(bar); panel.Children.Add(amount);
         panel.Children.Add(Paragraph("После загрузки проверим подлинность файла. Установка — только после подтверждения."));
-        var dialog = Dialog("Обновление TARVIS", panel, preferredWidth: 480);
+        var dialog = Dialog("Обновление AlexHost31", panel, preferredWidth: 480);
         dialog.CloseButtonText = "Отменить загрузку";
         bool finished = false;
         void Cancel()
@@ -272,7 +272,7 @@ internal sealed partial class MainWindow
             updateRestartRequired = result is 0 or 3010;
             notice.Text = result switch
             {
-                0 => "Установка завершена. Закройте TARVIS через меню трея и откройте новую версию.",
+                0 => "Установка завершена. Закройте AlexHost31 через меню трея и откройте новую версию.",
                 3010 => "Установка завершена. Для применения обновления перезагрузите Windows.",
                 1602 => "Установка отменена. Скачанный пакет сохранён для повторной проверки и установки.",
                 _ => $"Установщик не завершил обновление. Код {result}. Можно повторить установку через проверку обновлений."
