@@ -32,10 +32,13 @@ func extraDeviceFee(activeDevices int) int64 {
 func(s *PostgresStore)ProcessDueBilling(ctx context.Context,now time.Time)(BillingReport,error){
  report:=BillingReport{}
  rows,e:=s.db.QueryContext(ctx,`SELECT account_id::text FROM subscriptions
- WHERE auto_renew=TRUE AND status IN ('trial','active','past_due') AND ends_at<= $1
+ WHERE billing_mode='legacy' AND auto_renew=TRUE AND status IN ('trial','active','past_due') AND ends_at<= $1
  UNION
- SELECT account_id::text FROM account_devices
- WHERE revoked_at IS NULL AND billing_period_ends_at IS NOT NULL AND billing_period_ends_at<=$1
+ SELECT d.account_id::text FROM account_devices d
+ WHERE d.revoked_at IS NULL AND d.billing_period_ends_at IS NOT NULL AND d.billing_period_ends_at<=$1
+ AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id=d.account_id AND s.billing_mode='invoice'
+  AND s.status IN ('trial','active','past_due','cancelled')
+  AND (s.status IN ('past_due','trial') OR s.ends_at IS NULL OR s.ends_at>$1))
  ORDER BY 1`,now.UTC())
  if e!=nil{return report,fmt.Errorf("find due billing accounts: %w",e)}
  ids:=make([]string,0)
@@ -71,7 +74,7 @@ func(s *PostgresStore)processAccountBilling(ctx context.Context,accountID string
  pv.id::text,p.included_devices,p.max_devices,p.extra_device_monthly_kopecks,p.billing_interval
  FROM subscriptions s JOIN plans p ON p.id=s.plan_id
  JOIN plan_versions pv ON pv.plan_id=p.id AND pv.version=p.version
- WHERE s.account_id=$1::uuid AND s.auto_renew=TRUE AND s.status IN ('trial','active','past_due')
+ WHERE s.account_id=$1::uuid AND s.billing_mode='legacy' AND s.auto_renew=TRUE AND s.status IN ('trial','active','past_due')
  AND s.ends_at<=$2 ORDER BY s.ends_at FOR UPDATE OF s`,accountID,now)
  if e!=nil{return report,fmt.Errorf("load due subscriptions: %w",e)}
  type dueSub struct{id,plan,status string;ends time.Time;price,nextPrice int64;nextVersionID string;included,max int;extra int64;interval string}
@@ -117,9 +120,13 @@ func(s *PostgresStore)processAccountBilling(ctx context.Context,accountID string
  devicePolicy,e:=loadDevicePolicy(tx,accountID)
  if e!=nil{return report,e}
  deviceFee:=devicePolicy.ExtraDeviceMonthlyKopecks
- devices,e:=tx.QueryContext(ctx,`SELECT id::text,billing_period_ends_at FROM account_devices
- WHERE account_id=$1::uuid AND revoked_at IS NULL AND billing_period_ends_at IS NOT NULL
- AND billing_period_ends_at<=$2 ORDER BY billing_period_ends_at,id FOR UPDATE`,accountID,now)
+ devices,e:=tx.QueryContext(ctx,`SELECT d.id::text,d.billing_period_ends_at FROM account_devices d
+ WHERE d.account_id=$1::uuid AND d.revoked_at IS NULL AND d.billing_period_ends_at IS NOT NULL
+ AND d.billing_period_ends_at<=$2
+ AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id=d.account_id AND s.billing_mode='invoice'
+  AND s.status IN ('trial','active','past_due','cancelled')
+  AND (s.status IN ('past_due','trial') OR s.ends_at IS NULL OR s.ends_at>$2))
+ ORDER BY d.billing_period_ends_at,d.id FOR UPDATE OF d`,accountID,now)
  if e!=nil{return report,fmt.Errorf("load due devices: %w",e)}
  type dueDevice struct{id string;ends time.Time}
  dueDevices:=make([]dueDevice,0)
