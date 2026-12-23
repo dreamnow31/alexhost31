@@ -2,7 +2,6 @@ package accountapi
 
 import (
  "context"
- "errors"
  "net/http"
  "net/url"
  "strings"
@@ -54,4 +53,3 @@ func(a *API)adminPreviewWDTTImport(w http.ResponseWriter,r *http.Request) {
  writeJSON(w,http.StatusOK,preview)
 }
 
-var _ = errors.Is
