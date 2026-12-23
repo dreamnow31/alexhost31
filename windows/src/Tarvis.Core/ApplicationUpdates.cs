@@ -21,7 +21,7 @@ public sealed class ApplicationUpdates(HttpClient http, IReadOnlyDictionary<stri
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
         using var request = new HttpRequestMessage(HttpMethod.Get, Endpoint);
-        request.Headers.UserAgent.ParseAdd($"AlexHost31-Windows/{installed}");
+        request.Headers.UserAgent.ParseAdd($"TARVIS-Windows/{installed}");
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         request.Headers.Add("X-GitHub-Api-Version", "2026-03-10");
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
@@ -63,7 +63,7 @@ public sealed class ApplicationUpdates(HttpClient http, IReadOnlyDictionary<stri
             var assets = release.GetProperty("assets");
             if (assets.ValueKind != JsonValueKind.Array || assets.GetArrayLength() > 256) throw new InvalidDataException();
             var names = assets.EnumerateArray().Select(x => x.GetProperty("name").GetString() ?? "").ToArray();
-            string prefix = $"AlexHost31-{number}-x64" + (label.Length > 0 ? "-" + label : "");
+            string prefix = $"TARVIS-{number}-x64" + (label.Length > 0 ? "-" + label : "");
             foreach (var asset in assets.EnumerateArray())
             {
                 string name = asset.GetProperty("name").GetString() ?? "";
