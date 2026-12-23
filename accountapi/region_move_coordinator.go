@@ -38,6 +38,7 @@ type RegionMove struct {
 	SourceRemoteRef string `json:"-"`
 	TargetRemoteRef string `json:"-"`
 	ExpiresAt time.Time `json:"expires_at"`
+	Perpetual bool `json:"-"`
 	FailureCode string `json:"failure_code,omitempty"`
 }
 
@@ -108,7 +109,10 @@ func (c *RegionMoveCoordinator) MoveAccount(ctx context.Context, accountID, targ
 	if move.AccountID != accountID || move.TargetRegionID != targetRegionID || move.IdempotencyKey != idempotencyKey {
 		return RegionMove{}, ErrRegionMoveConflict
 	}
-	if !move.ExpiresAt.IsZero() && !move.ExpiresAt.After(time.Now()) {
+	if move.Perpetual == move.ExpiresAt.IsZero() {
+		return c.rollback(ctx, move, errors.New("subscription expiry snapshot is missing or inconsistent"))
+	}
+	if !move.Perpetual && !move.ExpiresAt.After(time.Now()) {
 		return c.rollback(ctx, move, errors.New("account subscription expiry is not valid"))
 	}
 
