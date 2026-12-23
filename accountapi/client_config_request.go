@@ -138,7 +138,7 @@ func (s *PostgresStore) RequestClientConfiguration(ctx context.Context, token st
 	payload, _ := json.Marshal(map[string]string{"reason":"user_requested"})
 	op := ClientConfigOperation{
 		OperationID:operationID, ConfigurationID:configID, AccountID:accountID,
-		DeviceID:in.DeviceID, RegionID:in.RegionID, Type:ClientConfigPrepare,
+		DeviceID:in.DeviceID, RegionID:in.RegionID, ProtocolMode:in.ProtocolMode, Type:ClientConfigPrepare,
 		ConfigVersion:1, Payload:payload, MaxAttempts:12,
 	}
 	if err = s.EnqueueClientConfigOperation(ctx, tx, op); err != nil {

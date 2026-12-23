@@ -35,7 +35,7 @@ func (f *fakeClientConfigExecutor) ExecuteClientConfigOperation(_ context.Contex
 }
 
 func TestClientConfigWorkerCompletesSuccessfulOperation(t *testing.T) {
-	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-1"}}
+	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-1",RegionID:"eu1",ProtocolMode:"srtp-wrap-a",Type:ClientConfigPrepare,ConfigVersion:1}}
 	x:=&fakeClientConfigExecutor{}
 	w:=ClientConfigWorker{Store:q,Executor:x,WorkerID:"worker-a"}
 	processed,err:=w.RunOne(context.Background())
@@ -45,7 +45,7 @@ func TestClientConfigWorkerCompletesSuccessfulOperation(t *testing.T) {
 }
 
 func TestClientConfigWorkerSchedulesSanitizedRetry(t *testing.T) {
-	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-2",AttemptCount:2}}
+	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-2",RegionID:"eu1",ProtocolMode:"srtp-wrap-a",Type:ClientConfigPrepare,ConfigVersion:1,AttemptCount:2}}
 	x:=&fakeClientConfigExecutor{code:"remote_timeout",err:errors.New("remote response included private credential")}
 	w:=ClientConfigWorker{Store:q,Executor:x,WorkerID:"worker-a"}
 	processed,err:=w.RunOne(context.Background())
@@ -79,7 +79,7 @@ func TestClientConfigRetryDelayIsCapped(t *testing.T) {
 }
 
 func TestClientConfigWorkerSanitizesInvalidErrorCode(t *testing.T) {
-	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-3",AttemptCount:1}}
+	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-3",RegionID:"eu1",ProtocolMode:"srtp-wrap-a",Type:ClientConfigPrepare,ConfigVersion:1,AttemptCount:1}}
 	x:=&fakeClientConfigExecutor{code:"private credential: abc",err:errors.New("sensitive remote error")}
 	w:=ClientConfigWorker{Store:q,Executor:x,WorkerID:"worker-a"}
 	processed,err:=w.RunOne(context.Background())

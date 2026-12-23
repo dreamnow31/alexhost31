@@ -45,6 +45,7 @@ type ClientConfigOperation struct {
 	AccountID       string
 	DeviceID        string
 	RegionID        string
+	ProtocolMode    string
 	Type            ClientConfigOperationType
 	ConfigVersion   int64
 	Payload         json.RawMessage
@@ -68,6 +69,9 @@ func (o ClientConfigOperation) validate() error {
 	}
 	if strings.TrimSpace(o.RegionID) == "" || len(o.RegionID) > 128 {
 		return errors.New("invalid region id")
+	}
+	if !validProtocolMode(o.ProtocolMode) {
+		return errors.New("invalid protocol mode")
 	}
 	if o.ConfigVersion < 1 {
 		return errors.New("configuration version must be positive")
@@ -116,11 +120,11 @@ func (s *PostgresStore) EnqueueClientConfigOperation(ctx context.Context, tx *sq
 	}
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO client_configuration_outbox (
-			operation_id, configuration_id, account_id, device_id, region_id,
+			operation_id, configuration_id, account_id, device_id, region_id, protocol_mode,
 			operation_type, config_version, payload, max_attempts
-		) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7,$8::jsonb,$9)`,
+		) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7,$8,$9::jsonb,$10)`,
 		op.OperationID, op.ConfigurationID, op.AccountID, op.DeviceID, op.RegionID,
-		string(op.Type), op.ConfigVersion, []byte(payload), op.MaxAttempts)
+		op.ProtocolMode, string(op.Type), op.ConfigVersion, []byte(payload), op.MaxAttempts)
 	if err != nil {
 		return fmt.Errorf("enqueue client configuration operation: %w", err)
 	}
@@ -164,11 +168,11 @@ func (s *PostgresStore) ClaimClientConfigOperation(ctx context.Context, worker s
 			FOR UPDATE SKIP LOCKED LIMIT 1
 		)
 		RETURNING operation_id::text,configuration_id::text,account_id::text,
-		          device_id::text,region_id,operation_type,config_version,payload,
+		          device_id::text,region_id,protocol_mode,operation_type,config_version,payload,
 		          attempt_count,max_attempts,lease_expires_at`,
 		worker, lease.Seconds()).Scan(
 		&op.OperationID, &op.ConfigurationID, &op.AccountID, &op.DeviceID,
-		&op.RegionID, &op.Type, &op.ConfigVersion, &payload,
+		&op.RegionID, &op.ProtocolMode, &op.Type, &op.ConfigVersion, &payload,
 		&op.AttemptCount, &op.MaxAttempts, &expires)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
