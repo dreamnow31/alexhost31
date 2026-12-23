@@ -201,8 +201,12 @@ func (s *Store) UpdateSummary(username string, summary Summary) error {
 	if summary.BalanceRub != nil && (math.IsNaN(*summary.BalanceRub) || math.IsInf(*summary.BalanceRub, 0) || *summary.BalanceRub < 0) {
 		return errors.New("balance must be a finite non-negative amount")
 	}
-	if summary.SubscriptionStatus != nil && len(*summary.SubscriptionStatus) > 32 {
-		return errors.New("subscription status is too long")
+	if summary.SubscriptionStatus != nil {
+		switch *summary.SubscriptionStatus {
+		case "trial", "active", "past_due", "expired", "cancelled":
+		default:
+			return errors.New("subscription status is invalid")
+		}
 	}
 	if summary.RemainingDays != nil && *summary.RemainingDays < 0 { return errors.New("remaining days cannot be negative") }
 	if summary.TrafficUsedBytes != nil && *summary.TrafficUsedBytes < 0 { return errors.New("traffic used cannot be negative") }
@@ -294,6 +298,10 @@ func (s *Store) persistLocked() error {
 	if err := os.Chmod(s.path, 0600); err != nil {
 		return err
 	}
+	dirHandle, err := os.Open(dir)
+	if err != nil { return err }
+	defer dirHandle.Close()
+	if err := dirHandle.Sync(); err != nil { return err }
 	return nil
 }
 
