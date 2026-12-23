@@ -292,16 +292,44 @@ func (a *API) registerCommunityRoutes(m *http.ServeMux){
 	m.HandleFunc("GET /api/v1/chat/attachments/{attachmentID}",a.customerCommunityAttachment)
 }
 
+func (a *API) adminDeleteSupportTicket(w http.ResponseWriter,r *http.Request){
+	identity,ok:=adminIdentityFromRequest(r);if !ok{writeError(w,http.StatusUnauthorized,"administrator authentication required");return}
+	store:=a.communityStore(w);if store==nil{return};controls,ok:=store.(CommunityAdminControls);if !ok{writeError(w,http.StatusNotImplemented,"support administration requires PostgreSQL");return}
+	if err:=controls.DeleteSupportTicket(r.Context(),identity,r.PathValue("conversationID"));err!=nil{writeCommunityError(w,err);return}
+	writeJSON(w,http.StatusOK,map[string]bool{"deleted":true})
+}
+func (a *API) adminGlobalChatSettings(w http.ResponseWriter,r *http.Request){
+	store:=a.communityStore(w);if store==nil{return};controls,ok:=store.(CommunityAdminControls);if !ok{writeError(w,http.StatusNotImplemented,"global chat controls require PostgreSQL");return}
+	enabled,err:=controls.GlobalChatEnabled(r.Context());if err!=nil{writeError(w,http.StatusServiceUnavailable,"could not load global chat setting");return}
+	writeJSON(w,http.StatusOK,map[string]bool{"enabled":enabled})
+}
+func (a *API) adminUpdateGlobalChatSettings(w http.ResponseWriter,r *http.Request){
+	identity,ok:=adminIdentityFromRequest(r);if !ok{writeError(w,http.StatusUnauthorized,"administrator authentication required");return}
+	var in struct{Enabled *bool `json:"enabled"`};if decodeBody(w,r,&in)!=nil||in.Enabled==nil{writeError(w,http.StatusBadRequest,"enabled must be a boolean");return}
+	store:=a.communityStore(w);if store==nil{return};controls,ok:=store.(CommunityAdminControls);if !ok{writeError(w,http.StatusNotImplemented,"global chat controls require PostgreSQL");return}
+	if err:=controls.SetGlobalChatEnabled(r.Context(),identity,*in.Enabled);err!=nil{writeError(w,http.StatusServiceUnavailable,"could not update global chat setting");return}
+	writeJSON(w,http.StatusOK,map[string]bool{"enabled":*in.Enabled})
+}
+func (a *API) adminClearGlobalChat(w http.ResponseWriter,r *http.Request){
+	identity,ok:=adminIdentityFromRequest(r);if !ok{writeError(w,http.StatusUnauthorized,"administrator authentication required");return}
+	store:=a.communityStore(w);if store==nil{return};controls,ok:=store.(CommunityAdminControls);if !ok{writeError(w,http.StatusNotImplemented,"global chat controls require PostgreSQL");return}
+	count,err:=controls.ClearGlobalChat(r.Context(),identity);if err!=nil{writeError(w,http.StatusServiceUnavailable,"could not clear global chat");return}
+	writeJSON(w,http.StatusOK,map[string]int64{"deleted_messages":count})
+}
+
 func (a *API) registerAdminCommunityRoutes(m *http.ServeMux){
 	m.Handle("GET /api/v1/admin/support/tickets",a.requireAdminPermission("support.read",http.HandlerFunc(a.adminSupportTickets)))
 	m.Handle("PATCH /api/v1/admin/support/tickets/{conversationID}",a.requireAdminPermission("support.write",http.HandlerFunc(a.adminUpdateSupportTicket)))
+	m.Handle("DELETE /api/v1/admin/support/tickets/{conversationID}",a.requireAdminPermission("support.write",http.HandlerFunc(a.adminDeleteSupportTicket)))
 	m.Handle("GET /api/v1/admin/support/tickets/{conversationID}/messages",a.requireAdminPermission("support.read",http.HandlerFunc(a.adminCommunityMessages)))
 	m.Handle("POST /api/v1/admin/support/tickets/{conversationID}/messages",a.requireAdminPermission("support.write",http.HandlerFunc(a.adminCommunityMessage)))
 	m.Handle("GET /api/v1/admin/chat/global/messages",a.requireAdminPermission("support.read",http.HandlerFunc(a.adminGlobalMessages)))
 	m.Handle("POST /api/v1/admin/chat/global/messages",a.requireAdminPermission("support.write",http.HandlerFunc(a.adminGlobalMessage)))
+	m.Handle("GET /api/v1/admin/chat/global/settings",a.requireAdminPermission("support.read",http.HandlerFunc(a.adminGlobalChatSettings)))
+	m.Handle("PUT /api/v1/admin/chat/global/settings",a.requireAdminPermission("support.write",http.HandlerFunc(a.adminUpdateGlobalChatSettings)))
+	m.Handle("DELETE /api/v1/admin/chat/global/messages",a.requireAdminPermission("support.write",http.HandlerFunc(a.adminClearGlobalChat)))
 	m.Handle("GET /api/v1/admin/support/attachments/{attachmentID}",a.requireAdminPermission("support.read",http.HandlerFunc(a.adminCommunityAttachment)))
 }
-
 func readCommunityMessageRequest(w http.ResponseWriter,r *http.Request)(string,[]CommunityUpload,error){
 	r.Body=http.MaxBytesReader(w,r.Body,maxCommunityRequestBytes)
 	contentType:=strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"),";")[0]))
@@ -374,6 +402,9 @@ func (a *API) customerGlobalMessages(w http.ResponseWriter,r *http.Request){
 }
 func (a *API) customerGlobalMessage(w http.ResponseWriter,r *http.Request){
 	token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return};store:=a.communityStore(w);if store==nil{return}
+	controls,ok:=store.(CommunityAdminControls);if !ok{writeError(w,http.StatusServiceUnavailable,"global chat controls are unavailable");return}
+	enabled,err:=controls.GlobalChatEnabled(r.Context());if err!=nil{writeError(w,http.StatusServiceUnavailable,"global chat is temporarily unavailable");return}
+	if !enabled{writeError(w,http.StatusForbidden,"global chat is disabled by administrator");return}
 	body,uploads,err:=readCommunityMessageRequest(w,r);if err!=nil{writeCommunityError(w,err);return}
 	item,err:=store.SendCommunityMessage(r.Context(),token,nil,globalCommunityConversationID,body,uploads);if err!=nil{writeCommunityError(w,err);return};writeJSON(w,http.StatusCreated,item)
 }
