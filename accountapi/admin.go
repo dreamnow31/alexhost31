@@ -46,7 +46,6 @@ func (a *API) registerAdminRoutes(m *http.ServeMux) {
 }
 
 func (a *API) adminLogin(w http.ResponseWriter, r *http.Request) {
- ip := adminClientIP(r)
  if !a.rateCheck(w, r, a.adminLimiter, "admin-login") { return }
  var in struct { Email string `json:"email"`; Password string `json:"password"` }
  if decodeBody(w,r,&in) != nil || strings.TrimSpace(in.Email)=="" || in.Password=="" {
