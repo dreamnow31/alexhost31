@@ -4,7 +4,7 @@ import "net/http"
 
 const importedAccountSetupHTML = `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Установка пароля — AlexHost31</title><link rel="stylesheet" href="/setup-password/style.css"><script src="/setup-password/app.js" defer></script></head>
-<body><main class="card"><div class="mark">A</div><p class="eyebrow">ALEXHOST31</p><h1>Завершение переноса аккаунта</h1><p class="lead">Создайте новый пароль для входа в личный кабинет. Старый пароль WDTT не используется.</p>
+<body><main class="card"><div class="mark">A</div><p class="eyebrow">ALEXHOST31</p><h1>Завершение регистрации</h1><p class="lead">Создайте пароль для входа в AlexHost31. После успешного завершения браузер автоматически сохранит файл с вашим логином и паролем. Старый пароль WDTT не используется.</p>
 <div id="message" class="message" hidden></div><form id="setupForm">
 <label>Одноразовый токен<input id="token" type="text" autocomplete="one-time-code" required></label>
 <label>Новый пароль<input id="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label>
@@ -33,8 +33,14 @@ el("setupForm").addEventListener("submit",async function(e){
   var response=await fetch("/api/v1/auth/password-setup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:el("token").value,password:el("password").value})});
   var data={};try{data=await response.json()}catch(err){}
   if(!response.ok)throw new Error(data.error||data.message||"Не удалось установить пароль");
-  el("token").value="";el("password").value="";el("confirm").value="";
-  message("Пароль установлен. Теперь можно войти в приложение AlexHost31.","success");
+  el("token").value="";el("confirm").value="";
+  var credentials="AlexHost31 — данные для входа\\nЛогин: "+(data.username||"") + "\\nПароль: "+el("password").value+"\\n\\nХраните этот файл в безопасном месте. Не отправляйте его посторонним.";
+  var blob=new Blob([credentials],{type:"text/plain;charset=utf-8"});
+  var url=URL.createObjectURL(blob);
+  var link=document.createElement("a");link.href=url;link.download="AlexHost31-login.txt";
+  document.body.appendChild(link);link.click();link.remove();
+  setTimeout(function(){URL.revokeObjectURL(url)},1000);
+  message("Регистрация завершена. Файл AlexHost31-login.txt сформирован для сохранения. Храните его в безопасном месте.","success");
   window.history.replaceState({},document.title,window.location.pathname);
  }catch(err){message(err.message)}
  finally{el("submit").disabled=false}
