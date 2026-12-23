@@ -2,6 +2,7 @@ package accountapi
 
 import (
     "context"
+    "database/sql"
     "database/sql/driver"
     "time"
     "errors"
@@ -37,4 +38,20 @@ func (s *PostgresRegionMoveStore) AcquireRegionMoveLock(ctx context.Context, acc
         _ = conn.Close()
     }
     return context.WithValue(ctx, regionMoveConnContextKey{}, conn), release, true, nil
+}
+
+type regionMoveConnContextKey struct{}
+
+type regionMoveDBExecutor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+}
+
+func (s *PostgresRegionMoveStore) executor(ctx context.Context) regionMoveDBExecutor {
+	if conn, ok := ctx.Value(regionMoveConnContextKey{}).(*sql.Conn); ok && conn != nil {
+		return conn
+	}
+	return s.db
 }
