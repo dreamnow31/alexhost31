@@ -19,8 +19,8 @@ internal sealed partial class MainWindow
     {
         var target = ServerTarget(); var selected = SelectedServerClient();
         if (!await ConfirmAsync("Экспортировать статистику и историю?", "Файл JSON содержит пароль клиента и сведения об устройствах. Он не зашифрован. Для переноса самого клиента сначала экспортируйте его запись в .wdtt; этот файл дополняет её статистикой и историей.", "Выбрать файл")) return;
-        var picker = SavePicker("ClientHistory", "TARVIS-client-state");
-        picker.FileTypeChoices.Add("Состояние клиента TARVIS", new List<string> { ".json" });
+        var picker = SavePicker("ClientHistory", "AlexHost31-client-state");
+        picker.FileTypeChoices.Add("Состояние клиента AlexHost31", new List<string> { ".json" });
         var file = await WithFilePickerAsync(async () => await picker.PickSaveFileAsync()); if (file == null) return;
         var result = await ServerCallAsync(target, AdminOperation.Client("export-client-state", selected.Password));
         await LocalDocuments.WriteAsync(file.Path, result.ClientState!.Json, overwrite: true);
