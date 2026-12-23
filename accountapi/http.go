@@ -134,7 +134,17 @@ func writeError(w http.ResponseWriter, status int, message string) {
 
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil { return host }
+	if err == nil {
+		ip := net.ParseIP(host)
+		// Only trust the reverse-proxy header when the TCP peer is loopback.
+		// The service defaults to loopback; a public client cannot spoof this header.
+		if ip != nil && ip.IsLoopback() {
+			if forwarded := net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP"))); forwarded != nil {
+				return forwarded.String()
+			}
+		}
+		return host
+	}
 	return r.RemoteAddr
 }
 
@@ -171,6 +181,13 @@ func (l *loginLimiter) fail(ip string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
+	if len(l.attempts) > 4096 {
+		for key, value := range l.attempts {
+			if now.Sub(value.start) > 15*time.Minute && now.After(value.blockedUntil) {
+				delete(l.attempts, key)
+			}
+		}
+	}
 	state := l.attempts[ip]
 	if state.start.IsZero() || now.Sub(state.start) > 15*time.Minute {
 		state = attemptState{start:now}
