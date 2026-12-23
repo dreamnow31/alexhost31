@@ -1,0 +1,50 @@
+package accountapi
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func validOutboxOperation() ClientConfigOperation {
+	return ClientConfigOperation{
+		OperationID: "123e4567-e89b-12d3-a456-426614174000",
+		ConfigurationID: "123e4567-e89b-12d3-a456-426614174001",
+		AccountID: "123e4567-e89b-12d3-a456-426614174002",
+		DeviceID: "123e4567-e89b-12d3-a456-426614174003",
+		RegionID: "eu-central-1",
+		Type: ClientConfigPrepare,
+		ConfigVersion: 1,
+		Payload: json.RawMessage(`{"requested_by":"account"}`),
+	}
+}
+
+func TestClientConfigOperationValidation(t *testing.T) {
+	op := validOutboxOperation()
+	if err := op.validate(); err != nil { t.Fatalf("valid operation rejected: %v", err) }
+}
+
+func TestClientConfigOperationRejectsUnknownType(t *testing.T) {
+	op := validOutboxOperation()
+	op.Type = "provision-anything"
+	if err := op.validate(); err == nil { t.Fatal("unknown operation type accepted") }
+}
+
+func TestClientConfigOperationRequiresObjectPayload(t *testing.T) {
+	for _, payload := range []string{ `null`, `[]`, `"secret"`, `not-json` } {
+		op := validOutboxOperation()
+		op.Payload = json.RawMessage(payload)
+		if err := op.validate(); err == nil { t.Fatalf("payload %q accepted", payload) }
+	}
+}
+
+func TestClientConfigOperationBoundsPayload(t *testing.T) {
+	op := validOutboxOperation()
+	op.Payload = json.RawMessage(`{"metadata":"` + string(make([]byte, 17<<10)) + `"}`)
+	if err := op.validate(); err == nil { t.Fatal("oversized payload accepted") }
+}
+
+func TestClientConfigOperationRequiresPositiveVersion(t *testing.T) {
+	op := validOutboxOperation()
+	op.ConfigVersion = 0
+	if err := op.validate(); err == nil { t.Fatal("zero version accepted") }
+}
