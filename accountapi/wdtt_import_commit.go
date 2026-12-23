@@ -25,7 +25,64 @@ var (
  ErrImportedAccountAlreadyActive = errors.New("imported account is already active")
 )
 
-var wdttFingerprintPattern=regexp.MustCompile(`^[0-9a-f]{64}$`)
+var (
+ wdttFingerprintPattern=regexp.MustCompile(`^[0-9a-f]{64}package accountapi
+
+import (
+ "context"
+ "crypto/sha256"
+ "database/sql"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "regexp"
+ "strings"
+ "time"
+
+ "wg-turn-client/wdttimport"
+ "golang.org/x/crypto/bcrypt"
+)
+
+var (
+ ErrWDTTImportAlreadyCommitted = errors.New("WDTT import batch already committed")
+ ErrWDTTImportSourceAlreadyImported = errors.New("WDTT source account already imported")
+ ErrWDTTImportPlanInvalid = errors.New("WDTT import plan is unavailable or incompatible")
+ ErrWDTTImportSelectionInvalid = errors.New("WDTT import selection is invalid")
+ ErrPasswordSetupTokenInvalid = errors.New("password setup token is invalid or expired")
+ ErrWDTTImportSourceNotFound = errors.New("WDTT imported source account not found")
+ ErrImportedAccountAlreadyActive = errors.New("imported account is already active")
+)
+
+)
+ wdttIdempotencyPattern=regexp.MustCompile(`^[A-Za-z0-9._:-]{16,128}package accountapi
+
+import (
+ "context"
+ "crypto/sha256"
+ "database/sql"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "regexp"
+ "strings"
+ "time"
+
+ "wg-turn-client/wdttimport"
+ "golang.org/x/crypto/bcrypt"
+)
+
+var (
+ ErrWDTTImportAlreadyCommitted = errors.New("WDTT import batch already committed")
+ ErrWDTTImportSourceAlreadyImported = errors.New("WDTT source account already imported")
+ ErrWDTTImportPlanInvalid = errors.New("WDTT import plan is unavailable or incompatible")
+ ErrWDTTImportSelectionInvalid = errors.New("WDTT import selection is invalid")
+ ErrPasswordSetupTokenInvalid = errors.New("password setup token is invalid or expired")
+ ErrWDTTImportSourceNotFound = errors.New("WDTT imported source account not found")
+ ErrImportedAccountAlreadyActive = errors.New("imported account is already active")
+)
+
+)
+)
 
 type WDTTImportCommitRequest struct {
  PanelURL string `json:"panel_url"`
@@ -58,7 +115,7 @@ type WDTTImportCommitter interface {
 
 func validateWDTTImportCommit(in WDTTImportCommitRequest) error {
  if strings.TrimSpace(in.PanelURL)==""||len(in.PanelURL)>2048||strings.TrimSpace(in.Username)==""||len(in.Username)>128||in.Password==""||len(in.Password)>1024||
-  !planIDPattern.MatchString(in.PlanID)||len(in.IdempotencyKey)<16||len(in.IdempotencyKey)>128||len(in.SelectedSourceKeys)==0||len(in.SelectedSourceKeys)>20 {
+  !planIDPattern.MatchString(in.PlanID)||!wdttIdempotencyPattern.MatchString(in.IdempotencyKey)||len(in.SelectedSourceKeys)==0||len(in.SelectedSourceKeys)>20 {
   return ErrWDTTImportSelectionInvalid
  }
  seen:=make(map[string]bool,len(in.SelectedSourceKeys))
@@ -70,7 +127,7 @@ func validateWDTTImportCommit(in WDTTImportCommitRequest) error {
 }
 
 func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,idempotencyKey string,actor AdminIdentity,requestID string,users []wdttimport.PreviewUser)(WDTTImportCommitResult,error){
- if strings.TrimSpace(namespace)==""||len(namespace)>512||!planIDPattern.MatchString(planID)||len(idempotencyKey)<16||len(idempotencyKey)>128||len(users)==0||len(users)>20||actor.ID=="" {
+ if strings.TrimSpace(namespace)==""||len(namespace)>512||!planIDPattern.MatchString(planID)||!wdttIdempotencyPattern.MatchString(idempotencyKey)||len(users)==0||len(users)>20||actor.ID=="" {
   return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid
  }
  now:=time.Now().UTC()
