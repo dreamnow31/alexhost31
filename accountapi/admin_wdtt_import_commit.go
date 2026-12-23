@@ -62,16 +62,18 @@ func(a *API)adminCommitWDTTImport(w http.ResponseWriter,r *http.Request) {
 }
 
 func(a *API)completeImportedAccountSetup(w http.ResponseWriter,r *http.Request) {
+ ip:=clientIP(r)
+ if retry,limited:=a.limiter.blocked(ip);limited {w.Header().Set("Retry-After",retry.String());writeError(w,http.StatusTooManyRequests,"too many password setup attempts");return}
  var in struct { Token string `json:"token"`; Password string `json:"password"` }
  if decodeBody(w,r,&in)!=nil||len(in.Token)<32||len(in.Token)>128||len(in.Password)<12||len(in.Password)>72 {
-  writeError(w,http.StatusBadRequest,"a valid setup token and a 12-72 byte password are required");return
+  a.limiter.fail(ip);writeError(w,http.StatusBadRequest,"a valid setup token and a 12-72 byte password are required");return
  }
  committer,ok:=a.store.(WDTTImportCommitter)
  if !ok {writeError(w,http.StatusNotImplemented,"account password setup requires PostgreSQL storage");return}
  if err:=committer.CompleteImportedAccountSetup(in.Token,in.Password);err!=nil {
-  if err==ErrPasswordSetupTokenInvalid {writeError(w,http.StatusUnauthorized,"password setup token is invalid or expired");return}
+  if err==ErrPasswordSetupTokenInvalid {a.limiter.fail(ip);writeError(w,http.StatusUnauthorized,"password setup token is invalid or expired");return}
   writeError(w,http.StatusInternalServerError,"could not complete account password setup");return
  }
- a.limiter.success(clientIP(r))
+ a.limiter.success(ip)
  writeJSON(w,http.StatusOK,map[string]bool{"password_set":true,"account_activated":true})
 }
