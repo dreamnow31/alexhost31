@@ -82,3 +82,35 @@ jobs:
           $count = [BitConverter]::ToUInt16($bytes, 4)
           if ($count -ne 8) { throw "Expected 8 ICO image entries, found $count." }
           Write-Host "Windows ICO verified with $count image entries."
+
+  postgres-migrations:
+    name: Validate PostgreSQL migrations on a clean database
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: alexhost31
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: alexhost31_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U alexhost31 -d alexhost31_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.12"
+          cache: true
+      - name: Apply every PostgreSQL migration to a clean database
+        env:
+          ALEXHOST31_DATABASE_URL: postgres://alexhost31:ci-only-password@localhost:5432/alexhost31_ci?sslmode=disable
+        run: go run ./cmd/account-migrate
+      - name: Run registration and outbox integration tests
+        env:
+          ALEXHOST31_TEST_DATABASE_URL: postgres://alexhost31:ci-only-password@localhost:5432/alexhost31_ci?sslmode=disable
+        run: go test ./accountapi -run '^TestPostgresRegistrationIntegration' -count=1 -v

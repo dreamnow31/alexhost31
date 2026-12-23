@@ -7,6 +7,8 @@ import (
  "log"
  "net"
  "net/http"
+ "net/url"
+ "strings"
  "os"
  "os/signal"
  "syscall"
@@ -38,8 +40,53 @@ func main(){
  if encoded:=os.Getenv("ALEXHOST31_WDTT_IMPORT_FINGERPRINT_KEY");encoded!=""{
   decoded,err:=base64.StdEncoding.DecodeString(encoded);if err!=nil||len(decoded)<32{log.Fatal("ALEXHOST31_WDTT_IMPORT_FINGERPRINT_KEY must be base64-encoded random data of at least 32 bytes")};wdttFingerprintKey=decoded
  }
- server:=&http.Server{Addr:addr,Handler:accountapi.NewHTTPHandlerWithAdminAndWDTTImport(store,cfg,adminEnabled,wdttFingerprintKey),ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:15*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10}
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
+ var sharedLimiter *accountapi.SharedRateLimiter
+ if postgres,ok:=store.(*accountapi.PostgresStore);ok {
+  encoded:=strings.TrimSpace(os.Getenv("ALEXHOST31_RATE_LIMIT_HMAC_KEY"))
+  if encoded=="" { log.Printf("shared authentication rate limiting disabled: ALEXHOST31_RATE_LIMIT_HMAC_KEY is missing; protected routes will fail closed") } else {
+   key,err:=base64.StdEncoding.DecodeString(encoded)
+   if err!=nil || len(key)<32 { log.Printf("shared authentication rate limiting disabled: invalid HMAC key; protected routes will fail closed") } else {
+    limiter,err:=accountapi.NewSharedRateLimiter(postgres,key)
+    if err!=nil { log.Printf("shared authentication rate limiting disabled: invalid configuration") } else { sharedLimiter=limiter }
+   }
+  }
+ }
+ var registrationCipher *accountapi.RegistrationDeliveryCipher
+ var registrationWorker *accountapi.RegistrationEmailWorker
+ if postgres,ok:=store.(*accountapi.PostgresStore);ok {
+  smtpConfig,smtpEnabled,smtpErr:=accountapi.LoadSMTPConfig(os.Getenv)
+  encodedKey:=strings.TrimSpace(os.Getenv("ALEXHOST31_REGISTRATION_DELIVERY_KEY"))
+  origin:=strings.TrimSpace(os.Getenv("ALEXHOST31_PUBLIC_HTTPS_ORIGIN"))
+  workerID:=strings.TrimSpace(os.Getenv("ALEXHOST31_REGISTRATION_WORKER_ID"))
+  if smtpErr!=nil { log.Printf("email registration disabled: invalid SMTP configuration") } else if smtpEnabled && encodedKey!="" && origin!="" && workerID!="" {
+   cipher,err:=accountapi.NewRegistrationDeliveryCipher(encodedKey)
+   if err!=nil { log.Printf("email registration disabled: invalid delivery encryption key") } else {
+    parsedOrigin,originErr:=url.Parse(origin)
+    if originErr!=nil || parsedOrigin.Scheme!="https" || parsedOrigin.Host=="" || parsedOrigin.User!=nil || parsedOrigin.RawQuery!="" || parsedOrigin.Fragment!="" || (parsedOrigin.Path!="" && parsedOrigin.Path!="/") { log.Printf("email registration disabled: invalid public HTTPS origin") } else {
+     registrationCipher=cipher
+     worker:=accountapi.RegistrationEmailWorker{Store:postgres,Cipher:cipher,SMTP:smtpConfig,PublicHTTPSOrigin:origin,WorkerID:workerID}
+     registrationWorker=&worker
+    }
+   }
+  } else {
+   log.Printf("email registration disabled: SMTP, delivery key, public HTTPS origin, and worker ID must all be configured")
+  }
+ }
+ handler:=accountapi.NewHTTPHandlerWithAdminAndWDTTImport(store,cfg,adminEnabled,wdttFingerprintKey)
+ if _,ok:=store.(*accountapi.PostgresStore);ok {
+  handler=accountapi.NewHTTPHandlerWithSharedRateLimiter(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher,sharedLimiter)
+ } else if registrationCipher!=nil {
+  handler=accountapi.NewHTTPHandlerWithRegistration(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher)
+ }
+ if postgres,ok:=store.(*accountapi.PostgresStore);ok && sharedLimiter!=nil {
+  go runRateLimitCleanup(ctx,postgres)
+ }
+ if registrationWorker!=nil {
+  go runRegistrationEmailWorker(ctx,*registrationWorker)
+  log.Printf("email registration enabled")
+ }
+ server:=&http.Server{Addr:addr,Handler:handler,ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:15*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10}
  go func(){<-ctx.Done();shutdown,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel();_=server.Shutdown(shutdown)}()
  if billing,ok:=store.(accountapi.BillingProcessor);ok{
   go func(){
@@ -60,4 +107,34 @@ func main(){
  }
  log.Printf("AlexHost31 account API listening on %s",addr)
  if e:=server.ListenAndServe();e!=nil&&!errors.Is(e,http.ErrServerClosed){log.Fatalf("account API stopped: %v",e)}
+}
+
+func runRegistrationEmailWorker(ctx context.Context, worker accountapi.RegistrationEmailWorker) {
+ ticker:=time.NewTicker(2*time.Second)
+ defer ticker.Stop()
+ for {
+  select { case <-ctx.Done(): return; default: }
+  workerCtx,cancel:=context.WithTimeout(ctx,50*time.Second)
+  worked,err:=worker.RunOne(workerCtx)
+  cancel()
+  if err!=nil { log.Printf("registration email worker iteration failed") }
+  if !worked || err!=nil {
+   select { case <-ctx.Done(): return; case <-ticker.C: }
+  }
+ }
+}
+
+func runRateLimitCleanup(ctx context.Context, store *accountapi.PostgresStore) {
+ ticker:=time.NewTicker(time.Minute)
+ defer ticker.Stop()
+ for {
+  select {
+  case <-ctx.Done(): return
+  case <-ticker.C:
+   cleanupCtx,cancel:=context.WithTimeout(ctx,5*time.Second)
+   _,err:=store.CleanupRateLimits(cleanupCtx,1000)
+   cancel()
+   if err!=nil { log.Printf("shared rate-limit cleanup failed") }
+  }
+ }
 }

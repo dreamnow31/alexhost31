@@ -2,8 +2,7 @@ package accountapi
 
 import (
  "context"
- "net"
- "net/http"
+  "net/http"
  "strings"
  "time"
 )
@@ -47,21 +46,16 @@ func (a *API) registerAdminRoutes(m *http.ServeMux) {
 }
 
 func (a *API) adminLogin(w http.ResponseWriter, r *http.Request) {
- ip := adminClientIP(r)
- if retry, limited := a.adminLimiter.blocked(ip); limited {
-  w.Header().Set("Retry-After", retry.String())
-  writeError(w, http.StatusTooManyRequests, "too many administrator login attempts")
-  return
- }
+ if !a.rateCheck(w, r, a.adminLimiter, "admin-login") { return }
  var in struct { Email string `json:"email"`; Password string `json:"password"` }
  if decodeBody(w,r,&in) != nil || strings.TrimSpace(in.Email)=="" || in.Password=="" {
-  a.adminLimiter.fail(ip); writeError(w,http.StatusUnauthorized,"invalid credentials"); return
+  if !a.rateFail(w,r,a.adminLimiter,"admin-login"){return}; writeError(w,http.StatusUnauthorized,"invalid credentials"); return
  }
  store, ok := a.store.(AdminStore)
  if !ok { writeError(w,http.StatusServiceUnavailable,"administrator authentication is unavailable"); return }
  token, err := store.AuthenticateAdmin(in.Email,in.Password)
- if err != nil { a.adminLimiter.fail(ip); writeError(w,http.StatusUnauthorized,"invalid credentials"); return }
- a.adminLimiter.success(ip)
+ if err != nil { if !a.rateFail(w,r,a.adminLimiter,"admin-login"){return}; writeError(w,http.StatusUnauthorized,"invalid credentials"); return }
+ if !a.rateSuccess(w,r,a.adminLimiter,"admin-login"){ _ = store.RevokeAdminToken(token); return }
  writeJSON(w,http.StatusOK,map[string]any{"access_token":token,"token_type":"Bearer","expires_in":int(adminSessionTTL.Seconds())})
 }
 
@@ -100,7 +94,5 @@ func (a *API) adminLogout(w http.ResponseWriter,r *http.Request) {
 }
 
 func adminClientIP(r *http.Request) string {
- host,_,err:=net.SplitHostPort(r.RemoteAddr)
- if err==nil { return host }
- return r.RemoteAddr
+ return clientIP(r)
 }

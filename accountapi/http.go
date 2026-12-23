@@ -4,6 +4,7 @@ import (
  "context"
  "encoding/json"
  "errors"
+ "hash/fnv"
  "io"
  "net"
  "net/http"
@@ -18,17 +19,35 @@ type AccountStore interface {
  RevokeToken(token string)error
 }
 type YooMoneyConfig struct { NotificationSecret string; Receiver string }
-type API struct { store AccountStore; limiter *loginLimiter; adminLimiter *loginLimiter; yooMoney YooMoneyConfig; wdttImportFingerprintKey []byte }
+type API struct { store AccountStore; limiter *loginLimiter; adminLimiter *loginLimiter; registerLimiter *loginLimiter; verifyLimiter *loginLimiter; registrationCipher *RegistrationDeliveryCipher; yooMoney YooMoneyConfig; wdttImportFingerprintKey []byte; sharedLimiter *SharedRateLimiter; requireSharedRateLimiter bool }
 
 func NewHTTPHandler(store AccountStore)http.Handler{return NewHTTPHandlerWithYooMoney(store,YooMoneyConfig{})}
 func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handler{return NewHTTPHandlerWithAdmin(store,cfg,false)}
 func NewHTTPHandlerWithAdmin(store AccountStore,cfg YooMoneyConfig,adminEnabled bool)http.Handler{return NewHTTPHandlerWithAdminAndWDTTImport(store,cfg,adminEnabled,nil)}
 func NewHTTPHandlerWithAdminAndWDTTImport(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fingerprintKey []byte)http.Handler{
- a:=&API{store:store,limiter:newLoginLimiter(),adminLimiter:newLoginLimiter(),yooMoney:cfg,wdttImportFingerprintKey:append([]byte(nil),fingerprintKey...)}
+ return newHTTPHandler(store,cfg,adminEnabled,fingerprintKey,nil)
+}
+func NewHTTPHandlerWithRegistration(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fingerprintKey []byte,cipher *RegistrationDeliveryCipher)http.Handler{
+ return newHTTPHandler(store,cfg,adminEnabled,fingerprintKey,cipher)
+}
+func NewHTTPHandlerWithSharedRateLimiter(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fingerprintKey []byte,cipher *RegistrationDeliveryCipher, limiter *SharedRateLimiter) http.Handler {
+ return newHTTPHandler(store,cfg,adminEnabled,fingerprintKey,cipher,limiter)
+}
+func newHTTPHandler(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fingerprintKey []byte,cipher *RegistrationDeliveryCipher, shared ...*SharedRateLimiter)http.Handler{
+ a:=&API{store:store,limiter:newLoginLimiter(),adminLimiter:newLoginLimiter(),registerLimiter:newLoginLimiter(),verifyLimiter:newLoginLimiter(),registrationCipher:cipher,yooMoney:cfg,wdttImportFingerprintKey:append([]byte(nil),fingerprintKey...)}
+ if _,ok:=store.(*PostgresStore);ok { a.requireSharedRateLimiter=true }
+ if len(shared)>0 { a.sharedLimiter=shared[0] }
  m:=http.NewServeMux()
  m.HandleFunc("GET /healthz",a.health)
  m.HandleFunc("GET /api/v1/plans",a.publicPlanCatalog)
  m.HandleFunc("POST /api/v1/auth/login",a.login)
+ if cipher!=nil { if _,ok:=store.(interface{CreatePendingRegistrationForDelivery(context.Context,string,string,string,*RegistrationDeliveryCipher)(string,error)});ok {
+  if _,ok:=store.(interface{CompletePendingRegistration(context.Context,string)(string,error)});ok {
+   m.HandleFunc("POST /api/v1/auth/register",a.register)
+   m.HandleFunc("POST /api/v1/auth/verify-email",a.verifyEmail)
+   m.HandleFunc("GET /verify-email",a.verifyEmailPage)
+  }
+ } }
  m.HandleFunc("POST /api/v1/auth/password-setup",a.completeImportedAccountSetup)
  m.HandleFunc("GET /setup-password",a.importedAccountSetupPage)
  m.HandleFunc("GET /setup-password/style.css",a.serveImportedAccountSetupCSS)
@@ -59,12 +78,12 @@ func(a *API)publicPlanCatalog(w http.ResponseWriter,_ *http.Request){
  writeJSON(w,http.StatusOK,catalog)
 }
 func(a *API)login(w http.ResponseWriter,r *http.Request){
- ip:=clientIP(r); if retry,limited:=a.limiter.blocked(ip);limited{w.Header().Set("Retry-After",retry.String());writeError(w,http.StatusTooManyRequests,"too many login attempts");return}
+ if !a.rateCheck(w,r,a.limiter,"customer-login"){return}
  var in struct{Username string `json:"username"`;Password string `json:"password"`}
- if decodeBody(w,r,&in)!=nil{a.limiter.fail(ip);writeError(w,http.StatusBadRequest,"invalid request");return}
- if strings.TrimSpace(in.Username)==""||in.Password==""{a.limiter.fail(ip);writeError(w,http.StatusUnauthorized,"invalid credentials");return}
- token,e:=a.store.Authenticate(in.Username,in.Password);if e!=nil{a.limiter.fail(ip);writeError(w,http.StatusUnauthorized,"invalid credentials");return}
- a.limiter.success(ip);writeJSON(w,http.StatusOK,map[string]string{"access_token":token,"token_type":"Bearer"})
+ if decodeBody(w,r,&in)!=nil{if !a.rateFail(w,r,a.limiter,"customer-login"){return};writeError(w,http.StatusBadRequest,"invalid request");return}
+ if strings.TrimSpace(in.Username)==""||in.Password==""{if !a.rateFail(w,r,a.limiter,"customer-login"){return};writeError(w,http.StatusUnauthorized,"invalid credentials");return}
+ token,e:=a.store.Authenticate(in.Username,in.Password);if e!=nil{if !a.rateFail(w,r,a.limiter,"customer-login"){return};writeError(w,http.StatusUnauthorized,"invalid credentials");return}
+ if !a.rateSuccess(w,r,a.limiter,"customer-login"){ _ = a.store.RevokeToken(token); return };writeJSON(w,http.StatusOK,map[string]string{"access_token":token,"token_type":"Bearer"})
 }
 func(a *API)summary(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
@@ -213,10 +232,79 @@ func bearerToken(r *http.Request)(string,bool){const prefix="Bearer ";v:=r.Heade
 func decodeBody(w http.ResponseWriter,r *http.Request,target any)error{r.Body=http.MaxBytesReader(w,r.Body,16<<10);defer r.Body.Close();d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if e:=d.Decode(target);e!=nil{return e};var extra any;if e:=d.Decode(&extra);!errors.Is(e,io.EOF){return errors.New("request must contain one JSON object")};return nil}
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json; charset=utf-8");w.WriteHeader(status);_=json.NewEncoder(w).Encode(v)}
 func writeError(w http.ResponseWriter,status int,msg string){writeJSON(w,status,map[string]string{"message":msg})}
-func clientIP(r *http.Request)string{host,_,e:=net.SplitHostPort(r.RemoteAddr);if e==nil{ip:=net.ParseIP(host);if ip!=nil&&ip.IsLoopback(){if forwarded:=net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP")));forwarded!=nil{return forwarded.String()}};return host};return r.RemoteAddr}
+func clientIP(r *http.Request)string{host,_,e:=net.SplitHostPort(r.RemoteAddr);if e==nil{return host};return r.RemoteAddr}
 type attemptState struct{count int;start time.Time;blockedUntil time.Time}
-type loginLimiter struct{mu sync.Mutex;attempts map[string]attemptState}
+type loginLimiter struct{
+ mu sync.Mutex
+ attempts map[string]attemptState
+ overflow [256]attemptState
+}
 func newLoginLimiter()*loginLimiter{return &loginLimiter{attempts:make(map[string]attemptState)}}
-func(l *loginLimiter)blocked(ip string)(time.Duration,bool){l.mu.Lock();defer l.mu.Unlock();now:=time.Now();s:=l.attempts[ip];if now.Before(s.blockedUntil){return time.Until(s.blockedUntil).Round(time.Second),true};if !s.start.IsZero()&&now.Sub(s.start)>15*time.Minute{delete(l.attempts,ip)};return 0,false}
-func(l *loginLimiter)fail(ip string){l.mu.Lock();defer l.mu.Unlock();now:=time.Now();if len(l.attempts)>4096{for k,v:=range l.attempts{if now.Sub(v.start)>15*time.Minute&&now.After(v.blockedUntil){delete(l.attempts,k)}}};s:=l.attempts[ip];if s.start.IsZero()||now.Sub(s.start)>15*time.Minute{s=attemptState{start:now}};s.count++;if s.count>=5{s.blockedUntil=now.Add(15*time.Minute)};l.attempts[ip]=s}
-func(l *loginLimiter)success(ip string){l.mu.Lock();delete(l.attempts,ip);l.mu.Unlock()}
+const maxLoginLimiterEntries = 4096
+const loginLimiterOverflowBuckets = 256
+
+func loginLimiterOverflowIndex(ip string) uint32 {
+ h:=fnv.New32a()
+ _,_=h.Write([]byte(ip))
+ return h.Sum32()%loginLimiterOverflowBuckets
+}
+
+func(l *loginLimiter)blocked(ip string)(time.Duration,bool){
+ l.mu.Lock()
+ defer l.mu.Unlock()
+ now:=time.Now()
+ s,exists:=l.attempts[ip]
+ if !exists {
+  // Overflow state remains authoritative even if another IP later frees a
+  // per-IP slot; otherwise an address could evade its active cooldown.
+  s=l.overflow[loginLimiterOverflowIndex(ip)]
+ }
+ if now.Before(s.blockedUntil){return time.Until(s.blockedUntil).Round(time.Second),true}
+ if exists&&!s.start.IsZero()&&now.Sub(s.start)>15*time.Minute{delete(l.attempts,ip)}
+ return 0,false
+}
+
+func(l *loginLimiter)fail(ip string){
+ l.mu.Lock()
+ defer l.mu.Unlock()
+ now:=time.Now()
+ if _,exists:=l.attempts[ip];!exists {
+  idx:=loginLimiterOverflowIndex(ip)
+  overflow:=l.overflow[idx]
+  if !overflow.start.IsZero()&&now.Sub(overflow.start)<=15*time.Minute {
+   // Keep counting in an active overflow window even if capacity becomes
+   // available, so moving entries cannot bypass the bucket's cooldown.
+   overflow.count++
+   if overflow.count>=5{overflow.blockedUntil=now.Add(15*time.Minute)}
+   l.overflow[idx]=overflow
+   return
+  }
+ }
+ if _,exists:=l.attempts[ip];!exists&&len(l.attempts)>=maxLoginLimiterEntries{
+  for key,state:=range l.attempts{
+   if !state.start.IsZero()&&now.Sub(state.start)>15*time.Minute&&!now.Before(state.blockedUntil){delete(l.attempts,key)}
+  }
+  if len(l.attempts)>=maxLoginLimiterEntries{
+   // Fixed-size overflow buckets preserve throttling for new IPs without
+   // allowing attacker-controlled address cardinality to grow memory.
+   idx:=loginLimiterOverflowIndex(ip)
+   s:=l.overflow[idx]
+   if s.start.IsZero()||now.Sub(s.start)>15*time.Minute{s=attemptState{start:now}}
+   s.count++
+   if s.count>=5{s.blockedUntil=now.Add(15*time.Minute)}
+   l.overflow[idx]=s
+   return
+  }
+ }
+ s:=l.attempts[ip]
+ if s.start.IsZero()||now.Sub(s.start)>15*time.Minute{s=attemptState{start:now}}
+ s.count++
+ if s.count>=5{s.blockedUntil=now.Add(15*time.Minute)}
+ l.attempts[ip]=s
+}
+func(l *loginLimiter)success(ip string){
+ l.mu.Lock()
+ defer l.mu.Unlock()
+ if _,exists:=l.attempts[ip];exists{delete(l.attempts,ip)}
+ // Do not clear a shared overflow bucket: other addresses may collide there.
+}
