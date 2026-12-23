@@ -1,0 +1,138 @@
+package accountapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"net/mail"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+const pendingRegistrationTTL = time.Hour
+
+var ErrRegistrationUnavailable = errors.New("registration is unavailable or the verification link is invalid")
+
+// CreatePendingRegistration stores only a password hash and a hash of the
+// verification token. The returned token must be delivered over email and
+// must never be persisted or logged by the caller.
+func (s *PostgresStore) CreatePendingRegistration(ctx context.Context, email, username, password string) (string, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	parsed, err := mail.ParseAddress(email)
+	if err != nil || parsed.Address != email || len(email) > 254 {
+		return "", errors.New("a valid email address is required")
+	}
+	username = normalizeUsername(username)
+	if !usernamePattern.MatchString(username) {
+		return "", errors.New("username must be 3-64 characters and contain only letters, digits, dot, underscore, @, + or hyphen")
+	}
+	if len(password) < 12 || len(password) > 72 {
+		return "", errors.New("password must contain 12-72 bytes")
+	}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if err != nil {
+		return "", fmt.Errorf("hash pending account password: %w", err)
+	}
+	token, err := randomToken(32)
+	if err != nil {
+		return "", err
+	}
+	tokenHash := sha256.Sum256([]byte(token))
+	id, err := newUUID()
+	if err != nil {
+		return "", err
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("begin pending registration: %w", err)
+	}
+	defer tx.Rollback()
+
+	// Serialize attempts for the same address. This avoids races between two
+	// concurrent registrations before the unique constraints are evaluated.
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 4815162342))`, email); err != nil {
+		return "", fmt.Errorf("lock registration email: %w", err)
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM pending_account_registrations WHERE expires_at <= now()`); err != nil {
+		return "", fmt.Errorf("clean expired registrations: %w", err)
+	}
+	var exists bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT 1 FROM accounts WHERE email_normalized=$1 OR username_normalized=$2
+	)`, email, username).Scan(&exists)
+	if err != nil {
+		return "", fmt.Errorf("check existing account: %w", err)
+	}
+	if exists {
+		return "", ErrRegistrationUnavailable
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO pending_account_registrations
+		(id,email_normalized,username,username_normalized,password_hash,verification_token_hash,expires_at)
+		VALUES($1::uuid,$2,$3,$4,$5,$6,$7)
+		ON CONFLICT (email_normalized) DO UPDATE SET
+			username=EXCLUDED.username,
+			username_normalized=EXCLUDED.username_normalized,
+			password_hash=EXCLUDED.password_hash,
+			verification_token_hash=EXCLUDED.verification_token_hash,
+			expires_at=EXCLUDED.expires_at,
+			last_email_sent_at=now(),
+			updated_at=now()`,
+		id, email, username, username, string(passwordHash), tokenHash[:], time.Now().UTC().Add(pendingRegistrationTTL))
+	if err != nil {
+		return "", fmt.Errorf("save pending registration: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return "", fmt.Errorf("commit pending registration: %w", err)
+	}
+	return token, nil
+}
+
+// CompletePendingRegistration atomically consumes a live, single-use token
+// and creates an active account without issuing a subscription or VPN access.
+func (s *PostgresStore) CompletePendingRegistration(ctx context.Context, token string) (string, error) {
+	if token == "" || len(token) > 128 {
+		return "", ErrRegistrationUnavailable
+	}
+	hash := sha256.Sum256([]byte(token))
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("begin registration verification: %w", err)
+	}
+	defer tx.Rollback()
+
+	var id, email, username, usernameNormalized, passwordHash string
+	err = tx.QueryRowContext(ctx, `SELECT id::text,email_normalized,username,username_normalized,password_hash
+		FROM pending_account_registrations
+		WHERE verification_token_hash=$1 AND expires_at>now()
+		FOR UPDATE`, hash[:]).Scan(&id, &email, &username, &usernameNormalized, &passwordHash)
+	if err != nil {
+		return "", ErrRegistrationUnavailable
+	}
+	accountID, err := newUUID()
+	if err != nil {
+		return "", err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO accounts
+		(id,username,username_normalized,password_hash,is_active,email_normalized)
+		VALUES($1::uuid,$2,$3,$4,TRUE,$5)`,
+		accountID, username, usernameNormalized, passwordHash, email)
+	if err != nil {
+		return "", ErrRegistrationUnavailable
+	}
+	result, err := tx.ExecContext(ctx, `DELETE FROM pending_account_registrations WHERE id=$1::uuid AND verification_token_hash=$2`, id, hash[:])
+	if err != nil {
+		return "", fmt.Errorf("consume registration token: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil || affected != 1 {
+		return "", ErrRegistrationUnavailable
+	}
+	if err = tx.Commit(); err != nil {
+		return "", fmt.Errorf("commit verified registration: %w", err)
+	}
+	return username, nil
+}
