@@ -78,7 +78,7 @@ func(a *API)publicPlanCatalog(w http.ResponseWriter,_ *http.Request){
  writeJSON(w,http.StatusOK,catalog)
 }
 func(a *API)login(w http.ResponseWriter,r *http.Request){
- ip:=clientIP(r); if !a.rateCheck(w,r,a.limiter,"customer-login"){return}
+ if !a.rateCheck(w,r,a.limiter,"customer-login"){return}
  var in struct{Username string `json:"username"`;Password string `json:"password"`}
  if decodeBody(w,r,&in)!=nil{if !a.rateFail(w,r,a.limiter,"customer-login"){return};writeError(w,http.StatusBadRequest,"invalid request");return}
  if strings.TrimSpace(in.Username)==""||in.Password==""{if !a.rateFail(w,r,a.limiter,"customer-login"){return};writeError(w,http.StatusUnauthorized,"invalid credentials");return}
@@ -232,7 +232,7 @@ func bearerToken(r *http.Request)(string,bool){const prefix="Bearer ";v:=r.Heade
 func decodeBody(w http.ResponseWriter,r *http.Request,target any)error{r.Body=http.MaxBytesReader(w,r.Body,16<<10);defer r.Body.Close();d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if e:=d.Decode(target);e!=nil{return e};var extra any;if e:=d.Decode(&extra);!errors.Is(e,io.EOF){return errors.New("request must contain one JSON object")};return nil}
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json; charset=utf-8");w.WriteHeader(status);_=json.NewEncoder(w).Encode(v)}
 func writeError(w http.ResponseWriter,status int,msg string){writeJSON(w,status,map[string]string{"message":msg})}
-func clientIP(r *http.Request)string{host,_,e:=net.SplitHostPort(r.RemoteAddr);if e==nil{ip:=net.ParseIP(host);if ip!=nil&&ip.IsLoopback(){if forwarded:=net.ParseIP(strings.TrimSpace(r.Header.Get("X-Real-IP")));forwarded!=nil{return forwarded.String()}};return host};return r.RemoteAddr}
+func clientIP(r *http.Request)string{host,_,e:=net.SplitHostPort(r.RemoteAddr);if e==nil{return host};return r.RemoteAddr}
 type attemptState struct{count int;start time.Time;blockedUntil time.Time}
 type loginLimiter struct{
  mu sync.Mutex
