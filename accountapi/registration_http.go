@@ -21,7 +21,6 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "too many registration attempts")
 		return
 	}
-	defer a.registerLimiter.fail(ip)
 
 	var in struct {
 		Email string `json:"email"`
@@ -30,19 +29,26 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 	}
 	if decodeBody(w, r, &in) != nil || strings.TrimSpace(in.Email) == "" ||
 		strings.TrimSpace(in.Username) == "" || in.Password == "" {
+		a.registerLimiter.fail(ip)
 		writeError(w, http.StatusBadRequest, "invalid registration request")
 		return
 	}
 	creator, ok := a.store.(registrationDeliveryCreator)
 	if !ok || a.registrationCipher == nil {
+		a.registerLimiter.fail(ip)
 		writeError(w, http.StatusServiceUnavailable, "registration is temporarily unavailable")
 		return
 	}
 	_, err := creator.CreatePendingRegistrationForDelivery(r.Context(), in.Email, in.Username, in.Password, a.registrationCipher)
-	if err != nil && !errors.Is(err, ErrRegistrationUnavailable) {
+	if errors.Is(err, ErrRegistrationUnavailable) {
+		a.registerLimiter.fail(ip)
+	} else if err != nil {
 		// Do not log or return the submitted address, username, password, or token.
+		a.registerLimiter.fail(ip)
 		writeError(w, http.StatusServiceUnavailable, "registration is temporarily unavailable")
 		return
+	} else {
+		a.registerLimiter.success(ip)
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{
 		"message": "If the details can be registered, a confirmation email will be sent.",
@@ -56,22 +62,29 @@ func (a *API) verifyEmail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "too many verification attempts")
 		return
 	}
-	defer a.verifyLimiter.fail(ip)
 
 	var in struct { Token string `json:"token"` }
 	if decodeBody(w, r, &in) != nil || in.Token == "" || len(in.Token) > 128 {
+		a.verifyLimiter.fail(ip)
 		writeError(w, http.StatusBadRequest, "verification link is invalid or expired")
 		return
 	}
 	completer, ok := a.store.(pendingRegistrationCompleter)
 	if !ok {
+		a.verifyLimiter.fail(ip)
 		writeError(w, http.StatusServiceUnavailable, "verification is temporarily unavailable")
 		return
 	}
 	if _, err := completer.CompletePendingRegistration(r.Context(), in.Token); err != nil {
-		writeError(w, http.StatusBadRequest, "verification link is invalid or expired")
+		if errors.Is(err, ErrRegistrationUnavailable) {
+			a.verifyLimiter.fail(ip)
+			writeError(w, http.StatusBadRequest, "verification link is invalid or expired")
+			return
+		}
+		writeError(w, http.StatusServiceUnavailable, "verification is temporarily unavailable")
 		return
 	}
+	a.verifyLimiter.success(ip)
 	writeJSON(w, http.StatusOK, map[string]string{"message": "Email confirmed. You can now sign in."})
 }
 
