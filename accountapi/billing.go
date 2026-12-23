@@ -98,6 +98,9 @@ func(s *PostgresStore)processAccountBilling(ctx context.Context,accountID string
   report.SubscriptionPeriodsCharged++
  }
 
+ devicePolicy,e:=loadDevicePolicy(tx,accountID)
+ if e!=nil{return report,e}
+ deviceFee:=devicePolicy.ExtraDeviceMonthlyKopecks
  devices,e:=tx.QueryContext(ctx,`SELECT id::text,billing_period_ends_at FROM account_devices
  WHERE account_id=$1::uuid AND revoked_at IS NULL AND billing_period_ends_at IS NOT NULL
  AND billing_period_ends_at<=$2 ORDER BY billing_period_ends_at,id FOR UPDATE`,accountID,now)
@@ -108,21 +111,23 @@ func(s *PostgresStore)processAccountBilling(ctx context.Context,accountID string
  if e:=devices.Err();e!=nil{devices.Close();return report,fmt.Errorf("iterate due devices: %w",e)}
  if e:=devices.Close();e!=nil{return report,fmt.Errorf("close due devices: %w",e)}
  for _,device:=range dueDevices{
-  if balance<extraDeviceMonthlyKopecks{
+  if balance<deviceFee{
    _,e=tx.ExecContext(ctx,`UPDATE account_devices SET billing_status='past_due' WHERE id=$1::uuid`,device.id)
    if e!=nil{return report,fmt.Errorf("mark device past due: %w",e)}
    report.DevicesPastDue++
    continue
   }
-  ledgerID,e:=newUUID();if e!=nil{return report,e}
-  periodRef:=device.id+":"+device.ends.UTC().Format(time.RFC3339Nano)
-  _,e=tx.ExecContext(ctx,`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description)
-  VALUES($1::uuid,$2::uuid,'extra_device_charge',$3,'RUB','device_period',$4,'Automatic additional device renewal')`,
-   ledgerID,accountID,-extraDeviceMonthlyKopecks,periodRef)
-  if e!=nil{return report,fmt.Errorf("record device charge: %w",e)}
+  if deviceFee>0{
+   ledgerID,e:=newUUID();if e!=nil{return report,e}
+   periodRef:=device.id+":"+device.ends.UTC().Format(time.RFC3339Nano)
+   _,e=tx.ExecContext(ctx,`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description)
+   VALUES($1::uuid,$2::uuid,'extra_device_charge',$3,'RUB','device_period',$4,'Automatic additional device renewal')`,
+    ledgerID,accountID,-deviceFee,periodRef)
+   if e!=nil{return report,fmt.Errorf("record device charge: %w",e)}
+   balance-=deviceFee
+  }
   _,e=tx.ExecContext(ctx,`UPDATE account_devices SET billing_status='active',billing_period_ends_at=billing_period_ends_at+interval '1 month' WHERE id=$1::uuid`,device.id)
   if e!=nil{return report,fmt.Errorf("extend device billing period: %w",e)}
-  balance-=extraDeviceMonthlyKopecks
   report.DevicePeriodsCharged++
  }
  if e=tx.Commit();e!=nil{return report,fmt.Errorf("commit billing transaction: %w",e)}
