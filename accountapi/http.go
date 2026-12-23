@@ -74,8 +74,19 @@ func newHTTPHandler(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fing
 }
 func securityHeaders(next http.Handler)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
  w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Cache-Control","no-store");w.Header().Set("Referrer-Policy","no-referrer")
- if _,err:=r.Cookie(customerSessionCookieName);err==nil && r.Method!="GET" && r.Method!="HEAD" && r.Method!="OPTIONS" && !validCustomerCSRF(r) {
+ sessionCookie,sessionErr:=r.Cookie(customerSessionCookieName)
+ if sessionErr==nil && r.Method!="GET" && r.Method!="HEAD" && r.Method!="OPTIONS" && !validCustomerCSRF(r) {
   writeError(w,http.StatusForbidden,"request verification failed");return
+ }
+ // The cabinet keeps the account token in an HttpOnly cookie. Bridge it to
+ // the existing bearer-authenticated account/community handlers without
+ // exposing the token to JavaScript or changing the native-client API.
+ if sessionErr==nil && sessionCookie.Value!="" && r.Header.Get("Authorization")=="" &&
+  (strings.HasPrefix(r.URL.Path,"/api/v1/account/") || strings.HasPrefix(r.URL.Path,"/api/v1/chat/")) {
+  cloned:=r.Clone(r.Context())
+  cloned.Header=r.Header.Clone()
+  cloned.Header.Set("Authorization","Bearer "+sessionCookie.Value)
+  r=cloned
  }
  next.ServeHTTP(w,r)
 })}
