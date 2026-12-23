@@ -60,7 +60,7 @@ func (s *PostgresStore) CreateTrialGrant(token string)(TrialGrant,error){
 
  var active bool
  err=tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM subscriptions WHERE account_id=$1::uuid
- AND status IN ('trial','active','past_due')
+ AND status IN ('trial','active','past_due','cancelled')
  AND (status='past_due' OR ends_at IS NULL OR ends_at>now()))`,accountID).Scan(&active)
  if err!=nil{return TrialGrant{},fmt.Errorf("check existing subscription: %w",err)}
  if active{return TrialGrant{},ErrTrialActiveSubscription}
