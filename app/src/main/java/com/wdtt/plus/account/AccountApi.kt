@@ -69,7 +69,8 @@ internal class AccountApi {
     }
 
     private fun execute(request: Request): JSONObject {
-        client.newCall(request).execute().use { response ->
+        try {
+            client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             val payload = runCatching { JSONObject(raw) }.getOrNull()
             if (!response.isSuccessful) {
@@ -82,7 +83,12 @@ internal class AccountApi {
                 }
                 throw AccountApiException(message)
             }
-            return payload ?: throw AccountApiException("Сервер вернул некорректный ответ.")
+                return payload ?: throw AccountApiException("Сервер вернул некорректный ответ.")
+            }
+        } catch (error: AccountApiException) {
+            throw error
+        } catch (error: IOException) {
+            throw AccountApiException("Не удалось связаться с сервером AlexHost31. Проверьте подключение и доступность API.")
         }
     }
 
