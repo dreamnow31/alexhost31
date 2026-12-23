@@ -7,6 +7,7 @@ import (
  "net/http/httptest"
  "strings"
  "testing"
+ "time"
 )
 
 type testExecutor struct{}
@@ -98,4 +99,25 @@ func TestProvisionRejectsNegativeExpiry(t *testing.T) {
 	handler.ServeHTTP(response,request)
 	if response.Code!=http.StatusBadRequest { t.Fatalf("status=%d body=%s",response.Code,response.Body.String()) }
 	if len(executor.calls)!=0 { t.Fatalf("invalid expiry reached WDTT admin: %#v",executor.calls) }
+}
+
+func TestRenewExistingAccountAsPerpetualClearsExpiry(t *testing.T) {
+	key:=[]byte(strings.Repeat("k",32))
+	account:="123e4567-e89b-12d3-a456-426614174000"
+	password:=deriveClientPassword(key,account)
+	executor:=&recordingExecutor{responses:[]AdminResponse{
+		{OK:true,Passwords:[]AdminPassword{{Password:password,ExpiresAt:time.Now().Add(24*time.Hour).Unix()}}},
+		{OK:true},
+		{OK:true},
+		{OK:true,Password:&AdminPassword{Password:password,Ports:"wg",Status:"active",ExpiresAt:0}},
+	}}
+	agent:=&Handler{cfg:Config{AccountKey:key},executor:executor}
+	accountResult,err:=agent.ensureAccount(context.Background(),account,0)
+	if err!=nil { t.Fatal(err) }
+	if accountResult.ExpiresAt!=0 { t.Fatalf("renewed account must be perpetual: %+v",accountResult) }
+	found:=false
+	for _,args:=range executor.calls {
+		for _,arg:=range args { if arg=="--expires-at=0" { found=true } }
+	}
+	if !found { t.Fatalf("renewal did not clear expiry: %#v",executor.calls) }
 }
