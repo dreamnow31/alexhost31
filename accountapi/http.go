@@ -27,6 +27,7 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
  m.HandleFunc("POST /api/v1/auth/login",a.login)
  m.HandleFunc("POST /api/v1/auth/logout",a.logout)
  m.HandleFunc("GET /api/v1/account/summary",a.summary)
+ m.HandleFunc("PATCH /api/v1/account/subscription/auto-renew",a.setAutoRenew)
  m.HandleFunc("GET /api/v1/account/devices",a.listDevices)
  m.HandleFunc("POST /api/v1/account/devices",a.registerDevice)
  m.HandleFunc("DELETE /api/v1/account/devices/{deviceID}",a.revokeDevice)
@@ -51,6 +52,18 @@ func(a *API)summary(w http.ResponseWriter,r *http.Request){
 func(a *API)logout(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  if a.store.RevokeToken(token)!=nil{writeError(w,http.StatusInternalServerError,"could not revoke session");return};writeJSON(w,http.StatusOK,map[string]bool{"ok":true})
+}
+
+
+func(a *API)setAutoRenew(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ store,ok:=a.store.(interface{SetAutoRenew(string,bool)error});if !ok{writeError(w,http.StatusNotImplemented,"subscription billing requires PostgreSQL storage");return}
+ var in struct{Enabled bool `json:"enabled"`}
+ if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid request");return}
+ e:=store.SetAutoRenew(token,in.Enabled)
+ if errors.Is(e,ErrSubscriptionNotFound){writeError(w,http.StatusNotFound,"active subscription not found");return}
+ if e!=nil{writeError(w,http.StatusInternalServerError,"could not update automatic renewal");return}
+ writeJSON(w,http.StatusOK,map[string]bool{"auto_renew":in.Enabled})
 }
 
 func(a *API)listDevices(w http.ResponseWriter,r *http.Request){
