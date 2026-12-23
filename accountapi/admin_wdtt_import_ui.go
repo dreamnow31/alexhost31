@@ -134,7 +134,7 @@ var renderPreview=function(data){
   cell(tr,(u.bound_devices||0)+" / "+(u.target_device_limit||0));
   cell(tr,(u.traffic_used_known?formatBytes(u.traffic_used_bytes):"Неизвестно")+" / "+(u.quota_bytes?formatBytes(u.quota_bytes):"без лимита"));
   cell(tr,u.extra_device_monthly_kopecks?((u.extra_device_monthly_kopecks/100).toFixed(2)+" ₽/мес"):"—");
-  var warning=cell(tr,(u.warnings||[]).join("; ")||"Готово",u.importable?"ok":"warning");
+  var warning=cell(tr,(u.warnings||[]).join("; ")||"Готово",(u.warnings&&u.warnings.length)?"warning":(u.importable?"ok":"warning"));
   if(!u.importable)check.disabled=true;
   body.appendChild(tr);
  });
@@ -160,7 +160,7 @@ var showAccounts=function(data){
   td.appendChild(document.createElement("br"));td.appendChild(copy);
   cell(tr,dateLabel(a.setup_token_expires_at));
   var action=cell(tr,"");var reissue=document.createElement("button");reissue.className="secondary";reissue.type="button";reissue.textContent="Новый токен";
-  reissue.addEventListener("click",function(){el("sourceNamespace").value=latestPreview.source_namespace;el("sourceFingerprint").value=a.source_fingerprint;el("sourceFingerprint").scrollIntoView({behavior:"smooth",block:"center"})});
+  reissue.addEventListener("click",async function(){reissue.disabled=true;try{var tokenData=await post("/api/v1/admin/import/wdtt/setup-token/reissue",{source_namespace:latestPreview.source_namespace,source_fingerprint:a.source_fingerprint});el("sourceNamespace").value=latestPreview.source_namespace;el("sourceFingerprint").value=a.source_fingerprint;el("reissueResult").textContent="Логин: "+tokenData.username+" · Новый токен: "+tokenData.setup_token+" · Действует до: "+dateLabel(tokenData.setup_token_expires_at);el("reissueResult").hidden=false;notice("Выдан новый одноразовый токен. Предыдущие неиспользованные токены отозваны.","success")}catch(err){notice(err.message,"error")}finally{reissue.disabled=false}});
   action.appendChild(reissue);body.appendChild(tr);
  });
  el("resultPanel").scrollIntoView({behavior:"smooth",block:"start"});
