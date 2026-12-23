@@ -12,6 +12,7 @@ type fakeRegionMoveStore struct {
 	move RegionMove
 	events *[]string
 	failComplete bool
+	commitThenFail bool
 }
 func (s *fakeRegionMoveStore) BeginRegionMove(_ context.Context, accountID, target, key string) (RegionMove,error) {
 	if s.move.OperationID=="" { s.move=RegionMove{OperationID:"op-1",AccountID:accountID,SourceRegionID:"de-old",TargetRegionID:target,IdempotencyKey:key,Status:regionMoveRequested,SourceRemoteRef:accountID,ExpiresAt:time.Now().Add(24*time.Hour)} }
@@ -22,7 +23,13 @@ func (s *fakeRegionMoveStore) SaveRegionMoveProgress(_ context.Context,m RegionM
 func (s *fakeRegionMoveStore) CompleteRegionMove(_ context.Context,m RegionMove)error{
 	*s.events=append(*s.events,"complete")
 	if s.failComplete{return errors.New("db unavailable")}
-	m.Status=regionMoveCompleted;s.move=m;return nil
+	m.Status=regionMoveCompleted;s.move=m
+	if s.commitThenFail{return errors.New("connection lost after commit")}
+	return nil
+}
+func (s *fakeRegionMoveStore) LatestRegionMove(_ context.Context, accountID string) (RegionMove,error) {
+	if s.move.AccountID != accountID { return RegionMove{}, ErrRegionMoveNotFound }
+	return s.move,nil
 }
 
 type fakeRegionMoveAgent struct {
@@ -110,4 +117,48 @@ func TestRegionMoveStatusConstantsAreStable(t *testing.T){
 	got:=[]string{regionMoveRequested,regionMoveProvisioning,regionMoveVerifying,regionMoveCommitting,regionMoveCompleted,regionMoveRollingBack,regionMoveRolledBack,regionMoveFailed}
 	want:=[]string{"requested","provisioning","verifying","committing","completed","rolling_back","rolled_back","failed"}
 	if !reflect.DeepEqual(got,want){t.Fatalf("move statuses changed: %v",got)}
+}
+
+type lockedFakeRegionMoveStore struct {
+	*fakeRegionMoveStore
+	acquired bool
+	released bool
+}
+func (s *lockedFakeRegionMoveStore) AcquireRegionMoveLock(context.Context,string)(func(),bool,error) {
+	if !s.acquired { return nil,false,nil }
+	return func(){s.released=true},true,nil
+}
+
+func TestRegionMoveCoordinatorHonorsCrossWorkerLock(t *testing.T) {
+	events:=[]string{}
+	store:=&lockedFakeRegionMoveStore{fakeRegionMoveStore:&fakeRegionMoveStore{events:&events},acquired:false}
+	coordinator:=RegionMoveCoordinator{Store:store,Agents:fakeRegionMoveAgents{}}
+	_,err:=coordinator.MoveAccount(context.Background(),"123e4567-e89b-12d3-a456-426614174000","nl-new","idempotency-key-0010")
+	if !errors.Is(err,ErrRegionMoveConflict) { t.Fatalf("error=%v, want conflict",err) }
+	if len(events)!=0 { t.Fatalf("operation started without lock: %v",events) }
+}
+
+func TestRegionMoveCoordinatorReleasesCrossWorkerLock(t *testing.T) {
+	events:=[]string{}
+	store:=&lockedFakeRegionMoveStore{fakeRegionMoveStore:&fakeRegionMoveStore{events:&events},acquired:true}
+	source:=&fakeRegionMoveAgent{region:"de-old",events:&events}
+	target:=&fakeRegionMoveAgent{region:"nl-new",events:&events}
+	coordinator:=RegionMoveCoordinator{Store:store,Agents:fakeRegionMoveAgents{"de-old":source,"nl-new":target}}
+	_,err:=coordinator.MoveAccount(context.Background(),"123e4567-e89b-12d3-a456-426614174000","nl-new","idempotency-key-0011")
+	if err!=nil { t.Fatalf("MoveAccount() error=%v",err) }
+	if !store.released { t.Fatal("cross-worker lock was not released") }
+}
+
+func TestRegionMoveCoordinatorDoesNotRollbackAfterAmbiguousSuccessfulCommit(t *testing.T) {
+	events:=[]string{}
+	store:=&fakeRegionMoveStore{events:&events,commitThenFail:true}
+	source:=&fakeRegionMoveAgent{region:"de-old",events:&events}
+	target:=&fakeRegionMoveAgent{region:"nl-new",events:&events}
+	coordinator:=RegionMoveCoordinator{Store:store,Agents:fakeRegionMoveAgents{"de-old":source,"nl-new":target}}
+	got,err:=coordinator.MoveAccount(context.Background(),"123e4567-e89b-12d3-a456-426614174000","nl-new","idempotency-key-0012")
+	if err!=nil { t.Fatalf("ambiguous committed move should be recognized: %v",err) }
+	if got.Status!=regionMoveCompleted { t.Fatalf("status=%s, want completed",got.Status) }
+	if indexOfEvent(events,"activate:de-old")>=0 || indexOfEvent(events,"deactivate:nl-new")>=0 {
+		t.Fatalf("completed relocation was incorrectly rolled back: %v",events)
+	}
 }
