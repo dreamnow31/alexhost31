@@ -30,13 +30,13 @@ const (
 // they remain attached to AccountID in the central database.
 type RegionMove struct {
 	OperationID string `json:"operation_id"`
-	AccountID string `json:"account_id"`
+	AccountID string `json:"-"`
 	SourceRegionID string `json:"source_region_id"`
 	TargetRegionID string `json:"target_region_id"`
-	IdempotencyKey string `json:"idempotency_key"`
+	IdempotencyKey string `json:"-"`
 	Status string `json:"status"`
-	SourceRemoteRef string `json:"source_remote_ref,omitempty"`
-	TargetRemoteRef string `json:"target_remote_ref,omitempty"`
+	SourceRemoteRef string `json:"-"`
+	TargetRemoteRef string `json:"-"`
 	ExpiresAt time.Time `json:"expires_at"`
 	FailureCode string `json:"failure_code,omitempty"`
 }
