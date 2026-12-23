@@ -41,3 +41,12 @@ func TestImportedAccountSetupValidatesInputBeforeStorage(t *testing.T) {
  rec:=httptest.NewRecorder();handler.ServeHTTP(rec,req)
  if rec.Code!=http.StatusBadRequest{t.Fatalf("invalid setup request status=%d body=%s",rec.Code,rec.Body.String())}
 }
+
+func TestWDTTSetupTokenReissueIsSuperAdminOnly(t *testing.T) {
+ store:=&testAdminStore{identity:AdminIdentity{ID:"admin-1",Email:"support@example.com",Role:"support_readonly"}}
+ handler:=NewHTTPHandlerWithAdminAndWDTTImport(store,YooMoneyConfig{},true,[]byte(strings.Repeat("k",32)))
+ req:=httptest.NewRequest(http.MethodPost,"/api/v1/admin/import/wdtt/setup-token/reissue",strings.NewReader(`{"source_namespace":"https://wdtt.example/wdtt","source_fingerprint":"`+strings.Repeat("a",64)+`"}`))
+ req.Header.Set("Authorization","Bearer admin-token")
+ rec:=httptest.NewRecorder();handler.ServeHTTP(rec,req)
+ if rec.Code!=http.StatusForbidden{t.Fatalf("read-only administrator status=%d body=%s",rec.Code,rec.Body.String())}
+}
