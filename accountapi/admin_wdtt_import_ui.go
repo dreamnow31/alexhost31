@@ -47,7 +47,7 @@ const wdttImportAdminHTML = `<!doctype html>
 <section id="resultPanel" class="panel" hidden>
 <div class="panel-heading"><div><h2>3. Результат импорта</h2><p>Токены установки пароля показываются один раз. Передайте их пользователям по защищённому каналу.</p></div><span class="step done">03</span></div>
 <div id="resultSummary" class="notice success"></div>
-<div class="table-wrap"><table><thead><tr><th>Логин AlexHost31</th><th>Одноразовый токен</th><th>Действует до</th><th></th></tr></thead><tbody id="resultRows"></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>Логин AlexHost31</th><th>Отпечаток источника</th><th>Одноразовый токен</th><th>Действует до</th><th></th></tr></thead><tbody id="resultRows"></tbody></table></div>
 </section>
 <section class="panel recovery">
 <div class="panel-heading"><div><h2>Восстановление токена</h2><p>Если ответ импорта потерян, можно выпустить новый токен для ещё не активированного аккаунта.</p></div></div>
@@ -153,7 +153,7 @@ var showAccounts=function(data){
  el("resultSummary").textContent="Успешно импортировано аккаунтов: "+data.imported+". Токены установки пароля показаны ниже один раз.";
  var body=el("resultRows");body.textContent="";
  lastAccounts.forEach(function(a){
-  var tr=document.createElement("tr");cell(tr,a.username);
+  var tr=document.createElement("tr");cell(tr,a.username);cell(tr,a.source_fingerprint,"token-cell");
   var td=cell(tr,a.setup_token,"token-cell");
   var copy=document.createElement("button");copy.className="copy";copy.type="button";copy.textContent="Копировать";
   copy.addEventListener("click",async function(){try{await navigator.clipboard.writeText(a.setup_token);copy.textContent="Скопировано"}catch(e){copy.textContent="Не удалось скопировать"}});
