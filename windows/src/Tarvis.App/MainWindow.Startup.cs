@@ -84,7 +84,7 @@ internal sealed partial class MainWindow
     {
         var clients = hotspotClientLease == ActiveHotspotClientLease() ? hotspotClientSample : null;
         return TrayPresentation.Create(profiles, snapshot, uiServiceAvailable,
-            vaultAvailable, busy || exitPending, connectionRequestInFlight, stoppingConnection || exitPending, optionalActions,
+            vaultAvailable, busy || exitPending, connectionRequestInFlight, stoppingConnection || exitPending,
             activeDialog != null, serviceAccessCode, clients?.Count, clients?.Maximum);
     }
     internal void StartInBackground()
