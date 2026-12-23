@@ -3,6 +3,7 @@ package accountapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"encoding/json"
 	"testing"
 )
 
@@ -25,7 +26,7 @@ func TestPublicAnnouncementHidesDisabledContent(t *testing.T) {
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK { t.Fatalf("disabled announcement status=%d body=%s", response.Code, response.Body.String()) }
 	var disabled ClientAnnouncement
-	if err := decodeTestJSON(response.Body.Bytes(), &disabled); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(response.Body.Bytes(), &disabled); err != nil { t.Fatal(err) }
 	if disabled.Enabled || disabled.Title != "" || disabled.Body != "" { t.Fatalf("disabled content leaked: %+v", disabled) }
 
 	store.item = ClientAnnouncement{Enabled:true, Title:"Service notice", Body:"A planned maintenance window is coming."}
@@ -33,6 +34,6 @@ func TestPublicAnnouncementHidesDisabledContent(t *testing.T) {
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK { t.Fatalf("enabled announcement status=%d body=%s", response.Code, response.Body.String()) }
 	var enabled ClientAnnouncement
-	if err := decodeTestJSON(response.Body.Bytes(), &enabled); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(response.Body.Bytes(), &enabled); err != nil { t.Fatal(err) }
 	if !enabled.Enabled || enabled.Title != store.item.Title || enabled.Body != store.item.Body { t.Fatalf("enabled announcement not returned: %+v", enabled) }
 }
