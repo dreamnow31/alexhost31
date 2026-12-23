@@ -14,7 +14,7 @@ public static class SignedUpdateManifest
     public static string Url(ApplicationUpdate update)
     {
         string tag = ApplicationUpdates.ReleaseTag(update) ?? throw Invalid();
-        return $"https://github.com/Ivan4537/WDTT-Plus/releases/download/{tag}/{FileName}";
+        return $"https://github.com/dreamnow31/alexhost31/releases/download/{tag}/{FileName}";
     }
 
     public static ApplicationUpdate Authenticate(ReadOnlySpan<byte> envelope, ApplicationUpdate candidate,
@@ -39,7 +39,7 @@ public static class SignedUpdateManifest
             using var document = Parse(payload, ["format", "product", "platform", "version", "channel", "tag", "url", "bytes", "sha256"]);
             root = document.RootElement;
             string hash = root.GetProperty("sha256").GetString() ?? "";
-            if (root.GetProperty("format").GetInt32() != 1 || root.GetProperty("product").GetString() != "TARVIS" ||
+            if (root.GetProperty("format").GetInt32() != 1 || root.GetProperty("product").GetString() != "AlexHost31" ||
                 root.GetProperty("platform").GetString() != "windows-x64" ||
                 root.GetProperty("version").GetString() != candidate.DisplayVersion ||
                 root.GetProperty("channel").GetString() != (candidate.Label.Length == 0 ? "stable" : "beta") ||
@@ -67,7 +67,7 @@ public static class SignedUpdateManifest
         return document;
     }
 
-    private static UpdatePackageException Invalid() => new("Не удалось подтвердить подлинность обновления TARVIS. Установка заблокирована; повторите проверку позже.");
+    private static UpdatePackageException Invalid() => new("Не удалось подтвердить подлинность обновления AlexHost31. Установка заблокирована; повторите проверку позже.");
 }
 
 public sealed class SignedManifestUpdateVerifier(IReadOnlyDictionary<string, string>? keys = null) : IUpdatePackageVerifier
