@@ -1,0 +1,268 @@
+package com.wdtt.plus.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import com.wdtt.plus.account.AccountApi
+import com.wdtt.plus.account.AccountSessionStore
+import com.wdtt.plus.account.AccountSummary
+import kotlinx.coroutines.launch
+import java.text.DecimalFormat
+import java.util.Locale
+
+@Composable
+fun AccountDashboard(
+    actionsExpandedState: androidx.compose.runtime.MutableState<Boolean>,
+    projectExpandedState: androidx.compose.runtime.MutableState<Boolean>,
+    scrollPosition: androidx.compose.runtime.MutableIntState,
+    projectSupportDialogRequest: Int,
+    onProjectSupportDialogRequestConsumed: () -> Unit,
+) {
+    var showInfo by rememberSaveable { mutableStateOf(false) }
+    if (showInfo) {
+        Column(Modifier.fillMaxSize()) {
+            TextButton(onClick = { showInfo = false }) { Text("← Назад в кабинет") }
+            Box(Modifier.weight(1f)) {
+                InfoTab(
+                    actionsExpandedState = actionsExpandedState,
+                    projectExpandedState = projectExpandedState,
+                    scrollPosition = scrollPosition,
+                    projectSupportDialogRequest = projectSupportDialogRequest,
+                    onProjectSupportDialogRequestConsumed = onProjectSupportDialogRequestConsumed,
+                )
+            }
+        }
+        return
+    }
+
+    val context = LocalContext.current
+    val api = remember { AccountApi() }
+    val sessionStore = remember { AccountSessionStore(context) }
+    var accessToken by remember { mutableStateOf(sessionStore.readAccessToken()) }
+    var summary by remember { mutableStateOf<AccountSummary?>(null) }
+    var username by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var isBusy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(accessToken) {
+        val token = accessToken ?: return@LaunchedEffect
+        runCatching { api.summary(token) }
+            .onSuccess { summary = it; errorMessage = null }
+            .onFailure { error ->
+                errorMessage = error.message ?: "Не удалось загрузить данные кабинета."
+                if (errorMessage?.contains("сессия", ignoreCase = true) == true) {
+                    sessionStore.clear()
+                    accessToken = null
+                }
+            }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Личный кабинет", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("AlexHost31", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (accessToken == null) "Войдите, чтобы увидеть баланс, подписку и устройства."
+                else "Аккаунт подключён. Данные загружаются с сервера.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (accessToken == null) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.Lock, contentDescription = null)
+                        Text("Вход в аккаунт", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                    }
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it; errorMessage = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Логин или электронная почта") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it; errorMessage = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Пароль") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                isBusy = true
+                                errorMessage = null
+                                try {
+                                    val token = api.login(username, password)
+                                    sessionStore.writeAccessToken(token)
+                                    accessToken = token
+                                    password = ""
+                                    summary = api.summary(token)
+                                } catch (error: Exception) {
+                                    errorMessage = error.message ?: "Не удалось войти в аккаунт."
+                                } finally {
+                                    isBusy = false
+                                }
+                            }
+                        },
+                        enabled = !isBusy && username.isNotBlank() && password.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (isBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Text("Войти")
+                    }
+                    Text(
+                        "Пароль передаётся только по HTTPS. Токен сессии хранится с шифрованием Android Keystore.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Сводка аккаунта", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Spacer(Modifier.weight(1f))
+                OutlinedButton(
+                    enabled = !isBusy,
+                    onClick = {
+                        scope.launch {
+                            isBusy = true
+                            errorMessage = null
+                            try { summary = api.summary(accessToken!!) }
+                            catch (error: Exception) { errorMessage = error.message ?: "Ошибка обновления." }
+                            finally { isBusy = false }
+                        }
+                    },
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = "Обновить")
+                    Text("Обновить")
+                }
+            }
+            SummaryTile("Баланс", summary?.balanceRub?.let { "${DecimalFormat("#,##0.00").format(it)} ₽" } ?: "—", Icons.Filled.AccountBalanceWallet)
+            SummaryTile("Тариф", summary?.planName ?: "—", Icons.Filled.Info)
+            SummaryTile("Подписка", summary?.subscriptionStatus ?: "—", Icons.Filled.Info)
+            SummaryTile("Осталось дней", summary?.remainingDays?.toString() ?: "—", Icons.Filled.Info)
+            val used = summary?.trafficUsedBytes
+            val quota = summary?.trafficQuotaBytes
+            SummaryTile("Трафик", if (used != null && quota != null) "${formatBytes(used)} / ${formatBytes(quota)}" else "—", Icons.Filled.Info)
+            SummaryTile("Ping", summary?.pingMs?.let { "$it мс" } ?: "—", Icons.Filled.Info)
+            SummaryTile("Устройства", summary?.deviceCount?.let { "$it / 50" } ?: "—", Icons.Filled.Devices)
+            Text(
+                "В тариф включено 5 устройств. Каждое дополнительное устройство — 20 ₽ в месяц. Максимум — 50 устройств.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                enabled = !isBusy,
+                onClick = {
+                    val token = accessToken
+                    scope.launch {
+                        isBusy = true
+                        runCatching { if (token != null) api.logout(token) }
+                        sessionStore.clear()
+                        accessToken = null
+                        summary = null
+                        password = ""
+                        errorMessage = null
+                        isBusy = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Выйти из аккаунта") }
+        }
+
+        if (errorMessage != null) {
+            Text(errorMessage!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
+
+        HorizontalDivider()
+        Text("Оплата, тарифы и история платежей", fontWeight = FontWeight.SemiBold)
+        Text(
+            "Эти разделы станут доступны после реализации платёжного API и серверной проверки YooMoney. Возврат из платёжной формы сам по себе не подтверждает оплату.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(onClick = { showInfo = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Справка и диагностика")
+        }
+    }
+}
+
+@Composable
+private fun SummaryTile(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 0) return "—"
+    if (bytes < 1_000_000_000L) return String.format(Locale.getDefault(), "%.0f МБ", bytes / 1_000_000.0)
+    return String.format(Locale.getDefault(), "%.2f ГБ", bytes / 1_000_000_000.0)
+}
