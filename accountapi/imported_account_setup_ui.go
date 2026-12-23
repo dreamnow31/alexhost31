@@ -9,13 +9,13 @@ const importedAccountSetupHTML = `<!doctype html>
 <label>Одноразовый токен<input id="token" type="text" autocomplete="one-time-code" required></label>
 <label>Новый пароль<input id="password" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label>
 <label>Повторите пароль<input id="confirm" type="password" minlength="12" maxlength="72" autocomplete="new-password" required></label>
-<button id="submit" type="submit">Установить пароль</button></form><p class="hint">После установки пароля войдите в приложение AlexHost31. Для подключения потребуется заново зарегистрировать устройства.</p></main></body></html>`
+<button id="submit" type="submit">Установить пароль</button></form><a id="downloadCredentials" class="download" hidden>Скачать файл с логином и паролем</a><p class="hint">После установки пароля войдите в приложение AlexHost31. Для подключения потребуется заново зарегистрировать устройства.</p></main></body></html>`
 
 const importedAccountSetupCSS = `
 :root{color-scheme:dark;--bg:#0b1220;--panel:#142137;--line:#2a3d59;--text:#eaf1fb;--muted:#9aabc2;--blue:#6ca8ff;--green:#67dfae;--red:#ff9eaa}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 0%,#1b3457 0,transparent 45%),var(--bg);color:var(--text);font:15px/1.5 Inter,Segoe UI,Arial,sans-serif}
 .card{width:min(100%,500px);padding:32px;border:1px solid var(--line);border-radius:20px;background:linear-gradient(180deg,#17263e,#111c2e);box-shadow:0 20px 60px #0005}.mark{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(145deg,#4489e9,#2760b2);font-weight:800;font-size:23px}.eyebrow{font-size:11px;letter-spacing:.15em;color:var(--blue);font-weight:700;margin:18px 0 6px}h1{font-size:27px;line-height:1.2;margin:0 0 10px}.lead,.hint{color:var(--muted);font-size:13px}.hint{border-top:1px solid var(--line);padding-top:16px;margin:20px 0 0}
-form{display:grid;gap:14px;margin-top:22px}label{display:grid;gap:7px;font-size:13px;color:#cad7e9;font-weight:600}input{width:100%;padding:12px;border:1px solid #3a506e;border-radius:9px;background:#0a1525;color:var(--text);font:inherit;outline:none}input:focus{border-color:var(--blue);box-shadow:0 0 0 3px #6ca8ff20}button{border:0;border-radius:9px;padding:13px;background:linear-gradient(135deg,#4c96f4,#3374cb);color:#fff;font:600 14px inherit;cursor:pointer}button:disabled{opacity:.5;cursor:wait}.message{margin-top:16px;padding:12px;border:1px solid #7c3d4d;border-radius:9px;background:#351f27;color:#ffd9df}.message.success{border-color:#286b56;background:#102c2a;color:#c8f7e2}
+form{display:grid;gap:14px;margin-top:22px}label{display:grid;gap:7px;font-size:13px;color:#cad7e9;font-weight:600}input{width:100%;padding:12px;border:1px solid #3a506e;border-radius:9px;background:#0a1525;color:var(--text);font:inherit;outline:none}input:focus{border-color:var(--blue);box-shadow:0 0 0 3px #6ca8ff20}button{border:0;border-radius:9px;padding:13px;background:linear-gradient(135deg,#4c96f4,#3374cb);color:#fff;font:600 14px inherit;cursor:pointer}button:disabled{opacity:.5;cursor:wait}.download{display:block;margin-top:14px;padding:13px;border:1px solid #6ca8ff;border-radius:9px;color:#dcecff;text-align:center;text-decoration:none;font-weight:700;background:#17345a}.download[hidden]{display:none}.message{margin-top:16px;padding:12px;border:1px solid #7c3d4d;border-radius:9px;background:#351f27;color:#ffd9df}.message.success{border-color:#286b56;background:#102c2a;color:#c8f7e2}
 `
 
 const importedAccountSetupJS = `
@@ -37,10 +37,11 @@ el("setupForm").addEventListener("submit",async function(e){
   var credentials="AlexHost31 — данные для входа\\nЛогин: "+(data.username||"") + "\\nПароль: "+el("password").value+"\\n\\nХраните этот файл в безопасном месте. Не отправляйте его посторонним.";
   var blob=new Blob([credentials],{type:"text/plain;charset=utf-8"});
   var url=URL.createObjectURL(blob);
-  var link=document.createElement("a");link.href=url;link.download="AlexHost31-login.txt";
-  document.body.appendChild(link);link.click();link.remove();el("password").value="";
-  setTimeout(function(){URL.revokeObjectURL(url)},1000);
-  message("Регистрация завершена. Файл AlexHost31-login.txt сформирован для сохранения. Храните его в безопасном месте.","success");
+  var link=el("downloadCredentials");link.href=url;link.download="AlexHost31-login.txt";link.hidden=false;
+  link.addEventListener("click",function(){setTimeout(function(){URL.revokeObjectURL(url)},600000)},{once:true});
+  link.click();el("password").value="";
+  setTimeout(function(){URL.revokeObjectURL(url)},600000);
+  message("Регистрация завершена. Загрузка файла начата. Если браузер не скачал файл автоматически, нажмите ссылку «Скачать файл с логином и паролем» ниже. Храните файл в безопасном месте.","success");
   window.history.replaceState({},document.title,window.location.pathname);
  }catch(err){message(err.message)}
  finally{el("submit").disabled=false}
