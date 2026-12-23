@@ -20,12 +20,12 @@ public sealed class SignedUpdateManifestTests : IDisposable
         string tag = "windows-v20.0.8" + (label.Length > 0 ? "-" + label : "");
         string url = $"https://github.com/dreamnow31/alexhost31/releases/download/{tag}/";
         return new(new(20, 0, 8), new(ApplicationUpdates.Releases + "/tag/" + tag),
-            new(url + "AlexHost31-20.0.8-x64" + (label.Length > 0 ? "-" + label : "") + "-setup.exe"),
+            new(url + "TARVIS-20.0.8-x64" + (label.Length > 0 ? "-" + label : "") + "-setup.exe"),
             package.Length, label, true, ManifestUrl: url + SignedUpdateManifest.FileName);
     }
     private JsonObject Payload(ApplicationUpdate update) => new()
     {
-        ["format"] = 1, ["product"] = "AlexHost31", ["platform"] = "windows-x64", ["version"] = update.DisplayVersion,
+        ["format"] = 1, ["product"] = "TARVIS", ["platform"] = "windows-x64", ["version"] = update.DisplayVersion,
         ["channel"] = update.Label.Length > 0 ? "beta" : "stable", ["tag"] = ApplicationUpdates.ReleaseTag(update),
         ["url"] = update.Download.AbsoluteUri, ["bytes"] = update.Bytes,
         ["sha256"] = Convert.ToHexString(SHA256.HashData(package)).ToLowerInvariant()
