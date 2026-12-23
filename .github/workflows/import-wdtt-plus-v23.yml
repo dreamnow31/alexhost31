@@ -93,7 +93,7 @@ jobs:
               re.compile(r'AKIA[0-9A-Z]{16}'),
           ]
           pem = re.compile(
-              r'-----BEGIN ([A-Z ]*PRIVATE KEY)-----\\s*(.*?)\\s*-----END \\1-----',
+              "-----BEGIN ([A-Z ]*PRIVATE KEY)-----\\s*(.*?)\\s*-----END \\1-----",
               re.DOTALL,
           )
           findings = []
