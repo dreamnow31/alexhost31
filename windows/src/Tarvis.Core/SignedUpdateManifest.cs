@@ -39,7 +39,7 @@ public static class SignedUpdateManifest
             using var document = Parse(payload, ["format", "product", "platform", "version", "channel", "tag", "url", "bytes", "sha256"]);
             root = document.RootElement;
             string hash = root.GetProperty("sha256").GetString() ?? "";
-            if (root.GetProperty("format").GetInt32() != 1 || root.GetProperty("product").GetString() != "AlexHost31" ||
+            if (root.GetProperty("format").GetInt32() != 1 || root.GetProperty("product").GetString() != "TARVIS" ||
                 root.GetProperty("platform").GetString() != "windows-x64" ||
                 root.GetProperty("version").GetString() != candidate.DisplayVersion ||
                 root.GetProperty("channel").GetString() != (candidate.Label.Length == 0 ? "stable" : "beta") ||
