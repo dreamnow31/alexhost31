@@ -72,4 +72,13 @@ func TestPostgresCommunityIntegrationTicketsGlobalChatAndAttachments(t *testing.
 	if len(globalHistory)!=1||globalHistory[0].Body!="Hello everyone 👋"||globalHistory[0].SenderName!=user1{t.Fatalf("global chat was not shared between accounts: %+v",globalHistory)}
 	if strings.TrimSpace(globalHistory[0].Body)==""{t.Fatal("emoji message body unexpectedly empty")}
 	if _,err:=store.SendCommunityMessage(ctx,"",&admin,globalCommunityConversationID,"Official support notice",nil);err!=nil{t.Fatal(err)}
+	controls,ok:=store.(CommunityAdminControls);if !ok{t.Fatal("missing community admin controls")}
+	if err:=controls.SetGlobalChatEnabled(ctx,admin,false);err!=nil{t.Fatal(err)}
+	enabled,err:=controls.GlobalChatEnabled(ctx);if err!=nil||enabled{t.Fatalf("expected chat disabled, enabled=%v err=%v",enabled,err)}
+	if _,err:=controls.ClearGlobalChat(ctx,admin);err!=nil{t.Fatal(err)}
+	cleared,err:=store.ListCommunityMessages(ctx,token2,nil,globalCommunityConversationID,0,50);if err!=nil{t.Fatal(err)}
+	if len(cleared)!=0{t.Fatalf("expected empty global chat, got %d messages",len(cleared))}
+	if err:=controls.SetGlobalChatEnabled(ctx,admin,true);err!=nil{t.Fatal(err)}
+	if err:=controls.DeleteSupportTicket(ctx,admin,ticket.ID);err!=nil{t.Fatal(err)}
+	if _,err:=store.ListCommunityMessages(ctx,token1,nil,ticket.ID,0,50);!errors.Is(err,ErrCommunityNotFound){t.Fatalf("expected deleted ticket, got %v",err)}
 }
