@@ -60,7 +60,7 @@ func validateAdminRegionInput(in AdminRegionInput, creating bool) (AdminRegionIn
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return in, errors.New("region API URL must be an HTTPS URL without credentials, query, or fragment")
 	}
-	if in.Enabled == nil { enabled := true; in.Enabled = &enabled }
+	if creating && in.Enabled == nil { enabled := true; in.Enabled = &enabled }
 	return in, nil
 }
 
@@ -147,7 +147,7 @@ func (s *PostgresStore) CreateAdminRegion(in AdminRegionInput) (AdminRegion,stri
 
 func (s *PostgresStore) UpdateAdminRegion(id string,in AdminRegionInput) (AdminRegion,error) {
 	if !regionIDPattern.MatchString(id) { return AdminRegion{},ErrRegionNotFound }
-	result,err := s.db.Exec(`UPDATE regions SET display_name=$1,country_code=$2,api_base_url=$3,is_enabled=$4,updated_at=now() WHERE id=$5`,in.DisplayName,in.CountryCode,in.APIBaseURL,*in.Enabled,id)
+	result,err := s.db.Exec(`UPDATE regions SET display_name=$1,country_code=$2,api_base_url=$3,is_enabled=COALESCE($4,is_enabled),updated_at=now() WHERE id=$5`,in.DisplayName,in.CountryCode,in.APIBaseURL,in.Enabled,id)
 	if err != nil { return AdminRegion{},fmt.Errorf("update admin region: %w",err) }
 	n,err := result.RowsAffected(); if err != nil { return AdminRegion{},err }; if n != 1 { return AdminRegion{},ErrRegionNotFound }
 	regions,err := s.AdminRegions(); if err != nil { return AdminRegion{},err }
