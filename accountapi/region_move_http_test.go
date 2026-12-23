@@ -71,8 +71,10 @@ func TestRegionMoveRecoveryWorkerRetriesPendingOperations(t *testing.T) {
 }
 
 func TestRegionMoveRecoveryWorkerReportsStoreFailure(t *testing.T) {
-	worker:=&RegionMoveRecoveryWorker{Store:regionMoveRecoveryErrorStore{},Coordinator:&RegionMoveCoordinator{}}
+	reported:=false
+	worker:=&RegionMoveRecoveryWorker{Store:regionMoveRecoveryErrorStore{},Coordinator:&RegionMoveCoordinator{},OnError:func(error){reported=true}}
 	if _,err:=worker.RunOnce(context.Background());err==nil { t.Fatal("expected recovery store failure") }
+	if reported { t.Fatal("RunOnce should return the error; reporting callback is used by Run") }
 }
 type regionMoveRecoveryErrorStore struct{}
 func (regionMoveRecoveryErrorStore) ListRecoverableRegionMoves(context.Context,int)([]RegionMove,error){return nil,errors.New("database unavailable")}
