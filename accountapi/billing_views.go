@@ -73,7 +73,8 @@ func(s *PostgresStore)accountIDForBillingToken(token string)(string,error){
  var accountID string
  err:=s.db.QueryRow(`SELECT a.id::text FROM account_sessions x JOIN accounts a ON a.id=x.account_id
  WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).Scan(&accountID)
- if err!=nil{return "",ErrBillingViewSessionInvalid}
+ if errors.Is(err,sql.ErrNoRows){return "",ErrBillingViewSessionInvalid}
+ if err!=nil{return "",fmt.Errorf("validate account billing session: %w",err)}
  return accountID,nil
 }
 
