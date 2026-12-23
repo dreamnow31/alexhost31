@@ -23,7 +23,7 @@ func (s *PostgresRegionMoveStore) BeginRegionMove(ctx context.Context, accountID
 		len(idempotencyKey) < 16 || len(idempotencyKey) > 128 {
 		return RegionMove{}, errors.New("invalid region move request")
 	}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := s.executor(ctx).BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil { return RegionMove{}, fmt.Errorf("begin region move: %w", err) }
 	defer tx.Rollback()
 
@@ -116,7 +116,7 @@ func (s *PostgresRegionMoveStore) BeginRegionMove(ctx context.Context, accountID
 
 func (s *PostgresRegionMoveStore) SaveRegionMoveProgress(ctx context.Context, move RegionMove) error {
 	if s==nil||s.db==nil{return errors.New("region move store is not configured")}
-	result,err:=s.db.ExecContext(ctx,`UPDATE account_region_moves SET status=$1,
+	result,err:=s.executor(ctx).ExecContext(ctx,`UPDATE account_region_moves SET status=$1,
 		target_remote_ref=NULLIF($2,''),failure_code=NULLIF($3,''),updated_at=now()
 		WHERE operation_id=$4::uuid AND account_id=$5::uuid AND target_region_id=$6`,
 		move.Status,move.TargetRemoteRef,move.FailureCode,move.OperationID,move.AccountID,move.TargetRegionID)
@@ -127,7 +127,7 @@ func (s *PostgresRegionMoveStore) SaveRegionMoveProgress(ctx context.Context, mo
 
 func (s *PostgresRegionMoveStore) CompleteRegionMove(ctx context.Context, move RegionMove) error {
 	if s==nil||s.db==nil{return errors.New("region move store is not configured")}
-	tx,err:=s.db.BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelSerializable})
+	tx,err:=s.executor(ctx).BeginTx(ctx,&sql.TxOptions{Isolation:sql.LevelSerializable})
 	if err!=nil{return fmt.Errorf("begin region move completion: %w",err)}
 	defer tx.Rollback()
 	var status string
