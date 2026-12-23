@@ -112,13 +112,12 @@ internal sealed partial class MainWindow
             try { using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey("Software\\Tarvis\\Appearance"); key?.SetValue("Theme", theme.SelectedIndex); }
             catch { notice.Text = "Тема применена. Сохранить настройку оформления не удалось."; }
         };
-        AddCard("Обратная связь", "", Button("Сообщить об ошибке или предложить улучшение", OpenIssueChooserAsync));
         AddCard("Оформление", "Используйте тему Windows или выберите оформление приложения.", theme);
         AddCard("Автозапуск", "", StartupControl());
         AddCard("Сохранённые настройки подключений", "Загрузите последние настройки с этого компьютера, если они изменились вне текущего окна.",
             Paragraph("Несохранённые изменения будут заменены после подтверждения."),
             Button("Загрузить сохранённые настройки", ReloadProfilesAsync));
-        AddCard("Обновления", "Приложение проверяет выпуски на GitHub и предлагает обновление. Перед установкой проверяются подлинность, версия и содержимое пакета. Установка — только с вашего подтверждения.",
+        AddCard("Официальные обновления", "Проверка официальных выпусков AlexHost31. Перед установкой проверяются подлинность, версия и содержимое пакета. Установка — только с вашего подтверждения.",
             automaticUpdates, updateInterval, updateChannel, updateCheckStatus,
             ActionRow("Новая версия", "Проверить доступные обновления приложения.", "Проверить обновления", CheckApplicationUpdatesAsync),
             Details("Другие действия",
@@ -270,7 +269,6 @@ internal sealed partial class MainWindow
         routingRules.Opacity = routingMode.SelectedIndex == 0 ? .65 : 1;
         RefreshApplicationRouting();
         RefreshStartupControls();
-        RefreshServerDiagnosticControls();
         RefreshDnsPresentation();
         if (managedControls != null) managedControls.Visibility = p.Managed ? Visibility.Visible : Visibility.Collapsed;
         if (managedEmpty != null) managedEmpty.Visibility = p.Managed ? Visibility.Collapsed : Visibility.Visible;
