@@ -22,31 +22,7 @@ import (
 )
 
 const passwordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"
-var accountRefPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}package regionagent
-
-import (
- "bytes"
- "context"
- "crypto/hmac"
- "crypto/sha256"
- "crypto/subtle"
- "encoding/json"
- "errors"
- "fmt"
- "io"
- "net/http"
- "os"
- "os/exec"
- "path/filepath"
- "regexp"
- "strconv"
- "strings"
- "sync"
- "time"
-)
-
-const passwordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"
-var accountRefPattern = )
+var accountRefPattern = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 type Config struct {
  AuthToken string
@@ -118,16 +94,16 @@ func NewHandler(cfg Config, executor AdminExecutor)(http.Handler,error){
  return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if r.URL.Path!="/healthz"{
    const prefix="Bearer "
-   supplied:=strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"),prefix))
+   authorization:=r.Header.Get("Authorization")
+   supplied:=strings.TrimSpace(strings.TrimPrefix(authorization,prefix))
    got:=sha256.Sum256([]byte(supplied))
-   if !strings.HasPrefix(r.Header.Get("Authorization"),prefix)||subtle.ConstantTimeCompare(got[:],h.tokenHash[:])!=1{writeError(w,http.StatusUnauthorized,"region agent authentication required");return}
+   if !strings.HasPrefix(authorization,prefix)||subtle.ConstantTimeCompare(got[:],h.tokenHash[:])!=1{writeError(w,http.StatusUnauthorized,"region agent authentication required");return}
   }
   mux.ServeHTTP(w,r)
  }),nil
 }
 
 func(h *Handler)health(w http.ResponseWriter,_ *http.Request){writeJSON(w,http.StatusOK,map[string]string{"status":"ok"})}
-
 func(h *Handler)provision(w http.ResponseWriter,r *http.Request){
  var in ProvisionRequest
  if decodeJSON(w,r,&in)!=nil||!validAccountRef(in.AccountRef)||in.ExpiresAt<=time.Now().Unix(){writeError(w,http.StatusBadRequest,"invalid account provisioning request");return}
@@ -144,7 +120,8 @@ func(h *Handler)accountAction(w http.ResponseWriter,r *http.Request,action strin
  h.mu.Lock();defer h.mu.Unlock()
  _,e:=h.executor.Execute(r.Context(),[]string{action,password})
  if e!=nil{writeError(w,http.StatusUnprocessableEntity,"regional account action failed");return}
- writeJSON(w,http.StatusOK,map[string]any{"account_ref":in.AccountRef,"status":map[bool]string{true:"active",false:"disabled"}[action=="activate"]})
+ status:="disabled";if action=="activate"{status="active"}
+ writeJSON(w,http.StatusOK,map[string]string{"account_ref":in.AccountRef,"status":status})
 }
 func(h *Handler)connection(w http.ResponseWriter,r *http.Request){
  accountRef:=r.PathValue("accountRef")
@@ -153,12 +130,10 @@ func(h *Handler)connection(w http.ResponseWriter,r *http.Request){
  if e!=nil{writeError(w,http.StatusNotFound,"regional account not found");return}
  writeJSON(w,http.StatusOK,result)
 }
-
 func(h *Handler)ensureAccount(ctx context.Context,accountRef string,expiresAt int64)(AccountResponse,error){
  password:=deriveClientPassword(h.cfg.AccountKey,accountRef)
  h.mu.Lock();defer h.mu.Unlock()
- list,e:=h.executor.Execute(ctx,[]string{"list"})
- if e!=nil{return AccountResponse{},e}
+ list,e:=h.executor.Execute(ctx,[]string{"list"});if e!=nil{return AccountResponse{},e}
  exists:=false
  for _,item:=range list.Passwords{if item.Password==password{exists=true;break}}
  if exists{
@@ -182,7 +157,6 @@ func(h *Handler)accountDetailsLocked(ctx context.Context,accountRef,password str
  if result.Server!=nil{response.PublicIP=result.Server.EffectivePublicIP;if response.PublicIP==""{response.PublicIP=result.Server.PublicIP}}
  return response,nil
 }
-
 func validAccountRef(v string)bool{return accountRefPattern.MatchString(strings.TrimSpace(v))}
 func deriveClientPassword(key []byte,accountRef string)string{
  mac:=hmac.New(sha256.New,key);_,_=mac.Write([]byte("alexhost31-region-account:"+strings.ToLower(accountRef)))
@@ -216,7 +190,6 @@ func(e *LocalAdminExecutor)Execute(ctx context.Context,args []string)(AdminRespo
  }
  return response,nil
 }
-
 func readMainPassword(configDir string)(string,error){
  dirInfo,err:=os.Lstat(configDir)
  if err!=nil{return "",fmt.Errorf("inspect WDTT config directory: %w",err)}
@@ -230,7 +203,6 @@ func readMainPassword(configDir string)(string,error){
  if strings.TrimSpace(data.MainPassword)==""{return "",errors.New("WDTT main password is empty")}
  return data.MainPassword,nil
 }
-
 func decodeJSON(w http.ResponseWriter,r *http.Request,target any)error{
  r.Body=http.MaxBytesReader(w,r.Body,16<<10);defer r.Body.Close()
  decoder:=json.NewDecoder(r.Body);decoder.DisallowUnknownFields()
