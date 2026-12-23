@@ -57,6 +57,7 @@ func newHTTPHandler(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fing
  m.HandleFunc("POST /api/v1/account/trial",a.grantTrial)
  m.HandleFunc("GET /api/v1/regions",a.listRegions)
  m.HandleFunc("GET /api/v1/account/regions",a.accountRegions)
+ a.registerCommunityRoutes(m)
  m.HandleFunc("GET /api/v1/account/region",a.accountRegion)
  m.HandleFunc("POST /internal/v1/regions/{regionID}/heartbeat",a.regionHeartbeat)
  m.HandleFunc("PATCH /api/v1/account/subscription/auto-renew",a.setAutoRenew)
