@@ -75,7 +75,7 @@ func (s *PostgresStore) CreateTrialGrant(token string)(TrialGrant,error){
  &planName,&maxDevices,&planVersionID,&planVersion,&monthlyPrice,&priceOnRequest)
  if errors.Is(err,sql.ErrNoRows){return TrialGrant{},ErrTrialPlanUnavailable}
  if err!=nil{return TrialGrant{},fmt.Errorf("load trial plan: %w",err)}
- if policy.DeviceLimit>maxDevices||(policy.AutoRenew&&priceOnRequest){return TrialGrant{},ErrTrialUnavailable}
+ if policy.DeviceLimit>maxDevices||(policy.AutoRenew&&(priceOnRequest||monthlyPrice<=0)){return TrialGrant{},ErrTrialUnavailable}
 
  now:=time.Now().UTC()
  ends:=now.Add(time.Duration(policy.DurationDays)*24*time.Hour)
