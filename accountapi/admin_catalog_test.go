@@ -67,7 +67,7 @@ func TestAdminPlanMutationUsesOptimisticVersion(t *testing.T){
 }
 func TestAdminTrialPolicyRequiresBillingWriteAndVersion(t *testing.T){
  h,s:=newAdminCatalogHandler(t,"billing_admin")
- rec:=httptest.NewRecorder();h.ServeHTTP(rec,adminRequest(http.MethodPut,"/api/v1/admin/billing/trial-policy",`{"expected_version":3,"policy":{"enabled":true,"duration_days":14,"device_limit":2,"auto_renew":false}}`))
+ rec:=httptest.NewRecorder();h.ServeHTTP(rec,adminRequest(http.MethodPut,"/api/v1/admin/billing/trial-policy",`{"expected_version":3,"policy":{"enabled":true,"duration_days":14,"device_limit":2,"auto_renew":false,"plan_id":"personal"}}`))
  if rec.Code!=http.StatusOK{t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String())}
  if s.lastExpected!=3||s.lastAction!="trial"||s.trial.DurationDays!=14{t.Fatalf("trial update not applied: %+v",s)}
 }
