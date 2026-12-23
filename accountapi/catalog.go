@@ -24,6 +24,7 @@ type CatalogPlan struct {
 
 type TrialPolicy struct {
 	Enabled bool `json:"enabled"`
+	PlanID string `json:"plan_id"`
 	DurationDays int `json:"duration_days"`
 	DeviceLimit int `json:"device_limit"`
 	AutoRenew bool `json:"auto_renew"`
