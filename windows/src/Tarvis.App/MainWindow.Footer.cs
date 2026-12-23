@@ -7,10 +7,6 @@ namespace Tarvis.App;
 
 internal sealed partial class MainWindow
 {
-    private readonly Button optionalFooterAction = new() { Visibility = Visibility.Collapsed };
-    private readonly Button optionalConnectionFooterAction = new() { Visibility = Visibility.Collapsed };
-    private readonly TextBlock optionalFooterLabel = new();
-    private readonly TextBlock optionalConnectionFooterLabel = new();
     private readonly Button footerSettings = new();
     private readonly Border footerSettingsSelection = (Border)XamlReader.Load("""
         <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -19,12 +15,6 @@ internal sealed partial class MainWindow
             CornerRadius="2" HorizontalAlignment="Left" VerticalAlignment="Center"/>
         </Border>
         """);
-    private readonly Border optionalFooterGroup = (Border)XamlReader.Load("""
-        <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-          Background="{ThemeResource OptionalActionCardBackgroundBrush}" BorderBrush="{ThemeResource OptionalActionCardBorderBrush}"
-          BorderThickness="1" CornerRadius="8" Padding="3" Margin="8,4,8,8" Visibility="Collapsed"/>
-        """);
-
     private FrameworkElement BuildNavigationFooter()
     {
         var footer = new StackPanel { Padding = new Thickness(0, 0, 0, 4) };
@@ -37,16 +27,6 @@ internal sealed partial class MainWindow
         footerSettingsSelection.IsHitTestVisible = false;
         settings.Children.Add(footerSettingsSelection); settings.Children.Add(footerSettings); footer.Children.Add(settings);
 
-        // A single surface shares the exact card brushes. Collapsing the group
-        // removes its padding/margin as well; one available action needs one row.
-        var actions = new StackPanel { Spacing = 2 };
-        ConfigureFooterButton(optionalConnectionFooterAction, inCard: true); ConfigureFooterButton(optionalFooterAction, inCard: true);
-        optionalConnectionFooterAction.Content = FooterLabel("Импорт и экспорт", optionalConnectionFooterLabel);
-        optionalFooterAction.Content = FooterLabel("Дополнительное действие", optionalFooterLabel);
-        optionalConnectionFooterAction.Click += async (_, _) => await RunAsync(() => OpenOptionalActionAsync("tunnel"), "Открыть действие сервиса");
-        optionalFooterAction.Click += async (_, _) => await RunAsync(() => OpenOptionalActionAsync("about"), "Открыть действие сервиса");
-        actions.Children.Add(optionalConnectionFooterAction); actions.Children.Add(optionalFooterAction);
-        optionalFooterGroup.Child = actions; footer.Children.Add(optionalFooterGroup);
         return footer;
     }
 
