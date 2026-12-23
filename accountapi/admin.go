@@ -42,6 +42,7 @@ func (a *API) registerAdminRoutes(m *http.ServeMux) {
  m.HandleFunc("POST /api/v1/admin/auth/login", a.adminLogin)
  m.Handle("POST /api/v1/admin/auth/logout", a.requireAdminPermission("", http.HandlerFunc(a.adminLogout)))
  m.Handle("GET /api/v1/admin/me", a.requireAdminPermission("admin.profile.read", http.HandlerFunc(a.adminMe)))
+ a.registerAdminCatalogRoutes(m)
 }
 
 func (a *API) adminLogin(w http.ResponseWriter, r *http.Request) {
