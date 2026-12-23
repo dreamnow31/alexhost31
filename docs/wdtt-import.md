@@ -19,7 +19,7 @@ total_gb is converted with decimal GB (1 GB = 1,000,000,000 bytes). Explicit
 byte counters take precedence. expires_at is authoritative; human-readable
 expiry labels require operator review and block import. Missing active status
 also blocks import. Expired and inactive source users are marked inactive.
-Duplicate source identifiers are not importable.
+Duplicate source identifiers are not importable. The preview estimates the additional-device charge at 20 RUB per bound device above the first five, without charging anything during preview.
 
 The URL must use HTTPS and may include a path prefix such as /wdtt. Redirects
 must remain on the same HTTPS host, responses are capped at 4 MiB, and requests
