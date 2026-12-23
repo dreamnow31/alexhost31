@@ -124,9 +124,9 @@ type lockedFakeRegionMoveStore struct {
 	acquired bool
 	released bool
 }
-func (s *lockedFakeRegionMoveStore) AcquireRegionMoveLock(context.Context,string)(func(),bool,error) {
-	if !s.acquired { return nil,false,nil }
-	return func(){s.released=true},true,nil
+func (s *lockedFakeRegionMoveStore) AcquireRegionMoveLock(ctx context.Context,_ string)(context.Context,func(),bool,error) {
+	if !s.acquired { return nil,nil,false,nil }
+	return ctx,func(){s.released=true},true,nil
 }
 
 func TestRegionMoveCoordinatorHonorsCrossWorkerLock(t *testing.T) {
