@@ -26,7 +26,8 @@ Administrator deletion should be implemented as deactivation, not row deletion, 
 
 ## Authentication requirements for the API stage
 
-- Separate admin login/logout endpoints (`/api/v1/admin/auth/login` and `/api/v1/admin/auth/logout`); never accept customer account tokens as admin credentials.\n- `GET /api/v1/admin/me` returns the authenticated administrator identity; role checks are performed server-side by permission middleware.
+- Separate admin login/logout endpoints (`/api/v1/admin/auth/login` and `/api/v1/admin/auth/logout`); never accept customer account tokens as admin credentials.
+- `GET /api/v1/admin/me` returns the authenticated administrator identity; role checks are performed server-side by permission middleware.
 - Passwords are verified with bcrypt; login failures are rate-limited independently from customer login.
 - Generate at least 256 bits of cryptographic randomness for bearer tokens; store only SHA-256 hashes.
 - Use short-lived admin sessions (target 8 hours), revoke on logout, and support global revocation by deactivating an administrator.
@@ -38,16 +39,19 @@ Administrator deletion should be implemented as deactivation, not row deletion, 
 
 ## Bootstrap and operations
 
-No default password, seeded administrator, or public self-registration is created. The follow-up API/CLI stage must provide a one-time, operator-controlled bootstrap path that requires an explicit secret or secure interactive provisioning and refuses to replace an existing active super-admin. Bootstrap credentials must never be committed to the repository or logged.
+No default password, seeded administrator, or public self-registration is created. The `cmd/admin-bootstrap` utility provides a one-time, operator-controlled bootstrap path. It requires explicit confirmation, uses environment-provided credentials, and refuses to replace an existing active super-admin. Bootstrap credentials must never be committed to the repository or logged.
 
 ## Follow-up implementation sequence
 
-1. Add admin login/session validation, logout, role-based middleware and a secure one-time bootstrap command.
-2. Add read-only admin catalog endpoints.
+1. Add read-only admin catalog endpoints.
 3. Add transactional plan and trial-policy updates with optimistic concurrency (the expected version must match; successful updates increment it).
 4. Add publication/archive operations and transactional audit events.
 5. Add integration tests for privilege escalation, expired/revoked sessions, inactive admins, stale versions and audit rollback.
 
-## Runtime enablement\n\nThe admin routes are not registered by default. Enable them only with `ALEXHOST31_ADMIN_API_ENABLED=true`; the account API refuses this setting unless its listener address is a loopback IP. Keep the listener private and place it behind an explicitly configured TLS-terminating reverse proxy with strict access controls. The default listener remains `127.0.0.1:8090`. The feature flag is not a substitute for TLS or network isolation.\n\n## Migration safety
+## Runtime enablement
+
+The admin routes are not registered by default. Enable them only with `ALEXHOST31_ADMIN_API_ENABLED=true`; the account API refuses this setting unless its listener address is a loopback IP. Keep the listener private and place it behind an explicitly configured TLS-terminating reverse proxy with strict access controls. The default listener remains `127.0.0.1:8090`. The feature flag is not a substitute for TLS or network isolation.
+
+## Migration safety
 
 The migration is additive. It does not seed users, alter existing customer sessions, change plan prices, publish existing plans, or run itself. It must be reviewed and applied only through the normal controlled migration process.
