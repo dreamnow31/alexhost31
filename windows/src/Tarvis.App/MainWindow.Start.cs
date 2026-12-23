@@ -21,7 +21,7 @@ internal sealed partial class MainWindow
             "Импортировать", () => BeginSetupAsync("link")));
         choices.Children.Add(ActionRow("Есть параметры подключения", "Введите адрес и пароль от владельца сервера. В режиме «Без аккаунта» ВК-хеши не нужны.",
             "Ввести вручную", () => BeginSetupAsync("manual")));
-        startServerChoice = ActionRow("Есть свой Linux-сервер", "Добавьте доступ к серверу. Затем получите параметры владельца или установите TARVIS.",
+        startServerChoice = ActionRow("Есть свой Linux-сервер", "Добавьте доступ к серверу. Затем получите параметры владельца или установите AlexHost31.",
             "Добавить сервер", () => BeginSetupAsync("server"));
         choices.Children.Add(startServerChoice);
         return choices;
@@ -79,8 +79,8 @@ internal sealed partial class MainWindow
         AddCard("Доступ к своему серверу", "Сервер для администрирования и профиль VPN — разные настройки. Добавление SSH-доступа само по себе не включает VPN.", serverOverview,
             Button("Настроить SSH-доступ", ConfigureServerAsync));
         serverSetupSteps = Card("Подключение и установка", "Выберите действие для своего сервера.",
-            ActionRow("Получить подключение", "Если TARVIS уже установлен, получите настройки владельца и примените их к выбранному профилю.", "Получить подключение", ApplyOwnerProfileAsync),
-            ActionRow("Проверить и установить TARVIS", "Для нового сервера или проверки имеющейся установки. Мастер сначала проверит сервер и покажет план действий.", "Проверить сервер", () => { NavigateTo("Установка сервера"); return Task.CompletedTask; }));
+            ActionRow("Получить подключение", "Если AlexHost31 уже установлен, получите настройки владельца и примените их к выбранному профилю.", "Получить подключение", ApplyOwnerProfileAsync),
+            ActionRow("Проверить и установить AlexHost31", "Для нового сервера или проверки имеющейся установки. Мастер сначала проверит сервер и покажет план действий.", "Проверить сервер", () => { NavigateTo("Установка сервера"); return Task.CompletedTask; }));
         body.Children.Add(serverSetupSteps);
         serverTools = Card("Управление сервером", "Эти действия нужны владельцу сервера.",
             ActionRow("Клиенты и доступ", "Создание клиентов, сроки доступа и привязанные устройства.", "Клиенты", () => { NavigateTo("Клиенты сервера"); return Task.CompletedTask; }),
