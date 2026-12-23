@@ -15,7 +15,7 @@ func TestRegistrationEmailRetryDelayIsBoundedExponential(t *testing.T) {
 		{1, 15*time.Second},
 		{2, 30*time.Second},
 		{3, 60*time.Second},
-		{8, 32*time.Minute},
+		{8, 30*time.Minute},
 		{9, 30*time.Minute},
 		{100, 30*time.Minute},
 	}
