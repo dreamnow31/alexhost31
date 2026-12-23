@@ -19,9 +19,7 @@ func (s *PostgresRegionMoveStore) LatestRegionMove(ctx context.Context, accountI
 	var expiry sql.NullTime
 	err := s.executor(ctx).QueryRowContext(ctx, `SELECT operation_id::text,account_id::text,source_region_id,target_region_id,
 		idempotency_key,status,COALESCE(source_remote_ref,''),COALESCE(target_remote_ref,''),
-		COALESCE(failure_code,''),(SELECT ends_at FROM subscriptions
-			WHERE account_id=m.account_id AND status IN ('trial','active')
-			ORDER BY starts_at DESC LIMIT 1)
+		COALESCE(failure_code,''),m.subscription_expires_at
 		FROM account_region_moves m WHERE account_id=$1::uuid
 		ORDER BY updated_at DESC LIMIT 1`, accountID).Scan(&move.OperationID,&move.AccountID,&move.SourceRegionID,
 		&move.TargetRegionID,&move.IdempotencyKey,&move.Status,&move.SourceRemoteRef,&move.TargetRemoteRef,
