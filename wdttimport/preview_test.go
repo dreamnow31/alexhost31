@@ -71,3 +71,12 @@ func TestClientRejectsCrossOriginRedirect(t *testing.T) {
  c,err:=NewClient(source.URL,"u","p",hc);if err!=nil{t.Fatal(err)}
  if _,err=c.FetchUsers(context.Background());err==nil{t.Fatal("cross-origin redirect accepted")}
 }
+
+func TestBuildPreviewEstimatesExtraDevicePricing(t *testing.T) {
+ active:=true
+ ids:=[]string{"d1","d2","d3","d4","d5","d6","d7","d8"}
+ p,err:=BuildPreview([]User{{Password:"eight-devices",DeviceIDs:ids,MaxDevices:10,Active:&active}},testPolicy())
+ if err!=nil{t.Fatal(err)}
+ u:=p.Users[0]
+ if u.BillableDevices!=3||u.ExtraDeviceMonthlyKopecks!=6000{t.Fatalf("unexpected additional-device estimate: %+v",u)}
+}
