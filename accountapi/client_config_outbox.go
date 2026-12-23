@@ -118,10 +118,20 @@ func (s *PostgresStore) ClaimClientConfigOperation(ctx context.Context, worker s
 	if lease < 10*time.Second || lease > 5*time.Minute {
 		return ClientConfigOperation{}, errors.New("lease duration must be between 10 seconds and 5 minutes")
 	}
+	// Expire a crashed worker's final attempt instead of leaving it stuck.
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE client_configuration_outbox
+		SET status='dead',lease_owner=NULL,lease_expires_at=NULL,
+		    last_error_code='attempts_exhausted',updated_at=now()
+		WHERE status='processing' AND lease_expires_at<=now()
+		  AND attempt_count>=max_attempts`)
+	if err != nil {
+		return ClientConfigOperation{}, fmt.Errorf("expire exhausted client configuration operation: %w", err)
+	}
 	var op ClientConfigOperation
 	var payload []byte
 	var expires time.Time
-	err := s.db.QueryRowContext(ctx, `
+	err = s.db.QueryRowContext(ctx, `
 		UPDATE client_configuration_outbox
 		SET status='processing', lease_owner=$1,
 		    lease_expires_at=now()+($2 * interval '1 second'),
