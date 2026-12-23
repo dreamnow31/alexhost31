@@ -1,0 +1,52 @@
+# AlexHost31 Account API — staging notes
+
+This service is an isolated first backend slice for the Android cabinet. It is not connected to the VPN daemon, production billing, YooMoney, or the Windows client yet.
+
+## Implemented routes
+
+- `GET /healthz` — liveness check.
+- `POST /api/v1/auth/login` — accepts `username` and `password`, returns an opaque Bearer access token.
+- `GET /api/v1/account/summary` — returns the cabinet fields used by Android: `balance_rub`, `subscription_status`, `remaining_days`, `traffic_used_bytes`, `traffic_quota_bytes`, `ping_ms`, `device_count`, `plan_name`.
+- `POST /api/v1/auth/logout` — revokes the current token.
+
+The session lifetime is 30 days. Only SHA-256 token hashes are persisted. Passwords are stored as bcrypt hashes (cost 12), never as plaintext. Login requests are limited to five failed attempts per source IP per 15-minute window. Request bodies are limited to 16 KiB, unknown JSON fields are rejected, and responses set `Cache-Control: no-store`.
+
+## Start locally
+
+Use a private persistent directory and keep the service bound to loopback:
+
+```sh
+install -d -m 0700 /var/lib/alexhost31
+export ALEXHOST31_ACCOUNT_DB=/var/lib/alexhost31/accounts.json
+export ALEXHOST31_ACCOUNT_API_ADDR=127.0.0.1:8090
+go run ./cmd/account-api
+```
+
+Create a user from a protected secret source (do not put the password in shell history or source control):
+
+```sh
+ALEXHOST31_ACCOUNT_DB=/var/lib/alexhost31/accounts.json \
+ALEXHOST31_NEW_USER_PASSWORD="$(secret-manager read alexhost31/new-user-password)" \
+go run ./cmd/account-user example.user
+```
+
+The account provisioning command requires a password of 12–72 bytes and a username of 3–64 permitted characters. It stores only the bcrypt hash.
+
+## Current storage boundary
+
+The current store is a private JSON file with atomic replacement, mode 0600, and a process-local mutex. It is intended for local development and a single-process staging test only. It is **not safe for multiple service replicas or concurrent writers from separate processes**. Before production or multi-region use, replace this adapter with PostgreSQL transactions, migrations, backups, and tested restore procedures. The current service must not be deployed to the production VPN host as part of this change.
+
+The initial account records have no billing or traffic values, so the dashboard correctly shows dashes until trusted backend code calls `Store.UpdateSummary`. The current API does not expose a public summary-write route.
+
+## Deployment and security requirements still outstanding
+
+- Put the API behind HTTPS at the account domain using a separately managed reverse proxy; the Go service itself listens on loopback by default and does not terminate TLS.
+- Configure a trusted proxy to overwrite `X-Real-IP`; the service trusts that header only when the TCP peer is loopback.
+- Migrate the store to PostgreSQL before production, multi-instance, or multi-region use.
+- Add refresh-token rotation, email/phone recovery, account lockout and audit trail.
+- Connect the central subscription, device, and traffic ledgers. Do not copy VPN peer passwords or protocol credentials into the account store.
+- Add admin authorization and audit before adding any user-facing account, device, payment, or tariff mutation endpoints.
+- Implement YooMoney hosted checkout and cryptographically verified, idempotent server notifications. Browser redirects are not proof of payment.
+- Add integration tests against the production-like database and reverse-proxy configuration.
+
+No production server, DNS, payment provider, APK release, or Windows release is changed by this branch.
