@@ -122,6 +122,15 @@ func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,id
  return result,nil
 }
 
+func(s *PostgresStore)ImportedAccountUsernameForSetupToken(token string)(string,error){
+ if len(token)<32||len(token)>128{return "",ErrPasswordSetupTokenInvalid}
+ tokenHash:=sha256.Sum256([]byte(token))
+ var username string
+ err:=s.db.QueryRow(`SELECT a.username FROM account_password_setup_tokens t JOIN accounts a ON a.id=t.account_id WHERE t.token_hash=$1 AND t.used_at IS NULL AND t.expires_at>now() AND a.is_active=FALSE`,tokenHash[:]).Scan(&username)
+ if err!=nil{return "",ErrPasswordSetupTokenInvalid}
+ return username,nil
+}
+
 func(s *PostgresStore)CompleteImportedAccountSetup(token,password string)error{
  if len(token)<32||len(token)>128||len(password)<12||len(password)>72{return ErrPasswordSetupTokenInvalid}
  tokenHash:=sha256.Sum256([]byte(token))
