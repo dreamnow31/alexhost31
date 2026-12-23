@@ -133,7 +133,7 @@ func (a *API) adminArchivePlan(w http.ResponseWriter,r *http.Request){
  actor,_:=adminActor(r)
  err:=store.ArchiveAdminPlan(r.PathValue("planID"),version,actor,adminRequestID(r))
  if errors.Is(err,ErrAdminPlanNotFound){writeError(w,http.StatusNotFound,"plan not found");return}
- if errors.Is(err,ErrAdminPlanVersionConflict){writeError(w,http.StatusConflict,"plan version conflict; reload before editing");return}
+ if errors.Is(err,ErrAdminPlanVersionConflict)||errors.Is(err,ErrAdminPlanArchived){writeError(w,http.StatusConflict,"plan is archived or its version changed");return}
  if err!=nil{writeError(w,http.StatusInternalServerError,"could not archive plan");return}
  writeJSON(w,http.StatusOK,map[string]any{"id":r.PathValue("planID"),"archived":true,"version":version+1})
 }
