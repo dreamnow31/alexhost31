@@ -3,7 +3,6 @@ package regionagent
 import (
  "context"
  "encoding/json"
- "errors"
  "net/http"
  "regexp"
  "strings"
