@@ -1,9 +1,7 @@
 package accountapi
 
 import (
-	"net/http"
-	"time"
-)
+	"net/http")
 
 func (a *API) rateCheck(w http.ResponseWriter, r *http.Request, local *loginLimiter, scope string) bool {
 	if a.requireSharedRateLimiter {
@@ -55,4 +53,3 @@ func (a *API) rateSuccess(w http.ResponseWriter, r *http.Request, local *loginLi
 	return true
 }
 
-var _ = time.Second
