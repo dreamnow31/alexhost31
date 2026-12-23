@@ -28,6 +28,7 @@ type ImportPolicy struct {
 }
 type Preview struct {
  SourceVersion string `json:"source_version"`
+ SourceNamespace string `json:"source_namespace"`
  Total int `json:"total"`
  Importable int `json:"importable"`
  Duplicates int `json:"duplicates"`
@@ -65,7 +66,7 @@ func BuildPreview(users []User,policy ImportPolicy)(Preview,error) {
  if len(policy.FingerprintKey)<32 {return Preview{},errors.New("WDTT import fingerprint key must contain at least 32 bytes")}
  if strings.TrimSpace(policy.SourceNamespace)=="" {return Preview{},errors.New("WDTT source namespace is required")}
  if policy.Now.IsZero(){policy.Now=time.Now().UTC()}else{policy.Now=policy.Now.UTC()}
- out:=Preview{SourceVersion:"1.5.76",Total:len(users),Users:make([]PreviewUser,0,len(users))}
+ out:=Preview{SourceVersion:"1.5.76",SourceNamespace:policy.SourceNamespace,Total:len(users),Users:make([]PreviewUser,0,len(users))}
  seen:=make(map[string]bool,len(users))
  for i,u:=range users {
   if u.IsMain {out.SkippedMain++;continue}
