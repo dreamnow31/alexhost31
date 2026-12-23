@@ -89,6 +89,7 @@ func TestClientConfigRequestValidation(t *testing.T) {
 	if err := valid.validate(); err != nil { t.Fatalf("valid request rejected: %v", err) }
 	for _, mutate := range []func(*ClientConfigRequest){
 		func(v *ClientConfigRequest) { v.DeviceID = "bad" },
+		func(v *ClientConfigRequest) { v.DeviceID = "zzzzzzzz-zzzz-4zzz-8zzz-zzzzzzzzzzzz" },
 		func(v *ClientConfigRequest) { v.RegionID = "" },
 		func(v *ClientConfigRequest) { v.ProtocolMode = "unknown" },
 		func(v *ClientConfigRequest) { v.IdempotencyKey = "short" },
