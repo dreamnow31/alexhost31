@@ -24,6 +24,7 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
  a:=&API{store:store,limiter:newLoginLimiter(),yooMoney:cfg}
  m:=http.NewServeMux()
  m.HandleFunc("GET /healthz",a.health)
+ m.HandleFunc("GET /api/v1/plans",a.publicPlanCatalog)
  m.HandleFunc("POST /api/v1/auth/login",a.login)
  m.HandleFunc("POST /api/v1/auth/logout",a.logout)
  m.HandleFunc("GET /api/v1/account/summary",a.summary)
@@ -40,6 +41,13 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
 }
 func securityHeaders(next http.Handler)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Cache-Control","no-store");w.Header().Set("Referrer-Policy","no-referrer");next.ServeHTTP(w,r)})}
 func(a *API)health(w http.ResponseWriter,_ *http.Request){writeJSON(w,http.StatusOK,map[string]string{"status":"ok"})}
+func(a *API)publicPlanCatalog(w http.ResponseWriter,_ *http.Request){
+ reader,ok:=a.store.(CatalogReader)
+ if !ok{writeError(w,http.StatusNotImplemented,"plan catalog requires PostgreSQL storage");return}
+ catalog,err:=reader.PublicPlanCatalog()
+ if err!=nil{writeError(w,http.StatusServiceUnavailable,"plan catalog is temporarily unavailable");return}
+ writeJSON(w,http.StatusOK,catalog)
+}
 func(a *API)login(w http.ResponseWriter,r *http.Request){
  ip:=clientIP(r); if retry,limited:=a.limiter.blocked(ip);limited{w.Header().Set("Retry-After",retry.String());writeError(w,http.StatusTooManyRequests,"too many login attempts");return}
  var in struct{Username string `json:"username"`;Password string `json:"password"`}
