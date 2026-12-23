@@ -15,7 +15,6 @@ type pendingRegistrationCompleter interface {
 }
 
 func (a *API) register(w http.ResponseWriter, r *http.Request) {
-	ip := clientIP(r)
 	if !a.rateCheck(w, r, a.registerLimiter, "registration-ip") { return }
 
 	var in struct {
