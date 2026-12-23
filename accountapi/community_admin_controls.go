@@ -41,18 +41,21 @@ func (s *PostgresStore) GlobalChatEnabled(ctx context.Context) (bool, error) {
 }
 
 func (s *PostgresStore) SetGlobalChatEnabled(ctx context.Context, admin AdminIdentity, enabled bool) error {
-	result, err := s.db.ExecContext(ctx, `INSERT INTO support_chat_settings(singleton,enabled,updated_at,updated_by)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil { return err }
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `INSERT INTO support_chat_settings(singleton,enabled,updated_at,updated_by)
 		VALUES(TRUE,$1,now(),$2::uuid)
-		ON CONFLICT(singleton) DO UPDATE SET enabled=EXCLUDED.enabled,updated_at=now(),updated_by=EXCLUDED.updated_by`, enabled, admin.ID)
-	if err != nil { return fmt.Errorf("update global chat setting: %w", err) }
-	if _, err = result.RowsAffected(); err != nil { return err }
+		ON CONFLICT(singleton) DO UPDATE SET enabled=EXCLUDED.enabled,updated_at=now(),updated_by=EXCLUDED.updated_by`, enabled, admin.ID); err != nil {
+		return fmt.Errorf("update global chat setting: %w", err)
+	}
 	action := "chat.global.disable"
 	if enabled { action = "chat.global.enable" }
-	if _, err = s.db.ExecContext(ctx, `INSERT INTO admin_audit_events(actor_admin_id,actor_email,actor_role,action,resource_type,resource_id,details)
+	if _, err = tx.ExecContext(ctx, `INSERT INTO admin_audit_events(actor_admin_id,actor_email,actor_role,action,resource_type,resource_id,details)
 		VALUES($1::uuid,$2,$3,$4,'global_chat','00000000-0000-4000-8000-000000000001',jsonb_build_object('enabled',$5::boolean))`, admin.ID, admin.Email, admin.Role, action, enabled); err != nil {
 		return fmt.Errorf("audit global chat setting: %w", err)
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (s *PostgresStore) ClearGlobalChat(ctx context.Context, admin AdminIdentity) (int64, error) {
