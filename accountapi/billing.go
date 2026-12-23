@@ -15,6 +15,7 @@ type BillingReport struct {
  DevicePeriodsCharged int
  DevicesPastDue int
  TrialsExpired int
+ SubscriptionsExpired int
 }
 
 type BillingProcessor interface {
@@ -56,6 +57,7 @@ func(s *PostgresStore)ProcessDueBilling(ctx context.Context,now time.Time)(Billi
   report.DevicePeriodsCharged+=one.DevicePeriodsCharged
   report.DevicesPastDue+=one.DevicesPastDue
   report.TrialsExpired+=one.TrialsExpired
+  report.SubscriptionsExpired+=one.SubscriptionsExpired
  }
  return report,nil
 }
