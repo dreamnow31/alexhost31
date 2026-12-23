@@ -98,7 +98,6 @@ internal sealed partial class MainWindow : Window
         profileStatusTimer.Tick += async (_, _) => await RefreshProfileStatusAutomaticallyAsync(interaction: false);
         profileStatusTimer.Start(); Closed += (_, _) => profileStatusTimer.Stop();
         InitializeApplicationUpdates();
-        InitializeCatalogRefresh();
     }
     internal void AllowForegroundPresentation()
     {
