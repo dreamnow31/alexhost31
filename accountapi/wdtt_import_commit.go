@@ -82,6 +82,7 @@ func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,id
  }
  tx,err:=s.db.BeginTx(ctx,nil);if err!=nil{return WDTTImportCommitResult{},fmt.Errorf("begin WDTT import transaction: %w",err)}
  defer tx.Rollback()
+ if _,err=tx.ExecContext(ctx,`SELECT pg_advisory_xact_lock(hashtext($1))`,namespace);err!=nil{return WDTTImportCommitResult{},fmt.Errorf("lock WDTT import source: %w",err)}
  var already bool
  if err=tx.QueryRowContext(ctx,`SELECT EXISTS(SELECT 1 FROM wdtt_import_batches WHERE source_namespace=$1 AND idempotency_key=$2)`,namespace,idempotencyKey).Scan(&already);err!=nil{return WDTTImportCommitResult{},fmt.Errorf("check WDTT import idempotency: %w",err)}
  if already{return WDTTImportCommitResult{},ErrWDTTImportAlreadyCommitted}
@@ -107,6 +108,9 @@ func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,id
  dummyHash,err:=bcrypt.GenerateFromPassword([]byte(dummyPassword),12);if err!=nil{return WDTTImportCommitResult{},fmt.Errorf("prepare imported account password state: %w",err)}
  result:=WDTTImportCommitResult{BatchID:batchID,Imported:len(users),Accounts:make([]WDTTImportAccountResult,0,len(users))}
  for _,u:=range users {
+  var usernameExists bool
+  if err=tx.QueryRowContext(ctx,`SELECT EXISTS(SELECT 1 FROM accounts WHERE username_normalized=$1)`,u.Username).Scan(&usernameExists);err!=nil{return WDTTImportCommitResult{},fmt.Errorf("check imported username: %w",err)}
+  if usernameExists{return WDTTImportCommitResult{},ErrWDTTImportSourceAlreadyImported}
   accountID,err:=newUUID();if err!=nil{return WDTTImportCommitResult{},err}
   subscriptionID,err:=newUUID();if err!=nil{return WDTTImportCommitResult{},err}
   setupToken,err:=randomToken(32);if err!=nil{return WDTTImportCommitResult{},err}
