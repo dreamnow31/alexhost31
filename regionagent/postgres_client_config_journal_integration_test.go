@@ -255,3 +255,46 @@ func TestPostgresClientConfigurationJournalDoesNotCacheUnverifiedAdapterVersion(
  }
  if got:=delegate.calls.Load();got!=1 { t.Fatalf("pending retry re-invoked delegate; calls=%d",got) }
 }
+
+func TestPostgresClientConfigurationJournalExecutionClaimFencesRenewalAndCompletion(t *testing.T) {
+ journal:=openRegionAgentJournalIntegration(t)
+ ctx:=context.Background()
+ configID:=journalUniqueUUID(t)
+ t.Cleanup(func(){
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
+ })
+ in:=ClientConfigurationOperation{OperationID:journalUniqueUUID(t),ConfigurationID:configID,AccountID:journalUniqueUUID(t),DeviceID:journalUniqueUUID(t),RegionID:"journal-claim-test",ProtocolMode:"srtp-wrap-a",ConfigVersion:1}
+ claim,err:=journal.Reserve(ctx,"prepare",in)
+ if err!=nil{t.Fatalf("reserve execution claim: %v",err)}
+ if claim.Pending||claim.Completed||claim.ExecutionToken==""||claim.ExecutionGeneration!=1{t.Fatalf("unexpected execution claim: %+v",claim)}
+ duplicate,err:=journal.Reserve(ctx,"prepare",in)
+ if err!=nil{t.Fatalf("duplicate reservation: %v",err)}
+ if !duplicate.Pending||duplicate.ExecutionToken!=""||duplicate.ExecutionGeneration!=0{t.Fatalf("duplicate received execution authority: %+v",duplicate)}
+ wrongToken,err:=newJournalExecutionToken()
+ if err!=nil{t.Fatal(err)}
+ if err:=journal.RenewExecutionLease(ctx,in.OperationID,wrongToken,claim.ExecutionGeneration,journalExecutionLease);!errors.Is(err,ErrJournalLeaseLost){t.Fatalf("renew with stale token error=%v",err)}
+ if err:=journal.RenewExecutionLease(ctx,in.OperationID,claim.ExecutionToken,claim.ExecutionGeneration,journalExecutionLease);err!=nil{t.Fatalf("renew current claim: %v",err)}
+ result:=ClientConfigurationOperationResult{Status:"prepared",AdapterVersion:"test-1"}
+ if err:=journal.Complete(ctx,in.OperationID,wrongToken,claim.ExecutionGeneration,result);!errors.Is(err,ErrJournalLeaseLost){t.Fatalf("complete with stale token error=%v",err)}
+ if err:=journal.Complete(ctx,in.OperationID,claim.ExecutionToken,claim.ExecutionGeneration,result);err!=nil{t.Fatalf("complete current claim: %v",err)}
+ replay,err:=journal.Reserve(ctx,"prepare",in)
+ if err!=nil||!replay.Completed||replay.Result!=result{t.Fatalf("completed replay=%+v err=%v",replay,err)}
+}
+
+func TestPostgresClientConfigurationJournalExpiredClaimCannotRenewOrComplete(t *testing.T) {
+ journal:=openRegionAgentJournalIntegration(t)
+ ctx:=context.Background()
+ configID:=journalUniqueUUID(t)
+ t.Cleanup(func(){
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
+ })
+ in:=ClientConfigurationOperation{OperationID:journalUniqueUUID(t),ConfigurationID:configID,AccountID:journalUniqueUUID(t),DeviceID:journalUniqueUUID(t),RegionID:"journal-expired-claim-test",ProtocolMode:"srtp-wrap-a",ConfigVersion:1}
+ claim,err:=journal.Reserve(ctx,"prepare",in)
+ if err!=nil{t.Fatalf("reserve execution claim: %v",err)}
+ if _,err:=journal.pool.Exec(ctx,"UPDATE region_agent_operations SET execution_lease_expires_at=now()-interval '1 second' WHERE operation_id=$1::uuid",in.OperationID);err!=nil{t.Fatal(err)}
+ if err:=journal.RenewExecutionLease(ctx,in.OperationID,claim.ExecutionToken,claim.ExecutionGeneration,journalExecutionLease);!errors.Is(err,ErrJournalLeaseLost){t.Fatalf("renew expired claim error=%v",err)}
+ result:=ClientConfigurationOperationResult{Status:"prepared",AdapterVersion:"test-1"}
+ if err:=journal.Complete(ctx,in.OperationID,claim.ExecutionToken,claim.ExecutionGeneration,result);!errors.Is(err,ErrJournalLeaseLost){t.Fatalf("complete expired claim error=%v",err)}
+}
