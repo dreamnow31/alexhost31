@@ -18,6 +18,7 @@
     <Compile Include="../../src/Tarvis.Platform/IcsErrorDetails.cs" Link="Platform/IcsErrorDetails.cs" />
     <Compile Include="../../src/Tarvis.Platform/IcsComLog.cs" Link="Platform/IcsComLog.cs" />
     <Compile Include="../../src/Tarvis.Service/TransportRuntime.Start.cs" Link="Service/TransportRuntime.Start.cs" />
+    <Compile Include="../../src/Tarvis.Service/VpnFallbackCoordinator.cs" Link="Service/VpnFallbackCoordinator.cs" />
     <ProjectReference Include="..\..\src\Tarvis.Admin\Tarvis.Admin.csproj" />
   </ItemGroup>
 </Project>
