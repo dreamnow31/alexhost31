@@ -42,6 +42,7 @@ type TariffPurchase struct {
 type AccountTariffs struct {
     Subscriptions []AccountSubscription `json:"subscriptions"`
     PendingPurchases []TariffPurchase `json:"pending_activation"`
+    PurchaseHistory []TariffPurchase `json:"purchase_history"`
 }
 
 func (s *PostgresStore) ListAccountTariffs(token string) (AccountTariffs, error) {
@@ -52,7 +53,7 @@ func (s *PostgresStore) ListAccountTariffs(token string) (AccountTariffs, error)
         WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`, hash[:]).Scan(&accountID)
     if err != nil { return AccountTariffs{}, errors.New("invalid or expired session") }
 
-    result := AccountTariffs{Subscriptions: make([]AccountSubscription,0), PendingPurchases: make([]TariffPurchase,0)}
+    result := AccountTariffs{Subscriptions: make([]AccountSubscription,0), PendingPurchases: make([]TariffPurchase,0), PurchaseHistory: make([]TariffPurchase,0)}
     rows, err := s.db.Query(`SELECT s.id::text,s.plan_id,COALESCE(s.plan_name_snapshot,p.name),
         s.status,s.starts_at,s.ends_at,s.auto_renew,
         COALESCE(s.billing_price_kopecks,p.monthly_price_kopecks)
@@ -72,23 +73,23 @@ func (s *PostgresStore) ListAccountTariffs(token string) (AccountTariffs, error)
     if err := rows.Err(); err != nil { rows.Close(); return AccountTariffs{},err }
     if err := rows.Close(); err != nil { return AccountTariffs{},err }
 
-    pending, err := s.db.Query(`SELECT id::text,plan_id,plan_name_snapshot,status,price_kopecks,purchased_at,activated_at,subscription_id::text
-        FROM tariff_purchases WHERE account_id=$1::uuid AND status='pending_activation'
-        ORDER BY purchased_at,id`,accountID)
-    if err != nil { return AccountTariffs{},fmt.Errorf("list pending tariff purchases: %w",err) }
-    defer pending.Close()
-    for pending.Next() {
+    purchases, err := s.db.Query(`SELECT id::text,plan_id,plan_name_snapshot,status,price_kopecks,purchased_at,activated_at,subscription_id::text
+        FROM tariff_purchases WHERE account_id=$1::uuid ORDER BY purchased_at DESC,id DESC`,accountID)
+    if err != nil { return AccountTariffs{},fmt.Errorf("list tariff purchase history: %w",err) }
+    defer purchases.Close()
+    for purchases.Next() {
         var item TariffPurchase
         var activated sql.NullTime
         var subscriptionID sql.NullString
-        if err := pending.Scan(&item.ID,&item.PlanID,&item.PlanName,&item.Status,&item.PriceKopecks,&item.PurchasedAt,&activated,&subscriptionID); err != nil {
-            return AccountTariffs{},fmt.Errorf("read pending tariff purchase: %w",err)
+        if err := purchases.Scan(&item.ID,&item.PlanID,&item.PlanName,&item.Status,&item.PriceKopecks,&item.PurchasedAt,&activated,&subscriptionID); err != nil {
+            return AccountTariffs{},fmt.Errorf("read tariff purchase: %w",err)
         }
         if activated.Valid { item.ActivatedAt=&activated.Time }
         if subscriptionID.Valid { item.SubscriptionID=&subscriptionID.String }
-        result.PendingPurchases=append(result.PendingPurchases,item)
+        result.PurchaseHistory=append(result.PurchaseHistory,item)
+        if item.Status=="pending_activation" { result.PendingPurchases=append(result.PendingPurchases,item) }
     }
-    if err := pending.Err(); err != nil { return AccountTariffs{},err }
+    if err := purchases.Err(); err != nil { return AccountTariffs{},err }
     return result,nil
 }
 
@@ -123,13 +124,14 @@ func (s *PostgresStore) PurchaseTariff(token, planID, idempotencyKey string, act
         return TariffPurchase{},errors.New("invalid or expired session")
     }
     var existing TariffPurchase
+    var existingActivateImmediately bool
     var activated sql.NullTime
     var subscriptionID sql.NullString
-    err=tx.QueryRow(`SELECT id::text,plan_id,plan_name_snapshot,status,price_kopecks,purchased_at,activated_at,subscription_id::text
+    err=tx.QueryRow(`SELECT id::text,plan_id,plan_name_snapshot,status,price_kopecks,purchased_at,activated_at,subscription_id::text,activate_immediately
         FROM tariff_purchases WHERE account_id=$1::uuid AND idempotency_key=$2`,accountID,idempotencyKey).
-        Scan(&existing.ID,&existing.PlanID,&existing.PlanName,&existing.Status,&existing.PriceKopecks,&existing.PurchasedAt,&activated,&subscriptionID)
+        Scan(&existing.ID,&existing.PlanID,&existing.PlanName,&existing.Status,&existing.PriceKopecks,&existing.PurchasedAt,&activated,&subscriptionID,&existingActivateImmediately)
     if err == nil {
-        if existing.PlanID != planID { return TariffPurchase{},ErrIdempotencyConflict }
+        if existing.PlanID != planID || existingActivateImmediately != activateNow { return TariffPurchase{},ErrIdempotencyConflict }
         if activated.Valid { existing.ActivatedAt=&activated.Time }
         if subscriptionID.Valid { existing.SubscriptionID=&subscriptionID.String }
         return existing,tx.Commit()
@@ -165,8 +167,8 @@ func (s *PostgresStore) PurchaseTariff(token, planID, idempotencyKey string, act
     _,err=tx.Exec(`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description)
         VALUES($1::uuid,$2::uuid,'subscription_charge',$3,'RUB','tariff_purchase',$4,$5)`,ledgerID,accountID,-price,purchaseID,"Tariff purchase: "+name)
     if err!=nil{return TariffPurchase{},fmt.Errorf("charge tariff purchase: %w",err)}
-    _,err=tx.Exec(`INSERT INTO tariff_purchases(id,account_id,plan_id,idempotency_key,status,price_kopecks,plan_name_snapshot,traffic_quota_bytes,activated_at,subscription_id)
-        VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9,NULLIF($10,'')::uuid)`,purchaseID,accountID,planID,idempotencyKey,status,price,name,nullInt64(quota),activatedAt,subID)
+    _,err=tx.Exec(`INSERT INTO tariff_purchases(id,account_id,plan_id,idempotency_key,status,price_kopecks,plan_name_snapshot,traffic_quota_bytes,activated_at,subscription_id,activate_immediately)
+        VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9,NULLIF($10,'')::uuid,$11)`,purchaseID,accountID,planID,idempotencyKey,status,price,name,nullInt64(quota),activatedAt,subID,activateNow)
     if err!=nil{return TariffPurchase{},fmt.Errorf("save tariff purchase: %w",err)}
     if err=tx.Commit();err!=nil{return TariffPurchase{},err}
     out:=TariffPurchase{ID:purchaseID,PlanID:planID,PlanName:name,Status:status,PriceKopecks:price,PurchasedAt:time.Now().UTC()}
