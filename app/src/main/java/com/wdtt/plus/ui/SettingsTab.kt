@@ -517,6 +517,7 @@ fun SettingsTabContent(
                 accountError = null
                 accountLocationsError = null
             } else {
+                var sessionExpired = false
                 runCatching { accountApiClient.refresh() }
                     .onSuccess { summary ->
                         accountSummary = summary
@@ -527,17 +528,36 @@ fun SettingsTabContent(
                         accountError = null
                     }
                     .onFailure { error ->
-                        accountError = error.message ?: "Не удалось обновить данные личного кабинета."
+                        if (error is AccountApiException &&
+                            error.statusCode == android.net.wifi.WifiEnterpriseConfig.INVALID_CA_CERT) {
+                            sessionExpired = true
+                            accountSummary = null
+                            accountUsername = null
+                            accountLocations = null
+                            accountError = "Сессия личного кабинета истекла. Войдите снова."
+                        } else {
+                            accountError = error.message ?: "Не удалось обновить данные личного кабинета."
+                        }
                     }
                 accountLocationsBusy = true
-                runCatching { accountApiClient.locations() }
-                    .onSuccess { catalog ->
-                        accountLocations = catalog
-                        accountLocationsError = null
-                    }
-                    .onFailure { error ->
-                        accountLocationsError = error.message ?: "Не удалось загрузить список локаций."
-                    }
+                if (!sessionExpired) {
+                    runCatching { accountApiClient.locations() }
+                        .onSuccess { catalog ->
+                            accountLocations = catalog
+                            accountLocationsError = null
+                        }
+                        .onFailure { error ->
+                            if (error is AccountApiException &&
+                                error.statusCode == android.net.wifi.WifiEnterpriseConfig.INVALID_CA_CERT) {
+                                accountSummary = null
+                                accountUsername = null
+                                accountLocations = null
+                                accountLocationsError = "Сессия личного кабинета истекла. Войдите снова."
+                            } else {
+                                accountLocationsError = error.message ?: "Не удалось загрузить список локаций."
+                            }
+                        }
+                }
                 accountLocationsBusy = false
             }
             delay(30_000)
@@ -560,7 +580,15 @@ fun SettingsTabContent(
                             accountLocationsError = null
                         }
                         .onFailure { error ->
-                            accountLocationsError = error.message ?: "Не удалось загрузить список локаций."
+                            if (error is AccountApiException &&
+                                error.statusCode == android.net.wifi.WifiEnterpriseConfig.INVALID_CA_CERT) {
+                                accountSummary = null
+                                accountUsername = null
+                                accountLocations = null
+                                accountError = "Сессия личного кабинета истекла. Войдите снова."
+                            } else {
+                                accountLocationsError = error.message ?: "Не удалось загрузить список локаций."
+                            }
                         }
                     accountLocationsBusy = false
                 }
