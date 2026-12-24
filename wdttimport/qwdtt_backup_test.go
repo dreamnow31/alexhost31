@@ -80,3 +80,14 @@ func TestParseQWDTTBackupRejectsUnrecognizedClientFields(t *testing.T) {
   t.Fatal("unrecognized client field/private key must be rejected")
  }
 }
+
+func TestParseQWDTTBackupHoldsUnknownLegacyMultiDeviceCount(t *testing.T) {
+ raw := []byte(`{"passwords":{"legacy-multi":{"device_id":"multi","device_ids":null,"max_devices":5,"expires_at":2000000000,"down_bytes":0,"up_bytes":0}}}`)
+ users, err := ParseQWDTTBackup(raw)
+ if err != nil { t.Fatal(err) }
+ preview, err := BuildPreview(users, ImportPolicy{SourceNamespace:"qwdtt+https://qwdtt.example", FingerprintKey:[]byte(strings.Repeat("k",32))})
+ if err != nil { t.Fatal(err) }
+ if preview.Importable != 0 || preview.Invalid != 1 {
+  t.Fatalf("unknown legacy device count must require manual review: %+v", preview)
+ }
+}
