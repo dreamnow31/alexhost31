@@ -32,6 +32,7 @@ func createRegionMoveIntegrationFixture(t *testing.T, store *PostgresStore, perp
 	username := "rm" + compact[:20]
 	t.Cleanup(func() {
 		_, _ = store.db.Exec("DELETE FROM account_speed_policy_operations WHERE account_id=$1::uuid",fixture.accountID)
+		_, _ = store.db.Exec("DELETE FROM account_audit_events WHERE account_id=$1::uuid",fixture.accountID)
 		_, _ = store.db.Exec("DELETE FROM account_region_moves WHERE account_id=$1::uuid",fixture.accountID)
 		_, _ = store.db.Exec("DELETE FROM vpn_account_bindings WHERE account_id=$1::uuid",fixture.accountID)
 		_, _ = store.db.Exec("DELETE FROM subscriptions WHERE account_id=$1::uuid",fixture.accountID)
