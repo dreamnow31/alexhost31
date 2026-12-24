@@ -108,8 +108,8 @@ object WdttTransferCodec {
         val qwdttStart = value.indexOf("qwdtt://", ignoreCase = true)
         val start = listOf(wdttStart, qwdttStart).filter { it >= 0 }.minOrNull() ?: return null
         return value.substring(start)
-            .substringBeforeAny(charArrayOf('\\n', '\\r', '\\t', ' '))
-            .trimEnd('.', ',', ';', ')', ']', '}', '»', '"', '\\'')
+            .substringBeforeAny(charArrayOf('\n', '\r', '\t', ' '))
+            .trimEnd('.', ',', ';', ')', ']', '}', '»', '"', '\'')
             .takeIf { it.isNotBlank() }
     }
 
