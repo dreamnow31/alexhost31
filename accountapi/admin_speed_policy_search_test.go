@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -63,4 +64,4 @@ func TestAdminSpeedPolicySearchRejectsShortQuery(t *testing.T) {
 }
 
 func ptrTimeForAdminTest(v time.Time)*time.Time{return &v}
-func containsAdminSpeedPolicyDevice(body string)bool{return len(body)>0 && (body[0]=='{' || body[0]=='[')}
+func containsAdminSpeedPolicyDevice(body string)bool{return strings.Contains(body, `"display_name":"Android"`) && strings.Contains(body, `"platform":"android"`)}
