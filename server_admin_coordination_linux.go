@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -47,4 +48,47 @@ func authorizedAdminSocketPeer(conn net.Conn) bool {
 		return false
 	}
 	return credentials.Uid == uint32(os.Geteuid())
+}
+
+
+// prepareAdminSocketPath creates a private parent directory and removes only
+// an existing socket owned by this daemon identity. It never follows or
+// removes a regular file or symlink at the socket path.
+func prepareAdminSocketPath(path string) error {
+	if strings.TrimSpace(path) == "" || filepath.Clean(path) != path {
+		return fmt.Errorf("invalid admin socket path")
+	}
+	parent := filepath.Dir(path)
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return err
+	}
+	parentInfo, err := os.Lstat(parent)
+	if err != nil {
+		return err
+	}
+	if !parentInfo.IsDir() || parentInfo.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("admin socket parent is not a real directory")
+	}
+	parentStat, ok := parentInfo.Sys().(*syscall.Stat_t)
+	if !ok || parentStat.Uid != uint32(os.Geteuid()) {
+		return fmt.Errorf("admin socket parent has unexpected owner")
+	}
+	if err := os.Chmod(parent, 0700); err != nil {
+		return err
+	}
+	entry, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if entry.Mode()&os.ModeSymlink != 0 || entry.Mode()&os.ModeSocket == 0 {
+		return fmt.Errorf("refusing to replace non-socket admin path")
+	}
+	entryStat, ok := entry.Sys().(*syscall.Stat_t)
+	if !ok || entryStat.Uid != uint32(os.Geteuid()) {
+		return fmt.Errorf("existing admin socket has unexpected owner")
+	}
+	return os.Remove(path)
 }
