@@ -50,6 +50,9 @@ func TestAdminSetAccountSpeedLimitRejectsUnknownOrInvalidAccounts(t *testing.T) 
 		{"--account-id", "missing", "--speed-mbps", "0.1"},
 		{"--account-id", " ", "--speed-mbps", "0.1"},
 		{"--account-id", "account-123", "--speed-mbps", "-0.1"},
+		{"--account-id", "account-123", "--speed-mbps", "0.001"},
+		{"--account-id", "account-123", "--speed-mbps", "0.05"},
+		{"--account-id", "account-123", "--speed-mbps", "0.099"},
 		{"--account-id", "account-123", "--speed-mbps", "0.0001"},
 		{"--account-id", "account-123", "--speed-mbps", "NaN"},
 	} {
