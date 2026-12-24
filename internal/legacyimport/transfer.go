@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"regexp"
@@ -145,7 +144,7 @@ func DecryptServerBackup(document, password []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	database, err := decodeBackupFile(backup.PasswordsJSONB64, backup.PasswordsJSONSHA256, maxBackupDatabaseBytes, true)
+	database, err := decodeBackupFile(backup.PasswordsJSONB64, backup.PasswordsJSONSHA256, maxBackupDatabaseBytes, true, false)
 	if err != nil {
 		return nil, errors.New("TARVIS backup database failed integrity validation")
 	}
@@ -166,7 +165,7 @@ func validateServerBackup(backup *serverBackupDocument) error {
 		return errors.New("TARVIS backup source host is invalid")
 	}
 
-	wgKeys, err := decodeBackupFile(backup.WGKeysDatB64, backup.WGKeysDatSHA256, maxBackupWGKeysBytes, true)
+	wgKeys, err := decodeBackupFile(backup.WGKeysDatB64, backup.WGKeysDatSHA256, maxBackupWGKeysBytes, true, false)
 	if err != nil {
 		return errors.New("TARVIS backup WireGuard-key file failed integrity validation")
 	}
@@ -176,7 +175,7 @@ func validateServerBackup(backup *serverBackupDocument) error {
 	}
 
 	if backup.Version >= 3 {
-		policy, err := decodeBackupFile(backup.BackupPolicyJSONB64, backup.BackupPolicyJSONSHA256, maxBackupPolicyBytes, true)
+		policy, err := decodeBackupFile(backup.BackupPolicyJSONB64, backup.BackupPolicyJSONSHA256, maxBackupPolicyBytes, true, false)
 		if err != nil {
 			return errors.New("TARVIS backup policy failed integrity validation")
 		}
@@ -194,7 +193,7 @@ func validateServerBackup(backup *serverBackupDocument) error {
 	}
 
 	if backup.OutboundProfileEnvB64 != "" {
-		outbound, err := decodeBackupFile(backup.OutboundProfileEnvB64, backup.OutboundProfileEnvHash, maxBackupOutboundBytes, true)
+		outbound, err := decodeBackupFile(backup.OutboundProfileEnvB64, backup.OutboundProfileEnvHash, maxBackupOutboundBytes, true, backup.Version == 2)
 		if err != nil {
 			return errors.New("TARVIS outbound-profile file failed integrity validation")
 		}
@@ -206,7 +205,7 @@ func validateServerBackup(backup *serverBackupDocument) error {
 	return nil
 }
 
-func decodeBackupFile(encoded, expectedHash string, maxBytes int, required bool) ([]byte, error) {
+func decodeBackupFile(encoded, expectedHash string, maxBytes int, required, allowMissingHash bool) ([]byte, error) {
 	if encoded == "" {
 		if required {
 			return nil, errors.New("required backup file is missing")
