@@ -120,6 +120,18 @@ func (a *API) setAccountSpeedPolicy(w http.ResponseWriter, r *http.Request) {
 	a.applyAccountSpeedPolicy(w,r,op,store)
 }
 
+func (a *API) getAdminAccountSpeedPolicy(w http.ResponseWriter,r *http.Request) {
+	if a.speedPolicyAgent==nil { writeError(w,http.StatusServiceUnavailable,"account speed policy is not configured");return }
+	accountID:=strings.ToLower(strings.TrimSpace(r.PathValue("accountID")))
+	if !clientConfigUUIDPattern.MatchString(accountID) { writeError(w,http.StatusBadRequest,"invalid account ID");return }
+	reader,ok:=a.store.(AdminAccountSpeedPolicyReader)
+	if !ok { writeError(w,http.StatusNotImplemented,"account speed policy requires PostgreSQL storage");return }
+	op,err:=reader.LatestAccountSpeedPolicyForAccount(r.Context(),accountID)
+	if errors.Is(err,ErrAccountSpeedPolicyAccountInvalid) { writeError(w,http.StatusNotFound,"account not found or inactive");return }
+	if err!=nil { writeError(w,http.StatusInternalServerError,"could not load account speed policy");return }
+	writeJSON(w,http.StatusOK,accountSpeedPolicyResponseFromOperation(op))
+}
+
 func (a *API) setAdminAccountSpeedPolicy(w http.ResponseWriter, r *http.Request) {
 	if a.speedPolicyAgent == nil {
 		writeError(w,http.StatusServiceUnavailable,"account speed policy is not configured")
@@ -241,6 +253,10 @@ type AdminAccountSpeedPolicyStore interface {
 	BeginAccountSpeedPolicyForAdmin(context.Context, string, string, string, float64, string) (AccountSpeedPolicyOperation, error)
 }
 
+type AdminAccountSpeedPolicyReader interface {
+	LatestAccountSpeedPolicyForAccount(context.Context, string) (AccountSpeedPolicyOperation, error)
+}
+
 func (s *PostgresStore) BeginAccountSpeedPolicy(ctx context.Context, token, deviceID, idempotencyKey string, speedMbps float64) (AccountSpeedPolicyOperation, error) {
 	if s == nil || s.db == nil { return AccountSpeedPolicyOperation{}, errors.New("PostgreSQL store is not configured") }
 	if err := validateStoredSpeedPolicyInput(deviceID,idempotencyKey,speedMbps); err != nil { return AccountSpeedPolicyOperation{},err }
@@ -349,6 +365,27 @@ func (s *PostgresStore) beginAccountSpeedPolicyTx(ctx context.Context, tx *sql.T
 	return op,nil
 }
 
+func (s *PostgresStore) LatestAccountSpeedPolicyForAccount(ctx context.Context, accountID string) (AccountSpeedPolicyOperation,error) {
+	if s==nil||s.db==nil{return AccountSpeedPolicyOperation{},errors.New("PostgreSQL store is not configured")}
+	if !clientConfigUUIDPattern.MatchString(accountID){return AccountSpeedPolicyOperation{},ErrAccountSpeedPolicyAccountInvalid}
+	var active bool
+	err:=s.db.QueryRowContext(ctx,`SELECT is_active FROM accounts WHERE id=$1::uuid`,accountID).Scan(&active)
+	if errors.Is(err,sql.ErrNoRows)||!active{return AccountSpeedPolicyOperation{},ErrAccountSpeedPolicyAccountInvalid}
+	if err!=nil{return AccountSpeedPolicyOperation{},fmt.Errorf("validate speed policy account: %w",err)}
+	var op AccountSpeedPolicyOperation
+	var applied sql.NullInt64
+	err=s.db.QueryRowContext(ctx,`SELECT operation_id::text,account_id::text,device_id::text,region_id,
+		remote_account_ref,idempotency_key,speed_mbps::float8,state,applied_devices
+		FROM account_speed_policy_operations WHERE account_id=$1::uuid
+		ORDER BY updated_at DESC,created_at DESC LIMIT 1`,accountID).Scan(
+		&op.OperationID,&op.AccountID,&op.DeviceID,&op.RegionID,&op.RemoteAccountRef,
+		&op.IdempotencyKey,&op.SpeedMbps,&op.State,&applied)
+	if errors.Is(err,sql.ErrNoRows){return AccountSpeedPolicyOperation{AccountID:accountID,State:"default",SpeedMbps:0},nil}
+	if err!=nil{return AccountSpeedPolicyOperation{},fmt.Errorf("load latest speed policy: %w",err)}
+	if applied.Valid{n:=int(applied.Int64);op.AppliedDevices=&n}
+	return op,nil
+}
+
 func (s *PostgresStore) LatestAccountSpeedPolicy(ctx context.Context, token string) (AccountSpeedPolicyOperation, error) {
 	if s == nil || s.db == nil { return AccountSpeedPolicyOperation{}, errors.New("PostgreSQL store is not configured") }
 	sessionHash := sha256.Sum256([]byte(token))
@@ -420,6 +457,8 @@ func NewHTTPHandlerWithAccountSpeedPolicy(store AccountStore, cfg YooMoneyConfig
 	if limiter != nil { api.sharedLimiter = limiter }
 	mux := http.NewServeMux()
 	if agent != nil && adminEnabled {
+		mux.Handle("GET /api/v1/admin/accounts/{accountID}/speed-limit",
+			api.requireAdminPermission("clients.speed.write", http.HandlerFunc(api.getAdminAccountSpeedPolicy)))
 		mux.Handle("POST /api/v1/admin/accounts/{accountID}/speed-limit",
 			api.requireAdminPermission("clients.speed.write", http.HandlerFunc(api.setAdminAccountSpeedPolicy)))
 	}
