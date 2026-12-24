@@ -102,14 +102,14 @@ internal data class AccountPaymentIntent(
 )
 
 
-internal class AccountApi {
+internal class AccountApi(baseUrlOverride: String? = null) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
         .build()
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-    private val baseUrl = BuildConfig.ALEXHOST31_API_BASE_URL.trimEnd('/')
+    private val baseUrl = (baseUrlOverride ?: BuildConfig.ALEXHOST31_API_BASE_URL).trimEnd('/')
 
     suspend fun login(username: String, password: String): String = withContext(Dispatchers.IO) {
         val payload = JSONObject().put("username", username.trim()).put("password", password)
