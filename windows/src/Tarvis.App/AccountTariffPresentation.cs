@@ -2,6 +2,10 @@ namespace Tarvis.App;
 
 internal static class AccountTariffPresentation
 {
+    internal static bool IsCurrentSession(string? expectedToken, string? currentToken) =>
+        !string.IsNullOrWhiteSpace(expectedToken) &&
+        string.Equals(expectedToken, currentToken, StringComparison.Ordinal);
+
     internal static string SubscriptionStatus(string? status) => status switch
     {
         "active" => "Активна",
