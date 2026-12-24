@@ -101,6 +101,7 @@ internal fun shouldAttemptVpnFallback(
     mode: String,
     stopReason: TunnelStopReason?,
     sessionConfirmed: Boolean,
+    endpointHealthConfirmed: Boolean,
     networkAvailable: Boolean,
     stopRequested: Boolean,
     paused: Boolean,
@@ -144,6 +145,7 @@ internal fun shouldRunPreferredVpnRecovery(
         normalizeTunnelMode(mode) == TUNNEL_MODE_VPN &&
         tunnelRunning &&
         sessionConfirmed &&
+        endpointHealthConfirmed &&
         networkAvailable &&
         !stopRequested &&
         !paused &&
