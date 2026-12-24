@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -12,6 +11,8 @@ import (
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+
+	"wg-turn-client/internal/pgmigration"
 )
 
 func main() {
@@ -43,7 +44,7 @@ func main() {
 		if applied { log.Printf("already applied: %s", name); continue }
 		content, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil { log.Fatalf("read migration %s: %v", name, err) }
-		statements, err := splitMigration(string(content))
+		statements, err := pgmigration.Split(string(content))
 		if err != nil { log.Fatalf("parse migration %s: %v", name, err) }
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil { log.Fatalf("begin migration %s: %v", name, err) }
@@ -62,17 +63,3 @@ func main() {
 	}
 }
 
-func splitMigration(source string) ([]string, error) {
-	var clean []string
-	for _, line := range strings.Split(source, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "--") { continue }
-		clean = append(clean, line)
-	}
-	var statements []string
-	for _, part := range strings.Split(strings.Join(clean, "\n"), ";") {
-		statement := strings.TrimSpace(part)
-		if statement != "" { statements = append(statements, statement) }
-	}
-	if len(statements) == 0 { return nil, errors.New("migration contains no SQL statements") }
-	return statements, nil
-}
