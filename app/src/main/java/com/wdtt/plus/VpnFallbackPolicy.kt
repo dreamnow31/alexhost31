@@ -39,7 +39,8 @@ internal fun nextVpnFallback(
     profileCount: Int = VPN_PROFILE_COUNT,
     nowElapsedMs: Long,
 ): VpnFallbackDecision {
-    if (!session.automaticIntent || session.manualOverride ||
+    if (profileCount <= 0 || nowElapsedMs < 0L || session.generation < 0L ||
+        !session.automaticIntent || session.manualOverride ||
         session.preferredSlot !in 0 until profileCount ||
         failure !in setOf(
             VpnFallbackFailure.TRANSPORT_LOST,
@@ -48,14 +49,18 @@ internal fun nextVpnFallback(
         )
     ) return VpnFallbackDecision.NoAction
 
-    val active = session.activeSlot
-    if (active != null && active !in 0 until profileCount) return VpnFallbackDecision.NoAction
+    // Fail closed when there is no concrete active profile to replace.
+    val active = session.activeSlot ?: return VpnFallbackDecision.NoAction
+    if (active !in 0 until profileCount) return VpnFallbackDecision.NoAction
     val candidates = configuredSlots.filter { it in 0 until profileCount && it != active }.toSet()
     if (candidates.isEmpty()) return VpnFallbackDecision.NoAction
 
     val lastAttempt = session.lastAttemptElapsedMs
-    if (lastAttempt != null && nowElapsedMs < lastAttempt + session.retryDelayMs.coerceAtLeast(0L)) {
-        return VpnFallbackDecision.DeferUntil(lastAttempt + session.retryDelayMs.coerceAtLeast(0L))
+    if (lastAttempt != null) {
+        if (lastAttempt < 0L) return VpnFallbackDecision.NoAction
+        val delayMs = session.retryDelayMs.coerceAtLeast(0L)
+        val retryAt = if (lastAttempt > Long.MAX_VALUE - delayMs) Long.MAX_VALUE else lastAttempt + delayMs
+        if (nowElapsedMs < retryAt) return VpnFallbackDecision.DeferUntil(retryAt)
     }
 
     val order = buildList {
@@ -78,11 +83,14 @@ internal fun recoverPreferredVpnProfile(
     nowElapsedMs: Long,
     stableForMs: Long = 60_000L,
 ): VpnFallbackDecision {
+    if (nowElapsedMs < 0L || session.generation < 0L ||
+        !session.automaticIntent || session.manualOverride
+    ) return VpnFallbackDecision.NoAction
     val preferred = session.preferredSlot
-    if (!session.automaticIntent || session.manualOverride || preferred !in configuredSlots ||
-        session.activeSlot == preferred || !preferredReady || preferredStableSinceElapsedMs == null ||
-        preferredStableSinceElapsedMs > nowElapsedMs ||
-        nowElapsedMs - preferredStableSinceElapsedMs < stableForMs.coerceAtLeast(0L)
+    val stableSince = preferredStableSinceElapsedMs ?: return VpnFallbackDecision.NoAction
+    if (preferred !in configuredSlots || session.activeSlot == preferred || !preferredReady ||
+        stableSince < 0L || stableSince > nowElapsedMs ||
+        nowElapsedMs - stableSince < stableForMs.coerceAtLeast(0L)
     ) return VpnFallbackDecision.NoAction
     return VpnFallbackDecision.RecoverPreferred(preferred)
 }
