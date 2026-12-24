@@ -36,7 +36,7 @@ func TestPostgresAdminSpeedPolicyAccountAndDeviceDirectory(t *testing.T) {
 		t.Fatalf("unexpected account search result: %+v",accounts)
 	}
 	if accounts[0].ActiveDevices!=1 || accounts[0].SubscriptionStatus!="active" {
-		t.Fatalf("search result should count only active paid devices and active subscription: %+v",accounts[0])
+		t.Fatalf("search result should count eligible devices only for an active subscription: %+v",accounts[0])
 	}
 	byUppercaseUUID,err:=store.SearchAdminSpeedPolicyAccounts(context.Background(),strings.ToUpper(fixture.accountID),20)
 	if err!=nil || len(byUppercaseUUID)!=1 || byUppercaseUUID[0].ID!=fixture.accountID {
