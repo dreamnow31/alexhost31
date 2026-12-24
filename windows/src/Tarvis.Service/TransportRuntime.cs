@@ -542,6 +542,10 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
                 {
                     bool completed = checkingHashes && child.ExitCode == 0 && hashProgress.Complete;
                     bool reportedFailure = state == "error";
+                    if (!reportedFailure && !checkingHashes && desired.Mode == "vpn" &&
+                        state == "vpn_ready" && readyState == "vpn_ready" &&
+                        await TryStartFallbackAfterUnexpectedExitAsync(startedGeneration))
+                        return;
                     if (!reportedFailure && !checkingHashes && desired.Mode != "vpn" && ProxyNetworking.IncludesLan(desired.Options.ProxyAccess) &&
                         ProxyNetworks.Find(desired.Options.ProxyInterface) == null)
                     {
