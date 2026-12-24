@@ -59,6 +59,21 @@ public sealed class AccountApiClientTests
         Assert.Null(summary!.MaxClientMbps);
     }
 
+    [Theory]
+    [InlineData(0.001)]
+    [InlineData(0.099)]
+    [InlineData(0.1001)]
+    [InlineData(10000.001)]
+    [InlineData(10001)]
+    public async Task RefreshRejectsSpeedValuesOutsideTheAccountContract(double speed)
+    {
+        var vault = new MemorySessionVault { Session = new("test.user", "valid-token") };
+        var handler = new QueueHandler(_ => Json(HttpStatusCode.OK, $"{{\\"max_client_mbps\\":{speed.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}"));
+        using var api = new AccountApiClient(vault, "https://account.example.test", handler);
+
+        await Assert.ThrowsAsync<AccountApiException>(() => api.RefreshAsync());
+    }
+
     [Fact]
     public async Task LogoutClearsLocalSessionWhenServerReturnsNoContent()
     {
