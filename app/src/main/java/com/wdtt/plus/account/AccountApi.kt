@@ -274,13 +274,18 @@ internal class AccountApi(baseUrlOverride: String? = null) {
             val payload = runCatching { JSONObject(raw) }.getOrNull()
             if (!response.isSuccessful) {
                 val serverMessage = payload?.optString("message").orEmpty()
+                val errorCode = payload?.optString("code")?.takeIf { it.isNotBlank() }
                 val message = when (response.code) {
                     401 -> "Неверный логин или пароль либо истекла сессия."
+                    402 -> "Для выполнения операции недостаточно средств. Пополните баланс или проверьте стоимость услуги."
+                    403 -> "Операция запрещена для этого аккаунта."
                     404, 502, 503 -> "Личный кабинет AlexHost31 пока недоступен."
+                    409 -> "Данные аккаунта изменились. Обновите кабинет и повторите попытку."
+                    429 -> "Слишком много запросов. Повторите попытку немного позже."
                     else -> serverMessage.takeIf { it.isNotBlank() }
                         ?: "Ошибка сервера (${response.code})."
                 }
-                throw AccountApiException(message, response.code)
+                throw AccountApiException(message, response.code, errorCode)
             }
                 // Successful commands such as DELETE may legitimately return HTTP 204 with no body.
                 return payload ?: JSONObject()
@@ -409,7 +414,11 @@ internal class AccountApi(baseUrlOverride: String? = null) {
     }
 }
 
-internal class AccountApiException(message: String, val httpStatusCode: Int? = null) : IOException(message)
+internal class AccountApiException(
+    message: String,
+    val httpStatusCode: Int? = null,
+    val errorCode: String? = null,
+) : IOException(message)
 
 internal class AccountSessionStore(context: Context) {
     private val preferences = context.applicationContext
