@@ -107,7 +107,7 @@ func TestPostgresRegionRegistryIntegration(t *testing.T) {
 		t.Fatalf("region after heartbeat = %+v, want online/available with reported load", regions)
 	}
 
-	if err := store.RecordRegionHeartbeat("de-fra-test", "wrong-region-token-0123456789", RegionHeartbeat{
+	if err := store.RecordRegionHeartbeat("de-fra-test", "wrong-region-agent-token-0123456789", RegionHeartbeat{
 		LoadPercent: 10, ActiveClients: 1, CapacityClients: 10,
 	}); err != ErrRegionAgentUnauthorized {
 		t.Fatalf("wrong region token error = %v, want ErrRegionAgentUnauthorized", err)
