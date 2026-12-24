@@ -49,7 +49,7 @@ func(j *PostgresClientConfigurationJournal)healthy()bool{
  if err:=j.pool.Ping(ctx);err!=nil{return false}
  // A live PostgreSQL server is not enough: capabilities must stay hidden until
  // the exact journal schema is installed and queryable.
- if _,err:=j.pool.Exec(ctx,`SELECT operation_id,configuration_id,operation,config_version,request_fingerprint,state,result FROM region_agent_operations LIMIT 0`);err!=nil{return false}
+ if _,err:=j.pool.Exec(ctx,`SELECT operation_id,configuration_id,operation,config_version,request_fingerprint,state,result,execution_token,execution_generation,execution_lease_expires_at,execution_purpose FROM region_agent_operations LIMIT 0`);err!=nil{return false}
  if _,err:=j.pool.Exec(ctx,`SELECT configuration_id,config_version,config_fingerprint FROM region_agent_config_versions LIMIT 0`);err!=nil{return false}
  return true
 }
