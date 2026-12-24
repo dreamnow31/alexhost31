@@ -19,12 +19,18 @@ type fakeClientConfigQueue struct {
 	entitlementChecked bool
 	entitlementOp ClientConfigOperation
 	rejected bool
+	renewErr error
+	renewCount int
 }
 
 func (f *fakeClientConfigQueue) CheckClientConfigOperationEntitlement(_ context.Context, op ClientConfigOperation, _ string) (bool,error) {
 	f.entitlementChecked=true; f.entitlementOp=op
 	if !f.entitled { f.rejected=true }
 	return f.entitled,f.entitlementErr
+}
+func (f *fakeClientConfigQueue) RenewClientConfigOperationLease(_ context.Context, _, _ string, _ time.Duration) error {
+	f.renewCount++
+	return f.renewErr
 }
 func (f *fakeClientConfigQueue) ClaimClientConfigOperation(_ context.Context, _ string, _ time.Duration) (ClientConfigOperation,error) {
 	return f.op,f.claimErr
@@ -116,5 +122,35 @@ func TestClientConfigWorkerAllowsCleanupWithoutDeviceBilling(t *testing.T) {
 	processed,err:=w.RunOne(context.Background())
 	if err!=nil || !processed || !x.called || !q.completed {
 		t.Fatalf("cleanup operation was blocked: processed=%v err=%v executor=%v queue=%+v",processed,err,x.called,q)
+	}
+}
+
+
+type cancelAwareClientConfigExecutor struct {
+	called bool
+}
+func (f *cancelAwareClientConfigExecutor) ExecuteClientConfigOperation(ctx context.Context, _ ClientConfigOperation) (string, error) {
+	f.called = true
+	<-ctx.Done()
+	return "remote_cancelled", ctx.Err()
+}
+
+func TestClientConfigWorkerCancelsRemoteCallWhenLeaseIsLost(t *testing.T) {
+	q := &fakeClientConfigQueue{
+		op: ClientConfigOperation{OperationID:"op-lease-loss",RegionID:"eu1",ProtocolMode:"srtp-wrap-a",Type:ClientConfigPrepare,ConfigVersion:1},
+		entitled:true,
+		renewErr:ErrOutboxLeaseLost,
+	}
+	x := &cancelAwareClientConfigExecutor{}
+	w := ClientConfigWorker{Store:q,Executor:x,WorkerID:"worker-a",Lease:10*time.Second}
+	processed,err := w.RunOne(context.Background())
+	if !processed || !errors.Is(err,ErrOutboxLeaseLost) {
+		t.Fatalf("lease loss was not surfaced: processed=%v err=%v",processed,err)
+	}
+	if !x.called || q.renewCount != 1 {
+		t.Fatalf("heartbeat did not cancel remote executor: called=%v renewals=%d",x.called,q.renewCount)
+	}
+	if q.completed || q.retried {
+		t.Fatalf("stale worker must not complete or retry reclaimed operation: %+v",q)
 	}
 }
