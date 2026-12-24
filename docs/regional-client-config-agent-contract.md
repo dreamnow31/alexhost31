@@ -24,7 +24,6 @@ Contract version 2 reports `contract_version: "2"` from `GET /v1/capabilities`. 
 - `account_id`, `device_id`: central UUIDs;
 - `config_version`: positive monotonically increasing integer;
 - `protocol_mode`: one of the explicitly supported values;
-- `adapter_contract_version`: versioned contract string.
 
 The implemented handler rejects unknown fields, oversized bodies, malformed identifiers and unsupported operations. Its success response contains operation/configuration/version/status/adapter metadata only. Error responses are deliberately non-secret. Adapter-specific contract negotiation and secret-bearing profile delivery remain future work.
 
