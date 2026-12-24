@@ -6,6 +6,9 @@ internal static class AccountTariffPresentation
         !string.IsNullOrWhiteSpace(expectedToken) &&
         string.Equals(expectedToken, currentToken, StringComparison.Ordinal);
 
+    internal static bool IsCurrentSessionGeneration(long expectedGeneration, long currentGeneration) =>
+        expectedGeneration == currentGeneration;
+
     internal static string SubscriptionStatus(string? status) => status switch
     {
         "active" => "Активна",
