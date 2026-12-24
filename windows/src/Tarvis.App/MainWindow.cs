@@ -16,6 +16,14 @@ internal sealed partial class MainWindow : Window
     private readonly PipeClient client = new();
     private readonly ConnectionCommands connectionCommands;
     private readonly UserVault vault = new();
+    private readonly AccountApiClient accountApi;
+    private readonly DispatcherTimer accountRefreshTimer = new() { Interval = TimeSpan.FromSeconds(30) };
+    private readonly TextBlock accountSpeedValue = new() { Text = "Войдите в личный кабинет", FontSize = 26, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+    private readonly TextBlock accountSpeedDetail = Paragraph("Лимит скорости VPN1 будет загружен из тарифа или настройки аккаунта.");
+    private Button? accountLoginButton, accountLogoutButton;
+    private bool accountBusy;
+    private string accountUsername = "";
+    private AccountSummary? accountSummary;
     private readonly RemoteGateway remoteGateway = new();
     private readonly ManagedProfiles managed;
     private ProfileStore profiles;
@@ -45,6 +53,7 @@ internal sealed partial class MainWindow : Window
     private StartupWindowVisibility? startupVisibility;
     public MainWindow(bool backgroundStartup = false)
     {
+        accountApi = new AccountApiClient(new UserAccountSessionVault());
         connectionCommands = new(async (request, token) =>
         {
             var reply = await client.CallAsync(request, token);
@@ -78,12 +87,16 @@ internal sealed partial class MainWindow : Window
         WireTrustedWifi();
         import.TextChanged += (_, _) => { if (!loading) { pendingDocument = null; pendingDocumentName = null; RefreshImportPresentation(); } };
         timer.Tick += async (_, _) => await PollAsync(); timer.Start();
-        Closed += (_, _) => { closing = true; automaticStartupCancellation?.Cancel(); timer.Stop(); serverCancellation?.Cancel(); managedCancellation?.Cancel(); trustedResumeCancellation?.Cancel(); updateCancellation?.Cancel(); remoteGateway.Dispose(); tray?.Dispose(); };
+        accountRefreshTimer.Tick += async (_, _) => await RefreshAccountSpeedSummaryAsync();
+        accountRefreshTimer.Start();
+        _ = RefreshAccountSpeedSummaryAsync();
+        Closed += (_, _) => { closing = true; automaticStartupCancellation?.Cancel(); timer.Stop(); accountRefreshTimer.Stop(); accountApi.Dispose(); serverCancellation?.Cancel(); managedCancellation?.Cancel(); trustedResumeCancellation?.Cancel(); updateCancellation?.Cancel(); remoteGateway.Dispose(); tray?.Dispose(); };
         Activated += (_, e) =>
         {
             if (!closing) AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Tarvis.ico"));
             EnsureTray();
             if (!closing) RefreshUiState();
+            if (!closing) _ = RefreshAccountSpeedSummaryAsync();
             if (e.WindowActivationState != WindowActivationState.Deactivated)
             { WindowAttention.Clear(this); RequestProfileStatus(); _ = CheckApplicationUpdatesAutomaticallyAsync(true); }
         };
