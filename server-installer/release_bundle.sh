@@ -167,9 +167,40 @@ expected_release_files() {
         "TARVIS-v${APP_VERSION}-armeabi-v7a-release.apk" \
         "TARVIS-v${APP_VERSION}-universal-release.apk" \
         "TARVIS-v${APP_VERSION}-x86_64-release.apk" \
+        "LICENSE" \
+        "SOURCE-CODE.txt" \
         "$ARCHIVE_NAME" \
         "$ARCHIVE_SUM_NAME" |
         LC_ALL=C sort
+}
+
+write_release_legal_files() {
+    local release_dir="$1" source_commit
+    require_regular_file "$REPOSITORY_ROOT/LICENSE"
+    source_commit="$(git -C "$REPOSITORY_ROOT" rev-parse HEAD)"
+    [[ "$source_commit" =~ ^[0-9a-f]{40}$ ]] || die "не удалось определить точный commit исходников"
+    install -m 0644 "$REPOSITORY_ROOT/LICENSE" "$release_dir/LICENSE"
+    {
+        printf 'Project: AlexHost31\n'
+        printf 'License: GPL-3.0\n'
+        printf 'Source repository: https://github.com/dreamnow31/alexhost31\n'
+        printf 'Source commit: %s\n' "$source_commit"
+        printf 'Source tree: https://github.com/dreamnow31/alexhost31/tree/%s\n' "$source_commit"
+    } >"$release_dir/SOURCE-CODE.txt"
+    chmod 0644 "$release_dir/SOURCE-CODE.txt"
+}
+
+verify_release_legal_files() {
+    local release_dir="$1" source_commit
+    require_regular_file "$release_dir/LICENSE"
+    require_regular_file "$release_dir/SOURCE-CODE.txt"
+    [[ "$(stat -c '%a' "$release_dir/LICENSE")" == "644" ]] || die "у LICENSE должны быть права 644"
+    [[ "$(stat -c '%a' "$release_dir/SOURCE-CODE.txt")" == "644" ]] || die "у SOURCE-CODE.txt должны быть права 644"
+    cmp -s "$REPOSITORY_ROOT/LICENSE" "$release_dir/LICENSE" || die "LICENSE в релизе не совпадает с исходной лицензией"
+    source_commit="$(git -C "$REPOSITORY_ROOT" rev-parse HEAD)"
+    grep -Fxq "License: GPL-3.0" "$release_dir/SOURCE-CODE.txt" || die "в SOURCE-CODE.txt отсутствует лицензия GPL-3.0"
+    grep -Fxq "Source commit: $source_commit" "$release_dir/SOURCE-CODE.txt" || die "SOURCE-CODE.txt указывает на другой commit"
+    grep -Fxq "Source tree: https://github.com/dreamnow31/alexhost31/tree/$source_commit" "$release_dir/SOURCE-CODE.txt" || die "SOURCE-CODE.txt не указывает на точный исходный commit"
 }
 
 verify_exact_release_file_set() {
@@ -203,7 +234,9 @@ verify_archive() {
     members="$(tar -tzf "$archive")"
     expected_members="$(printf '%s\n' \
         "$BUNDLE_NAME/" \
+        "$BUNDLE_NAME/LICENSE" \
         "$BUNDLE_NAME/SHA256SUMS" \
+        "$BUNDLE_NAME/SOURCE-CODE.txt" \
         "$BUNDLE_NAME/install.sh" \
         "$BUNDLE_NAME/server-operation" \
         "$BUNDLE_NAME/wdtt-server")"
@@ -216,10 +249,14 @@ verify_archive() {
     extracted="$extract_root/$BUNDLE_NAME"
     [[ -d "$extracted" && ! -L "$extracted" ]] || die "архив не создал ожидаемый каталог"
     [[ "$(stat -c '%a' "$extracted")" == "755" ]] || die "у каталога архива неверные права"
+    require_regular_file "$extracted/LICENSE"
+    require_regular_file "$extracted/SOURCE-CODE.txt"
     require_regular_file "$extracted/install.sh"
     require_regular_file "$extracted/server-operation"
     require_regular_file "$extracted/wdtt-server"
     require_regular_file "$extracted/SHA256SUMS"
+    [[ "$(stat -c '%a' "$extracted/LICENSE")" == "644" ]] || die "у LICENSE в архиве должны быть права 644"
+    [[ "$(stat -c '%a' "$extracted/SOURCE-CODE.txt")" == "644" ]] || die "у SOURCE-CODE.txt в архиве должны быть права 644"
     [[ "$(stat -c '%a' "$extracted/install.sh")" == "755" ]] ||
         die "у install.sh в архиве должны быть права 755"
     [[ "$(stat -c '%a' "$extracted/server-operation")" == "755" ]] ||
@@ -228,6 +265,8 @@ verify_archive() {
         die "у wdtt-server в архиве должны быть права 755"
     [[ "$(stat -c '%a' "$extracted/SHA256SUMS")" == "644" ]] ||
         die "у SHA256SUMS в архиве должны быть права 644"
+    cmp -s "$release_dir/LICENSE" "$extracted/LICENSE" || die "LICENSE в архиве не совпадает с release-ready"
+    cmp -s "$release_dir/SOURCE-CODE.txt" "$extracted/SOURCE-CODE.txt" || die "SOURCE-CODE.txt в архиве не совпадает с release-ready"
     cmp -s "$INSTALLER" "$extracted/install.sh" || die "в архив попал другой install.sh"
     cmp -s "$OPERATION_SOURCE" "$extracted/server-operation" || die "в архив попал другой server-operation"
     cmp -s "$LOCAL_SERVER" "$extracted/wdtt-server" || die "в архив попал другой wdtt-server"
@@ -268,6 +307,7 @@ verify_release_set() {
     local release_dir="$1"
     verify_source_and_local_files
     verify_exact_release_file_set "$release_dir"
+    verify_release_legal_files "$release_dir"
     verify_archive "$release_dir"
     verify_apks "$release_dir"
 }
@@ -297,6 +337,8 @@ create_archive() {
     epoch="${SOURCE_DATE_EPOCH:-$(git -C "$REPOSITORY_ROOT" log -1 --format=%ct)}"
     [[ "$epoch" =~ ^[0-9]+$ ]] || die "SOURCE_DATE_EPOCH должен быть Unix-временем"
     install -d -m 0755 "$bundle_dir"
+    install -m 0644 "$release_stage/LICENSE" "$bundle_dir/LICENSE"
+    install -m 0644 "$release_stage/SOURCE-CODE.txt" "$bundle_dir/SOURCE-CODE.txt"
     install -m 0755 "$INSTALLER" "$bundle_dir/install.sh"
     install -m 0755 "$OPERATION_SOURCE" "$bundle_dir/server-operation"
     install -m 0755 "$LOCAL_SERVER" "$bundle_dir/wdtt-server"
@@ -375,8 +417,9 @@ prepare_release() {
     [[ ! -e "$release_stage" && ! -L "$release_stage" ]] ||
         die "временный каталог уже существует"
     install -d -m 0755 "$release_stage"
-    create_archive "$release_stage"
     copy_release_apks "$release_stage"
+    write_release_legal_files "$release_stage"
+    create_archive "$release_stage"
     verify_release_set "$release_stage"
     replace_ready_directory "$release_stage"
     printf 'Готовый проверенный набор релиза: %s\n' "$READY_DIR"
@@ -426,4 +469,6 @@ main() {
     esac
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
