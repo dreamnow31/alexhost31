@@ -21,6 +21,8 @@ func TestPostgresClientConfigIntegrationOutboxDefersIneligiblePrepare(t *testing
 	if err != nil { t.Fatal(err) }
 	operationID, err := newUUID()
 	if err != nil { t.Fatal(err) }
+	activateOperationID, err := newUUID()
+	if err != nil { t.Fatal(err) }
 
 	compact := strings.ReplaceAll(accountID, "-", "")
 	username := "outbox" + compact[:18]
@@ -30,6 +32,7 @@ func TestPostgresClientConfigIntegrationOutboxDefersIneligiblePrepare(t *testing
 
 	t.Cleanup(func() {
 		_, _ = store.db.Exec("DELETE FROM client_configuration_outbox WHERE operation_id=$1::uuid", operationID)
+		_, _ = store.db.Exec("DELETE FROM client_configuration_outbox WHERE operation_id=$1::uuid", activateOperationID)
 		_, _ = store.db.Exec("DELETE FROM client_configuration_events WHERE configuration_id=$1::uuid", configurationID)
 		_, _ = store.db.Exec("DELETE FROM client_configurations WHERE id=$1::uuid", configurationID)
 		_, _ = store.db.Exec("DELETE FROM subscriptions WHERE id=$1::uuid", subscriptionID)
@@ -69,6 +72,12 @@ func TestPostgresClientConfigIntegrationOutboxDefersIneligiblePrepare(t *testing
 			operation_type, config_version, payload
 		) VALUES($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, 'prepare', 1, '{}'::jsonb)`,
 		operationID, configurationID, accountID, deviceID, regionID); err != nil { t.Fatal(err) }
+	if _, err := store.db.Exec(`
+		INSERT INTO client_configuration_outbox(
+			operation_id, configuration_id, account_id, device_id, region_id,
+			operation_type, config_version, payload
+		) VALUES($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, 'activate', 1, '{}'::jsonb)`,
+		activateOperationID, configurationID, accountID, deviceID, regionID); err != nil { t.Fatal(err) }
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -89,5 +98,12 @@ func TestPostgresClientConfigIntegrationOutboxDefersIneligiblePrepare(t *testing
 	if err != nil { t.Fatalf("eligible operation was not claimable after billing recovery: %v", err) }
 	if op.OperationID != operationID || op.Type != ClientConfigPrepare {
 		t.Fatalf("claimed operation = %+v, want operation %s prepare", op, operationID)
+	}
+	activation, err := store.ClaimClientConfigOperation(ctx, "billing-gate-test", 30*time.Second)
+	if err != nil {
+		t.Fatalf("eligible activation operation was not claimable after billing recovery: %v", err)
+	}
+	if activation.OperationID != activateOperationID || activation.Type != ClientConfigActivate {
+		t.Fatalf("claimed activation = %+v, want operation %s activate", activation, activateOperationID)
 	}
 }
