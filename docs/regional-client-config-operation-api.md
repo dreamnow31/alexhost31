@@ -33,3 +33,20 @@ The production `region-agent` command currently installs no
 `ClientConfigurationAdapter`. Therefore this change adds the contract and
 testable dispatch boundary, not a real VPN/VK TURN protocol implementation.
 No mode is enabled, and no credentials are created or returned.
+
+## Durable journal replay behavior
+
+The PostgreSQL journal wrapper returns the stored result for a completed
+operation. Reusing an operation ID with different request data is rejected.
+An operation that already has a `pending` journal row is rejected with
+`ErrJournalOperationPending`; the wrapper does not invoke the delegate again.
+This fail-closed rule prevents a concurrent retry or process restart from
+blindly repeating an external provisioning side effect whose outcome is
+unknown.
+
+A pending row requires an explicit reconciliation procedure before it can be
+completed or safely retried. The journal wrapper does not infer whether an
+external side effect happened before a crash, and it does not claim exactly-once
+execution on its own. A concrete protocol adapter must provide durable
+operation-ID deduplication and a verified reconciliation path. Until that
+adapter exists, the production command remains unconfigured and fail-closed.
