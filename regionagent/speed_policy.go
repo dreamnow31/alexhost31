@@ -3,6 +3,7 @@ package regionagent
 import (
 	"context"
 	"net/http"
+	"strings"
 )
 
 type LocalProvisioningExecutor interface {
@@ -33,6 +34,7 @@ func (h *Handler) setAccountSpeedLimit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid account reference")
 		return
 	}
+	accountRef = strings.ToLower(accountRef)
 	var in accountSpeedPolicyRequest
 	if decodeJSON(w, r, &in) != nil ||
 		!configUUIDPattern.MatchString(in.OperationID) ||
@@ -41,6 +43,7 @@ func (h *Handler) setAccountSpeedLimit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid account speed policy request")
 		return
 	}
+	in.DeviceID = strings.ToLower(in.DeviceID)
 
 	request := LocalProvisioningRequest{
 		Version:     localProvisioningClientProtocolVersion,
