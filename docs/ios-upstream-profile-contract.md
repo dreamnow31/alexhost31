@@ -51,6 +51,18 @@ The response is either a denial/no-configuration result or a WireGuard INI paylo
 
 The upstream `pkg/proxy/wrapa.go` describes WRAP-A as its own RTP-framed ChaCha20-Poly1305 envelope around a plain DTLS session. Despite the UI name, it is not the SRTP-WRAP format used by the other server family. Its key is derived from the shared password using HKDF-SHA256 with fixed protocol salt/info strings. This is a wire-level contract and must be implemented from the pinned upstream source plus interoperability tests, not reconstructed from the mode name.
 
+## Matching WDTT server reference and maintenance status
+
+The matching archived WDTT Android/server repository was also inspected at pinned commit `7355598eae4a359d6874409f3437768f3548565b` (2026-10-20):
+- Repository: https://github.com/amurcanov/proxy-turn-vk-android
+- Server GETCONF handler: https://github.com/amurcanov/proxy-turn-vk-android/blob/7355598eae4a359d6874409f3437768f3548565b/app/src/main/assets/linux-server/net.go
+- Client GETCONF request: https://github.com/amurcanov/proxy-turn-vk-android/blob/7355598eae4a359d6874409f3437768f3548565b/app/src/main/assets/android-client/protocol.go
+- Server README: https://github.com/amurcanov/proxy-turn-vk-android/blob/7355598eae4a359d6874409f3437768f3548565b/README.md
+
+The README explicitly says WDTT development/support has stopped, the repository is archived, and the continuation is `amurcanov/csqtt`. The pinned server handler accepts the first DTLS application message beginning with `GETCONF:`, parses local WireGuard UDP port, device ID and password, and returns the device's WireGuard INI or a `NOCONF`/`DENIED:<reason>` response. For generated passwords, the first successful device request binds that password to one device ID; a later different device ID is denied. Device WireGuard keys and tunnel IP are created server-side when that device is first seen.
+
+This is a client bootstrap exchange, not a central provisioning API: it does not authenticate a central account session, authorize a subscription, enforce AlexHost31's device ownership, or provide a transactional create/activate/revoke API. A main owner password is a different trust level from a generated per-client password and must never be embedded in a client profile or used as an account credential. The archived status also means compatibility must be pinned and tested against this exact server build; do not assume future fixes or protocol stability.
+
 ## Security and provisioning implications
 
 1. A WRAP-A adapter needs a device-scoped identity and a server-side operation that creates/retrieves the exact credential expected by the target WDTT-compatible server.
