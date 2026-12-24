@@ -102,12 +102,13 @@ func TestSummaryUpdateIsValidatedAndReturned(t *testing.T) {
 	days := int64(21)
 	used := int64(1_000_000_000)
 	quota := int64(5_000_000_000)
+	speed := 0.1
 	ping := int64(29)
 	devices := 7
 	plan := "Основной"
 	summary := Summary{
 		BalanceRub:&balance, SubscriptionStatus:&status, RemainingDays:&days,
-		TrafficUsedBytes:&used, TrafficQuotaBytes:&quota, PingMs:&ping,
+		TrafficUsedBytes:&used, TrafficQuotaBytes:&quota, MaxClientMbps:&speed, PingMs:&ping,
 		DeviceCount:&devices, PlanName:&plan,
 	}
 	if err := store.UpdateSummary("TEST.USER", summary); err != nil { t.Fatal(err) }
@@ -123,6 +124,7 @@ func TestSummaryUpdateIsValidatedAndReturned(t *testing.T) {
 	if got.BalanceRub == nil || *got.BalanceRub != balance { t.Fatalf("balance=%v", got.BalanceRub) }
 	if got.DeviceCount == nil || *got.DeviceCount != 7 { t.Fatalf("device count=%v", got.DeviceCount) }
 	if got.TrafficQuotaBytes == nil || *got.TrafficQuotaBytes != quota { t.Fatalf("traffic quota=%v", got.TrafficQuotaBytes) }
+	if got.MaxClientMbps == nil || *got.MaxClientMbps != speed { t.Fatalf("speed limit=%v, want %v", got.MaxClientMbps, speed) }
 	if err := store.UpdateSummary("test.user", Summary{DeviceCount:ptrInt(51)}); err == nil { t.Fatal("accepted more than 50 devices") }
 }
 

@@ -390,7 +390,7 @@ func (s *PostgresStore) UpdateAdminAccount(token, accountID string, update Admin
 		update.Username = &value
 	}
 	if update.TrafficQuotaBytes != nil && *update.TrafficQuotaBytes < 0 { return AdminAccount{}, errors.New("traffic quota cannot be negative") }
-	if update.MaxClientMbps != nil && !isValidSpeedLimit(*update.MaxClientMbps) { return AdminAccount{}, errors.New("speed limit must be between 0 and 1000000 Mbps") }
+	if update.MaxClientMbps != nil && !isValidSpeedLimit(*update.MaxClientMbps) { return AdminAccount{}, errors.New("speed limit must be 0 (unlimited) or between 0.1 and 10000 Mbps, with at most three decimal places") }
 	if update.MaxActiveDevices != nil && (*update.MaxActiveDevices < 1 || *update.MaxActiveDevices > maximumDeviceCount) { return AdminAccount{}, errors.New("device limit must be between 1 and 50") }
 	tx, err := s.db.Begin()
 	if err != nil { return AdminAccount{}, err }
@@ -491,7 +491,7 @@ func validateAdminPlan(plan AdminPlan) error {
 	if plan.Name==""||len(plan.Name)>120{return errors.New("tariff name must contain 1-120 characters")}
 	if plan.MonthlyPriceKopecks<0{return errors.New("tariff price cannot be negative")}
 	if plan.TrafficQuotaBytes!=nil&&*plan.TrafficQuotaBytes<0{return errors.New("traffic quota cannot be negative")}
-	if plan.MaxClientMbps!=nil&&!isValidSpeedLimit(*plan.MaxClientMbps){return errors.New("speed limit must be between 0 and 1000000 Mbps")}
+	if plan.MaxClientMbps!=nil&&!isValidSpeedLimit(*plan.MaxClientMbps){return errors.New("speed limit must be 0 (unlimited) or between 0.1 and 10000 Mbps, with at most three decimal places")}
 	return nil
 }
 
@@ -600,5 +600,11 @@ func nullablePointerInt64(v *int64) any { if v==nil{return nil};return *v }
 func nullablePointerInt(v *int) any { if v==nil{return nil};return *v }
 func nullablePointerFloat64(v *float64) any { if v==nil{return nil};return *v }
 func nullableFloat64(v sql.NullFloat64) any { if !v.Valid{return nil};return v.Float64 }
-func isValidSpeedLimit(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 && v <= 1_000_000 }
+func isValidSpeedLimit(v float64) bool {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 10_000 || (v > 0 && v < 0.1) {
+		return false
+	}
+	scaled := v * 1000
+	return math.Abs(scaled-math.Round(scaled)) <= 1e-7
+}
 func ptrBool(v bool) *bool { return &v }
