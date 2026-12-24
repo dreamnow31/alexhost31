@@ -28,6 +28,8 @@ jobs:
           cache: true
       - name: Run all Go tests
         run: go test ./...
+      - name: Verify GPL release bundle notices
+        run: bash server-installer/tests/release_bundle_license_test.sh
       - name: Build account API
         run: go build -o /tmp/alexhost31-account-api ./cmd/account-api
       - name: Build account provisioning CLI
