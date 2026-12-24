@@ -29,7 +29,7 @@ const wdttImportAdminHTML = `<!doctype html>
 <div class="panel-heading"><div><h2>1. Подключение к источнику</h2><p>Для qWDTT выберите локальный passwords.json: файл обрабатывается в браузере, карта устройств и приватные ключи не отправляются. Старый сервер не изменяется.</p></div><span class="step">01</span></div>
 <form id="previewForm" class="form-grid three">
 <label>Источник клиентов<select id="sourceProvider"><option value="wdtt">WDTT — логин и пароль панели</option><option value="qwdtt">qWDTT — файл passwords.json</option></select></label>
-<label>URL панели / исходного сервера<input id="panelURL" type="url" placeholder="https://vpn.example.com" required></label>
+<label><span id="sourceUrlLabel">URL панели WDTT</span><input id="panelURL" type="url" placeholder="https://vpn.example.com" required></label>
 <label id="wdttUsernameField">Логин панели WDTT<input id="wdttUsername" type="text" autocomplete="off" required></label>
 <label id="sourceCredentialField"><span id="sourceCredentialLabel">Пароль панели WDTT</span><input id="wdttPassword" type="password" autocomplete="off" required></label>
 <label id="qwdttBackupField" hidden>Резервная копия qWDTT<input id="qwdttBackupFile" type="file" accept=".json,application/json"></label>
@@ -177,6 +177,7 @@ var updateSourceFields=function(){
  el("wdttPassword").disabled=qwdtt;
  el("qwdttBackupField").hidden=!qwdtt;
  el("qwdttBackupFile").required=qwdtt;
+ el("sourceUrlLabel").textContent=qwdtt?"Адрес исходного qWDTT-сервера (только идентификатор)":"URL панели WDTT";
  el("wdttPassword").autocomplete="off";
 };
 var readQWDTTBackupPayload=async function(){
@@ -210,6 +211,7 @@ el("sourceProvider").addEventListener("change",function(){
  el("resultPanel").hidden=true;
  updateCommitButton();
 });
+if(window.location.pathname.endsWith("/qwdtt"))el("sourceProvider").value="qwdtt";
 updateSourceFields();
 el("loginForm").addEventListener("submit",async function(e){
  e.preventDefault();notice("Проверяем учётную запись администратора…");
