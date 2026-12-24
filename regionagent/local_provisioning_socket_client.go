@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -63,6 +64,9 @@ func (c LocalProvisioningSocketClient) Execute(ctx context.Context, request Loca
 	}
 	if strings.TrimSpace(c.SocketPath) == "" || !filepath.IsAbs(c.SocketPath) || filepath.Clean(c.SocketPath) != c.SocketPath || len(c.SocketPath) > 107 {
 		return LocalProvisioningResponse{}, errors.New("provisioning socket path must be a canonical absolute Unix socket path")
+	}
+	if err := verifyLocalProvisioningSocketPath(c.SocketPath); err != nil {
+		return LocalProvisioningResponse{}, err
 	}
 	if err := validateLocalProvisioningClientRequest(request); err != nil {
 		return LocalProvisioningResponse{}, err
@@ -177,6 +181,21 @@ func (c LocalProvisioningSocketClient) Execute(ctx context.Context, request Loca
 	case LocalProvisioningStatus:
 	}
 	return response, nil
+}
+
+func verifyLocalProvisioningSocketPath(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("inspect local provisioning socket: %w", err)
+	}
+	if info.Mode()&os.ModeSocket == 0 || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != 0600 {
+		return errors.New("local provisioning socket must be a mode-0600 Unix socket")
+	}
+	parent, err := os.Stat(filepath.Dir(path))
+	if err != nil || !parent.IsDir() || parent.Mode().Perm()&0077 != 0 {
+		return errors.New("local provisioning socket parent directory must be private")
+	}
+	return nil
 }
 
 func validateLocalProvisioningClientRequest(request LocalProvisioningRequest) error {
