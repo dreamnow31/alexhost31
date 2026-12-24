@@ -188,7 +188,7 @@ internal sealed partial class MainWindow
                     if (!string.IsNullOrWhiteSpace(item.Provider)) details += " · " + item.Provider;
                     accountBillingHistory.Children.Add(new TextBlock
                     {
-                        Text = $"{item.CreatedAt.ToLocalTime():g} · {BillingKindLabel(item.Kind)} · {BillingStatusLabel(item.Status)} · {amountText}{details}",
+                        Text = $"{item.CreatedAt.ToLocalTime():g} · {AccountTariffPresentation.BillingKind(item.Kind)} · {AccountTariffPresentation.BillingStatus(item.Status)} · {amountText}{details}",
                         TextWrapping = TextWrapping.Wrap
                     });
                 }
@@ -286,28 +286,6 @@ internal sealed partial class MainWindow
             await RefreshAccountCabinetAsync();
         }
     }
-
-    private static string BillingKindLabel(string kind) => kind switch
-    {
-        "payment" or "top_up" => "Пополнение баланса",
-        "subscription_charge" => "Оплата подписки",
-        "extra_device_charge" => "Дополнительное устройство",
-        "refund" => "Возврат средств",
-        "traffic_charge" => "Оплата трафика",
-        "adjustment" => "Корректировка баланса",
-        _ => "Операция баланса"
-    };
-
-    private static string BillingStatusLabel(string status) => status switch
-    {
-        "completed" or "confirmed" => "Выполнено",
-        "pending" => "Ожидает оплаты",
-        "manual_review" => "Проверяется",
-        "failed" => "Не выполнено",
-        "cancelled" => "Отменено",
-        "refunded" => "Возвращено",
-        _ => status
-    };
 
     private static string FormatTraffic(long? bytes) => bytes is null ? "—" : bytes.Value >= 1_000_000_000
         ? $"{bytes.Value / 1_000_000_000d:N2} GB" : $"{bytes.Value / 1_000_000d:N2} MB";
