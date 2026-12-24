@@ -185,7 +185,9 @@ internal sealed class AccountApiClient : IDisposable
         using var response = await http.SendAsync(request, cancellationToken);
         using var payload = await ReadPayloadAsync(response, cancellationToken);
         var result = new List<BillingHistoryItem>();
-        if (!payload.RootElement.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
+        if (payload.RootElement.ValueKind != JsonValueKind.Object ||
+            !payload.RootElement.TryGetProperty("items", out var items) ||
+            items.ValueKind != JsonValueKind.Array)
             return result;
 
         foreach (JsonElement item in items.EnumerateArray())
