@@ -135,9 +135,14 @@ func TestPostgresAccountLocationEntitlementsIntegration(t *testing.T) {
 	if err := db.Ping(); err != nil { t.Fatalf("connect to test database: %v", err) }
 
 	schema := fmt.Sprintf("alexhost31_locations_%d", time.Now().UnixNano())
-	if _, err := db.Exec("CREATE SCHEMA " + schema); err != nil { t.Fatalf("create isolated schema: %v", err) }
-	defer func() { _, _ = db.Exec("DROP SCHEMA " + schema + " CASCADE") }()
-	if _, err := db.Exec("SET search_path TO " + schema + ", public"); err != nil { t.Fatalf("set isolated search_path: %v", err) }
+	if _, err := testDB.Exec("CREATE SCHEMA " + schema); err != nil { t.Fatalf("create isolated schema: %v", err) }
+	defer func() { _, _ = testDB.Exec("DROP SCHEMA " + schema + " CASCADE") }()
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil { t.Fatalf("parse test database config: %v", err) }
+	cfg.RuntimeParams["search_path"] = schema + ",public"
+	testDB := stdlib.OpenDB(*cfg)
+	defer testDB.Close()
+	if err := testDB.Ping(); err != nil { t.Fatalf("connect with isolated search_path: %v", err) }
 
 	for _, migration := range []string{
 		"001_account_core.sql",
@@ -156,7 +161,7 @@ func TestPostgresAccountLocationEntitlementsIntegration(t *testing.T) {
 		for _, statement := range strings.Split(strings.Join(executableLines, "\\n"), ";") {
 			statement = strings.TrimSpace(statement)
 			if statement == "" { continue }
-			if _, err := db.Exec(statement); err != nil {
+			if _, err := testDB.Exec(statement); err != nil {
 				t.Fatalf("apply %s statement %q: %v", migration, statement, err)
 			}
 		}
@@ -165,24 +170,24 @@ func TestPostgresAccountLocationEntitlementsIntegration(t *testing.T) {
 	accountID := mustUUID(t)
 	token := "integration-location-token"
 	tokenHash := sha256.Sum256([]byte(token))
-	if _, err := db.Exec(`INSERT INTO accounts(id,username,username_normalized,password_hash)
+	if _, err := testDB.Exec(`INSERT INTO accounts(id,username,username_normalized,password_hash)
 		VALUES($1::uuid,'location-user','location-user','unused')`, accountID); err != nil { t.Fatal(err) }
-	if _, err := db.Exec(`INSERT INTO account_sessions(token_hash,account_id,expires_at)
+	if _, err := testDB.Exec(`INSERT INTO account_sessions(token_hash,account_id,expires_at)
 		VALUES($1,$2::uuid,now()+interval '1 hour')`, tokenHash[:], accountID); err != nil { t.Fatal(err) }
-	if _, err := db.Exec(`INSERT INTO plans(id,name,monthly_price_kopecks,traffic_quota_bytes,is_active)
+	if _, err := testDB.Exec(`INSERT INTO plans(id,name,monthly_price_kopecks,traffic_quota_bytes,is_active)
 		VALUES('location-basic','Location Basic',1000,1000000,TRUE)`); err != nil { t.Fatal(err) }
-	if _, err := db.Exec(`INSERT INTO subscriptions(id,account_id,plan_id,status,starts_at,ends_at,traffic_quota_bytes,billing_price_kopecks,plan_name_snapshot)
+	if _, err := testDB.Exec(`INSERT INTO subscriptions(id,account_id,plan_id,status,starts_at,ends_at,traffic_quota_bytes,billing_price_kopecks,plan_name_snapshot)
 		VALUES($1::uuid,$2::uuid,'location-basic','active',now()-interval '1 day',now()+interval '30 days',1000000,1000,'Location Basic')`,
 		mustUUID(t), accountID); err != nil { t.Fatal(err) }
 
-	if _, err := db.Exec(`INSERT INTO regions(id,display_name,country_code,api_base_url,is_enabled,city,status,load_percent,maintenance)
+	if _, err := testDB.Exec(`INSERT INTO regions(id,display_name,country_code,api_base_url,is_enabled,city,status,load_percent,maintenance)
 		VALUES
 		('de-fra','Germany — Frankfurt','DE','https://internal-fra.invalid',TRUE,'Frankfurt','available',35,FALSE),
 		('nl-ams','Netherlands — Amsterdam','NL','https://internal-ams.invalid',TRUE,'Amsterdam','maintenance',NULL,TRUE)`); err != nil { t.Fatal(err) }
-	if _, err := db.Exec(`INSERT INTO account_region_entitlements(account_id,region_id,is_enabled)
+	if _, err := testDB.Exec(`INSERT INTO account_region_entitlements(account_id,region_id,is_enabled)
 		VALUES($1::uuid,'de-fra',TRUE),($1::uuid,'nl-ams',FALSE)`, accountID); err != nil { t.Fatal(err) }
 
-	store := &PostgresStore{db: db}
+	store := &PostgresStore{db: testDB}
 	result, err := store.ListLocations(token)
 	if err != nil { t.Fatalf("list account locations: %v", err) }
 	if len(result.Locations) != 1 {
