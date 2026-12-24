@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using Tarvis.Core;
 
 namespace Tarvis.Core.Tests;
@@ -68,7 +69,8 @@ public sealed class AccountApiClientTests
     public async Task RefreshRejectsSpeedValuesOutsideTheAccountContract(double speed)
     {
         var vault = new MemorySessionVault { Session = new("test.user", "valid-token") };
-        var handler = new QueueHandler(_ => Json(HttpStatusCode.OK, $"{{\\"max_client_mbps\\":{speed.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}"));
+        var json = JsonSerializer.Serialize(new { max_client_mbps = speed });
+        var handler = new QueueHandler(_ => Json(HttpStatusCode.OK, json));
         using var api = new AccountApiClient(vault, "https://account.example.test", handler);
 
         await Assert.ThrowsAsync<AccountApiException>(() => api.RefreshAsync());
