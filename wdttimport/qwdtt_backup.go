@@ -74,6 +74,13 @@ func ParseQWDTTBackup(raw []byte) ([]User, error) {
 			users = append(users, user)
 			continue
 		}
+		for field := range fields {
+			switch field {
+			case "label", "device_id", "device_ids", "max_devices", "expires_at", "down_bytes", "up_bytes", "vk_hash", "ports", "is_deactivated":
+			default:
+				return nil, errors.New("qWDTT client record contains an unsupported field")
+			}
+		}
 		var entry qwdttBackupPassword
 		if err := json.Unmarshal(rawEntry, &entry); err != nil {
 			users = append(users, user)
