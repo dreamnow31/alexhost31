@@ -35,7 +35,16 @@ data class AdminTransferPreview(
 object WdttTransferCodec {
     private val random = SecureRandom()
 
-    fun buildConnectionLink(parts: WdttLinkParts): String {
+    fun buildConnectionLink(parts: WdttLinkParts): String =
+        buildConnectionLink(parts, "wdtt")
+
+    // QWDTT is an additional shareable key URI. The payload is intentionally
+    // identical to WDTT v1 so both formats use the same validated tunnel parser.
+    fun buildQwdttConnectionLink(parts: WdttLinkParts): String =
+        buildConnectionLink(parts, "qwdtt")
+
+    private fun buildConnectionLink(parts: WdttLinkParts, scheme: String): String {
+        require(scheme == "wdtt" || scheme == "qwdtt")
         val values = linkedMapOf(
             "v" to "1",
             "host" to parts.host,
@@ -54,7 +63,7 @@ object WdttTransferCodec {
                     it % TUNNEL_WORKERS_PER_GROUP == 0
             }
             ?.let { values["max_workers"] = it.toString() }
-        return "wdtt://connect?" + values.entries.joinToString("&") { (key, value) ->
+        return "$scheme://connect?" + values.entries.joinToString("&") { (key, value) ->
             "${encode(key)}=${encode(value)}"
         }
     }
@@ -65,7 +74,8 @@ object WdttTransferCodec {
 
     private fun parseConnectionLinkUnsafe(value: String): WdttLinkParts? {
         val clean = extractWdttLink(value) ?: return null
-        if (!clean.startsWith("wdtt://connect?", ignoreCase = true)) return null
+        if (!clean.startsWith("wdtt://connect?", ignoreCase = true) &&
+            !clean.startsWith("qwdtt://connect?", ignoreCase = true)) return null
         val query = clean.substringAfter('?', "")
         val values = query.split('&')
             .mapNotNull { token ->
@@ -94,11 +104,12 @@ object WdttTransferCodec {
     }
 
     fun extractWdttLink(value: String): String? {
-        val start = value.indexOf("wdtt://", ignoreCase = true)
-        if (start < 0) return null
+        val wdttStart = value.indexOf("wdtt://", ignoreCase = true)
+        val qwdttStart = value.indexOf("qwdtt://", ignoreCase = true)
+        val start = listOf(wdttStart, qwdttStart).filter { it >= 0 }.minOrNull() ?: return null
         return value.substring(start)
-            .substringBeforeAny(charArrayOf('\n', '\r', '\t', ' '))
-            .trimEnd('.', ',', ';', ')', ']', '}', '»', '"', '\'')
+            .substringBeforeAny(charArrayOf('\\n', '\\r', '\\t', ' '))
+            .trimEnd('.', ',', ';', ')', ']', '}', '»', '"', '\\'')
             .takeIf { it.isNotBlank() }
     }
 
