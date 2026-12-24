@@ -280,7 +280,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
                     else -> serverMessage.takeIf { it.isNotBlank() }
                         ?: "Ошибка сервера (${response.code})."
                 }
-                throw AccountApiException(message)
+                throw AccountApiException(message, response.code)
             }
                 // Successful commands such as DELETE may legitimately return HTTP 204 with no body.
                 return payload ?: JSONObject()
@@ -409,7 +409,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
     }
 }
 
-internal class AccountApiException(message: String) : IOException(message)
+internal class AccountApiException(message: String, val httpStatusCode: Int? = null) : IOException(message)
 
 internal class AccountSessionStore(context: Context) {
     private val preferences = context.applicationContext
