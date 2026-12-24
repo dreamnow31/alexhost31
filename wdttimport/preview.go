@@ -74,15 +74,19 @@ func BuildPreview(users []User,policy ImportPolicy)(Preview,error) {
  if strings.TrimSpace(policy.SourceNamespace)=="" {return Preview{},errors.New("WDTT source namespace is required")}
  if policy.Now.IsZero(){policy.Now=time.Now().UTC()}else{policy.Now=policy.Now.UTC()}
  sourceSystem:=strings.TrimSpace(policy.SourceSystem)
- if sourceSystem=="" {sourceSystem="wdtt"}
  sourceVersion:=strings.TrimSpace(policy.SourceVersion)
+ for _,user:=range users {
+  if sourceSystem==""&&strings.TrimSpace(user.SourceSystem)!="" {sourceSystem=strings.TrimSpace(user.SourceSystem)}
+  if sourceVersion==""&&strings.TrimSpace(user.SourceVersion)!="" {sourceVersion=strings.TrimSpace(user.SourceVersion)}
+ }
+ if sourceSystem=="" {sourceSystem="wdtt"}
  if sourceVersion=="" {sourceVersion="1.5.76"}
  out:=Preview{SourceVersion:sourceVersion,SourceNamespace:policy.SourceNamespace,Total:len(users),Users:make([]PreviewUser,0,len(users))}
  seen:=make(map[string]bool,len(users))
  for i,u:=range users {
   if u.IsMain {out.SkippedMain++;continue}
-  if u.SourceSystem!="" {u.SourceSystem=sourceSystem}
-  if u.SourceVersion!="" {u.SourceVersion=sourceVersion}
+  if strings.TrimSpace(u.SourceSystem)=="" {u.SourceSystem=sourceSystem}
+  if strings.TrimSpace(u.SourceVersion)=="" {u.SourceVersion=sourceVersion}
   item,err:=mapUser(u,policy)
   if err!=nil {out.Invalid++;out.Users=append(out.Users,PreviewUser{DisplayName:safeName(u.Comment),Warnings:[]string{fmt.Sprintf("record %d: %s",i+1,err.Error())}});continue}
   if seen[item.SourceKey]||policy.ExistingSourceKeys[item.SourceKey] {item.Duplicate=true;item.Warnings=append(item.Warnings,"WDTT account already exists in this import or was imported earlier");out.Duplicates++} else {seen[item.SourceKey]=true}
