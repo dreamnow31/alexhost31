@@ -390,7 +390,7 @@ func (s *PostgresStore) UpdateAdminAccount(token, accountID string, update Admin
 		update.Username = &value
 	}
 	if update.TrafficQuotaBytes != nil && *update.TrafficQuotaBytes < 0 { return AdminAccount{}, errors.New("traffic quota cannot be negative") }
-	if update.MaxClientMbps != nil && !isValidSpeedLimit(*update.MaxClientMbps) { return AdminAccount{}, errors.New("speed limit cannot be negative") }
+	if update.MaxClientMbps != nil && !isValidSpeedLimit(*update.MaxClientMbps) { return AdminAccount{}, errors.New("speed limit must be between 0 and 1000000 Mbps") }
 	if update.MaxActiveDevices != nil && (*update.MaxActiveDevices < 1 || *update.MaxActiveDevices > maximumDeviceCount) { return AdminAccount{}, errors.New("device limit must be between 1 and 50") }
 	tx, err := s.db.Begin()
 	if err != nil { return AdminAccount{}, err }
@@ -491,7 +491,7 @@ func validateAdminPlan(plan AdminPlan) error {
 	if plan.Name==""||len(plan.Name)>120{return errors.New("tariff name must contain 1-120 characters")}
 	if plan.MonthlyPriceKopecks<0{return errors.New("tariff price cannot be negative")}
 	if plan.TrafficQuotaBytes!=nil&&*plan.TrafficQuotaBytes<0{return errors.New("traffic quota cannot be negative")}
-	if plan.MaxClientMbps!=nil&&!isValidSpeedLimit(*plan.MaxClientMbps){return errors.New("speed limit cannot be negative")}
+	if plan.MaxClientMbps!=nil&&!isValidSpeedLimit(*plan.MaxClientMbps){return errors.New("speed limit must be between 0 and 1000000 Mbps")}
 	return nil
 }
 
