@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -91,6 +92,46 @@ func TestLocalProvisioningSpeedPolicyPrepareCommitIsIdempotent(t *testing.T) {
 	abort.Action = localProvisioningAbort
 	if _, err := executeLocalProvisioningRequest(dir, abort, provisioningRequestDigest(t, abort)); err == nil {
 		t.Fatal("committed operation was aborted")
+	}
+}
+
+func TestLocalProvisioningPrepareRejectsUnboundDeviceWithoutJournalEntry(t *testing.T) {
+	entry, _, dir := limitsTestDB(t)
+	entry.AccountID = "account-123"
+	entry.DeviceID = "other-device"
+	request := provisioningSpeedRequest(localProvisioningPrepare, 0.1)
+	digest := provisioningRequestDigest(t, request)
+	if _, err := executeLocalProvisioningRequest(dir, request, digest); !errors.Is(err, ErrLocalProvisioningAccountDeviceNotFound) {
+		t.Fatalf("expected unbound device error, got %v", err)
+	}
+	dbMutex.Lock()
+	_, found := provisioningOperationStatusLocked(request.OperationID)
+	dbMutex.Unlock()
+	if found { t.Fatal("unbound device created a durable operation") }
+}
+
+func TestLocalProvisioningCommitKeepsPreparedStateUntilDeviceIsBound(t *testing.T) {
+	entry, _, dir := limitsTestDB(t)
+	entry.AccountID = "account-123"
+	entry.DeviceID = "device-123"
+	prepare := provisioningSpeedRequest(localProvisioningPrepare, 0.1)
+	digest := provisioningRequestDigest(t, prepare)
+	if _, err := executeLocalProvisioningRequest(dir, prepare, digest); err != nil { t.Fatal(err) }
+	entry.DeviceID = "other-device"
+	commit := prepare
+	commit.Action = localProvisioningCommit
+	if _, err := executeLocalProvisioningRequest(dir, commit, provisioningRequestDigest(t, commit)); !errors.Is(err, ErrLocalProvisioningAccountDeviceNotFound) {
+		t.Fatalf("expected missing device error, got %v", err)
+	}
+	dbMutex.Lock()
+	operation, found := provisioningOperationStatusLocked(prepare.OperationID)
+	dbMutex.Unlock()
+	if !found || operation.State != ProvisioningOperationPrepared {
+		t.Fatalf("missing device advanced journal state: %+v", operation)
+	}
+	entry.DeviceID = "device-123"
+	if response, err := executeLocalProvisioningRequest(dir, commit, digest); err != nil || response.State != string(ProvisioningOperationCommitted) {
+		t.Fatalf("retry after device binding: response=%+v err=%v", response, err)
 	}
 }
 
