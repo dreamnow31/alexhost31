@@ -20,10 +20,19 @@ var (
  ErrJournalVersionConflict = errors.New("regional configuration version has different content")
  ErrJournalOperationPending = errors.New("regional operation is already pending and requires reconciliation")
  ErrJournalLeaseLost = errors.New("regional operation execution lease was lost")
+ ErrJournalReconciliationNotEligible = errors.New("regional operation is not eligible for reconciliation claim")
 )
 
 type PostgresClientConfigurationJournal struct { pool *pgxpool.Pool }
 type JournalReservation struct { Completed bool; Pending bool; Result ClientConfigurationOperationResult; ExecutionToken string; ExecutionGeneration int64 }
+type JournalReconciliationClaim struct {
+ OperationID string
+ ConfigurationID string
+ Operation string
+ ConfigVersion int64
+ ExecutionToken string
+ ExecutionGeneration int64
+}
 
 const journalExecutionLease = 30 * time.Second
 
@@ -145,22 +154,67 @@ func(j *PostgresClientConfigurationJournal)Reserve(ctx context.Context,operation
 }
 
 func(j *PostgresClientConfigurationJournal)RenewExecutionLease(ctx context.Context,operationID,token string,generation int64,lease time.Duration)error{
+ return j.renewClaimLease(ctx,operationID,token,generation,lease,"execute")
+}
+
+func(j *PostgresClientConfigurationJournal)RenewReconciliationLease(ctx context.Context,operationID,token string,generation int64,lease time.Duration)error{
+ return j.renewClaimLease(ctx,operationID,token,generation,lease,"reconcile")
+}
+
+func(j *PostgresClientConfigurationJournal)renewClaimLease(ctx context.Context,operationID,token string,generation int64,lease time.Duration,purpose string)error{
  if j==nil||j.pool==nil{return errors.New("regional operation journal is unavailable")}
  if strings.TrimSpace(token)==""||generation<1||lease<10*time.Second||lease>5*time.Minute{return errors.New("invalid regional execution lease renewal")}
- tag,err:=j.pool.Exec(ctx,`UPDATE region_agent_operations SET execution_lease_expires_at=now()+make_interval(secs => $4::double precision),updated_at=now() WHERE operation_id=$1::uuid AND state='pending' AND execution_token=$2::uuid AND execution_generation=$3 AND execution_purpose='execute' AND execution_lease_expires_at>now()`,operationID,token,generation,lease.Seconds())
- if err!=nil{return fmt.Errorf("renew regional execution lease: %w",err)}
+ query:="UPDATE region_agent_operations SET execution_lease_expires_at=now()+make_interval(secs => $5::double precision),updated_at=now() WHERE operation_id=$1::uuid AND state='pending' AND execution_token=$2::uuid AND execution_generation=$3 AND execution_purpose=$4 AND execution_lease_expires_at>now()"
+ tag,err:=j.pool.Exec(ctx,query,operationID,token,generation,purpose,lease.Seconds())
+ if err!=nil{return fmt.Errorf("renew regional %s lease: %w",purpose,err)}
  if tag.RowsAffected()!=1{return ErrJournalLeaseLost}
  return nil
 }
 
 func(j *PostgresClientConfigurationJournal)Complete(ctx context.Context,operationID,token string,generation int64,result ClientConfigurationOperationResult)error{
+ return j.completeClaim(ctx,operationID,token,generation,result,"execute")
+}
+
+func(j *PostgresClientConfigurationJournal)CompleteReconciliation(ctx context.Context,operationID,token string,generation int64,result ClientConfigurationOperationResult)error{
+ return j.completeClaim(ctx,operationID,token,generation,result,"reconcile")
+}
+
+func(j *PostgresClientConfigurationJournal)completeClaim(ctx context.Context,operationID,token string,generation int64,result ClientConfigurationOperationResult,purpose string)error{
  if j==nil||j.pool==nil{return errors.New("regional operation journal is unavailable")}
+ if strings.TrimSpace(result.Status)==""||strings.TrimSpace(result.AdapterVersion)==""{return errors.New("regional operation completion requires verified status and adapter version")}
  encoded,err:=json.Marshal(result);if err!=nil{return err}
- tag,err:=j.pool.Exec(ctx,`UPDATE region_agent_operations SET state='completed',result=$4::jsonb,execution_token=NULL,execution_lease_expires_at=NULL,execution_purpose=NULL,updated_at=now() WHERE operation_id=$1::uuid AND state='pending' AND execution_token=$2::uuid AND execution_generation=$3 AND execution_purpose='execute' AND execution_lease_expires_at>now()`,operationID,token,generation,encoded)
+ query:="UPDATE region_agent_operations SET state='completed',result=$5::jsonb,execution_token=NULL,execution_lease_expires_at=NULL,execution_purpose=NULL,updated_at=now() WHERE operation_id=$1::uuid AND state='pending' AND execution_token=$2::uuid AND execution_generation=$3 AND execution_purpose=$4 AND execution_lease_expires_at>now()"
+ tag,err:=j.pool.Exec(ctx,query,operationID,token,generation,purpose,encoded)
  if err!=nil{return fmt.Errorf("complete regional operation journal: %w",err)}
  if tag.RowsAffected()!=1{return ErrJournalLeaseLost}
  return nil
 }
+
+// ClaimExpiredForReconciliation grants a fresh token only after an existing
+// execute/reconcile lease has expired. Legacy pending rows without a claim are
+// intentionally ineligible because their external execution state is unknown.
+func(j *PostgresClientConfigurationJournal)ClaimExpiredForReconciliation(ctx context.Context,configurationID,operationID string)(JournalReconciliationClaim,error){
+ if j==nil||j.pool==nil{return JournalReconciliationClaim{},errors.New("regional operation journal is unavailable")}
+ token,err:=newJournalExecutionToken();if err!=nil{return JournalReconciliationClaim{},err}
+ tx,err:=j.pool.BeginTx(ctx,pgx.TxOptions{});if err!=nil{return JournalReconciliationClaim{},fmt.Errorf("begin regional reconciliation claim: %w",err)}
+ defer func(){_=tx.Rollback(context.Background())}()
+ var currentGeneration int64
+ if err:=tx.QueryRow(ctx,"SELECT fencing_generation FROM region_agent_config_versions WHERE configuration_id=$1::uuid FOR UPDATE",configurationID).Scan(&currentGeneration);err!=nil{
+  if errors.Is(err,pgx.ErrNoRows){return JournalReconciliationClaim{},ErrJournalReconciliationNotEligible}
+  return JournalReconciliationClaim{},fmt.Errorf("lock regional configuration fencing generation: %w",err)
+ }
+ var generation int64
+ if err:=tx.QueryRow(ctx,"UPDATE region_agent_config_versions SET fencing_generation=fencing_generation+1,updated_at=now() WHERE configuration_id=$1::uuid RETURNING fencing_generation",configurationID).Scan(&generation);err!=nil{return JournalReconciliationClaim{},fmt.Errorf("advance reconciliation fencing generation: %w",err)}
+ var operation string
+ var configVersion int64
+ query:="UPDATE region_agent_operations SET execution_token=$3::uuid,execution_generation=$4,execution_lease_expires_at=now()+make_interval(secs => $5::double precision),execution_purpose='reconcile',updated_at=now() WHERE operation_id=$1::uuid AND configuration_id=$2::uuid AND state='pending' AND execution_token IS NOT NULL AND execution_lease_expires_at<=now() AND execution_purpose IN ('execute','reconcile') RETURNING operation,config_version"
+ err=tx.QueryRow(ctx,query,operationID,configurationID,token,generation,int64(journalExecutionLease.Seconds())).Scan(&operation,&configVersion)
+ if errors.Is(err,pgx.ErrNoRows){return JournalReconciliationClaim{},ErrJournalReconciliationNotEligible}
+ if err!=nil{return JournalReconciliationClaim{},fmt.Errorf("claim expired regional operation for read-only reconciliation: %w",err)}
+ if err:=tx.Commit(ctx);err!=nil{return JournalReconciliationClaim{},fmt.Errorf("commit regional reconciliation claim: %w",err)}
+ return JournalReconciliationClaim{OperationID:operationID,ConfigurationID:configurationID,Operation:operation,ConfigVersion:configVersion,ExecutionToken:token,ExecutionGeneration:generation},nil
+}
+
 func equalFingerprint(a,b []byte)bool{
  if len(a)!=len(b){return false}
  var diff byte;for i:=range a{diff|=a[i]^b[i]};return diff==0
