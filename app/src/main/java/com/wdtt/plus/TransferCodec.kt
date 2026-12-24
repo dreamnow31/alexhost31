@@ -77,7 +77,7 @@ object WdttTransferCodec {
     fun canonicalizeConnectionLink(value: String): String? {
         val clean = extractWdttLink(value) ?: return null
         return if (clean.startsWith("qwdtt://", ignoreCase = true)) {
-            "wdtt://" + clean.substringAfter("qwdtt://", "")
+            "wdtt://" + clean.substring(8)
         } else {
             clean
         }
