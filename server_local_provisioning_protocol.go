@@ -92,7 +92,7 @@ func validateLocalProvisioningRequest(request localProvisioningRequest) error {
 	if request.Version != localProvisioningProtocolVersion {
 		return fmt.Errorf("unsupported provisioning protocol version")
 	}
-	if request.OperationID == "" || len(request.OperationID) > 160 || strings.TrimSpace(request.OperationID) != request.OperationID {
+	if request.OperationID == "" || len(request.OperationID) > 160 || strings.TrimSpace(request.OperationID) != request.OperationID || strings.IndexFunc(request.OperationID, func(r rune) bool { return r < 32 || r == 127 }) >= 0 {
 		return errors.New("invalid provisioning operation ID")
 	}
 	if request.AccountID == "" || len(request.AccountID) > 128 || strings.TrimSpace(request.AccountID) != request.AccountID {
@@ -100,6 +100,9 @@ func validateLocalProvisioningRequest(request localProvisioningRequest) error {
 	}
 	if request.DeviceID == "" || len(request.DeviceID) > 128 || strings.TrimSpace(request.DeviceID) != request.DeviceID {
 		return errors.New("invalid provisioning device ID")
+	}
+	if err := validateAccountBindingIdentifiers(request.AccountID, request.DeviceID); err != nil {
+		return fmt.Errorf("invalid provisioning identity: %w", err)
 	}
 	if request.SpeedMbps != nil {
 		if _, err := clientSpeedMbpsToKbps(*request.SpeedMbps); err != nil { return fmt.Errorf("invalid provisioning speed limit: %w", err) }
