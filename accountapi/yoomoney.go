@@ -3,6 +3,7 @@ package accountapi
 import (
  "crypto/hmac"
  "crypto/sha256"
+ "bytes"
  "database/sql"
  "encoding/hex"
  "errors"
@@ -101,7 +102,16 @@ func (s *PostgresStore) ConfirmYooMoneyPayment(n YooMoneyNotification)error{
  if status!="pending"{if status=="confirmed"{var op string; if tx.QueryRow(`SELECT COALESCE(provider_payment_id,'') FROM payments WHERE id=$1::uuid`,id).Scan(&op)==nil&&op==n.OperationID{return nil}};return ErrPaymentAlreadyProcessed}
  eventID,e:=newUUID(); if e!=nil{return e}
  res,e:=tx.Exec(`INSERT INTO payment_webhook_events(id,provider,provider_event_id,payload_sha256,processing_status) VALUES($1::uuid,'yoomoney',$2,$3,'received') ON CONFLICT(provider,provider_event_id) DO NOTHING`,eventID,n.OperationID,n.PayloadSHA256)
- if e!=nil{return fmt.Errorf("record webhook: %w",e)}; count,e:=res.RowsAffected(); if e!=nil{return e}; if count==0{return nil}
+ if e!=nil{return fmt.Errorf("record webhook: %w",e)}; count,e:=res.RowsAffected(); if e!=nil{return e}
+ if count==0 {
+  // A repeated provider operation is idempotent only when the signed payload
+  // is byte-for-byte equivalent. Reusing an operation ID with another payload
+  // must not silently acknowledge a different payment.
+  var previousPayload []byte
+  if e=tx.QueryRow(`SELECT payload_sha256 FROM payment_webhook_events WHERE provider='yoomoney' AND provider_event_id=$1`,n.OperationID).Scan(&previousPayload);e!=nil{return fmt.Errorf("load duplicate webhook: %w",e)}
+  if !bytes.Equal(previousPayload,n.PayloadSHA256){return ErrPaymentMismatch}
+  return nil
+ }
  _,e=tx.Exec(`UPDATE payments SET status='confirmed',provider_payment_id=$1,operation_reference=$1,confirmed_at=now() WHERE id=$2::uuid AND status='pending'`,n.OperationID,pid); if e!=nil{return fmt.Errorf("confirm payment: %w",e)}
  ledgerID,e:=newUUID(); if e!=nil{return e}
  _,e=tx.Exec(`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description) VALUES($1::uuid,$2::uuid,'top_up',$3,'RUB','payment',$4,'YooMoney top-up')`,ledgerID,aid,n.AmountKopecks,pid); if e!=nil{return fmt.Errorf("credit balance: %w",e)}
