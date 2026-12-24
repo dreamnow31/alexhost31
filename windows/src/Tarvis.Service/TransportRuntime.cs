@@ -602,7 +602,14 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
         try
         {
             await StartAsync(candidate, false, token, fallbackSessionGeneration: sessionGeneration, readySignal: ready);
-            return await ready.Task.WaitAsync(TimeSpan.FromSeconds(35), token);
+            if (!await ready.Task.WaitAsync(TimeSpan.FromSeconds(35), token)) return false;
+            await gate.WaitAsync(token);
+            try
+            {
+                return fallbackSessionId == sessionGeneration && desired?.Slot == candidate.Slot &&
+                    readyState == "vpn_ready" && process is { HasExited: false };
+            }
+            finally { gate.Release(); }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -617,9 +624,11 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
                 CancelFallbackSession();
             return false;
         }
-        catch (Exception)
+        catch (Exception error)
         {
             ready.TrySetResult(false);
+            if (error is RemoteManagementException or OtherVpnActiveException or RuntimeChangedException)
+                CancelFallbackSession();
             return false;
         }
     }
@@ -681,7 +690,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
                     bool reportedFailure = state == "error";
                     var session = fallbackSessionId > 0 ? fallbackCoordinator.Snapshot(fallbackSessionId) : null;
                     bool failedCandidate = !checkingHashes && !reportedFailure && desired.Mode == "vpn" &&
-                        session != null && session.ActiveSlot != desired.Slot && readyState == null;
+                        session != null && session.ActiveSlot != desired.Slot;
                     bool canFailover = !checkingHashes && !reportedFailure && desired.Mode == "vpn" &&
                         readyState == "vpn_ready" && networkLifecycle.Available && !sleeping &&
                         state is not ("user_interaction_required" or "error" or "trusted_network" or "suspended" or "waiting_network" or "vpn_conflict") &&
