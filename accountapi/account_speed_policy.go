@@ -64,16 +64,46 @@ func validateAccountSpeedPolicyInput(in accountSpeedPolicyInput) error {
 	return validateRegionalSpeedMbps(*in.SpeedMbps)
 }
 
-func (a *API) getAdminAccountSpeedPolicy(w http.ResponseWriter,r *http.Request) {
-	if a.speedPolicyAgent==nil { writeError(w,http.StatusServiceUnavailable,"account speed policy is not configured");return }
-	accountID:=strings.ToLower(strings.TrimSpace(r.PathValue("accountID")))
-	if !clientConfigUUIDPattern.MatchString(accountID) { writeError(w,http.StatusBadRequest,"invalid account ID");return }
-	reader,ok:=a.store.(AdminAccountSpeedPolicyReader)
-	if !ok { writeError(w,http.StatusNotImplemented,"account speed policy requires PostgreSQL storage");return }
-	op,err:=reader.LatestAccountSpeedPolicyForAccount(r.Context(),accountID)
-	if errors.Is(err,ErrAccountSpeedPolicyAccountInvalid) { writeError(w,http.StatusNotFound,"account not found or inactive");return }
-	if err!=nil { writeError(w,http.StatusInternalServerError,"could not load account speed policy");return }
-	writeJSON(w,http.StatusOK,accountSpeedPolicyResponseFromOperation(op))
+func (a *API) getAdminAccountSpeedPolicy(w http.ResponseWriter, r *http.Request) {
+	if a.speedPolicyAgent == nil {
+		writeError(w, http.StatusServiceUnavailable, "account speed policy is not configured")
+		return
+	}
+	if !a.rateCheck(w, r, a.adminLimiter, "admin-account-speed-policy") {
+		return
+	}
+	accountID := strings.ToLower(strings.TrimSpace(r.PathValue("accountID")))
+	if !clientConfigUUIDPattern.MatchString(accountID) {
+		if !a.rateFail(w, r, a.adminLimiter, "admin-account-speed-policy") {
+			return
+		}
+		writeError(w, http.StatusBadRequest, "invalid account ID")
+		return
+	}
+	reader, ok := a.store.(AdminAccountSpeedPolicyReader)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "account speed policy requires PostgreSQL storage")
+		return
+	}
+	op, err := reader.LatestAccountSpeedPolicyForAccount(r.Context(), accountID)
+	if errors.Is(err, ErrAccountSpeedPolicyAccountInvalid) {
+		if !a.rateFail(w, r, a.adminLimiter, "admin-account-speed-policy") {
+			return
+		}
+		writeError(w, http.StatusNotFound, "account not found or inactive")
+		return
+	}
+	if err != nil {
+		if !a.rateFail(w, r, a.adminLimiter, "admin-account-speed-policy") {
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "could not load account speed policy")
+		return
+	}
+	if !a.rateSuccess(w, r, a.adminLimiter, "admin-account-speed-policy") {
+		return
+	}
+	writeJSON(w, http.StatusOK, accountSpeedPolicyResponseFromOperation(op))
 }
 
 func (a *API) setAdminAccountSpeedPolicy(w http.ResponseWriter, r *http.Request) {
