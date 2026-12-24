@@ -153,7 +153,7 @@ internal class AccountApiClient(
         }
     }
 
-    suspend fun regionMoveStatus(): AccountRegionMove = withContext(Dispatchers.IO) {
+    suspend fun regionMoveStatus(): AccountRegionMove? = withContext(Dispatchers.IO) {
         val session = settingsStore.loadAccountSession()
             ?: throw AccountApiException(HttpURLConnection.HTTP_UNAUTHORIZED, "Войдите в личный кабинет.")
         try {
@@ -164,6 +164,7 @@ internal class AccountApiClient(
             ))
         } catch (error: AccountApiException) {
             if (error.statusCode == HttpURLConnection.HTTP_UNAUTHORIZED) settingsStore.clearAccountSession()
+            if (error.statusCode == HttpURLConnection.HTTP_NOT_FOUND) return@withContext null
             throw error
         }
     }
