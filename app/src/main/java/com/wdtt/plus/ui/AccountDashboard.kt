@@ -185,19 +185,14 @@ fun AccountDashboard(
                                 try {
                                     val token = api.login(username, password)
                                     sessionStore.writeAccessToken(token)
-                                    accessToken = token
-                                    password = ""
-                                    summary = api.summary(token)
-                                    tariffs = api.tariffs(token)
-                                    plans = api.catalog()
                                     val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
                                         ?.takeIf { it.length >= 16 }
                                     if (deviceKey != null) {
                                         runCatching { api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" }) }
                                     }
-                                    val accountDevices = api.devices(token)
-                                    devices = accountDevices.devices
-                                    devicePolicy = accountDevices
+                                    password = ""
+                                    // The accessToken change triggers the single canonical dashboard load below.
+                                    accessToken = token
                                 } catch (error: Exception) {
                                     handleAccountError(error, "Не удалось войти в аккаунт.")
                                 } finally {
