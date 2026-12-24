@@ -1320,6 +1320,10 @@ fun ServerClientInfo.connectionLink(fallbackHost: String, publicHost: String, pr
     return buildServerConnectionLink(password, vkHash, ports, fallbackHost, publicHost, profileName)
 }
 
+fun ServerClientInfo.qwdttConnectionLink(fallbackHost: String, publicHost: String, profileName: String = ""): String? {
+    return buildServerQwdttConnectionLink(password, vkHash, ports, fallbackHost, publicHost, profileName)
+}
+
 fun buildServerConnectionLink(
     password: String,
     hashes: String,
@@ -1349,3 +1353,33 @@ fun buildServerConnectionLink(
         )
     )
 }
+fun buildServerQwdttConnectionLink(
+    password: String,
+    hashes: String,
+    ports: String,
+    fallbackHost: String,
+    publicHost: String,
+    profileName: String = ""
+): String? {
+    if (password.isBlank()) return null
+    val normalizedHashes = VkJoinLink.normalizeHashes(hashes) ?: return null
+    val parts = ports.split(",").map { it.trim().toIntOrNull() }
+    if (parts.size != 3) return null
+    val dtls = parts[0]?.takeIf { it in 1..65535 } ?: return null
+    val wg = parts[1]?.takeIf { it in 1..65535 } ?: return null
+    val local = parts[2]?.takeIf { it in 1..65535 } ?: return null
+    val host = publicHost.ifBlank { fallbackHost }.trim()
+    if (host.isBlank()) return null
+    return WdttTransferCodec.buildQwdttConnectionLink(
+        WdttLinkParts(
+            host = host,
+            dtlsPort = dtls,
+            wgPort = wg,
+            localPort = local,
+            password = password,
+            hashes = normalizedHashes,
+            profileName = profileName
+        )
+    )
+}
+
