@@ -3,6 +3,9 @@
 -- Existing subscriptions and trial grants above the cap are reduced to 50.
 -- Existing device rows are not revoked by this migration.
 
+ALTER TABLE plans
+    ALTER COLUMN max_devices SET DEFAULT 50;
+
 UPDATE plans
 SET max_devices = 50,
     updated_at = now()
