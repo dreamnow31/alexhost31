@@ -698,6 +698,10 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
 
                     if (failedCandidate)
                     {
+                        // The child may exit between vpn_ready and the coordinator's
+                        // completion callback. Retire the pending slot under the runtime
+                        // gate so a late callback cannot mark a dead tunnel active.
+                        fallbackCoordinator.CompleteAttempt(fallbackSessionId, desired.Slot, connected: false);
                         fallbackReadySignal?.TrySetResult(false);
                         fallbackReadySignal = null;
                         await StopChildAsync();
