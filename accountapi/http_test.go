@@ -171,3 +171,105 @@ func TestSummaryRejectsUnknownSubscriptionState(t *testing.T) {
 		t.Fatal("unknown subscription state was accepted")
 	}
 }
+
+
+type cancellationHTTPStore struct {
+	AccountStore
+	purchase TariffPurchase
+	err      error
+	token    string
+	id       string
+}
+
+func (s *cancellationHTTPStore) CancelPendingTariffPurchase(token, purchaseID string) (TariffPurchase, error) {
+	s.token = token
+	s.id = purchaseID
+	return s.purchase, s.err
+}
+
+func TestCancelTariffPurchaseRouteRequiresAuthenticationAndReturnsServerResult(t *testing.T) {
+	_, baseStore := testAPI(t)
+	purchase := TariffPurchase{
+		ID: "33333333-3333-4333-8333-333333333333",
+		PlanID: "pro",
+		PlanName: "Профессиональный",
+		Status: "cancelled",
+		PriceKopecks: 19900,
+	}
+	store := &cancellationHTTPStore{AccountStore: baseStore, purchase: purchase}
+	handler := NewHTTPHandlerWithYooMoney(store, YooMoneyConfig{})
+
+	unauthorized := httptest.NewRecorder()
+	handler.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodPost,
+		"/api/v1/account/tariff-purchases/"+purchase.ID+"/cancel", strings.NewReader("{}")))
+	if unauthorized.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized cancellation status=%d, want 401", unauthorized.Code)
+	}
+	if store.token != "" {
+		t.Fatal("cancellation store was called without authentication")
+	}
+
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/v1/account/tariff-purchases/"+purchase.ID+"/cancel", strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer cancellation-test-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cancellation status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if store.token != "cancellation-test-token" || store.id != purchase.ID {
+		t.Fatalf("store received token=%q purchaseID=%q", store.token, store.id)
+	}
+	var got TariffPurchase
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != purchase.ID || got.Status != "cancelled" || got.PriceKopecks != 19900 {
+		t.Fatalf("unexpected cancellation response: %+v", got)
+	}
+}
+
+func TestCancelTariffPurchaseRouteRejectsMalformedPurchaseID(t *testing.T) {
+	_, baseStore := testAPI(t)
+	store := &cancellationHTTPStore{AccountStore: baseStore}
+	handler := NewHTTPHandlerWithYooMoney(store, YooMoneyConfig{})
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/v1/account/tariff-purchases/not-a-uuid/cancel", strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer cancellation-test-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s, want %d", rec.Code, rec.Body.String(), http.StatusBadRequest)
+	}
+	if store.token != "" || store.id != "" {
+		t.Fatal("cancellation store was called with malformed purchase ID")
+	}
+}
+
+func TestCancelTariffPurchaseRouteMapsBusinessErrors(t *testing.T) {
+	_, baseStore := testAPI(t)
+	cases := []struct {
+		name string
+		err error
+		want int
+	}{
+		{name: "not found", err: ErrTariffPurchaseNotFound, want: http.StatusNotFound},
+		{name: "already activated", err: ErrTariffPurchaseAlreadyActivated, want: http.StatusConflict},
+		{name: "refund integrity", err: ErrTariffRefundIntegrity, want: http.StatusInternalServerError},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &cancellationHTTPStore{AccountStore: baseStore, err: tc.err}
+			handler := NewHTTPHandlerWithYooMoney(store, YooMoneyConfig{})
+			req := httptest.NewRequest(http.MethodPost,
+				"/api/v1/account/tariff-purchases/33333333-3333-4333-8333-333333333333/cancel",
+				strings.NewReader("{}"))
+			req.Header.Set("Authorization", "Bearer cancellation-test-token")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("status=%d body=%s, want %d", rec.Code, rec.Body.String(), tc.want)
+			}
+		})
+	}
+}

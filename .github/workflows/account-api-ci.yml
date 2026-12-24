@@ -20,6 +20,22 @@ jobs:
   go:
     name: Go tests and account API builds
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: alexhost31
+          POSTGRES_PASSWORD: integration-test
+          POSTGRES_DB: alexhost31_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U alexhost31 -d alexhost31_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ALEXHOST31_TEST_POSTGRES_DSN: postgres://alexhost31:integration-test@localhost:5432/alexhost31_test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v6
