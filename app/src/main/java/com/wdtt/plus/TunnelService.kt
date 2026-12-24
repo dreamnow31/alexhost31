@@ -1773,6 +1773,8 @@ class TunnelService : Service() {
                     mode = params?.mode.orEmpty(),
                     tunnelRunning = TunnelManager.running.value,
                     sessionConfirmed = requestIsCurrent(),
+                    // No endpoint-specific probe exists yet; never switch on generic network/account health.
+                    endpointHealthConfirmed = false,
                     networkAvailable = hasAnyRealNetwork(),
                     stopRequested = requestedStopReason != null || stopSequenceJob?.isActive == true,
                     paused = isTunnelPaused || sleepPausedByPolicy,
