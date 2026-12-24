@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -30,6 +31,18 @@ func provisioningRequestDigest(t *testing.T, request localProvisioningRequest) s
 	_, digest, err := decodeLocalProvisioningRequest(bytes.NewReader(data))
 	if err != nil { t.Fatal(err) }
 	return digest
+}
+
+func TestLocalProvisioningSocketRequestRequiresBoundedJSONLine(t *testing.T) {
+	if _, _, err := readLocalProvisioningSocketRequest(strings.NewReader(validLocalProvisioningJSON() + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := readLocalProvisioningSocketRequest(strings.NewReader(validLocalProvisioningJSON())); err == nil {
+		t.Fatal("request without newline framing was accepted")
+	}
+	if _, _, err := readLocalProvisioningSocketRequest(strings.NewReader(strings.Repeat("x", localProvisioningRequestMaxBytes+1))); err == nil {
+		t.Fatal("oversized socket request was accepted")
+	}
 }
 
 func TestLocalProvisioningSpeedPolicyPrepareCommitIsIdempotent(t *testing.T) {
