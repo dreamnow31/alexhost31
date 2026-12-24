@@ -640,7 +640,7 @@ fun AccountDashboard(
                 title = { Text("Отключить устройство?") },
                 text = {
                     Text(
-                        "Устройство «${device.displayName}» потеряет доступ к аккаунту и VPN. Это действие не удаляет сам аккаунт. Продолжить?"
+                        deviceRevocationConfirmationMessage(device.displayName)
                     )
                 },
                 confirmButton = {
@@ -766,3 +766,6 @@ private fun formatBytes(bytes: Long): String {
     if (bytes < 1_000_000_000L) return String.format(Locale.getDefault(), "%.0f МБ", bytes / 1_000_000.0)
     return String.format(Locale.getDefault(), "%.2f ГБ", bytes / 1_000_000_000.0)
 }
+
+internal fun deviceRevocationConfirmationMessage(displayName: String): String =
+    "Устройство «$displayName» потеряет доступ к аккаунту и VPN. Это действие не удаляет сам аккаунт. Продолжить?"
