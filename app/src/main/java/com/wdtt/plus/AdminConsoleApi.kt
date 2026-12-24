@@ -23,7 +23,7 @@ data class AdminConsoleAccount(
     val planName: String?,
     val trafficUsedBytes: Long,
     val trafficQuotaBytes: Long?,
-    val maxClientMbps: Int?,
+    val maxClientMbps: Double?,
     val activeDevices: Int,
     val maxActiveDevices: Int,
 )
@@ -33,7 +33,7 @@ data class AdminConsolePlan(
     val name: String,
     val monthlyPriceKopecks: Long,
     val trafficQuotaBytes: Long?,
-    val maxClientMbps: Int?,
+    val maxClientMbps: Double?,
     val isActive: Boolean,
     val includedDevices: Int,
     val maxDevices: Int,
@@ -118,7 +118,7 @@ class AdminConsoleApi(context: Context) {
         username: String? = null,
         active: Boolean? = null,
         trafficQuotaBytes: Long? = null,
-        maxClientMbps: Int? = null,
+        maxClientMbps: Double? = null,
         maxActiveDevices: Int? = null,
         clearTrafficQuota: Boolean = false,
         clearSpeedLimit: Boolean = false,
@@ -267,13 +267,13 @@ class AdminConsoleApi(context: Context) {
         planId = o.optString("plan_id").takeIf { it.isNotBlank() && it!="null" },
         planName = o.optString("plan_name").takeIf { it.isNotBlank() && it!="null" },
         trafficUsedBytes = o.optLong("traffic_used_bytes"),
-        trafficQuotaBytes = o.takeLong("traffic_quota_bytes"), maxClientMbps = o.takeInt("max_client_mbps"),
+        trafficQuotaBytes = o.takeLong("traffic_quota_bytes"), maxClientMbps = o.takeDouble("max_client_mbps"),
         activeDevices = o.optInt("active_devices"), maxActiveDevices = o.optInt("max_active_devices",50),
     )
 
     private fun parsePlan(o: JSONObject) = AdminConsolePlan(
         id=o.getString("id"),name=o.getString("name"),monthlyPriceKopecks=o.optLong("monthly_price_kopecks"),
-        trafficQuotaBytes=o.takeLong("traffic_quota_bytes"),maxClientMbps=o.takeInt("max_client_mbps"),
+        trafficQuotaBytes=o.takeLong("traffic_quota_bytes"),maxClientMbps=o.takeDouble("max_client_mbps"),
         isActive=o.optBoolean("is_active"),includedDevices=o.optInt("included_devices",5),
         maxDevices=o.optInt("max_devices",50),extraDeviceMonthlyKopecks=o.optLong("extra_device_monthly_kopecks",2000)
     )
@@ -296,4 +296,7 @@ class AdminConsoleApi(context: Context) {
 
     private fun JSONObject.takeInt(name: String): Int? =
         if (!has(name) || isNull(name)) null else optInt(name)
+
+    private fun JSONObject.takeDouble(name: String): Double? =
+        if (!has(name) || isNull(name)) null else optDouble(name)
 }

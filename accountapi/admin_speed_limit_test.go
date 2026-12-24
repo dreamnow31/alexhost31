@@ -1,0 +1,31 @@
+package accountapi
+
+import (
+	"math"
+	"testing"
+)
+
+func TestIsValidSpeedLimit(t *testing.T) {
+	tests := []struct {
+		name  string
+		value float64
+		want  bool
+	}{
+		{name: "minimum configurable value", value: 0.1, want: true},
+		{name: "fractional Mbps", value: 1.25, want: true},
+		{name: "integer Mbps remains valid", value: 100, want: true},
+		{name: "legacy zero remains valid", value: 0, want: true},
+		{name: "negative value", value: -0.1, want: false},
+		{name: "above supported maximum", value: 1_000_000.001, want: false},
+		{name: "NaN", value: math.NaN(), want: false},
+		{name: "positive infinity", value: math.Inf(1), want: false},
+		{name: "negative infinity", value: math.Inf(-1), want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := isValidSpeedLimit(test.value); got != test.want {
+				t.Fatalf("isValidSpeedLimit(%v) = %v, want %v", test.value, got, test.want)
+			}
+		})
+	}
+}
