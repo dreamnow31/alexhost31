@@ -52,8 +52,8 @@ func TestAccountSpeedPolicyPreparesThenCommitsDurableOperation(t *testing.T) {
 		{Version: 1, OperationID: opID, State: "committed", SpeedMbps: &speed, AppliedDevices: 3},
 	}}
 	handler, token := speedPolicyTestHandler(t, client)
-	request := httptest.NewRequest(http.MethodPost, "/v1/accounts/"+accountID+"/speed-limit",
-		strings.NewReader(`{"operation_id":"`+opID+`","device_id":"`+deviceID+`","speed_mbps":0.1}`))
+	request := httptest.NewRequest(http.MethodPost, "/v1/accounts/"+strings.ToUpper(accountID)+"/speed-limit",
+		strings.NewReader(`{"operation_id":"`+opID+`","device_id":"`+strings.ToUpper(deviceID)+`","speed_mbps":0.1}`))
 	request.Header.Set("Authorization", "Bearer "+token)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
