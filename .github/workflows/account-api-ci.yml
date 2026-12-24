@@ -1,0 +1,52 @@
+name: AlexHost31 Account API CI
+
+on:
+  push:
+    branches:
+      - "feature/**"
+      - "fix/**"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: account-api-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go tests and account API builds
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: alexhost31
+          POSTGRES_PASSWORD: integration-test
+          POSTGRES_DB: alexhost31_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U alexhost31 -d alexhost31_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ALEXHOST31_TEST_POSTGRES_DSN: postgres://alexhost31:integration-test@localhost:5432/alexhost31_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.12"
+          cache: true
+      - name: Run all Go tests
+        run: go test ./...
+      - name: Build account API
+        run: go build -o /tmp/alexhost31-account-api ./cmd/account-api
+      - name: Build account provisioning CLI
+        run: go build -o /tmp/alexhost31-account-user ./cmd/account-user
+      - name: Build PostgreSQL migration runner
+        run: go build -o /tmp/alexhost31-account-migrate ./cmd/account-migrate

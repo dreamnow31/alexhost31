@@ -1,0 +1,145 @@
+package accountapi
+
+import (
+ "context"
+ "database/sql"
+ "crypto/sha256"
+ "fmt"
+ "time"
+)
+
+type BillingReport struct {
+ AccountsProcessed int
+ SubscriptionPeriodsCharged int
+ SubscriptionPeriodsPastDue int
+ DevicePeriodsCharged int
+ DevicesPastDue int
+}
+
+type BillingProcessor interface {
+ ProcessDueBilling(ctx context.Context, now time.Time) (BillingReport,error)
+}
+
+func extraDeviceFee(activeDevices int) int64 {
+ if activeDevices<=includedDeviceCount{return 0}
+ if activeDevices>maximumDeviceCount{activeDevices=maximumDeviceCount}
+ return int64(activeDevices-includedDeviceCount)*extraDeviceMonthlyKopecks
+}
+
+// ProcessDueBilling settles one due period per subscription/device per pass.
+// Account rows are locked first, giving registration and billing a consistent
+// lock order and preventing concurrent workers from charging the same period.
+func(s *PostgresStore)ProcessDueBilling(ctx context.Context,now time.Time)(BillingReport,error){
+ report:=BillingReport{}
+ rows,e:=s.db.QueryContext(ctx,`SELECT account_id::text FROM subscriptions
+ WHERE auto_renew=TRUE AND status IN ('trial','active','past_due') AND ends_at<= $1
+ UNION
+ SELECT account_id::text FROM account_devices
+ WHERE revoked_at IS NULL AND billing_period_ends_at IS NOT NULL AND billing_period_ends_at<=$1
+ ORDER BY 1`,now.UTC())
+ if e!=nil{return report,fmt.Errorf("find due billing accounts: %w",e)}
+ ids:=make([]string,0)
+ for rows.Next(){var id string;if e:=rows.Scan(&id);e!=nil{rows.Close();return report,fmt.Errorf("read due account: %w",e)};ids=append(ids,id)}
+ if e:=rows.Err();e!=nil{rows.Close();return report,fmt.Errorf("iterate due accounts: %w",e)}
+ if e:=rows.Close();e!=nil{return report,fmt.Errorf("close due accounts: %w",e)}
+ for _,id:=range ids{
+  if e:=ctx.Err();e!=nil{return report,e}
+  one,e:=s.processAccountBilling(ctx,id,now.UTC())
+  if e!=nil{return report,fmt.Errorf("process billing for account %s: %w",id,e)}
+  report.AccountsProcessed++
+  report.SubscriptionPeriodsCharged+=one.SubscriptionPeriodsCharged
+  report.SubscriptionPeriodsPastDue+=one.SubscriptionPeriodsPastDue
+  report.DevicePeriodsCharged+=one.DevicePeriodsCharged
+  report.DevicesPastDue+=one.DevicesPastDue
+ }
+ return report,nil
+}
+
+func(s *PostgresStore)processAccountBilling(ctx context.Context,accountID string,now time.Time)(BillingReport,error){
+ report:=BillingReport{}
+ tx,e:=s.db.BeginTx(ctx,nil);if e!=nil{return report,fmt.Errorf("begin billing transaction: %w",e)}
+ defer tx.Rollback()
+ var active bool
+ e=tx.QueryRowContext(ctx,`SELECT is_active FROM accounts WHERE id=$1::uuid FOR UPDATE`,accountID).Scan(&active)
+ if e==sql.ErrNoRows{return report,nil};if e!=nil{return report,fmt.Errorf("lock billing account: %w",e)}
+ if !active{return report,tx.Commit()}
+ var balance int64
+ if e=tx.QueryRowContext(ctx,`SELECT COALESCE(SUM(amount_kopecks),0) FROM account_ledger WHERE account_id=$1::uuid`,accountID).Scan(&balance);e!=nil{return report,fmt.Errorf("load billing balance: %w",e)}
+
+ subs,e:=tx.QueryContext(ctx,`SELECT s.id::text,s.plan_id,s.status,s.ends_at,COALESCE(s.billing_price_kopecks,p.monthly_price_kopecks)
+ FROM subscriptions s LEFT JOIN plans p ON p.id=s.plan_id
+ WHERE s.account_id=$1::uuid AND s.auto_renew=TRUE AND s.status IN ('trial','active','past_due')
+ AND s.ends_at<=$2 ORDER BY s.ends_at FOR UPDATE OF s`,accountID,now)
+ if e!=nil{return report,fmt.Errorf("load due subscriptions: %w",e)}
+ type dueSub struct{id,plan,status string;ends time.Time;price int64}
+ due:=make([]dueSub,0)
+ for subs.Next(){var x dueSub;if e:=subs.Scan(&x.id,&x.plan,&x.status,&x.ends,&x.price);e!=nil{subs.Close();return report,fmt.Errorf("read due subscription: %w",e)};due=append(due,x)}
+ if e:=subs.Err();e!=nil{subs.Close();return report,fmt.Errorf("iterate due subscriptions: %w",e)}
+ if e:=subs.Close();e!=nil{return report,fmt.Errorf("close due subscriptions: %w",e)}
+ for _,sub:=range due{
+  if sub.price<0{return report,fmt.Errorf("subscription %s has a negative plan price",sub.id)}
+  periodRef:=sub.id+":"+sub.ends.UTC().Format(time.RFC3339Nano)
+  if balance<sub.price{
+   _,e=tx.ExecContext(ctx,`UPDATE subscriptions SET status='past_due' WHERE id=$1::uuid`,sub.id)
+   if e!=nil{return report,fmt.Errorf("mark subscription past due: %w",e)}
+   report.SubscriptionPeriodsPastDue++
+   continue
+  }
+  if sub.price>0{
+   ledgerID,e:=newUUID();if e!=nil{return report,e}
+   _,e=tx.ExecContext(ctx,`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description)
+   VALUES($1::uuid,$2::uuid,'subscription_charge',$3,'RUB','subscription_period',$4,'Automatic subscription renewal')`,
+    ledgerID,accountID,-sub.price,periodRef)
+   if e!=nil{return report,fmt.Errorf("record subscription charge: %w",e)}
+   balance-=sub.price
+  }
+  _,e=tx.ExecContext(ctx,`UPDATE subscriptions SET status='active',ends_at=ends_at+interval '1 month' WHERE id=$1::uuid`,sub.id)
+  if e!=nil{return report,fmt.Errorf("extend subscription: %w",e)}
+  report.SubscriptionPeriodsCharged++
+ }
+
+ devices,e:=tx.QueryContext(ctx,`SELECT id::text,billing_period_ends_at FROM account_devices
+ WHERE account_id=$1::uuid AND revoked_at IS NULL AND billing_period_ends_at IS NOT NULL
+ AND billing_period_ends_at<=$2 ORDER BY billing_period_ends_at,id FOR UPDATE`,accountID,now)
+ if e!=nil{return report,fmt.Errorf("load due devices: %w",e)}
+ type dueDevice struct{id string;ends time.Time}
+ dueDevices:=make([]dueDevice,0)
+ for devices.Next(){var d dueDevice;if e:=devices.Scan(&d.id,&d.ends);e!=nil{devices.Close();return report,fmt.Errorf("read due device: %w",e)};dueDevices=append(dueDevices,d)}
+ if e:=devices.Err();e!=nil{devices.Close();return report,fmt.Errorf("iterate due devices: %w",e)}
+ if e:=devices.Close();e!=nil{return report,fmt.Errorf("close due devices: %w",e)}
+ for _,device:=range dueDevices{
+  if balance<extraDeviceMonthlyKopecks{
+   _,e=tx.ExecContext(ctx,`UPDATE account_devices SET billing_status='past_due' WHERE id=$1::uuid`,device.id)
+   if e!=nil{return report,fmt.Errorf("mark device past due: %w",e)}
+   report.DevicesPastDue++
+   continue
+  }
+  ledgerID,e:=newUUID();if e!=nil{return report,e}
+  periodRef:=device.id+":"+device.ends.UTC().Format(time.RFC3339Nano)
+  _,e=tx.ExecContext(ctx,`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description)
+  VALUES($1::uuid,$2::uuid,'extra_device_charge',$3,'RUB','device_period',$4,'Automatic additional device renewal')`,
+   ledgerID,accountID,-extraDeviceMonthlyKopecks,periodRef)
+  if e!=nil{return report,fmt.Errorf("record device charge: %w",e)}
+  _,e=tx.ExecContext(ctx,`UPDATE account_devices SET billing_status='active',billing_period_ends_at=billing_period_ends_at+interval '1 month' WHERE id=$1::uuid`,device.id)
+  if e!=nil{return report,fmt.Errorf("extend device billing period: %w",e)}
+  balance-=extraDeviceMonthlyKopecks
+  report.DevicePeriodsCharged++
+ }
+ if e=tx.Commit();e!=nil{return report,fmt.Errorf("commit billing transaction: %w",e)}
+ return report,nil
+}
+
+var ErrSubscriptionNotFound = fmt.Errorf("active subscription not found")
+
+func(s *PostgresStore)SetAutoRenew(token string,enabled bool)error{
+ hash:=sha256.Sum256([]byte(token))
+ result,e:=s.db.Exec(`UPDATE subscriptions sub SET auto_renew=$1
+ FROM account_sessions x JOIN accounts a ON a.id=x.account_id
+ WHERE sub.account_id=x.account_id AND x.token_hash=$2 AND x.revoked_at IS NULL
+ AND x.expires_at>now() AND a.is_active=TRUE
+ AND sub.status IN ('trial','active','past_due')`,enabled,hash[:])
+ if e!=nil{return fmt.Errorf("update subscription auto-renew: %w",e)}
+ count,e:=result.RowsAffected();if e!=nil{return fmt.Errorf("check subscription auto-renew: %w",e)}
+ if count==0{return ErrSubscriptionNotFound}
+ return nil
+}
