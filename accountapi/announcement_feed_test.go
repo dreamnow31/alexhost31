@@ -48,8 +48,8 @@ func TestPublicManagedAnnouncementsRequiresPlatformAndFilters(t *testing.T) {
   {ID:2,Title:"Both",Enabled:true,Platforms:[]string{"both"}},
   {ID:3,Title:"Windows",Enabled:true,Platforms:[]string{"windows"}},
   {ID:4,Title:"Disabled",Enabled:false,Platforms:[]string{"both"}},
-  {ID:5,Title:"Future",Enabled:true,Platforms:[]string{"both"},StartsAt:timePtr(now.Add(time.Hour))},
-  {ID:6,Title:"Expired",Enabled:true,Platforms:[]string{"both"},EndsAt:timePtr(now.Add(-time.Hour))},
+  {ID:5,Title:"Future",Enabled:true,Platforms:[]string{"both"},StartsAt:managedAnnouncementTimePtr(now.Add(time.Hour))},
+  {ID:6,Title:"Expired",Enabled:true,Platforms:[]string{"both"},EndsAt:managedAnnouncementTimePtr(now.Add(-time.Hour))},
  }}
  h:=NewHTTPHandler(store)
  req:=httptest.NewRequest(http.MethodGet,"/api/v1/announcements?platform=android",nil)
@@ -60,3 +60,5 @@ func TestPublicManagedAnnouncementsRequiresPlatformAndFilters(t *testing.T) {
  req=httptest.NewRequest(http.MethodGet,"/api/v1/announcements",nil);res=httptest.NewRecorder();h.ServeHTTP(res,req)
  if res.Code!=http.StatusBadRequest{t.Fatalf("missing platform status=%d",res.Code)}
 }
+
+func managedAnnouncementTimePtr(v time.Time) *time.Time { return &v }
