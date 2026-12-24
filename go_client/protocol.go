@@ -66,7 +66,7 @@ func parseConfigResponse(resp string) (string, error) {
 // existing DTLS/WRAP transport. It never requests or installs a WireGuard peer.
 func RequestServerHealth(ctx context.Context, conn net.Conn, deviceID, password string) error {
 	deviceID = strings.TrimSpace(deviceID)
-	if deviceID == "" || len(deviceID) > 128 || strings.ContainsAny(deviceID, "|\\r\\n") || password == "" {
+	if deviceID == "" || len(deviceID) > 128 || strings.ContainsAny(deviceID, "|\r\n") || password == "" {
 		return errors.New("invalid health probe identity")
 	}
 	if err := conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
