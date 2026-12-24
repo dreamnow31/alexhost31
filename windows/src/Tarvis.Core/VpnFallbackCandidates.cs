@@ -30,9 +30,9 @@ public static class VpnFallbackCandidates
                 candidate.DeviceId != active.DeviceId || !slots.Add(candidate.Slot))
                 throw new ArgumentException("Invalid VPN fallback candidate");
 
-            // Reuse the same validation as an explicit start. A candidate is
-            // validated before it can ever be selected by an automatic retry.
-            StartValidation.Validate(candidate);
+            // Full connection validation is performed by TransportRuntime before
+            // the candidate can be launched; this boundary validates ownership
+            // and profile eligibility without starting or probing anything.
             result.Add(candidate);
         }
         return result.AsReadOnly();
