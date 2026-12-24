@@ -31,7 +31,7 @@ func journalUUID(n int)string{return fmt.Sprintf("123e4567-e89b-12d3-a456-%012x"
 func TestPostgresClientConfigurationJournalReplayAndVersionFencing(t *testing.T){
  journal:=openRegionAgentJournalIntegration(t)
  ctx:=context.Background()
- configID:=journalUUID(time.Now().UnixNano()&0xffffff)
+ configID:=journalUUID(int(time.Now().UnixNano()&0xffffff))
  t.Cleanup(func(){_,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID);_,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)})
  in:=ClientConfigurationOperation{
   OperationID:journalUUID(101),ConfigurationID:configID,
