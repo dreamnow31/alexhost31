@@ -38,6 +38,28 @@ The speed-policy endpoint is disabled unless `ALEXHOST31_LOCAL_PROVISIONING_SOCK
 
 The agent performs `prepare` followed by `commit` using the caller's stable operation UUID. If a commit is interrupted, retry the same HTTP request with the same operation ID; the durable daemon journal resumes the idempotent operation. The endpoint changes speed policy only: it does not create WireGuard peers, allocate addresses, or migrate an account. A successful response means the daemon committed the speed policy, not that VPN location migration is complete.
 
+## Enabling the daemon socket on a disposable staging region
+
+The WDTT installer keeps the local provisioning socket disabled by default. To
+opt in on a disposable staging host, pass `--enable-local-provisioning` to the
+standalone `install` or `adopt-android` operation. The installer then adds
+`-enable-local-provisioning` to the generated `wdtt.service` command line.
+Without that explicit option, the generated unit does not start the socket.
+
+For the standard `/etc/wdtt` configuration directory, the socket path is
+`/run/wdtt/provisioning.sock`. Set
+`ALEXHOST31_LOCAL_PROVISIONING_SOCKET=/run/wdtt/provisioning.sock` in the
+region-agent environment file. The supplied
+`deploy/systemd/alexhost31-region-agent.service` runs as `root`; the
+installer-generated `wdtt.service` omits `User=` and therefore also runs as
+root under systemd's default. Verify the effective UID and socket ownership on
+the actual staging host before enabling the agent endpoint.
+
+Do not enable this on production as part of installation or upgrade unless the
+agent service identity, socket path, rollback plan and disposable staging
+verification have already been confirmed. This option only opens the local
+mode-0600 Unix socket; it does not expose a TCP listener or provision peers.
+
 ## Capability handshake
 
 `GET /v1/capabilities` requires the region Bearer token and returns the configured `ALEXHOST31_REGION_ID`, agent version, contract version and installed/verified protocol adapters. The current implementation uses contract version 2 for the explicit perpetual-expiry value, returns an empty `protocols` array until a per-device configuration adapter is verified, and includes `speed_policy: true` only when the opt-in local speed-policy socket is configured: the legacy WDTT account/password implementation is not a VK TURN Proxy per-device adapter, so it must not be advertised as one. A mode may be listed only after its adapter is implemented and its upstream and non-production regional integration tests pass.
