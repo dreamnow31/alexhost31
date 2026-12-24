@@ -92,3 +92,35 @@ func TestPrepareAdminSocketPathRejectsSymlink(t *testing.T) {
 		t.Fatalf("symlink target was changed: data=%q err=%v", data, err)
 	}
 }
+
+
+func TestPrepareAdminSocketPathDoesNotReplaceActiveSocket(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.sock")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	if err := prepareAdminSocketPath(path); err == nil {
+		t.Fatal("active admin socket was replaced")
+	}
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		t.Fatalf("active socket path was removed or changed: info=%v err=%v", info, err)
+	}
+}
+
+func TestPrepareAdminSocketPathRejectsSymlinkParent(t *testing.T) {
+	dir := t.TempDir()
+	realParent := filepath.Join(dir, "real")
+	if err := os.Mkdir(realParent, 0700); err != nil {
+		t.Fatal(err)
+	}
+	linkedParent := filepath.Join(dir, "linked")
+	if err := os.Symlink(realParent, linkedParent); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareAdminSocketPath(filepath.Join(linkedParent, "admin.sock")); err == nil {
+		t.Fatal("symlink parent was accepted")
+	}
+}
