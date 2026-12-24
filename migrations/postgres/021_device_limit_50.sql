@@ -6,13 +6,19 @@
 ALTER TABLE plans
     ALTER COLUMN max_devices SET DEFAULT 50;
 
-UPDATE plans
-SET max_devices = 50,
-    updated_at = now()
-WHERE max_devices > 50;
-
+-- Drop the old range constraint before normalizing rows: a legacy plan may
+-- have included_devices > 50, which would otherwise make the UPDATE fail.
 ALTER TABLE plans
     DROP CONSTRAINT IF EXISTS plans_max_devices_range_check;
+
+-- The confirmed tariff includes five devices and allows at most fifty.
+UPDATE plans
+SET included_devices = 5,
+    max_devices = GREATEST(5, LEAST(max_devices, 50)),
+    updated_at = now()
+WHERE included_devices <> 5
+   OR max_devices < 5
+   OR max_devices > 50;
 
 ALTER TABLE plans
     ADD CONSTRAINT plans_max_devices_range_check
@@ -40,16 +46,18 @@ ALTER TABLE trial_grants
     ADD CONSTRAINT trial_grants_device_limit_check
     CHECK (device_limit BETWEEN 1 AND 50);
 
--- Keep a previously configured trial policy valid under the new hard cap.
+-- Clamp large numeric JSON values without casting them to PostgreSQL integer:
+-- old or manually edited settings may contain values outside int32 range.
 UPDATE billing_settings
-SET value = jsonb_set(
-    value,
-    '{device_limit}',
-    to_jsonb(LEAST(COALESCE((value->>'device_limit')::integer, 50), 50)),
-    true
-),
-updated_at = now()
+SET value = jsonb_set(value, '{device_limit}', '50'::jsonb, true),
+    updated_at = now()
 WHERE key = 'trial_policy'
   AND jsonb_typeof(value) = 'object'
   AND (value->>'device_limit') ~ '^[0-9]+$'
-  AND (value->>'device_limit')::integer > 50;
+  AND (
+      length(ltrim(value->>'device_limit', '0')) > 2
+      OR (
+          length(ltrim(value->>'device_limit', '0')) = 2
+          AND ltrim(value->>'device_limit', '0') > '50'
+      )
+  );
