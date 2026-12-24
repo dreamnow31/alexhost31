@@ -33,6 +33,7 @@ type Summary struct {
 	RemainingDays       *int64   `json:"remaining_days,omitempty"`
 	TrafficUsedBytes    *int64   `json:"traffic_used_bytes,omitempty"`
 	TrafficQuotaBytes   *int64   `json:"traffic_quota_bytes,omitempty"`
+	MaxClientMbps       *float64 `json:"max_client_mbps,omitempty"`
 	PingMs              *int64   `json:"ping_ms,omitempty"`
 	DeviceCount         *int     `json:"device_count,omitempty"`
 	PlanName            *string  `json:"plan_name,omitempty"`
@@ -211,6 +212,7 @@ func (s *Store) UpdateSummary(username string, summary Summary) error {
 	if summary.RemainingDays != nil && *summary.RemainingDays < 0 { return errors.New("remaining days cannot be negative") }
 	if summary.TrafficUsedBytes != nil && *summary.TrafficUsedBytes < 0 { return errors.New("traffic used cannot be negative") }
 	if summary.TrafficQuotaBytes != nil && *summary.TrafficQuotaBytes < 0 { return errors.New("traffic quota cannot be negative") }
+	if summary.MaxClientMbps != nil && !isValidSpeedLimit(*summary.MaxClientMbps) { return errors.New("speed limit must be between 0 and 1000000 Mbps") }
 	if summary.PingMs != nil && *summary.PingMs < 0 { return errors.New("ping cannot be negative") }
 	if summary.DeviceCount != nil && (*summary.DeviceCount < 0 || *summary.DeviceCount > 50) { return errors.New("device count must be between 0 and 50") }
 	if summary.PlanName != nil && len(*summary.PlanName) > 80 { return errors.New("plan name is too long") }
