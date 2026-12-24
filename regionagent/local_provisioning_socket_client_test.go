@@ -53,7 +53,7 @@ func TestLocalProvisioningSocketClientRoundTrip(t *testing.T) {
 
 func TestLocalProvisioningSocketClientRejectsOperationMismatch(t *testing.T) {
 	path := startProvisioningTestSocket(t, func(LocalProvisioningRequest) LocalProvisioningResponse {
-		return LocalProvisioningResponse{Version: 1, OperationID: "another-operation", State: "prepared"}
+		return LocalProvisioningResponse{Version: 1, OperationID: "another-operation", State: "prepared", SpeedMbps: request.SpeedMbps}
 	})
 	_, err := (LocalProvisioningSocketClient{SocketPath:path}).Execute(context.Background(), validLocalProvisioningRequest(LocalProvisioningCommit))
 	if err == nil || !strings.Contains(err.Error(), "operation ID mismatch") { t.Fatalf("expected operation mismatch, got %v", err) }
@@ -61,7 +61,7 @@ func TestLocalProvisioningSocketClientRejectsOperationMismatch(t *testing.T) {
 
 func TestLocalProvisioningSocketClientRequiresOperationIDOnSuccess(t *testing.T) {
 	path := startProvisioningTestSocket(t, func(LocalProvisioningRequest) LocalProvisioningResponse {
-		return LocalProvisioningResponse{Version: 1, State: "prepared"}
+		return LocalProvisioningResponse{Version: 1, State: "prepared", SpeedMbps: request.SpeedMbps}
 	})
 	_, err := (LocalProvisioningSocketClient{SocketPath: path}).Execute(context.Background(), validLocalProvisioningRequest(LocalProvisioningPrepare))
 	if err == nil || !strings.Contains(err.Error(), "operation ID mismatch") {
