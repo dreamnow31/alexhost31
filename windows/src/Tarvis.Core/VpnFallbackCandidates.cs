@@ -1,3 +1,5 @@
+using Tarvis.Protocol;
+
 namespace Tarvis.Core;
 
 /// <summary>Validates client-supplied local VPN fallback candidates at the service boundary.</summary>
