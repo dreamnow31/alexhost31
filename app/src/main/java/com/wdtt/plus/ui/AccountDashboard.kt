@@ -320,7 +320,10 @@ fun AccountDashboard(
                                 refreshLocations(accessToken!!)
                                 refreshBillingHistory(accessToken!!)
                             }
-                            catch (error: Exception) { handleAccountError(error, "Ошибка обновления.") }
+                            catch (error: Exception) {
+                                if (error is CancellationException) throw error
+                                handleAccountError(error, "Ошибка обновления.")
+                            }
                             finally { isBusy = false }
                         }
                     },
