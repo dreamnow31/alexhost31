@@ -379,7 +379,7 @@ class TransferCodecTest {
         val qwdtt = WdttTransferCodec.buildQwdttConnectionLink(original)
         assertTrue(qwdtt.startsWith("qwdtt://connect?"))
         assertEquals(original, WdttTransferCodec.parseConnectionLink(qwdtt))
-        assertEquals(qwdtt, WdttTransferCodec.extractWdttLink("Ключ: $qwdtt\\n"))
+        assertEquals(qwdtt, WdttTransferCodec.extractWdttLink("Ключ: $qwdtt\n"))
         assertEquals(
             qwdtt.replaceFirst("qwdtt://", "wdtt://"),
             WdttTransferCodec.canonicalizeConnectionLink(qwdtt)
