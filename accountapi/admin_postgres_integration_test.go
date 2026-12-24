@@ -65,6 +65,16 @@ func TestPostgresAdminAccountTariffAndAddonIntegration(t *testing.T) {
 	if plan.IncludedDevices!=5||plan.MaxDevices!=50||plan.ExtraDeviceMonthlyKopecks!=2000{t.Fatalf("commercial device defaults changed: %+v",plan)}
 	sub,err:=store.AssignAdminSubscription(adminToken,clientID,AdminSubscriptionRequest{PlanID:plan.ID,DurationDays:30,AutoRenew:true})
 	if err!=nil{t.Fatalf("assign tariff: %v",err)}
+	clientToken := "client-summary-token"
+	clientHash := sha256.Sum256([]byte(clientToken))
+	if _, err = db.Exec("INSERT INTO account_sessions(token_hash,account_id,expires_at) VALUES($1,$2::uuid,now()+interval '1 hour')", clientHash[:], clientID); err != nil { t.Fatal(err) }
+	summary, err := store.SummaryForToken(clientToken)
+	if err != nil { t.Fatalf("load account summary with tariff speed: %v", err) }
+	if summary.MaxClientMbps == nil || *summary.MaxClientMbps != 100.5 { t.Fatalf("effective plan speed = %v, want 100.5 Mbps", summary.MaxClientMbps) }
+	if _, err = store.UpdateAdminAccount(adminToken, clientID, AdminAccountUpdate{MaxClientMbps: adminPtrFloat64(0.1)}); err != nil { t.Fatalf("set account speed override: %v", err) }
+	summary, err = store.SummaryForToken(clientToken)
+	if err != nil { t.Fatalf("reload account summary with speed override: %v", err) }
+	if summary.MaxClientMbps == nil || *summary.MaxClientMbps != 0.1 { t.Fatalf("effective account speed = %v, want 0.1 Mbps", summary.MaxClientMbps) }
 	if sub.PlanID!=plan.ID||sub.Status!="active"||!sub.AutoRenew{t.Fatalf("assigned subscription: %+v",sub)}
 	end:=time.Now().UTC().Add(45*24*time.Hour)
 	changed,err:=store.UpdateAdminSubscription(adminToken,sub.ID,AdminSubscriptionUpdate{Status:"active",EndsAt:&end,TrafficQuotaBytes:adminPtrInt64(75_000_000_000),AutoRenew:false})
