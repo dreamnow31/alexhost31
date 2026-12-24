@@ -62,6 +62,49 @@ func parseConfigResponse(resp string) (string, error) {
 	return resp, nil
 }
 
+// RequestServerHealth performs a read-only authenticated probe over the
+// existing DTLS/WRAP transport. It never requests or installs a WireGuard peer.
+func RequestServerHealth(ctx context.Context, conn net.Conn, deviceID, password string) error {
+	deviceID = strings.TrimSpace(deviceID)
+	if deviceID == "" || len(deviceID) > 128 || strings.ContainsAny(deviceID, "|\\r\\n") || password == "" {
+		return errors.New("invalid health probe identity")
+	}
+	if err := conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return fmt.Errorf("установка дедлайна записи health probe: %w", err)
+	}
+	if _, err := conn.Write([]byte(fmt.Sprintf("HEALTH:%s|%s", deviceID, password))); err != nil {
+		_ = conn.SetWriteDeadline(time.Time{})
+		return fmt.Errorf("отправка health probe: %w", err)
+	}
+	_ = conn.SetWriteDeadline(time.Time{})
+	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return fmt.Errorf("установка дедлайна чтения health probe: %w", err)
+	}
+	stopRead := context.AfterFunc(ctx, func() { _ = conn.SetReadDeadline(time.Now()) })
+	defer stopRead()
+	buffer := make([]byte, 256)
+	n, err := conn.Read(buffer)
+	_ = conn.SetReadDeadline(time.Time{})
+	if err != nil {
+		return fmt.Errorf("чтение ответа health probe: %w", err)
+	}
+	response := strings.TrimSpace(string(buffer[:n]))
+	switch response {
+	case "HEALTH_OK":
+		return nil
+	case "DENIED:expired":
+		return errors.New("FATAL_AUTH: срок действия пароля истёк")
+	case "DENIED:deactivated":
+		return errors.New("FATAL_AUTH: доступ деактивирован")
+	case "DENIED:device_mismatch":
+		return errors.New("FATAL_AUTH: пароль привязан к другому устройству")
+	case "DENIED:wrong_password":
+		return errors.New("FATAL_AUTH: неверный пароль подключения")
+	default:
+		return fmt.Errorf("неожиданный ответ health probe: %q", response)
+	}
+}
+
 // RequestConfig запрашивает WireGuard конфиг через DTLS-соединение.
 func RequestConfig(
 	ctx context.Context,
