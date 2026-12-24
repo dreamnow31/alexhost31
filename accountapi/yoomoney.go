@@ -131,6 +131,6 @@ func (s *PostgresStore) ConfirmYooMoneyPayment(n YooMoneyNotification)error{
  _,e=tx.Exec(`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description) VALUES($1::uuid,$2::uuid,'top_up',$3,'RUB','payment',$4,'YooMoney top-up')`,ledgerID,aid,n.AmountKopecks,pid); if e!=nil{return fmt.Errorf("credit balance: %w",e)}
  _,e=tx.Exec(`UPDATE payment_webhook_events SET processing_status='processed',processed_at=now() WHERE provider='yoomoney' AND provider_event_id=$1`,n.OperationID); if e!=nil{return fmt.Errorf("finish webhook: %w",e)}
  auditID,e:=newUUID(); if e!=nil{return e}
- _,e=tx.Exec(`INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data) VALUES($1::uuid,$2::uuid,'payment_provider','yoomoney','payment.confirmed',jsonb_build_object('payment_id',$3,'operation_id',$4,'credited_kopecks',$5))`,auditID,aid,pid,n.OperationID,n.AmountKopecks); if e!=nil{return fmt.Errorf("audit payment: %w",e)}
+ _,e=tx.Exec(`INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data) VALUES($1::uuid,$2::uuid,'payment_provider','yoomoney','payment.confirmed',jsonb_build_object('payment_id',$3::text,'operation_id',$4::text,'credited_kopecks',$5::bigint))`,auditID,aid,pid,n.OperationID,n.AmountKopecks); if e!=nil{return fmt.Errorf("audit payment: %w",e)}
  return tx.Commit()
 }
