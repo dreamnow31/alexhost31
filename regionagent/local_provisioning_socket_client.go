@@ -51,6 +51,17 @@ type LocalProvisioningResponse struct {
 	AppliedDevices int      `json:"applied_devices,omitempty"`
 }
 
+type LocalProvisioningError struct {
+	Code string
+	Message string
+}
+
+func (e *LocalProvisioningError) Error() string {
+	if e == nil { return "local provisioning failed" }
+	if e.Code == "" { return e.Message }
+	return fmt.Sprintf("local provisioning %s: %s", e.Code, e.Message)
+}
+
 // LocalProvisioningSocketClient speaks only the daemon's bounded Unix-socket
 // protocol. It does not expose arbitrary admin commands or network transport.
 type LocalProvisioningSocketClient struct {
@@ -154,10 +165,7 @@ func (c LocalProvisioningSocketClient) Execute(ctx context.Context, request Loca
 		if message == "" {
 			message = "local provisioning operation failed"
 		}
-		if response.Code != "" {
-			return response, fmt.Errorf("local provisioning %s: %s", response.Code, message)
-		}
-		return response, errors.New(message)
+		return response, &LocalProvisioningError{Code: response.Code, Message: message}
 	}
 	if response.OperationID != request.OperationID {
 		return LocalProvisioningResponse{}, errors.New("local provisioning response operation ID mismatch")
