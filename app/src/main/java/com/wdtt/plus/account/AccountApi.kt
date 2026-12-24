@@ -492,6 +492,8 @@ internal class AccountSessionStore(context: Context) {
         writeEncrypted(DEVICE_ID_KEY, deviceId)
     }
 
+    fun clearDeviceId() { preferences.edit().remove(DEVICE_ID_KEY).apply() }
+
     fun clear() {
         preferences.edit().remove(TOKEN_KEY).remove(DEVICE_ID_KEY).apply()
     }
