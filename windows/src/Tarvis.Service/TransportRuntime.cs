@@ -203,8 +203,19 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             Event(null, VkAccountDiagnostics.StartSummary(start.VkAuthorized, start.Options.VkCallsPreflight, checkHashes, start.VkTeams));
             underlay = selectUnderlay();
             networkLifecycle.Update(sleeping, underlay != null);
-            if (await HoldForTrustedAsync(underlay)) return;
-            if (sleeping || underlay == null) { Event(sleeping ? "suspended" : "waiting_network", sleeping ? "Подключение ожидает пробуждения" : UnderlaySelector.WaitingMessage(), code: sleeping ? "" : "network_access"); return; }
+            if (await HoldForTrustedAsync(underlay))
+            {
+                readySignal?.TrySetResult(false);
+                if (fallbackSessionGeneration is long) CancelFallbackSession();
+                return;
+            }
+            if (sleeping || underlay == null)
+            {
+                readySignal?.TrySetResult(false);
+                if (fallbackSessionGeneration is long) CancelFallbackSession();
+                Event(sleeping ? "suspended" : "waiting_network", sleeping ? "Подключение ожидает пробуждения" : UnderlaySelector.WaitingMessage(), code: sleeping ? "" : "network_access");
+                return;
+            }
             // Сеть могла перестать быть доверенной, пока завершался прежний процесс.
             if (!checkHashes && start.Mode == "vpn" && !start.ConfirmRemoteDisconnect && remoteManagementActive())
             { CancelDesired(); Event("disconnected", "Запуск VPN остановлен: требуется подтверждение удалённого доступа"); throw new RemoteManagementException(); }
