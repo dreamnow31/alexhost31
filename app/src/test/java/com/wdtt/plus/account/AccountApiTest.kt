@@ -338,4 +338,23 @@ class AccountApiTest {
         }
     }
 
+    @Test
+    fun planCatalogUsesDocumentedAccountRoute() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"plans":[]}""")
+        )
+        server.start()
+        try {
+            val api = AccountApi(server.url("/").toString())
+            assertEquals(emptyList<AccountPlan>(), api.catalog())
+            assertEquals("/api/v1/account/plans", server.takeRequest().path)
+        } finally {
+            server.shutdown()
+        }
+    }
+
 }
