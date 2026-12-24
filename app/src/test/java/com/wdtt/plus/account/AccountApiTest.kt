@@ -469,4 +469,93 @@ class AccountApiTest {
         }
     }
 
+    @Test
+    fun subscriptionAutoRenewUsesDocumentedPatchRoute() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(204))
+        server.start()
+        try {
+            AccountApi(server.url("/").toString())
+                .setSubscriptionAutoRenew(
+                    "session-token",
+                    "11111111-1111-4111-8111-111111111111",
+                    false,
+                )
+            val request = server.takeRequest()
+            assertEquals(
+                "/api/v1/account/subscriptions/11111111-1111-4111-8111-111111111111/auto-renew",
+                request.path,
+            )
+            assertEquals("PATCH", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+            assertEquals(false, JSONObject(request.body.readUtf8()).getBoolean("enabled"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun tariffPurchaseUsesDocumentedPostRouteAndIdempotencyKey() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(201)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"id":"33333333-3333-4333-8333-333333333333",
+                        "plan_id":"pro","plan_name":"Профессиональный",
+                        "status":"pending","price_kopecks":19900,
+                        "purchased_at":"2026-12-24T10:00:00Z"}"""
+                )
+        )
+        server.start()
+        try {
+            val purchase = AccountApi(server.url("/").toString()).purchaseTariff(
+                "session-token", "pro", "purchase-idempotency-123", false,
+            )
+            val request = server.takeRequest()
+            assertEquals("/api/v1/account/tariff-purchases", request.path)
+            assertEquals("POST", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+            val payload = JSONObject(request.body.readUtf8())
+            assertEquals("pro", payload.getString("plan_id"))
+            assertEquals("purchase-idempotency-123", payload.getString("idempotency_key"))
+            assertEquals(false, payload.getBoolean("activate_now"))
+            assertEquals("pending", purchase.status)
+            assertEquals(19900L, purchase.priceKopecks)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun tariffActivationUsesDocumentedPostRoute() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"id":"33333333-3333-4333-8333-333333333333",
+                        "plan_id":"pro","plan_name":"Профессиональный",
+                        "status":"activated","price_kopecks":19900,
+                        "purchased_at":"2026-12-24T10:00:00Z"}"""
+                )
+        )
+        server.start()
+        try {
+            val purchase = AccountApi(server.url("/").toString()).activateTariffPurchase(
+                "session-token", "33333333-3333-4333-8333-333333333333",
+            )
+            val request = server.takeRequest()
+            assertEquals(
+                "/api/v1/account/tariff-purchases/33333333-3333-4333-8333-333333333333/activate",
+                request.path,
+            )
+            assertEquals("POST", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+            assertEquals("activated", purchase.status)
+        } finally {
+            server.shutdown()
+        }
+    }
+
 }
