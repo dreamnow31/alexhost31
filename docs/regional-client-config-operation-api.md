@@ -89,3 +89,19 @@ Automatic side-effect retry therefore remains forbidden until the concrete
 external protocol provides durable deduplication for the same operation ID or
 enforces an equivalent fencing token. No generic "delete pending row and
 retry" path is permitted.
+
+
+## Persisted reconciliation request context
+
+Migration `024_region_agent_reconciliation_context.sql` stores only the
+non-secret request descriptor required to construct an authoritative read-only
+query: account ID, device ID, region ID, protocol mode, and allowlisted
+metadata. It does not store credentials, private keys, or protocol secrets.
+The journal continues to store the request fingerprint for idempotency.
+
+A reconciliation claim now returns this original descriptor alongside the
+operation ID, configuration ID, operation, and configuration version. Claim
+acquisition requires every descriptor field to be present. Rows created before
+this migration, or rows whose descriptor is incomplete, remain pending and
+ineligible for automatic reconciliation; they must not be guessed from current
+account state or reconstructed from a fingerprint.
