@@ -78,6 +78,9 @@ imported device limit.
 
 The database records source version `qwdtt-passwords-json`. This is the
 backup schema identifier, not a claim about a particular qWDTT release number.
+qWDTT uses the client password itself as the key in its `passwords` map; if a
+source client password is rotated, its HMAC fingerprint changes and the new
+backup record will require manual duplicate review.
 
 ## Safety and limitations
 
