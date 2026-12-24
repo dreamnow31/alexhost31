@@ -17,7 +17,7 @@ import (
 )
 
 func main() {
-	inputPath:=flag.String("input","","path to a backed-up WDTT-Plus/TARVIS database JSON file")
+	inputPath:=flag.String("input","","path to a WDTT-Plus/TARVIS database JSON or encrypted .wdtt backup")
 	outputPath:=flag.String("output","-","sanitized preview path; '-' writes JSON to stdout")
 	sourceID:=flag.String("source-id","","stable source server ID, for example region-a")
 	asOfValue:=flag.String("as-of","","optional RFC3339 timestamp used to evaluate expiry")
