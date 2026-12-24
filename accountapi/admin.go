@@ -218,13 +218,14 @@ func (s *PostgresStore) AssignAdminAddon(token, accountID, addonID, idempotencyK
 		if balance<price{return AccountAddon{},ErrInsufficientBalance}
 	}
 	id,err:=newUUID();if err!=nil{return AccountAddon{},err}
-	var ends time.Time
+	var createdEnds sql.NullTime
 	err=tx.QueryRow(`INSERT INTO account_addons(id,account_id,addon_id,status,starts_at,ends_at,price_kopecks,product_name_snapshot,config_snapshot,idempotency_key)
 		VALUES($1::uuid,$2::uuid,$3,'active',now(),now()+($4::text||' days')::interval,$5,$6,$7::jsonb,$8)
 		RETURNING id::text,addon_id,product_name_snapshot,status,starts_at,ends_at,price_kopecks`,
 		id,accountID,addonID,days,price,name,string(config),idempotencyKey).
-		Scan(&existing.ID,&existing.AddonID,&existing.Name,&existing.Status,&existing.StartsAt,&existing.EndsAt,&existing.PriceKopecks)
+		Scan(&existing.ID,&existing.AddonID,&existing.Name,&existing.Status,&existing.StartsAt,&createdEnds,&existing.PriceKopecks)
 	if err!=nil{return AccountAddon{},fmt.Errorf("assign add-on: %w",err)}
+	if createdEnds.Valid { existing.EndsAt=&createdEnds.Time }
 	if chargeBalance {
 		ledgerID,e:=newUUID();if e!=nil{return AccountAddon{},e}
 		if _,err=tx.Exec(`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description)
@@ -422,10 +423,10 @@ func (s *PostgresStore) UpdateAdminAccount(token, accountID string, update Admin
 	});err!=nil{return AdminAccount{},err}
 	if err=tx.Commit();err!=nil{return AdminAccount{},err}
 	var result AdminAccount
-	var quota, speed sql.NullInt64
+	var storedQuota, storedSpeed sql.NullInt64
 	err=s.db.QueryRow(`SELECT id::text,username,role,is_active,created_at,max_active_devices,
 		traffic_quota_override_bytes,max_client_mbps_override FROM accounts WHERE id=$1::uuid`,accountID).
-		Scan(&result.ID,&result.Username,&result.Role,&result.Active,&result.CreatedAt,&result.MaxActiveDevices,&quota,&speed)
+		Scan(&result.ID,&result.Username,&result.Role,&result.Active,&result.CreatedAt,&result.MaxActiveDevices,&storedQuota,&storedSpeed)
 	if err != nil {
 		// The mutation is committed; return a minimal authoritative snapshot
 		// rather than turning a successful update into an ambiguous retry.
@@ -434,8 +435,8 @@ func (s *PostgresStore) UpdateAdminAccount(token, accountID string, update Admin
 		if update.Active!=nil { result.Active=*update.Active }
 		return result,nil
 	}
-	if quota.Valid { value:=quota.Int64; result.TrafficQuotaBytes=&value }
-	if speed.Valid { value:=int(speed.Int64); result.MaxClientMbps=&value }
+	if storedQuota.Valid { value:=storedQuota.Int64; result.TrafficQuotaBytes=&value }
+	if storedSpeed.Valid { value:=int(storedSpeed.Int64); result.MaxClientMbps=&value }
 	return result,nil
 }
 
