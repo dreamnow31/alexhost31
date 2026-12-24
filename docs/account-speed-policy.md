@@ -6,7 +6,7 @@ The endpoint is enabled only when the account API is started with
 regional-agent token source, and the matching regional agent local provisioning
 socket enabled. It is not enabled by default.
 
-Request (authenticated account session):
+Request (administrator Bearer token with the `clients.speed.write` permission):
 
 ```json
 {
@@ -16,11 +16,11 @@ Request (authenticated account session):
 }
 ```
 
-- `device_id` must identify an active, billed device belonging to the authenticated account. The cabinet obtains this ID from the authenticated device list; users cannot submit an arbitrary account or region ID.
-- The central API resolves the one active, healthy region binding itself. Clients cannot select a region or remote account reference.
+- `accountID` is the central account UUID in the URL. `device_id` must identify an active, billed device belonging to that account. The server resolves the account's current region and remote reference; administrators cannot override the region or remote account ID.
+- The central API resolves the one active, healthy region binding itself. Requests with multiple active bindings fail closed.
 - `idempotency_key` must be 16-128 characters. Reuse the same key and identical values after timeouts or network failures.
 - `speed_mbps=0` means unlimited; otherwise values must be between 0.1 and 10000 Mbps, with at most three decimal places.
-- The central database stores a durable operation UUID before contacting the regional agent. Pending operations are retried using that same UUID; committed retries return the stored result without another remote call.
+- The central database stores a durable operation UUID before contacting the regional agent and writes an administrator audit event. Pending operations are retried using that same UUID; committed retries return the stored result without another remote call.
 - A successful response means the regional daemon committed the speed policy. It does not create VPN peers or migrate the account to another location.
 
 The regional agent URL is resolved from the central region registry and the per-region
@@ -29,4 +29,4 @@ bearer token is read from the process environment via
 with underscores). Keep those secrets out of client requests and source control.
 
 Apply migration `025_account_speed_policy_operations.sql` before enabling the endpoint.
-The endpoint fails closed if PostgreSQL rate-limit protection is unavailable.
+The endpoint fails closed if PostgreSQL rate-limit protection is unavailable. Customers cannot change their own speed limits.
