@@ -336,7 +336,7 @@ internal sealed partial class MainWindow : Window
         var start = await ManagedCallAsync(token => managed.PrepareStartAsync(candidate.SelectedSlot, token));
         cancellation.Token.ThrowIfCancellationRequested();
         profiles = vault.Load(); RefreshProfiles();
-        var result = await connectionCommands.SendAsync(new() { Operation = "connect_if_current", Start = start, ExpectedRuntime = expected }, cancellation.Token);
+        var result = await connectionCommands.SendAsync(new() { Operation = "connect_if_current", Start = start, ExpectedRuntime = expected, Fallbacks = start.Mode == "vpn" && !start.ManagedProfile ? BuildVpnFallbacks(profiles, start.Slot) : null, }, cancellation.Token);
         cancellation.Token.ThrowIfCancellationRequested();
         if (!result.Ok && result.Code == "remote_management_active" && start.Mode == "vpn")
         {
@@ -345,7 +345,7 @@ internal sealed partial class MainWindow : Window
             start = await ManagedCallAsync(token => managed.PrepareStartAsync(candidate.SelectedSlot, token));
             profiles = vault.Load(); RefreshProfiles();
             start.ConfirmRemoteDisconnect = true;
-            result = await connectionCommands.SendAsync(new() { Operation = "connect_if_current", Start = start, ExpectedRuntime = expected }, cancellation.Token);
+            result = await connectionCommands.SendAsync(new() { Operation = "connect_if_current", Start = start, ExpectedRuntime = expected, Fallbacks = start.Mode == "vpn" && !start.ManagedProfile ? BuildVpnFallbacks(profiles, start.Slot) : null, }, cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
         }
         if (!result.Ok && VpnSharingPolicy.KnownCode(result.Code))
@@ -358,6 +358,28 @@ internal sealed partial class MainWindow : Window
         catch (IOException) { throw new ProfileEditException("Не удалось связаться со службой подключения. Проверьте её установку или восстановите приложение.", "service_unavailable"); }
         finally { connectionCancellation = null; connectionRequestInFlight = false; if (!closing) RefreshUiState(); }
     }
+    private static IReadOnlyList<StartRequest> BuildVpnFallbacks(ProfileStore store, int activeSlot)
+    {
+        var candidates = new List<StartRequest>(2);
+        foreach (var profile in store.Profiles.OrderBy(value => value.Slot))
+        {
+            if (profile.Slot == activeSlot || profile.Managed || profile.Mode != "vpn" ||
+                ConnectionPresentation.Missing(profile, requireHashes: true).Length > 0)
+                continue;
+            try
+            {
+                var start = RuntimeSettings.CreateStart(store, profile.Slot);
+                if (start.Mode == "vpn" && !start.ManagedProfile) candidates.Add(start);
+            }
+            catch (ArgumentException)
+            {
+                // A stale or invalid local profile is never promoted to an automatic fallback.
+            }
+            if (candidates.Count == 2) break;
+        }
+        return candidates;
+    }
+
     private async Task DisconnectAsync()
     {
         hotspotPreparationSlot = -1;
