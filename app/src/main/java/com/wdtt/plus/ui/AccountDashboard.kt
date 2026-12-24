@@ -54,6 +54,7 @@ import android.net.Uri
 import com.wdtt.plus.account.AccountApi
 import com.wdtt.plus.account.AccountApiException
 import com.wdtt.plus.account.AccountDevice
+import com.wdtt.plus.account.AccountLocation
 import com.wdtt.plus.account.AccountDevices
 import com.wdtt.plus.account.AccountSessionStore
 import com.wdtt.plus.account.AccountPlan
@@ -103,6 +104,8 @@ fun AccountDashboard(
     var plans by remember { mutableStateOf<List<AccountPlan>>(emptyList()) }
     var devices by remember { mutableStateOf<List<AccountDevice>>(emptyList()) }
     var devicePolicy by remember { mutableStateOf<AccountDevices?>(null) }
+    var locations by remember { mutableStateOf<List<AccountLocation>?>(null) }
+    var locationMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var topUpAmount by rememberSaveable { mutableStateOf("500") }
     var paymentIdempotencyKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var selectedPlan by remember { mutableStateOf<AccountPlan?>(null) }
@@ -125,6 +128,22 @@ fun AccountDashboard(
             plans = emptyList()
             devices = emptyList()
             devicePolicy = null
+            locations = null
+            locationMessage = null
+        }
+    }
+
+    suspend fun refreshLocations(token: String) {
+        try {
+            locations = api.locations(token).locations
+            locationMessage = null
+        } catch (error: Exception) {
+            if (error is AccountApiException && error.httpStatusCode == 401) {
+                handleAccountError(error, "Сессия аккаунта завершилась.")
+            } else {
+                locations = emptyList()
+                locationMessage = "Список локаций пока недоступен. Существующее подключение не изменено."
+            }
         }
     }
 
@@ -135,6 +154,7 @@ fun AccountDashboard(
                 val (accountSummary, accountTariffs, planCatalog) = accountData
                 summary = accountSummary; tariffs = accountTariffs; plans = planCatalog
                 devices = accountDevices.devices; devicePolicy = accountDevices; errorMessage = null
+                refreshLocations(token)
             }
             .onFailure { error -> handleAccountError(error, "Не удалось загрузить данные кабинета.") }
     }
@@ -234,6 +254,7 @@ fun AccountDashboard(
                                 val accountDevices = api.devices(accessToken!!)
                                 devices = accountDevices.devices
                                 devicePolicy = accountDevices
+                                refreshLocations(accessToken!!)
                             }
                             catch (error: Exception) { handleAccountError(error, "Ошибка обновления.") }
                             finally { isBusy = false }
@@ -327,6 +348,76 @@ fun AccountDashboard(
                             }) { Text("Отключить") }
                         }
                     }
+                }
+            }
+            HorizontalDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Локации VPN", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Spacer(Modifier.weight(1f))
+                OutlinedButton(
+                    enabled = !isBusy,
+                    onClick = {
+                        val token = accessToken
+                        if (token != null) scope.launch {
+                            isBusy = true
+                            refreshLocations(token)
+                            isBusy = false
+                        }
+                    },
+                ) { Text("Обновить") }
+            }
+            when {
+                locationMessage != null -> Text(
+                    locationMessage!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                locations == null -> Text(
+                    "Загружаем доступные локации…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                locations!!.isEmpty() -> Text(
+                    "Для аккаунта пока нет доступных локаций.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> {
+                    locations.orEmpty().forEach { location ->
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(location.name, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    listOf(location.city, location.countryCode).filter { it.isNotBlank() }.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                val statusLabel = when (location.status) {
+                                    "available" -> "Доступна"
+                                    "busy" -> "Высокая нагрузка"
+                                    "maintenance" -> "Техническое обслуживание"
+                                    "offline" -> "Недоступна"
+                                    else -> "Статус неизвестен"
+                                }
+                                Text(
+                                    "$statusLabel · " + (location.loadPercent?.let { "Нагрузка: $it%" } ?: "Нагрузка неизвестна"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        "Смена локации станет доступна после включения безопасной выдачи конфигурации сервером. Текущий VPN-профиль не затрагивается.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             HorizontalDivider()
@@ -440,6 +531,8 @@ fun AccountDashboard(
                         tariffs = null
                         devices = emptyList()
                         devicePolicy = null
+                        locations = null
+                        locationMessage = null
                         password = ""
                         errorMessage = null
                         isBusy = false
