@@ -179,6 +179,21 @@ public sealed class AccountApiClientTests
     }
 
     [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("{\"items\":null}")]
+    [InlineData("{\"items\":{}}")]
+    public async Task GetBillingHistoryAsync_ReturnsEmptyForMalformedTopLevelPayload(string json)
+    {
+        var handler = new StubHandler(_ => Json(HttpStatusCode.OK, json));
+        using var api = new AccountApiClient("https://account.test", handler);
+
+        var result = await api.GetBillingHistoryAsync("session-token");
+
+        Assert.Empty(result);
+    }
+
+    [Theory]
     [InlineData("session-a", "session-a", true)]
     [InlineData("session-a", "session-b", false)]
     [InlineData("session-a", null, false)]
