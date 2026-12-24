@@ -92,6 +92,11 @@ internal sealed partial class MainWindow
             accountSummary.Children.Clear();
             accountSummary.Children.Add(new TextBlock { Text = $"Баланс: {(summary.BalanceRub is { } balance ? balance.ToString("N2") + " ₽" : "—")}", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             accountSummary.Children.Add(new TextBlock { Text = $"Тариф в сводке: {summary.PlanName ?? "—"} · Устройств: {summary.DeviceCount?.ToString() ?? "—"}" });
+            accountSummary.Children.Add(new TextBlock
+            {
+                Text = AccountTariffPresentation.Overview(tariffs.Subscriptions.Count, tariffs.PendingActivation.Count),
+                TextWrapping = TextWrapping.Wrap
+            });
             accountSummary.Children.Add(new TextBlock { Text = $"Трафик: {FormatTraffic(summary.TrafficUsedBytes)} / {FormatTraffic(summary.TrafficQuotaBytes)}" });
 
             accountSubscriptions.Children.Clear();
