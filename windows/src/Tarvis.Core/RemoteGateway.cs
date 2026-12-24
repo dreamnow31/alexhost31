@@ -29,7 +29,7 @@ public interface IRemoteGateway
 }
 
 // User frontend only. Neither the service nor transport RPC receives capabilities.
-public sealed record RemoteAnnouncement(string Title, string Body);
+public sealed record RemoteAnnouncement(string Title, string Body, long Id = 0, int Priority = 0, string? ActionUrl = null, bool Mandatory = false);
 
 public sealed class RemoteGateway : IRemoteGateway, IDisposable
 {
@@ -70,6 +70,51 @@ public sealed class RemoteGateway : IRemoteGateway, IDisposable
         title = title.Trim(); body = body.Trim();
         if (title.Length is < 1 or > 120 || body.Length is < 1 or > 2000) throw new InvalidDataException();
         return new RemoteAnnouncement(title, body);
+    }
+
+    public async Task<IReadOnlyList<RemoteAnnouncement>> AnnouncementsAsync(CancellationToken token = default)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(timeout);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://{RemoteDocuments.TrustedHost}/api/v1/announcements?platform=windows");
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        if (!response.IsSuccessStatusCode)
+        {
+            var legacy = await AnnouncementAsync(deadline.Token);
+            return legacy is null ? Array.Empty<RemoteAnnouncement>() : new[] { legacy };
+        }
+        if (response.Content.Headers.ContentLength is > 65536) throw new InvalidDataException();
+        var bytes = await response.Content.ReadAsByteArrayAsync(deadline.Token);
+        if (bytes.Length > 65536) throw new InvalidDataException();
+        using var document = JsonDocument.Parse(bytes);
+        if (!document.RootElement.TryGetProperty("announcements", out var items) || items.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException();
+        var result = new List<RemoteAnnouncement>();
+        foreach (var item in items.EnumerateArray().Take(50))
+        {
+            if (item.ValueKind != JsonValueKind.Object ||
+                !item.TryGetProperty("id", out var idValue) || !idValue.TryGetInt64(out long id) || id < 1 ||
+                !item.TryGetProperty("title", out var titleValue) || titleValue.ValueKind != JsonValueKind.String ||
+                !item.TryGetProperty("body", out var bodyValue) || bodyValue.ValueKind != JsonValueKind.String)
+                continue;
+            string title = titleValue.GetString()?.Trim() ?? "";
+            string body = bodyValue.GetString()?.Trim() ?? "";
+            if (title.Length is < 1 or > 120 || body.Length is < 1 or > 5000) continue;
+            int priority = item.TryGetProperty("priority", out var priorityValue) && priorityValue.TryGetInt32(out int parsedPriority)
+                ? Math.Clamp(parsedPriority, 0, 1_000_000) : 0;
+            bool mandatory = item.TryGetProperty("mandatory", out var mandatoryValue) && mandatoryValue.ValueKind == JsonValueKind.True;
+            string? actionUrl = null;
+            if (item.TryGetProperty("action_url", out var actionValue) && actionValue.ValueKind == JsonValueKind.String)
+            {
+                string candidate = actionValue.GetString()?.Trim() ?? "";
+                if (Uri.TryCreate(candidate, UriKind.Absolute, out var actionUri) &&
+                    actionUri.Scheme == Uri.UriSchemeHttps && !string.IsNullOrWhiteSpace(actionUri.Host) &&
+                    string.IsNullOrEmpty(actionUri.UserInfo))
+                    actionUrl = actionUri.AbsoluteUri;
+            }
+            result.Add(new RemoteAnnouncement(title, body, id, priority, actionUrl, mandatory));
+        }
+        return result.OrderByDescending(x => x.Priority).ThenByDescending(x => x.Id).ToArray();
     }
 
     public async Task<IReadOnlyList<RemoteOptionalAction>> CatalogAsync(CancellationToken token = default)

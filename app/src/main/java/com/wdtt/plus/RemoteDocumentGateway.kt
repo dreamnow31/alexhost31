@@ -128,7 +128,14 @@ internal suspend fun requestRemoteDocumentWithTunnelFallback(
 object RemoteDocumentGateway {
     private const val MAX_RESPONSE_CHARS = 32 * 1024
 
-    data class ClientAnnouncement(val title: String, val body: String)
+    data class ClientAnnouncement(
+        val title: String,
+        val body: String,
+        val id: Long = 0L,
+        val priority: Int = 0,
+        val actionUrl: String? = null,
+        val mandatory: Boolean = false,
+    )
 
     suspend fun currentAnnouncement(): ClientAnnouncement? = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
@@ -159,6 +166,65 @@ object RemoteDocumentGateway {
             throw cancelled
         } catch (_: Exception) {
             null
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    /**
+     * Fetches the managed announcement feed. A null/error response falls back to the
+     * legacy singleton endpoint so older deployments continue to show notices.
+     * The request is bounded and never participates in tunnel startup.
+     */
+    suspend fun currentAnnouncements(): List<ClientAnnouncement> = withContext(Dispatchers.IO) {
+        var connection: HttpURLConnection? = null
+        try {
+            val url = URL("https://${BuildConfig.WDTT_PLUS_DOMAIN}/api/v1/announcements?platform=android")
+            connection = url.openConnection() as HttpURLConnection
+            connection.requestMethod = "GET"
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 4_000
+            connection.readTimeout = 6_000
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Cache-Control", "no-cache")
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                return@withContext currentAnnouncement()?.let { listOf(it) }.orEmpty()
+            }
+            if (connection.contentLengthLong > MAX_RESPONSE_CHARS * 4L) return@withContext emptyList()
+            val bytes = connection.inputStream.use { it.readBytes() }
+            if (bytes.size > MAX_RESPONSE_CHARS * 4) return@withContext emptyList()
+            val payload = JSONObject(bytes.toString(Charsets.UTF_8))
+            val items = payload.optJSONArray("announcements") ?: return@withContext emptyList()
+            buildList {
+                for (index in 0 until minOf(items.length(), 50)) {
+                    val item = items.optJSONObject(index) ?: continue
+                    val id = item.optLong("id", 0L)
+                    val title = item.optString("title").trim()
+                    val body = item.optString("body").trim()
+                    if (id < 1L || title.isBlank() || title.length > 120 || body.isBlank() || body.length > 5000) continue
+                    val rawAction = item.optString("action_url").trim()
+                    val actionUrl = rawAction.takeIf {
+                        if (it.isBlank()) false else runCatching {
+                            val parsed = URI(it)
+                            parsed.scheme.equals("https", ignoreCase = true) &&
+                                !parsed.host.isNullOrBlank() && parsed.userInfo == null
+                        }.getOrDefault(false)
+                    }
+                    add(ClientAnnouncement(
+                        id = id,
+                        title = title,
+                        body = body,
+                        priority = item.optInt("priority", 0),
+                        actionUrl = actionUrl,
+                        mandatory = item.optBoolean("mandatory", false),
+                    ))
+                }
+            }.sortedWith(compareByDescending<ClientAnnouncement> { it.priority }.thenByDescending { it.id })
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            currentAnnouncement()?.let { listOf(it) }.orEmpty()
         } finally {
             connection?.disconnect()
         }

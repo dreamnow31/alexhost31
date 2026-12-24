@@ -495,9 +495,12 @@ fun SettingsTabContent(
     onProfileHeaderBounds: (Rect) -> Unit,
     onProfileHeaderBoundary: (Float) -> Unit,
 ) {
-    var clientAnnouncement by remember { mutableStateOf<com.wdtt.plus.RemoteDocumentGateway.ClientAnnouncement?>(null) }
+    var clientAnnouncements by remember { mutableStateOf<List<com.wdtt.plus.RemoteDocumentGateway.ClientAnnouncement>>(emptyList()) }
     LaunchedEffect(Unit) {
-        clientAnnouncement = com.wdtt.plus.RemoteDocumentGateway.currentAnnouncement()
+        while (true) {
+            clientAnnouncements = com.wdtt.plus.RemoteDocumentGateway.currentAnnouncements()
+            kotlinx.coroutines.delay(15 * 60 * 1000L)
+        }
     }
     val profileSnapshotState by
         settingsStore.activeTunnelProfileContentUiSnapshot.collectAsStateWithLifecycle()
@@ -1502,7 +1505,7 @@ fun SettingsTabContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        clientAnnouncement?.let { announcement ->
+        clientAnnouncements.forEach { announcement ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -1514,11 +1517,21 @@ fun SettingsTabContent(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        "Объявление",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Объявление",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        if (announcement.mandatory) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Обязательное",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
                     Text(
                         announcement.title,
                         style = MaterialTheme.typography.titleSmall,
@@ -1530,6 +1543,18 @@ fun SettingsTabContent(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
+                    announcement.actionUrl?.let { actionUrl ->
+                        TextButton(onClick = {
+                            runCatching {
+                                context.startActivity(android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(actionUrl),
+                                ))
+                            }
+                        }) {
+                            Text("Подробнее")
+                        }
+                    }
                 }
             }
         }

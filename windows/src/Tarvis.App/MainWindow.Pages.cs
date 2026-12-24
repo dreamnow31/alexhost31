@@ -25,10 +25,18 @@ internal sealed partial class MainWindow
 
     private void BuildDashboard()
     {
-        announcementCard = Card("Объявление", "", announcementTitle, announcementBody);
+        announcementItems = new StackPanel { Spacing = 12 };
+        announcementCard = Card("Объявления", "", announcementItems);
         announcementCard.Visibility = Visibility.Collapsed;
         body.Children.Add(announcementCard);
         _ = RefreshClientAnnouncementAsync();
+        if (announcementRefreshTimer == null)
+        {
+            announcementRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(15) };
+            announcementRefreshTimer.Tick += async (_, _) => await RefreshClientAnnouncementAsync();
+            announcementRefreshTimer.Start();
+            Closed += (_, _) => announcementRefreshTimer.Stop();
+        }
         gettingStarted = Card("С чего начать", "Выберите способ добавления подключения.", StartChoices());
         body.Children.Add(gettingStarted);
         serverContinue = Card("Сервер добавлен", "Получите настройки подключения с вашего сервера или откройте мастер установки TARVIS.",
