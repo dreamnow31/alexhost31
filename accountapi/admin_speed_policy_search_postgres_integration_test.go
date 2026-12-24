@@ -52,6 +52,9 @@ func TestPostgresAdminSpeedPolicyAccountAndDeviceDirectory(t *testing.T) {
 	if len(devices)!=1 || devices[0].ID!=activeID || devices[0].DisplayName!="Active Android" {
 		t.Fatalf("device picker returned revoked or expired device: %+v",devices)
 	}
+	if _,err:=store.db.Exec(`UPDATE subscriptions SET status=$1 WHERE account_id=$2::uuid`,"cancelled",fixture.accountID);err!=nil{t.Fatal(err)}
+	withoutSubscription,err:=store.ListAdminSpeedPolicyDevices(context.Background(),fixture.accountID)
+	if err!=nil || len(withoutSubscription)!=0 { t.Fatalf("device picker must exclude devices without active subscription: devices=%+v err=%v",withoutSubscription,err) }
 	if _,err:=store.SearchAdminSpeedPolicyAccounts(context.Background(),"x",20);err==nil {
 		t.Fatal("one-character search query should be rejected")
 	}
