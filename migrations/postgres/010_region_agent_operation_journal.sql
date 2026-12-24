@@ -27,6 +27,6 @@ CREATE INDEX IF NOT EXISTS region_agent_operations_configuration_created_idx
     ON region_agent_operations (configuration_id, created_at);
 
 COMMENT ON TABLE region_agent_config_versions IS
-    'Monotonic config_version high-water marks; never delete while a configuration may be replayed.';
+    'Monotonic config_version high-water marks and never delete while a configuration may be replayed.';
 COMMENT ON TABLE region_agent_operations IS
     'Durable regional operation IDs, request fingerprints, and replayable results. Pending rows require adapter reconciliation.';
