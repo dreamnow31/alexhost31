@@ -56,7 +56,7 @@ func (s *PostgresStore) ListAccountTariffs(token string) (AccountTariffs, error)
     rows, err := s.db.Query(`SELECT s.id::text,s.plan_id,COALESCE(s.plan_name_snapshot,p.name),
         s.status,s.starts_at,s.ends_at,s.auto_renew,
         COALESCE(s.billing_price_kopecks,p.monthly_price_kopecks)
-        FROM subscriptions s JOIN plans p ON p.id=s.plan_id
+        FROM subscriptions s LEFT JOIN plans p ON p.id=s.plan_id
         WHERE s.account_id=$1::uuid
         ORDER BY CASE WHEN s.status IN ('active','trial','past_due') THEN 0 ELSE 1 END,s.starts_at,s.id`, accountID)
     if err != nil { return AccountTariffs{}, fmt.Errorf("list subscriptions: %w",err) }
