@@ -17,7 +17,7 @@ func TestRegionalAgentHTTPClientRequiresVerifiedAdapter(t *testing.T){
   if r.URL.Path!="/v1/capabilities"{t.Fatalf("unexpected path %s",r.URL.Path)}
   if r.Header.Get("Authorization")!="Bearer "+strings.Repeat("t",32){t.Fatal("missing bearer auth")}
   w.Header().Set("Content-Type","application/json")
-  _,_=w.Write([]byte(`{"region_id":"eu1","agent_version":"1.0","contract_version":"1","protocols":[]}`))
+  _,_=w.Write([]byte(`{"region_id":"eu1","agent_version":"1.0","contract_version":"2","protocols":[]}`))
  }))
  defer server.Close()
  c:=RegionalAgentHTTPClient{Resolver:staticRegionalResolver{target:RegionalAgentTarget{BaseURL:server.URL,BearerToken:strings.Repeat("t",32)}},HTTPClient:server.Client()}
@@ -33,7 +33,7 @@ func TestRegionalAgentHTTPClientExecutesVerifiedOperation(t *testing.T){
   w.Header().Set("Content-Type","application/json")
   switch r.URL.Path{
   case "/v1/capabilities":
-   _,_=w.Write([]byte(`{"region_id":"eu1","agent_version":"1.0","contract_version":"1","protocols":[{"mode":"srtp-wrap-a","adapter_version":"test-1","verified":true}]}`))
+   _,_=w.Write([]byte(`{"region_id":"eu1","agent_version":"1.0","contract_version":"2","protocols":[{"mode":"srtp-wrap-a","adapter_version":"test-1","verified":true}]}`))
   case "/v1/configurations/123e4567-e89b-12d3-a456-426614174001/prepare":
    if r.Method!=http.MethodPost{t.Fatalf("method=%s",r.Method)}
    var in regionalOperationRequest
@@ -62,7 +62,7 @@ func TestRegionalAgentHTTPClientRejectsAdapterVersionDowngrade(t *testing.T) {
   w.Header().Set("Content-Type","application/json")
   switch r.URL.Path {
   case "/v1/capabilities":
-   _,_=w.Write([]byte(`{"region_id":"eu1","agent_version":"1.0","contract_version":"1","protocols":[{"mode":"srtp-wrap-a","adapter_version":"verified-2","verified":true}]}`))
+   _,_=w.Write([]byte(`{"region_id":"eu1","agent_version":"1.0","contract_version":"2","protocols":[{"mode":"srtp-wrap-a","adapter_version":"verified-2","verified":true}]}`))
   case "/v1/configurations/123e4567-e89b-12d3-a456-426614174001/prepare":
    _,_=w.Write([]byte(`{"operation_id":"123e4567-e89b-12d3-a456-426614174000","configuration_id":"123e4567-e89b-12d3-a456-426614174001","config_version":1,"status":"prepared","adapter_version":"unverified-1"}`))
   default: t.Fatalf("unexpected endpoint %s",r.URL.Path)
