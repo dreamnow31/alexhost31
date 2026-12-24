@@ -63,7 +63,7 @@ func TestAdminCreatePasswordStoresCentralAccountAndDeviceBinding(t *testing.T) {
 	dir := t.TempDir()
 	loaded := testDatabase("owner", 0)
 	response, err := adminCreatePassword(dir, loaded, []string{
-		"--client-password", "clientpass1234",
+		"--client-password", "clientpass123456",
 		"--account-id", "account-123",
 		"--device-id", "device-123",
 	})
@@ -73,7 +73,7 @@ func TestAdminCreatePasswordStoresCentralAccountAndDeviceBinding(t *testing.T) {
 	if response.Password == nil || response.Password.AccountID != "account-123" || response.Password.DeviceID != "device-123" {
 		t.Fatalf("admin password info = %+v", response.Password)
 	}
-	entry := loaded.Passwords["clientpass1234"]
+	entry := loaded.Passwords["clientpass123456"]
 	if entry == nil || entry.AccountID != "account-123" || entry.DeviceID != "device-123" {
 		t.Fatalf("stored account/device binding = %+v", entry)
 	}
