@@ -102,7 +102,10 @@ func TestParseQWDTTBackupDoesNotTreatNullStateAsLegacyDefaults(t *testing.T) {
  if err != nil { t.Fatal(err) }
  preview, err := BuildPreview(users, ImportPolicy{SourceNamespace:"qwdtt+https://qwdtt.example", FingerprintKey:[]byte(strings.Repeat("k",32))})
  if err != nil { t.Fatal(err) }
- if preview.Importable != 0 || preview.Invalid != 3 {
+ if preview.Importable != 0 || preview.Invalid != 2 || len(preview.Users) != 3 {
   t.Fatalf("null source state must not be interpreted as valid legacy values: %+v", preview)
+ }
+ for _, user := range preview.Users {
+  if user.Importable { t.Fatalf("null source state unexpectedly became importable: %+v", user) }
  }
 }
