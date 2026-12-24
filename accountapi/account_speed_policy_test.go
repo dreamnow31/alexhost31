@@ -3,6 +3,7 @@ package accountapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -41,6 +42,18 @@ func (s *speedPolicyTestStore) RecordAccountSpeedPolicyRetry(_ context.Context, 
 	s.retryCode = code
 	return nil
 }
+
+func (s *speedPolicyTestStore) BeginAccountSpeedPolicyForAdmin(ctx context.Context, accountID, deviceID, key string, speed float64, adminID string) (AccountSpeedPolicyOperation,error) {
+	return s.BeginAccountSpeedPolicy(ctx,"admin:"+adminID,deviceID,key,speed)
+}
+func (s *speedPolicyTestStore) AuthenticateAdmin(email,password string)(string,error){return "admin-token",nil}
+func (s *speedPolicyTestStore) AdminForToken(token string)(AdminIdentity,error){
+	if token=="admin-token" { return AdminIdentity{ID:"admin-123",Email:"root@example.test",Role:"super_admin"},nil }
+	if token=="billing-token" { return AdminIdentity{ID:"billing-123",Email:"billing@example.test",Role:"billing_admin"},nil }
+	return AdminIdentity{},errors.New("invalid admin token")
+}
+func (s *speedPolicyTestStore) RevokeAdminToken(string)error{return nil}
+func (s *speedPolicyTestStore) BootstrapSuperAdmin(string,string)error{return nil}
 
 type speedPolicyTestAgent struct {
 	calls int
@@ -138,3 +151,36 @@ func TestValidateAccountSpeedPolicyInput(t *testing.T) {
 	}
 }
 func ptrFloat(value float64) *float64 { return &value }
+
+func TestAdminAccountSpeedPolicyEndpointRequiresSuperAdminPermission(t *testing.T) {
+	_, fileStore := testAPI(t)
+	store := &speedPolicyTestStore{Store:fileStore}
+	agent := &speedPolicyTestAgent{result:RegionalAccountSpeedPolicyResult{
+		AccountRef:"123e4567-e89b-12d3-a456-426614174000",
+		OperationID:"123e4567-e89b-12d3-a456-426614174002",
+		State:"committed",SpeedMbps:0.1,AppliedDevices:ptrInt(2),
+	}}
+	handler:=NewHTTPHandlerWithAccountSpeedPolicy(store,YooMoneyConfig{},true,nil,nil,nil,nil,agent)
+	body:=`{"device_id":"123e4567-e89b-12d3-a456-426614174001","idempotency_key":"admin-speed-policy-request-0001","speed_mbps":0.1}`
+	request:=func(token string) *httptest.ResponseRecorder {
+		req:=httptest.NewRequest(http.MethodPost,"/api/v1/admin/accounts/123e4567-e89b-12d3-a456-426614174000/speed-limit",strings.NewReader(body))
+		req.Header.Set("Authorization","Bearer "+token)
+		rec:=httptest.NewRecorder()
+		handler.ServeHTTP(rec,req)
+		return rec
+	}
+	allowed:=request("admin-token")
+	if allowed.Code!=http.StatusOK||agent.calls!=1 {
+		t.Fatalf("super admin status=%d calls=%d body=%s",allowed.Code,agent.calls,allowed.Body.String())
+	}
+	forbidden:=request("billing-token")
+	if forbidden.Code!=http.StatusForbidden||agent.calls!=1 {
+		t.Fatalf("billing admin status=%d calls=%d body=%s",forbidden.Code,agent.calls,forbidden.Body.String())
+	}
+	customer:=httptest.NewRequest(http.MethodPost,"/api/v1/account/speed-limit",strings.NewReader(body))
+	customer.Header.Set("Authorization","Bearer customer-token")
+	customerRec:=httptest.NewRecorder()
+	handler.ServeHTTP(customerRec,customer)
+	if customerRec.Code!=http.StatusNotFound { t.Fatalf("customer speed endpoint status=%d, want 404",customerRec.Code) }
+}
+
