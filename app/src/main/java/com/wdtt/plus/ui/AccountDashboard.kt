@@ -63,6 +63,7 @@ import com.wdtt.plus.account.AccountSummary
 import com.wdtt.plus.account.AccountTariffs
 import com.wdtt.plus.account.AccountSubscription
 import com.wdtt.plus.account.TariffPurchase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -147,6 +148,7 @@ fun AccountDashboard(
             locations = api.locations(token).locations
             locationMessage = null
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             if (error is AccountApiException && error.httpStatusCode == 401) {
                 handleAccountError(error, "Сессия аккаунта завершилась.")
             } else {
@@ -161,6 +163,7 @@ fun AccountDashboard(
             billingHistory = api.billingHistory(token).items
             billingHistoryMessage = null
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             if (error is AccountApiException && error.httpStatusCode == 401) {
                 handleAccountError(error, "Сессия аккаунта завершилась.")
             } else {
@@ -181,9 +184,12 @@ fun AccountDashboard(
             val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
                 ?.takeIf { it.length >= 16 }
             if (deviceKey != null) {
-                val registered = runCatching {
+                val registered = try {
                     api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" })
-                }.getOrNull()
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    null
+                }
                 if (registered != null) {
                     withContext(Dispatchers.IO) { sessionStore.writeDeviceId(registered.id) }
                 }
@@ -198,6 +204,7 @@ fun AccountDashboard(
             refreshLocations(token)
             refreshBillingHistory(token)
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             handleAccountError(error, "Не удалось загрузить данные кабинета.")
         }
     }
@@ -255,9 +262,12 @@ fun AccountDashboard(
                                     val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
                                         ?.takeIf { it.length >= 16 }
                                     if (deviceKey != null) {
-                                        val registered = runCatching {
+                                        val registered = try {
                                             api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" })
-                                        }.getOrNull()
+                                        } catch (error: Exception) {
+                                            if (error is CancellationException) throw error
+                                            null
+                                        }
                                         if (registered != null) {
                                             withContext(Dispatchers.IO) { sessionStore.writeDeviceId(registered.id) }
                                         }
@@ -266,6 +276,7 @@ fun AccountDashboard(
                                     // The accessToken change triggers the single canonical dashboard load below.
                                     accessToken = token
                                 } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                     handleAccountError(error, "Не удалось войти в аккаунт.")
                                 } finally {
                                     isBusy = false
@@ -350,6 +361,7 @@ fun AccountDashboard(
                                     .build()
                                 context.startActivity(Intent(Intent.ACTION_VIEW, checkout))
                             } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                 handleAccountError(error, "Не удалось создать платёж.")
                             } finally { isBusy = false }
                         }
@@ -478,6 +490,7 @@ fun AccountDashboard(
                                     api.setSubscriptionAutoRenew(token, subscription.id, enabled)
                                     tariffs = api.tariffs(token)
                                 } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                     handleAccountError(error, "Не удалось изменить автопродление.")
                                 } finally { isBusy = false }
                             }
@@ -506,6 +519,7 @@ fun AccountDashboard(
                                     tariffs = api.tariffs(token)
                                     summary = api.summary(token)
                                 } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                     handleAccountError(error, "Не удалось активировать тариф.")
                                 } finally { isBusy = false }
                             }
@@ -641,6 +655,7 @@ fun AccountDashboard(
                                 immediatePurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
                             } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                 handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
                             } finally { isBusy = false }
                         }
@@ -657,6 +672,7 @@ fun AccountDashboard(
                                 prepaidPurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
                             } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                 handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
                             } finally { isBusy = false }
                         }
@@ -703,9 +719,11 @@ fun AccountDashboard(
                                         refreshBillingHistory(token)
                                         errorMessage = null
                                     } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                         handleAccountError(error, "Покупка отменена, возврат подтверждён. Не удалось обновить баланс и историю — обновите кабинет.")
                                     }
                                 } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                     handleAccountError(error, "Не удалось получить подтверждение отмены. Возможно, сервер уже выполнил возврат. Повторите запрос: повторная отмена безопасна и не создаст второй возврат.")
                                 } finally { isBusy = false }
                             }
@@ -751,12 +769,14 @@ fun AccountDashboard(
                                         summary = api.summary(token)
                                         errorMessage = null
                                     } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                         handleAccountError(
                                             error,
                                             "Устройство отключено, но список не обновился. Нажмите «Обновить»."
                                         )
                                     }
                                 } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                     handleAccountError(error, "Не удалось подтвердить отключение устройства.")
                                 } finally {
                                     isBusy = false
