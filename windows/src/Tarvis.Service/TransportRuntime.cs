@@ -599,11 +599,16 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             return false;
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException or
-            ArgumentException or System.ComponentModel.Win32Exception or CryptographicException)
+            ArgumentException or System.ComponentModel.Win32Exception or CryptographicException or TimeoutException)
         {
             ready.TrySetResult(false);
             if (error is RemoteManagementException or OtherVpnActiveException or RuntimeChangedException)
                 CancelFallbackSession();
+            return false;
+        }
+        catch (Exception)
+        {
+            ready.TrySetResult(false);
             return false;
         }
     }
