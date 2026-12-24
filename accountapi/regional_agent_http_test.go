@@ -102,9 +102,9 @@ func TestRegionalHTTPClientDisablesRedirectsAndBoundsTimeout(t *testing.T) {
 
 func TestRegionalAgentHTTPClientDoesNotForwardBearerTokenAcrossRedirect(t *testing.T) {
 	token := strings.Repeat("t", 32)
-	var redirectedRequestReached bool
+	redirectedRequests := make(chan struct{}, 1)
 	destination := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		redirectedRequestReached = true
+		redirectedRequests <- struct{}{}
 		if r.Header.Get("Authorization") != "" {
 			t.Error("bearer token was forwarded to redirect destination")
 		}
@@ -139,7 +139,9 @@ func TestRegionalAgentHTTPClientDoesNotForwardBearerTokenAcrossRedirect(t *testi
 	if err == nil || code != "regional_capability_check_failed" {
 		t.Fatalf("redirect response should fail closed, got code=%q err=%v", code, err)
 	}
-	if redirectedRequestReached {
+	select {
+	case <-redirectedRequests:
 		t.Fatal("regional HTTP client followed a redirect")
+	default:
 	}
 }
