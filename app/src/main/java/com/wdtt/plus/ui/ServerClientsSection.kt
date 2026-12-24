@@ -1198,15 +1198,22 @@ fun ServerClientsSection(
             state?.publicHost?.ifBlank { state?.effectivePublicHost.orEmpty() }.orEmpty(),
             sourceProfileName
         )
+        val qwdttLink = client.qwdttConnectionLink(
+            host,
+            state?.publicHost?.ifBlank { state?.effectivePublicHost.orEmpty() }.orEmpty(),
+            sourceProfileName
+        )
         AccessResultDialog(
             title = "Клиент создан",
             password = client.password,
             link = link,
+            qwdttLink = qwdttLink,
             missingVkHashes = client.vkHash.isBlank(),
             noLinkText = "Не удалось создать ссылку. Проверьте адрес сервера и порты клиента.",
             onDismiss = { createdClient = null },
             onCopyPassword = { copyText(context, "Пароль TARVIS", client.password) },
             onCopyLink = { link?.let { copyText(context, "Ссылка TARVIS", it) } },
+            onCopyQwdttLink = { qwdttLink?.let { copyText(context, "Ключ QWDTT", it) } },
             onShare = { link?.let { shareText(context, it) } },
             onQr = {
                 link?.let { value ->
@@ -1244,16 +1251,23 @@ fun ServerClientsSection(
             state?.publicHost?.ifBlank { state?.effectivePublicHost.orEmpty() }.orEmpty(),
             sourceProfileName
         )
+        val qwdttLink = client.qwdttConnectionLink(
+            host,
+            state?.publicHost?.ifBlank { state?.effectivePublicHost.orEmpty() }.orEmpty(),
+            sourceProfileName
+        )
         AccessResultDialog(
             title = "Импорт готов",
             statusText = "Клиент импортирован и найден в списке.",
             password = client.password,
             link = link,
+            qwdttLink = qwdttLink,
             missingVkHashes = client.vkHash.isBlank(),
             noLinkText = "Не удалось создать ссылку. Проверьте адрес сервера и порты клиента.",
             onDismiss = { importedClient = null },
             onCopyPassword = { copyText(context, "Пароль импортированного клиента", client.password) },
             onCopyLink = { link?.let { copyText(context, "Ссылка TARVIS", it) } },
+            onCopyQwdttLink = { qwdttLink?.let { copyText(context, "Ключ QWDTT", it) } },
             onShare = { link?.let { shareText(context, it) } },
             onQr = {
                 link?.let { value ->
@@ -1291,15 +1305,22 @@ fun ServerClientsSection(
             state?.publicHost?.ifBlank { state?.effectivePublicHost.orEmpty() }.orEmpty(),
             sourceProfileName
         )
+        val qwdttLink = client.qwdttConnectionLink(
+            host,
+            state?.publicHost?.ifBlank { state?.effectivePublicHost.orEmpty() }.orEmpty(),
+            sourceProfileName
+        )
         AccessResultDialog(
             title = "Пароль изменён",
             password = client.password,
             link = link,
+            qwdttLink = qwdttLink,
             missingVkHashes = client.vkHash.isBlank(),
             noLinkText = "Не удалось создать ссылку. Проверьте адрес сервера и порты клиента.",
             onDismiss = { changedPasswordClient = null },
             onCopyPassword = { copyText(context, "Новый пароль TARVIS", client.password) },
             onCopyLink = { link?.let { copyText(context, "Новая ссылка TARVIS", it) } },
+            onCopyQwdttLink = { qwdttLink?.let { copyText(context, "Новый ключ QWDTT", it) } },
             onShare = { link?.let { shareText(context, it) } },
             onQr = {
                 link?.let { value ->
@@ -1839,11 +1860,13 @@ private fun AccessResultDialog(
     statusText: String? = null,
     password: String,
     link: String?,
+    qwdttLink: String? = null,
     missingVkHashes: Boolean,
     noLinkText: String,
     onDismiss: () -> Unit,
     onCopyPassword: () -> Unit,
     onCopyLink: () -> Unit,
+    onCopyQwdttLink: () -> Unit = {},
     onShare: () -> Unit,
     onQr: () -> Unit,
     onFile: () -> Unit
@@ -1893,6 +1916,9 @@ private fun AccessResultDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(onClick = onCopyLink) { Text("Копировать") }
+                        if (qwdttLink != null) {
+                            OutlinedButton(onClick = onCopyQwdttLink) { Text("Ключ QWDTT") }
+                        }
                         OutlinedButton(onClick = onShare) { Text("Поделиться") }
                         OutlinedButton(onClick = onQr) { Text("QR") }
                         OutlinedButton(onClick = onFile) { Text("Файл") }
