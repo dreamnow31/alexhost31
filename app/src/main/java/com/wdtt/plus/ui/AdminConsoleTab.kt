@@ -462,7 +462,7 @@ private fun EditLimitsDialog(account: AdminConsoleAccount,onDismiss:()->Unit,onS
             val q=quota.takeIf { it.isNotBlank() }?.toLongOrNull()
             val s=speed.takeIf { it.isNotBlank() }?.replace(',', '.')?.toDoubleOrNull()
             val d=devices.toIntOrNull()
-            if((clearQuota||q!=null&&q>=0)&&(clearSpeed||s!=null&&s>=0)&&d!=null&&d in 1..50)
+            if((clearQuota||q!=null&&q>=0)&&(clearSpeed||s!=null&&s>=0.1)&&d!=null&&d in 1..50)
                 onSave(username,q?.times(1_000_000_000L),s,d,clearQuota,clearSpeed)
         },enabled=(clearQuota||quota.isBlank()||quota.toLongOrNull()?.let{it>=0}==true)&&
             (clearSpeed||speed.isBlank()||speed.replace(',', '.').toDoubleOrNull()?.let{it>=0.1}==true)&&devices.toIntOrNull()?.let { it in 1..50 } == true){Text("Сохранить")}},
