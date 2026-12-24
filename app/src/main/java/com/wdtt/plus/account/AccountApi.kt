@@ -31,6 +31,33 @@ internal data class AccountSummary(
     val planName: String?,
 )
 
+internal data class AccountSubscription(
+    val id: String,
+    val planId: String,
+    val planName: String,
+    val status: String,
+    val startsAt: String,
+    val endsAt: String?,
+    val autoRenew: Boolean,
+    val priceKopecks: Long,
+)
+
+internal data class TariffPurchase(
+    val id: String,
+    val planId: String,
+    val planName: String,
+    val status: String,
+    val priceKopecks: Long,
+    val purchasedAt: String,
+    val activatedAt: String?,
+    val subscriptionId: String?,
+)
+
+internal data class AccountTariffs(
+    val subscriptions: List<AccountSubscription>,
+    val pendingActivation: List<TariffPurchase>,
+)
+
 internal class AccountApi {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -58,6 +85,55 @@ internal class AccountApi {
         )
         parseAccountSummary(response)
     }
+
+    suspend fun tariffs(accessToken: String): AccountTariffs = withContext(Dispatchers.IO) {
+        val response = execute(
+            Request.Builder().url("$baseUrl/api/v1/account/subscriptions")
+                .header("Authorization", "Bearer $accessToken").get().build()
+        )
+        parseAccountTariffs(response)
+    }
+
+    suspend fun setSubscriptionAutoRenew(
+        accessToken: String,
+        subscriptionId: String,
+        enabled: Boolean,
+    ) = withContext(Dispatchers.IO) {
+        require(subscriptionId.matches(Regex("[0-9a-fA-F-]{36}"))) { "Некорректный идентификатор подписки." }
+        val payload = JSONObject().put("enabled", enabled)
+        execute(
+            Request.Builder().url("$baseUrl/api/v1/account/subscriptions/$subscriptionId/auto-renew")
+                .header("Authorization", "Bearer $accessToken")
+                .patch(payload.toString().toRequestBody(jsonMediaType)).build()
+        )
+        Unit
+    }
+
+    suspend fun purchaseTariff(
+        accessToken: String,
+        planId: String,
+        idempotencyKey: String,
+        activateNow: Boolean,
+    ): TariffPurchase = withContext(Dispatchers.IO) {
+        val payload = JSONObject().put("plan_id", planId)
+            .put("idempotency_key", idempotencyKey)
+            .put("activate_now", activateNow)
+        parseTariffPurchase(execute(
+            Request.Builder().url("$baseUrl/api/v1/account/tariff-purchases")
+                .header("Authorization", "Bearer $accessToken")
+                .post(payload.toString().toRequestBody(jsonMediaType)).build()
+        ))
+    }
+
+    suspend fun activateTariffPurchase(accessToken: String, purchaseId: String): TariffPurchase =
+        withContext(Dispatchers.IO) {
+            require(purchaseId.matches(Regex("[0-9a-fA-F-]{36}"))) { "Некорректный идентификатор покупки." }
+            parseTariffPurchase(execute(
+                Request.Builder().url("$baseUrl/api/v1/account/tariff-purchases/$purchaseId/activate")
+                    .header("Authorization", "Bearer $accessToken")
+                    .post("{}".toRequestBody(jsonMediaType)).build()
+            ))
+        }
 
     suspend fun logout(accessToken: String) = withContext(Dispatchers.IO) {
         execute(
@@ -93,6 +169,44 @@ internal class AccountApi {
     }
 
     companion object {
+        internal fun parseAccountTariffs(json: JSONObject): AccountTariffs {
+            val subscriptions = buildList {
+                val items = json.optJSONArray("subscriptions") ?: return@buildList
+                for (index in 0 until items.length()) {
+                    val item = items.optJSONObject(index) ?: continue
+                    add(AccountSubscription(
+                        id = item.optString("id"),
+                        planId = item.optString("plan_id"),
+                        planName = item.optString("plan_name"),
+                        status = item.optString("status"),
+                        startsAt = item.optString("starts_at"),
+                        endsAt = item.optString("ends_at").takeIf { it.isNotBlank() && it != "null" },
+                        autoRenew = item.optBoolean("auto_renew"),
+                        priceKopecks = item.optLong("price_kopecks"),
+                    ))
+                }
+            }
+            val pending = buildList {
+                val items = json.optJSONArray("pending_activation") ?: return@buildList
+                for (index in 0 until items.length()) {
+                    val item = items.optJSONObject(index) ?: continue
+                    add(parseTariffPurchase(item))
+                }
+            }
+            return AccountTariffs(subscriptions, pending)
+        }
+
+        internal fun parseTariffPurchase(json: JSONObject): TariffPurchase = TariffPurchase(
+            id = json.optString("id"),
+            planId = json.optString("plan_id"),
+            planName = json.optString("plan_name"),
+            status = json.optString("status"),
+            priceKopecks = json.optLong("price_kopecks"),
+            purchasedAt = json.optString("purchased_at"),
+            activatedAt = json.optString("activated_at").takeIf { it.isNotBlank() && it != "null" },
+            subscriptionId = json.optString("subscription_id").takeIf { it.isNotBlank() && it != "null" },
+        )
+
         internal fun parseAccountSummary(json: JSONObject): AccountSummary = AccountSummary(
             balanceRub = json.optionalDouble("balance_rub"),
             subscriptionStatus = json.optString("subscription_status").takeIf { it.isNotBlank() },
