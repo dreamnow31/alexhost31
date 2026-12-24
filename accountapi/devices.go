@@ -68,8 +68,9 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
  sessionHash:=sha256.Sum256([]byte(token));deviceHash:=sha256.Sum256([]byte(deviceKey))
  tx,e:=s.db.Begin();if e!=nil{return Device{},fmt.Errorf("begin device registration: %w",e)};defer tx.Rollback()
  var accountID string
- e=tx.QueryRow(`SELECT a.id::text FROM account_sessions x JOIN accounts a ON a.id=x.account_id
- WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE FOR UPDATE OF a`,sessionHash[:]).Scan(&accountID)
+ var maxDevices int
+ e=tx.QueryRow(`SELECT a.id::text,a.max_active_devices FROM account_sessions x JOIN accounts a ON a.id=x.account_id
+ WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE FOR UPDATE OF a`,sessionHash[:]).Scan(&accountID,&maxDevices)
  if e!=nil{return Device{},errors.New("invalid or expired session")}
 
  var d Device;var lastSeen,revokedAt,periodEnd sql.NullTime
@@ -90,7 +91,7 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
  }
  var activeCount int
  if e=tx.QueryRow(`SELECT COUNT(*) FROM account_devices WHERE account_id=$1::uuid AND revoked_at IS NULL`,accountID).Scan(&activeCount);e!=nil{return Device{},fmt.Errorf("count active devices: %w",e)}
- if activeCount>=maximumDeviceCount{return Device{},ErrDeviceLimitReached}
+ if activeCount>=maxDevices{return Device{},ErrDeviceLimitReached}
  paid:=activeCount>=includedDeviceCount
  if paid{
   var balance int64
