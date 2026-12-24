@@ -23,7 +23,7 @@ internal static class Program
         var instance = AppInstance.FindOrRegisterForKey("Tarvis.App.v1." + sid);
         if (!instance.IsCurrent)
         {
-            if (Environment.GetCommandLineArgs().Skip(1).SequenceEqual(["--startup"])) return;
+            if (Environment.GetCommandLineArgs().Skip(1).SequenceEqual(new[] { "--startup" })) return;
             WindowAttention.AllowRedirect(instance.ProcessId);
             instance.RedirectActivationToAsync(AppInstance.GetCurrent().GetActivatedEventArgs()).AsTask().GetAwaiter().GetResult();
             return;
@@ -58,7 +58,7 @@ public sealed partial class DesktopApp : Application
     }
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        bool startup = Environment.GetCommandLineArgs().Skip(1).SequenceEqual(["--startup"]);
+        bool startup = Environment.GetCommandLineArgs().Skip(1).SequenceEqual(new[] { "--startup" });
         window = new MainWindow(startup);
         if (startup) window.StartInBackground();
         else
