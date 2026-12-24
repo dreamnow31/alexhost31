@@ -73,7 +73,7 @@ func (h *Handler) setAccountSpeedLimit(w http.ResponseWriter, r *http.Request) {
 	case "committed":
 		writeJSON(w, http.StatusOK, accountSpeedPolicyResponse{
 			AccountRef: accountRef, OperationID: in.OperationID, State: prepared.State,
-			SpeedMbps: *in.SpeedMbps, AppliedDevices: nil,
+			SpeedMbps: *in.SpeedMbps, AppliedDevices: intPointer(prepared.AppliedDevices),
 		})
 		return
 	case "aborted":
