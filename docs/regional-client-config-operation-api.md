@@ -1,5 +1,10 @@
 # Regional per-device configuration operation API
 
+The current regional agent advertises contract version `2`. The central HTTP
+client defaults to requiring version `2`; deployments using another contract
+must opt in explicitly through `RegionalAgentHTTPClient.ContractVersion`.
+A contract mismatch is a hard failure and no provisioning request is sent.
+
 The authenticated regional agent now exposes
 `POST /v1/configurations/{configurationID}/{operation}` for the
 `prepare`, `validate`, `activate`, `deactivate`, `revoke`, and
