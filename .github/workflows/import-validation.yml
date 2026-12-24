@@ -3,6 +3,7 @@ name: AlexHost31 imported source validation
 on:
   push:
     branches:
+      - main
       - "ci/**"
       - "import/**"
   pull_request:
