@@ -1388,6 +1388,7 @@ class TunnelService : Service() {
         allowTeamsPendingRetry: Boolean = false,
     ) {
         if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(params.profileIndex)) return
+        if (!fallbackInProgress) fallbackPreferredProfile = null
         cancelTrustedWifiResumeRetry(resetCount = !fromTrustedWifiResume)
         trustedWifiResumeInProgress = fromTrustedWifiResume
         trustedWifiResumeStartedAt = if (fromTrustedWifiResume) System.currentTimeMillis() else 0L
