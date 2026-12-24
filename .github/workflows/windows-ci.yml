@@ -1,0 +1,76 @@
+name: AlexHost31 Windows CI
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows-ci.yml"
+  pull_request:
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.401
+
+      - name: Setup Go for embedded server operation
+        uses: actions/setup-go@v6
+        with:
+          go-version: 1.26.12
+
+      - name: Build embedded server operation
+        working-directory: .
+        shell: pwsh
+        run: |
+          $env:GOOS = "linux"
+          $env:GOARCH = "amd64"
+          $env:CGO_ENABLED = "0"
+          go build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o app/src/main/assets/server-operation ./server-update
+          if ($LASTEXITCODE -ne 0) { throw "server-operation build failed" }
+
+      - name: Restore protocol tests
+        run: dotnet restore tests/Tarvis.Protocol.Tests/Tarvis.Protocol.Tests.csproj --locked-mode
+
+      - name: Test protocol
+        run: dotnet test tests/Tarvis.Protocol.Tests/Tarvis.Protocol.Tests.csproj -c Release --no-restore --nologo
+
+      - name: Restore core tests
+        run: dotnet restore tests/Tarvis.Core.Tests/Tarvis.Core.Tests.csproj --locked-mode
+
+      - name: Test core
+        run: dotnet test tests/Tarvis.Core.Tests/Tarvis.Core.Tests.csproj -c Release --no-restore --nologo
+
+      - name: Build Windows application
+        run: dotnet publish src/Tarvis.App/Tarvis.App.csproj -c Release -r win-x64 --self-contained true -p:RestoreLockedMode=true -o ${{ runner.temp }}\tarvis-app
+
+      - name: Verify application payload
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${{ runner.temp }}\tarvis-app\Tarvis.App.exe")) {
+            throw "Tarvis.App.exe was not produced."
+          }
+          if (-not (Test-Path "${{ runner.temp }}\tarvis-app\Tarvis.App.pri")) {
+            throw "Tarvis.App.pri was not produced."
+          }
