@@ -94,7 +94,7 @@ public sealed class AccountApiClient : IDisposable
         if (root.TryGetProperty("max_client_mbps", out var speedValue) && speedValue.ValueKind != System.Text.Json.JsonValueKind.Null)
         {
             if (speedValue.ValueKind != System.Text.Json.JsonValueKind.Number || !speedValue.TryGetDouble(out var parsed) ||
-                !double.IsFinite(parsed) || parsed < 0)
+                !IsValidSpeedLimit(parsed))
                 throw new AccountApiException(502, "Сервер вернул некорректное ограничение скорости.");
             speed = parsed;
         }
@@ -149,6 +149,14 @@ public sealed class AccountApiClient : IDisposable
     private static string? OptionalString(JsonElement root, string name) =>
         root.TryGetProperty(name, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String
             ? value.GetString() is { Length: > 0 } text ? text : null : null;
+
+    private static bool IsValidSpeedLimit(double value)
+    {
+        if (!double.IsFinite(value) || value < 0 || value > 10_000 || (value > 0 && value < 0.1))
+            return false;
+        double scaled = value * 1000;
+        return Math.Abs(scaled - Math.Round(scaled)) <= 1e-7;
+    }
 
     public static string FormatSpeedLimit(double? mbps)
     {
