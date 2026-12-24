@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestPostgresClientConfigRejectsPastDueDevice(t *testing.T) {
+func TestPostgresClientConfigIntegrationRejectsPastDueDevice(t *testing.T) {
 	store := openRegistrationIntegrationStore(t)
 
 	accountID, err := newUUID()
