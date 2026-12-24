@@ -56,7 +56,9 @@ func TestAdminPlanRejectsInvalidPriceAndDevicePolicy(t *testing.T){
  if err:=validateAdminPlan(p);err==nil{t.Fatal("negative price accepted")}
  p.MonthlyPriceKopecks=100;p.IncludedDevices=4
  if err:=validateAdminPlan(p);err==nil{t.Fatal("included device count other than five accepted")}
- p.IncludedDevices=5;p.MaxDevices=51\n if err:=validateAdminPlan(p);err==nil{t.Fatal("more than 50 devices accepted")}\n p.MaxDevices=50;p.Features=[]byte(`[]`)
+ p.IncludedDevices=5;p.MaxDevices=51
+ if err:=validateAdminPlan(p);err==nil{t.Fatal("more than 50 devices accepted")}
+ p.MaxDevices=50;p.Features=[]byte(`[]`)
  if err:=validateAdminPlan(p);err==nil{t.Fatal("non-object features accepted")}
 }
 func TestAdminPlanMutationUsesOptimisticVersion(t *testing.T){
