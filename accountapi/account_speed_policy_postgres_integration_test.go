@@ -23,6 +23,14 @@ func TestPostgresAccountSpeedPolicyIdempotencyAndLatestState(t *testing.T) {
 	if first.State!="pending" || first.RegionID!=fixture.sourceRegionID || first.RemoteAccountRef!=fixture.accountID {
 		t.Fatalf("unexpected first operation: %+v",first)
 	}
+	var actorType,actorID,eventType string
+	var speedValue float64
+	if err:=store.db.QueryRow(`SELECT actor_type,actor_id,event_type,(event_data->>'speed_mbps')::float8
+		FROM account_audit_events WHERE account_id=$1::uuid AND event_type='account_speed_policy_requested'
+		ORDER BY created_at DESC LIMIT 1`,fixture.accountID).Scan(&actorType,&actorID,&eventType,&speedValue);err!=nil{t.Fatal(err)}
+	if actorType!="admin"||actorID!="integration-admin"||eventType!="account_speed_policy_requested"||speedValue!=0.1{
+		t.Fatalf("unexpected speed policy audit event: actor=%s/%s event=%s speed=%v",actorType,actorID,eventType,speedValue)
+	}
 	repeated, err := store.BeginAccountSpeedPolicyForAdmin(context.Background(),fixture.accountID,deviceID,key,0.1,"integration-admin")
 	if err != nil { t.Fatal(err) }
 	if repeated.OperationID!=first.OperationID { t.Fatalf("idempotent retry changed operation ID: first=%s retry=%s",first.OperationID,repeated.OperationID) }
