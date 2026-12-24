@@ -178,4 +178,12 @@ public sealed class AccountApiClientTests
         Assert.Equal("RUB", item.Currency);
     }
 
+    [Theory]
+    [InlineData("session-a", "session-a", true)]
+    [InlineData("session-a", "session-b", false)]
+    [InlineData("session-a", null, false)]
+    [InlineData("", "session-a", false)]
+    public void IsCurrentSession_RejectsStaleOrMissingTokens(string? expected, string? current, bool expectedResult) =>
+        Assert.Equal(expectedResult, AccountTariffPresentation.IsCurrentSession(expected, current));
+
 }
