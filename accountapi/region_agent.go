@@ -138,6 +138,14 @@ func (s *PostgresStore) ClaimRegionSpeedPolicy(regionID string) (RegionSpeedPoli
 			       (o.status = 'pending' AND o.next_attempt_at <= now())
 			       OR (o.status = 'claimed' AND o.lease_expires_at <= now())
 			   )
+			   AND NOT EXISTS (
+			       SELECT 1
+			         FROM region_speed_policy_outbox older
+			        WHERE older.region_id = o.region_id
+			          AND older.account_id = o.account_id
+			          AND older.revision < o.revision
+			          AND older.status NOT IN ('applied', 'failed')
+			   )
 			 ORDER BY o.next_attempt_at, o.created_at, o.id
 			 LIMIT 1
 			 FOR UPDATE OF o SKIP LOCKED
