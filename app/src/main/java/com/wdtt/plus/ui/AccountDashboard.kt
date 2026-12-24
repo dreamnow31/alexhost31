@@ -174,8 +174,15 @@ fun AccountDashboard(
     }
 
     LaunchedEffect(sessionStore) {
-        accessToken = withContext(Dispatchers.IO) { sessionStore.readAccessToken() }
-        isSessionLoading = false
+        try {
+            accessToken = withContext(Dispatchers.IO) { sessionStore.readAccessToken() }
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            accessToken = null
+            errorMessage = "Не удалось прочитать сохранённую сессию. Войдите в аккаунт повторно."
+        } finally {
+            isSessionLoading = false
+        }
     }
 
     LaunchedEffect(accessToken) {
