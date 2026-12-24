@@ -13,6 +13,7 @@ internal sealed partial class MainWindow
     private readonly StackPanel accountSubscriptions = new() { Spacing = 8 };
     private readonly StackPanel accountPending = new() { Spacing = 8 };
     private readonly StackPanel accountCatalog = new() { Spacing = 8 };
+    private readonly StackPanel accountHistory = new() { Spacing = 6 };
     private readonly StackPanel accountSummary = new() { Spacing = 6 };
     private string? accountToken;
 
@@ -38,6 +39,8 @@ internal sealed partial class MainWindow
             accountContent.Children.Add(accountPending);
             accountContent.Children.Add(new TextBlock { Text = "Каталог тарифов", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             accountContent.Children.Add(accountCatalog);
+            accountContent.Children.Add(new TextBlock { Text = "История покупок", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            accountContent.Children.Add(accountHistory);
             _ = RefreshAccountCabinetAsync();
         }
         accountContent.Children.Add(accountStatus);
@@ -110,6 +113,10 @@ internal sealed partial class MainWindow
                 accountPending.Children.Add(new TextBlock { Text = $"{purchase.PlanName} · {purchase.PriceKopecks / 100m:N2} ₽ · {purchase.PurchasedAt.ToLocalTime():g}" });
                 accountPending.Children.Add(Button("Активировать", () => ActivateAccountPurchaseAsync(purchase), "Активировать следующий тариф в очереди."));
             }
+            accountHistory.Children.Clear();
+            if (tariffs.PurchaseHistory.Count == 0) accountHistory.Children.Add(new TextBlock { Text = "Покупок пока нет." });
+            foreach (var purchase in tariffs.PurchaseHistory)
+                accountHistory.Children.Add(new TextBlock { Text = $"{purchase.PurchasedAt.ToLocalTime():g} · {purchase.PlanName} · {purchase.PriceKopecks / 100m:N2} ₽ · {purchase.Status}" });
             accountCatalog.Children.Clear();
             if (catalog.Count == 0) accountCatalog.Children.Add(new TextBlock { Text = "Публичные тарифы пока не опубликованы." });
             foreach (var plan in catalog)
