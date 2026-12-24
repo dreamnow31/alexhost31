@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/term"
 	"wg-turn-client/internal/legacyimport"
 )
 
@@ -19,23 +21,39 @@ func main() {
 	outputPath:=flag.String("output","-","sanitized preview path; '-' writes JSON to stdout")
 	sourceID:=flag.String("source-id","","stable source server ID, for example region-a")
 	asOfValue:=flag.String("as-of","","optional RFC3339 timestamp used to evaluate expiry")
+	passwordStdin:=flag.Bool("password-stdin",false,"read the encrypted TARVIS backup password from stdin")
 	flag.Parse()
-	if err:=run(*inputPath,*outputPath,*sourceID,*asOfValue);err!=nil {
+	if err:=runWithOptions(*inputPath,*outputPath,*sourceID,*asOfValue,*passwordStdin);err!=nil {
 		fmt.Fprintln(os.Stderr,"legacy import preview:",err)
 		os.Exit(1)
 	}
 }
 
 func run(inputPath,outputPath,sourceID,asOfValue string) error {
+	return runWithOptions(inputPath,outputPath,sourceID,asOfValue,false)
+}
+
+func runWithOptions(inputPath,outputPath,sourceID,asOfValue string,passwordStdin bool) error {
 	if strings.TrimSpace(inputPath)=="" { return errors.New("--input is required") }
 	identityKey:=[]byte(os.Getenv("ALEXHOST31_LEGACY_IDENTITY_KEY"))
+	defer clearSensitive(identityKey)
 	if len(identityKey)<32 { return errors.New("ALEXHOST31_LEGACY_IDENTITY_KEY must be set to at least 32 bytes; do not put it in the command line") }
 	asOf:=time.Time{}
 	if strings.TrimSpace(asOfValue)!="" {
 		parsed,err:=time.Parse(time.RFC3339,asOfValue); if err!=nil { return fmt.Errorf("parse --as-of: %w",err) }
 		asOf=parsed
 	}
-	data,err:=readInput(inputPath); if err!=nil { return err }
+	input,err:=readInput(inputPath); if err!=nil { return err }
+	defer clearSensitive(input)
+	data:=input
+	if legacyimport.IsEncryptedServerBackup(input) {
+		password,err:=readTransferPassword(passwordStdin); if err!=nil { return err }
+		database,err:=legacyimport.DecryptServerBackup(input,password)
+		clearSensitive(password)
+		if err!=nil { return err }
+		data=database
+		defer clearSensitive(data)
+	}
 	preview,err:=legacyimport.BuildPreview(data,legacyimport.Options{SourceID:sourceID,IdentityKey:identityKey,AsOf:asOf})
 	if err!=nil { return err }
 	if outputPath=="-" {
@@ -73,4 +91,31 @@ func writeNewPrivateFile(path string,value any) error {
 	if err:=file.Close();err!=nil { return fmt.Errorf("close preview: %w",err) }
 	removeOnError=false
 	return nil
+}
+
+
+func readTransferPassword(fromStdin bool) ([]byte,error) {
+	if fromStdin {
+		reader:=bufio.NewReader(io.LimitReader(os.Stdin,4097))
+		value,err:=reader.ReadString('\n')
+		if err!=nil && err!=io.EOF { return nil,fmt.Errorf("read backup password: %w",err) }
+		value=strings.TrimSuffix(value,"\n")
+		value=strings.TrimSuffix(value,"\r")
+		if len(value)==0 || len(value)>4096 { return nil,errors.New("backup password must contain 1-4096 bytes") }
+		return []byte(value),nil
+	}
+	fd:=int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) {
+		return nil,errors.New("encrypted TARVIS backup requires a password; use an interactive terminal or --password-stdin")
+	}
+	fmt.Fprint(os.Stderr,"TARVIS backup password (input hidden): ")
+	value,err:=term.ReadPassword(fd)
+	fmt.Fprintln(os.Stderr)
+	if err!=nil { clearSensitive(value); return nil,fmt.Errorf("read backup password: %w",err) }
+	if len(value)==0 || len(value)>4096 { clearSensitive(value); return nil,errors.New("backup password must contain 1-4096 bytes") }
+	return value,nil
+}
+
+func clearSensitive(value []byte) {
+	for index:=range value { value[index]=0 }
 }
