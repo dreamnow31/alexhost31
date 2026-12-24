@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import com.wdtt.plus.account.AccountApi
 import com.wdtt.plus.account.AccountSessionStore
+import com.wdtt.plus.account.AccountPlan
 import com.wdtt.plus.account.AccountSummary
 import com.wdtt.plus.account.AccountTariffs
 import com.wdtt.plus.account.AccountSubscription
@@ -55,6 +57,7 @@ import com.wdtt.plus.account.TariffPurchase
 import kotlinx.coroutines.launch
 import java.text.DecimalFormat
 import java.util.Locale
+import java.util.UUID
 
 @Composable
 fun AccountDashboard(
@@ -90,6 +93,8 @@ fun AccountDashboard(
     var accessToken by remember { mutableStateOf(sessionStore.readAccessToken()) }
     var summary by remember { mutableStateOf<AccountSummary?>(null) }
     var tariffs by remember { mutableStateOf<AccountTariffs?>(null) }
+    var plans by remember { mutableStateOf<List<AccountPlan>>(emptyList()) }
+    var selectedPlan by remember { mutableStateOf<AccountPlan?>(null) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -98,8 +103,8 @@ fun AccountDashboard(
 
     LaunchedEffect(accessToken) {
         val token = accessToken ?: return@LaunchedEffect
-        runCatching { api.summary(token) to api.tariffs(token) }
-            .onSuccess { (accountSummary, accountTariffs) -> summary = accountSummary; tariffs = accountTariffs; errorMessage = null }
+        runCatching { Triple(api.summary(token), api.tariffs(token), api.catalog()) }
+            .onSuccess { (accountSummary, accountTariffs, planCatalog) -> summary = accountSummary; tariffs = accountTariffs; plans = planCatalog; errorMessage = null }
             .onFailure { error ->
                 errorMessage = error.message ?: "Не удалось загрузить данные кабинета."
                 if (errorMessage?.contains("сессия", ignoreCase = true) == true) {
@@ -159,6 +164,7 @@ fun AccountDashboard(
                                     password = ""
                                     summary = api.summary(token)
                                     tariffs = api.tariffs(token)
+                                    plans = api.catalog()
                                 } catch (error: Exception) {
                                     errorMessage = error.message ?: "Не удалось войти в аккаунт."
                                 } finally {
@@ -193,7 +199,7 @@ fun AccountDashboard(
                         scope.launch {
                             isBusy = true
                             errorMessage = null
-                            try { summary = api.summary(accessToken!!); tariffs = api.tariffs(accessToken!!) }
+                            try { summary = api.summary(accessToken!!); tariffs = api.tariffs(accessToken!!); plans = api.catalog() }
                             catch (error: Exception) { errorMessage = error.message ?: "Ошибка обновления." }
                             finally { isBusy = false }
                         }
@@ -267,6 +273,26 @@ fun AccountDashboard(
                 }
             }
             HorizontalDivider()
+            Text("Каталог тарифов", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            if (plans.isEmpty()) {
+                Text("Публичные тарифы пока не опубликованы.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                plans.forEach { plan ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(plan.name, fontWeight = FontWeight.SemiBold)
+                            Text(if (plan.priceOnRequest) "Цена по запросу" else "${DecimalFormat("#,##0.00").format(plan.monthlyPriceKopecks / 100.0)} ₽ / месяц · ${plan.includedDevices} устройств включено", style = MaterialTheme.typography.bodySmall)
+                            if (!plan.priceOnRequest && plan.monthlyPriceKopecks > 0) {
+                                Button(onClick = { selectedPlan = plan }, enabled = !isBusy, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Выбрать способ покупки")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider()
             Text("История покупок", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
             val purchaseHistory = tariffs?.purchaseHistory.orEmpty()
             if (purchaseHistory.isEmpty()) {
@@ -308,14 +334,51 @@ fun AccountDashboard(
             ) { Text("Выйти из аккаунта") }
         }
 
-        if (errorMessage != null) {
+        selectedPlan?.let { plan ->
+        AlertDialog(
+            onDismissRequest = { if (!isBusy) selectedPlan = null },
+            title = { Text("Покупка тарифа") },
+            text = { Text("${plan.name} · ${DecimalFormat("#,##0.00").format(plan.monthlyPriceKopecks / 100.0)} ₽. Покупка спишет средства с баланса. Выберите момент активации.") },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(enabled = !isBusy, onClick = {
+                        val token = accessToken
+                        if (token != null) scope.launch {
+                            isBusy = true
+                            try {
+                                api.purchaseTariff(token, plan.id, UUID.randomUUID().toString(), true)
+                                summary = api.summary(token); tariffs = api.tariffs(token)
+                                errorMessage = null
+                            } catch (error: Exception) { errorMessage = error.message ?: "Не удалось купить тариф." }
+                            finally { isBusy = false; selectedPlan = null }
+                        }
+                    }) { Text("Сразу") }
+                    Button(enabled = !isBusy, onClick = {
+                        val token = accessToken
+                        if (token != null) scope.launch {
+                            isBusy = true
+                            try {
+                                api.purchaseTariff(token, plan.id, UUID.randomUUID().toString(), false)
+                                summary = api.summary(token); tariffs = api.tariffs(token)
+                                errorMessage = null
+                            } catch (error: Exception) { errorMessage = error.message ?: "Не удалось купить тариф." }
+                            finally { isBusy = false; selectedPlan = null }
+                        }
+                    }) { Text("Впрок") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { selectedPlan = null }, enabled = !isBusy) { Text("Отмена") } },
+        )
+    }
+
+    if (errorMessage != null) {
             Text(errorMessage!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
 
         HorizontalDivider()
-        Text("Оплата, тарифы и история платежей", fontWeight = FontWeight.SemiBold)
+        Text("Платежи и пополнение баланса", fontWeight = FontWeight.SemiBold)
         Text(
-            "Эти разделы станут доступны после реализации платёжного API и серверной проверки YooMoney. Возврат из платёжной формы сам по себе не подтверждает оплату.",
+            "Покупка тарифов списывает средства с внутреннего баланса. Внешняя оплата и подтверждение YooMoney выполняются отдельным платёжным процессом.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
