@@ -39,6 +39,8 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
  m.HandleFunc("DELETE /api/v1/account/devices/{deviceID}",a.revokeDevice)
  m.HandleFunc("POST /api/v1/account/payments/yoomoney",a.createYooMoneyPayment)
  m.HandleFunc("POST /api/v1/payments/yoomoney/notify",a.yooMoneyNotification)
+ m.HandleFunc("POST /api/v1/region-agent/speed-policies/claim",a.claimRegionSpeedPolicy)
+ m.HandleFunc("POST /api/v1/region-agent/speed-policies/{eventID}/ack",a.acknowledgeRegionSpeedPolicy)
  m.HandleFunc("GET /api/v1/admin/me",a.adminMe)
  m.HandleFunc("GET /api/v1/admin/accounts",a.adminListAccounts)
  m.HandleFunc("POST /api/v1/admin/accounts",a.adminCreateAccount)
