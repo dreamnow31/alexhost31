@@ -120,6 +120,7 @@ MAX_WORKERS="$DEFAULT_MAX_WORKERS"
 MAX_HANDSHAKES="$DEFAULT_MAX_HANDSHAKES"
 HANDSHAKE_RATE="$DEFAULT_HANDSHAKE_RATE"
 MAX_CLIENT_MBPS="$DEFAULT_MAX_CLIENT_MBPS"
+ENABLE_LOCAL_PROVISIONING=0
 WG_BACKEND="$DEFAULT_WG_BACKEND"
 FIREWALL_MODE="ask"
 ASSUME_YES=0
@@ -261,6 +262,7 @@ usage() {
   --max-handshakes N        Одновременные рукопожатия, 1..256.
   --handshake-rate N        Рукопожатий в секунду, 1..1000.
   --max-client-mbps N       Лимит Мбит/с доступа, 0..1000.
+  --enable-local-provisioning Включить закрытый Unix-сокет локальной политики скорости (по умолчанию выключен).
   --wg-backend MODE         Режим WireGuard: auto, kernel или userspace.
   --migrate-ports           При обновлении явно подтвердить смену портов и
                             обновить сохранённые порты владельца и клиентов.
@@ -490,6 +492,11 @@ parse_args() {
                 MAX_CLIENT_MBPS="$2"
                 mark_option max_client_mbps
                 shift 2
+                ;;
+            --enable-local-provisioning)
+                ENABLE_LOCAL_PROVISIONING=1
+                mark_option enable_local_provisioning
+                shift
                 ;;
             --wg-backend)
                 require_option_value "$1" "$#"
@@ -2341,6 +2348,10 @@ confirm_handoff() {
 
 write_unit() {
     local target="$1"
+    local provisioning_flag=""
+    if [[ "$ENABLE_LOCAL_PROVISIONING" == "1" ]]; then
+        provisioning_flag=" -enable-local-provisioning"
+    fi
     cat >"$target" <<EOF
 # $MANAGED_MARKER
 [Unit]
@@ -2351,7 +2362,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 ExecStartPre=/var/lib/wdtt-server-installer/network-runtime.sh prepare
-ExecStart=/usr/local/bin/wdtt-server -listen 0.0.0.0:$DTLS_PORT -wg-port $WG_PORT -config-dir /etc/wdtt -dns $DNS_VALUE -max-workers-per-access $MAX_WORKERS -max-handshakes $MAX_HANDSHAKES -handshake-rate $HANDSHAKE_RATE -max-client-mbps $MAX_CLIENT_MBPS -wg-backend $WG_BACKEND
+ExecStart=/usr/local/bin/wdtt-server -listen 0.0.0.0:$DTLS_PORT -wg-port $WG_PORT -config-dir /etc/wdtt -dns $DNS_VALUE -max-workers-per-access $MAX_WORKERS -max-handshakes $MAX_HANDSHAKES -handshake-rate $HANDSHAKE_RATE -max-client-mbps $MAX_CLIENT_MBPS -wg-backend $WG_BACKEND$provisioning_flag
 ExecStopPost=/var/lib/wdtt-server-installer/network-runtime.sh cleanup
 Restart=on-failure
 RestartSec=5
