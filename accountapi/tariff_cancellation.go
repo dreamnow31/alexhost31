@@ -66,15 +66,16 @@ func (s *PostgresStore) CancelPendingTariffPurchase(token, purchaseID string) (T
 	}
 	if purchase.Status == "cancelled" {
 		var refundAmount int64
-		err = tx.QueryRow(`SELECT COALESCE(SUM(amount_kopecks),0)
+		var refundRows int
+		err = tx.QueryRow(`SELECT COUNT(*), COALESCE(SUM(amount_kopecks),0)
 			FROM account_ledger
 			WHERE account_id=$1::uuid AND entry_type='refund'
 			  AND reference_type='tariff_purchase' AND reference_id=$2`,
-			accountID, purchase.ID).Scan(&refundAmount)
+			accountID, purchase.ID).Scan(&refundRows, &refundAmount)
 		if err != nil {
 			return TariffPurchase{}, fmt.Errorf("verify existing tariff refund: %w", err)
 		}
-		if refundAmount != purchase.PriceKopecks {
+		if refundRows != 1 || refundAmount != purchase.PriceKopecks {
 			return TariffPurchase{}, ErrTariffRefundIntegrity
 		}
 		if err = tx.Commit(); err != nil {
