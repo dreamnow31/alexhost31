@@ -29,7 +29,6 @@ func openRegionAgentJournalIntegration(t *testing.T)*PostgresClientConfiguration
  return journal
 }
 
-func journalUUID(n int)string{return fmt.Sprintf("123e4567-e89b-12d3-a456-%012x",n)}
 
 func journalUniqueUUID(t *testing.T) string {
  t.Helper()
@@ -45,7 +44,7 @@ func journalUniqueUUID(t *testing.T) string {
 func TestPostgresClientConfigurationJournalReplayAndVersionFencing(t *testing.T){
  journal:=openRegionAgentJournalIntegration(t)
  ctx:=context.Background()
- configID:=journalUUID(int(time.Now().UnixNano()&0xffffff))
+ configID:=journalUniqueUUID(t)
  t.Cleanup(func(){_,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID);_,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)})
  in:=ClientConfigurationOperation{
   OperationID:journalUniqueUUID(t),ConfigurationID:configID,
@@ -93,7 +92,7 @@ func TestPostgresClientConfigurationJournalReplayAndVersionFencing(t *testing.T)
 func TestPostgresClientConfigurationJournalPendingReplayFailsClosed(t *testing.T) {
  journal := openRegionAgentJournalIntegration(t)
  ctx := context.Background()
- configID := journalUUID(int(time.Now().UnixNano() & 0xffffff))
+ configID := journalUniqueUUID(t)
  t.Cleanup(func() {
   _, _ = journal.pool.Exec(context.Background(), "DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid", configID)
   _, _ = journal.pool.Exec(context.Background(), "DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid", configID)
@@ -146,7 +145,7 @@ func(a *concurrentJournalTestAdapter)Execute(_ context.Context,operation string,
 func TestPostgresClientConfigurationJournalConcurrentSameOperationExecutesDelegateOnce(t *testing.T) {
  journal:=openRegionAgentJournalIntegration(t)
  ctx:=context.Background()
- configID:=journalUUID(int(time.Now().UnixNano()&0xffffff))
+ configID:=journalUniqueUUID(t)
  t.Cleanup(func(){
   _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
   _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
@@ -199,7 +198,7 @@ func(a *incompleteJournalTestAdapter)Execute(context.Context,string,ClientConfig
 func TestPostgresClientConfigurationJournalDoesNotCompleteIncompleteResult(t *testing.T) {
  journal:=openRegionAgentJournalIntegration(t)
  ctx:=context.Background()
- configID:=journalUUID(int(time.Now().UnixNano()&0xffffff))
+ configID:=journalUniqueUUID(t)
  t.Cleanup(func(){
   _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
   _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
@@ -255,4 +254,164 @@ func TestPostgresClientConfigurationJournalDoesNotCacheUnverifiedAdapterVersion(
   t.Fatalf("retry error=%v, want ErrJournalOperationPending",err)
  }
  if got:=delegate.calls.Load();got!=1 { t.Fatalf("pending retry re-invoked delegate; calls=%d",got) }
+}
+
+func TestPostgresClientConfigurationJournalExecutionClaimFencesRenewalAndCompletion(t *testing.T) {
+ journal:=openRegionAgentJournalIntegration(t)
+ ctx:=context.Background()
+ configID:=journalUniqueUUID(t)
+ t.Cleanup(func(){
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
+ })
+ in:=ClientConfigurationOperation{OperationID:journalUniqueUUID(t),ConfigurationID:configID,AccountID:journalUniqueUUID(t),DeviceID:journalUniqueUUID(t),RegionID:"journal-claim-test",ProtocolMode:"srtp-wrap-a",ConfigVersion:1}
+ claim,err:=journal.Reserve(ctx,"prepare",in)
+ if err!=nil{t.Fatalf("reserve execution claim: %v",err)}
+ if claim.Pending||claim.Completed||claim.ExecutionToken==""||claim.ExecutionGeneration!=1{t.Fatalf("unexpected execution claim: %+v",claim)}
+ duplicate,err:=journal.Reserve(ctx,"prepare",in)
+ if err!=nil{t.Fatalf("duplicate reservation: %v",err)}
+ if !duplicate.Pending||duplicate.ExecutionToken!=""||duplicate.ExecutionGeneration!=0{t.Fatalf("duplicate received execution authority: %+v",duplicate)}
+ wrongToken,err:=newJournalExecutionToken()
+ if err!=nil{t.Fatal(err)}
+ if err:=journal.RenewExecutionLease(ctx,in.OperationID,wrongToken,claim.ExecutionGeneration,journalExecutionLease);!errors.Is(err,ErrJournalLeaseLost){t.Fatalf("renew with stale token error=%v",err)}
+ if err:=journal.RenewExecutionLease(ctx,in.OperationID,claim.ExecutionToken,claim.ExecutionGeneration,journalExecutionLease);err!=nil{t.Fatalf("renew current claim: %v",err)}
+ result:=ClientConfigurationOperationResult{Status:"prepared",AdapterVersion:"test-1"}
+ if err:=journal.Complete(ctx,in.OperationID,wrongToken,claim.ExecutionGeneration,result);!errors.Is(err,ErrJournalLeaseLost){t.Fatalf("complete with stale token error=%v",err)}
+ if err:=journal.Complete(ctx,in.OperationID,claim.ExecutionToken,claim.ExecutionGeneration,result);err!=nil{t.Fatalf("complete current claim: %v",err)}
+ replay,err:=journal.Reserve(ctx,"prepare",in)
+ if err!=nil||!replay.Completed||replay.Result!=result{t.Fatalf("completed replay=%+v err=%v",replay,err)}
+
+ // A later operation for the same configuration must receive a strictly newer
+ // fencing generation, even though its config_version is unchanged.
+ next:=in
+ next.OperationID=journalUniqueUUID(t)
+ second,err:=journal.Reserve(ctx,"validate",next)
+ if err!=nil{t.Fatalf("reserve next lifecycle operation: %v",err)}
+ if second.ExecutionGeneration!=claim.ExecutionGeneration+1{t.Fatalf("next generation=%d, want %d",second.ExecutionGeneration,claim.ExecutionGeneration+1)}
+ if err:=journal.Complete(ctx,next.OperationID,second.ExecutionToken,second.ExecutionGeneration,ClientConfigurationOperationResult{Status:"validated",AdapterVersion:"test-1"});err!=nil{t.Fatalf("complete next lifecycle operation: %v",err)}
+}
+
+func TestPostgresClientConfigurationJournalExpiredClaimCannotRenewOrComplete(t *testing.T) {
+ journal:=openRegionAgentJournalIntegration(t)
+ ctx:=context.Background()
+ configID:=journalUniqueUUID(t)
+ t.Cleanup(func(){
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
+ })
+ in:=ClientConfigurationOperation{OperationID:journalUniqueUUID(t),ConfigurationID:configID,AccountID:journalUniqueUUID(t),DeviceID:journalUniqueUUID(t),RegionID:"journal-expired-claim-test",ProtocolMode:"srtp-wrap-a",ConfigVersion:1}
+ claim,err:=journal.Reserve(ctx,"prepare",in)
+ if err!=nil{t.Fatalf("reserve execution claim: %v",err)}
+ if _,err:=journal.pool.Exec(ctx,"UPDATE region_agent_operations SET execution_lease_expires_at=now()-interval '1 second' WHERE operation_id=$1::uuid",in.OperationID);err!=nil{t.Fatal(err)}
+ if err:=journal.RenewExecutionLease(ctx,in.OperationID,claim.ExecutionToken,claim.ExecutionGeneration,journalExecutionLease);!errors.Is(err,ErrJournalLeaseLost){t.Fatalf("renew expired claim error=%v",err)}
+ result:=ClientConfigurationOperationResult{Status:"prepared",AdapterVersion:"test-1"}
+ if err:=journal.Complete(ctx,in.OperationID,claim.ExecutionToken,claim.ExecutionGeneration,result);!errors.Is(err,ErrJournalLeaseLost){t.Fatalf("complete expired claim error=%v",err)}
+}
+
+
+func TestPostgresClientConfigurationJournalClaimsExpiredOperationForReadOnlyReconciliation(t *testing.T) {
+ journal:=openRegionAgentJournalIntegration(t)
+ ctx:=context.Background()
+ configID:=journalUniqueUUID(t)
+ t.Cleanup(func(){
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
+ })
+ in:=ClientConfigurationOperation{OperationID:journalUniqueUUID(t),ConfigurationID:configID,AccountID:journalUniqueUUID(t),DeviceID:journalUniqueUUID(t),RegionID:"journal-reconcile-claim-test",ProtocolMode:"srtp-wrap-a",ConfigVersion:1}
+ execution,err:=journal.Reserve(ctx,"prepare",in)
+ if err!=nil{t.Fatalf("reserve execution claim: %v",err)}
+ if _,err:=journal.ClaimExpiredForReconciliation(ctx,configID,in.OperationID);!errors.Is(err,ErrJournalReconciliationNotEligible){
+  t.Fatalf("unexpired execution claim was taken for reconciliation: %v",err)
+ }
+ if _,err:=journal.pool.Exec(ctx,"UPDATE region_agent_operations SET execution_lease_expires_at=now()-interval '1 second' WHERE operation_id=$1::uuid",in.OperationID);err!=nil{t.Fatal(err)}
+ claim,err:=journal.ClaimExpiredForReconciliation(ctx,configID,in.OperationID)
+ if err!=nil{t.Fatalf("claim expired operation for reconciliation: %v",err)}
+ if claim.OperationID!=in.OperationID||claim.ConfigurationID!=configID||claim.Operation!="prepare"||claim.ConfigVersion!=1||claim.ExecutionToken==""||claim.ExecutionGeneration!=execution.ExecutionGeneration+1||claim.Input.OperationID!=in.OperationID||claim.Input.ConfigurationID!=configID||claim.Input.AccountID!=in.AccountID||claim.Input.DeviceID!=in.DeviceID||claim.Input.RegionID!=in.RegionID||claim.Input.ProtocolMode!=in.ProtocolMode||claim.Input.ConfigVersion!=in.ConfigVersion||string(claim.Input.Metadata)!="{}"{
+  t.Fatalf("unexpected reconciliation claim: %+v (execution=%+v)",claim,execution)
+ }
+ result:=ClientConfigurationOperationResult{Status:"prepared",AdapterVersion:"test-1"}
+ if err:=journal.Complete(ctx,in.OperationID,execution.ExecutionToken,execution.ExecutionGeneration,result);!errors.Is(err,ErrJournalLeaseLost){
+  t.Fatalf("stale execution claim completed after reconciliation claim: %v",err)
+ }
+ if err:=journal.RenewReconciliationLease(ctx,in.OperationID,claim.ExecutionToken,claim.ExecutionGeneration,journalExecutionLease);err!=nil{
+  t.Fatalf("renew reconciliation lease: %v",err)
+ }
+ if err:=journal.Complete(ctx,in.OperationID,claim.ExecutionToken,claim.ExecutionGeneration,result);!errors.Is(err,ErrJournalLeaseLost){
+  t.Fatalf("execution completion accepted reconciliation claim: %v",err)
+ }
+ if err:=journal.ResolveReconciliation(ctx,in.OperationID,claim.ExecutionToken,claim.ExecutionGeneration,ReconciliationApplied,result);err!=nil{
+  t.Fatalf("complete applied reconciliation: %v",err)
+ }
+ replay,err:=journal.Reserve(ctx,"prepare",in)
+ if err!=nil||!replay.Completed||replay.Result!=result{t.Fatalf("completed reconciliation replay=%+v err=%v",replay,err)}
+}
+
+func TestPostgresClientConfigurationJournalDoesNotAdoptLegacyUnclaimedPendingOperation(t *testing.T) {
+ journal:=openRegionAgentJournalIntegration(t)
+ ctx:=context.Background()
+ configID:=journalUniqueUUID(t)
+ t.Cleanup(func(){
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
+ })
+ in:=ClientConfigurationOperation{OperationID:journalUniqueUUID(t),ConfigurationID:configID,AccountID:journalUniqueUUID(t),DeviceID:journalUniqueUUID(t),RegionID:"journal-legacy-pending-test",ProtocolMode:"srtp-wrap-a",ConfigVersion:1}
+ if _,err:=journal.Reserve(ctx,"prepare",in);err!=nil{t.Fatalf("reserve operation: %v",err)}
+ if _,err:=journal.pool.Exec(ctx,"UPDATE region_agent_operations SET execution_token=NULL,execution_generation=0,execution_lease_expires_at=NULL,execution_purpose=NULL WHERE operation_id=$1::uuid",in.OperationID);err!=nil{t.Fatal(err)}
+ if _,err:=journal.ClaimExpiredForReconciliation(ctx,configID,in.OperationID);!errors.Is(err,ErrJournalReconciliationNotEligible){
+  t.Fatalf("legacy unclaimed pending operation was adopted automatically: %v",err)
+ }
+}
+
+
+func TestPostgresClientConfigurationJournalNonAppliedReconciliationOutcomesStayPending(t *testing.T) {
+ journal:=openRegionAgentJournalIntegration(t)
+ ctx:=context.Background()
+ configID:=journalUniqueUUID(t)
+ t.Cleanup(func(){
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
+ })
+ in:=ClientConfigurationOperation{OperationID:journalUniqueUUID(t),ConfigurationID:configID,AccountID:journalUniqueUUID(t),DeviceID:journalUniqueUUID(t),RegionID:"journal-reconcile-outcomes-test",ProtocolMode:"srtp-wrap-a",ConfigVersion:1}
+ execution,err:=journal.Reserve(ctx,"prepare",in)
+ if err!=nil{t.Fatalf("reserve execution claim: %v",err)}
+ if _,err:=journal.pool.Exec(ctx,"UPDATE region_agent_operations SET execution_lease_expires_at=now()-interval '1 second' WHERE operation_id=$1::uuid",in.OperationID);err!=nil{t.Fatal(err)}
+ claim,err:=journal.ClaimExpiredForReconciliation(ctx,configID,in.OperationID)
+ if err!=nil{t.Fatalf("claim expired operation: %v",err)}
+ result:=ClientConfigurationOperationResult{Status:"prepared",AdapterVersion:"test-1"}
+ if err:=journal.ResolveReconciliation(ctx,in.OperationID,claim.ExecutionToken,claim.ExecutionGeneration,ReconciliationNotApplied,result);!errors.Is(err,ErrJournalReconciliationNotApplied){
+  t.Fatalf("NotApplied outcome error=%v",err)
+ }
+ if err:=journal.ResolveReconciliation(ctx,in.OperationID,claim.ExecutionToken,claim.ExecutionGeneration,ReconciliationUnknown,result);!errors.Is(err,ErrJournalReconciliationUnknown){
+  t.Fatalf("Unknown outcome error=%v",err)
+ }
+ if err:=journal.Complete(ctx,in.OperationID,execution.ExecutionToken,execution.ExecutionGeneration,result);!errors.Is(err,ErrJournalLeaseLost){
+  t.Fatalf("stale executor completed after reconciliation: %v",err)
+ }
+ var state string
+ if err:=journal.pool.QueryRow(ctx,"SELECT state FROM region_agent_operations WHERE operation_id=$1::uuid",in.OperationID).Scan(&state);err!=nil{t.Fatal(err)}
+ if state!="pending"{t.Fatalf("non-applied outcome changed journal state to %q",state)}
+ replay,err:=journal.Reserve(ctx,"prepare",in)
+ if err!=nil||!replay.Pending{t.Fatalf("non-applied outcome did not remain pending: %+v err=%v",replay,err)}
+ if _,err:=journal.ClaimExpiredForReconciliation(ctx,configID,in.OperationID);!errors.Is(err,ErrJournalReconciliationNotEligible){
+  t.Fatalf("active reconciliation lease unexpectedly re-claimed: %v",err)
+ }
+}
+
+
+func TestPostgresClientConfigurationJournalDoesNotAdoptPendingWithoutReconciliationContext(t *testing.T) {
+ journal:=openRegionAgentJournalIntegration(t)
+ ctx:=context.Background()
+ configID:=journalUniqueUUID(t)
+ t.Cleanup(func(){
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
+ })
+ in:=ClientConfigurationOperation{OperationID:journalUniqueUUID(t),ConfigurationID:configID,AccountID:journalUniqueUUID(t),DeviceID:journalUniqueUUID(t),RegionID:"journal-missing-context-test",ProtocolMode:"srtp-wrap-a",ConfigVersion:1}
+ if _,err:=journal.Reserve(ctx,"prepare",in);err!=nil{t.Fatalf("reserve operation: %v",err)}
+ // Simulate a pre-migration pending row: the original request descriptor was
+ // never persisted, so an authoritative read-only query cannot be constructed.
+ if _,err:=journal.pool.Exec(ctx,"UPDATE region_agent_operations SET account_id=NULL,device_id=NULL,region_id=NULL,protocol_mode=NULL,metadata=NULL,execution_lease_expires_at=now()-interval '1 second' WHERE operation_id=$1::uuid",in.OperationID);err!=nil{t.Fatal(err)}
+ if _,err:=journal.ClaimExpiredForReconciliation(ctx,configID,in.OperationID);!errors.Is(err,ErrJournalReconciliationNotEligible){
+  t.Fatalf("pending operation without persisted request context was adopted: %v",err)
+ }
 }
