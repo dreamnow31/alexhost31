@@ -136,3 +136,16 @@ func TestAccountSpeedPolicyRequiresConfiguredAdapter(t *testing.T) {
 		t.Fatalf("unconfigured adapter status=%d body=%s", response.Code, response.Body.String())
 	}
 }
+
+func TestAccountSpeedPolicyRequiresExplicitSpeedValue(t *testing.T) {
+	client := &fakeLocalProvisioningExecutor{}
+	handler, token := speedPolicyTestHandler(t, client)
+	request := httptest.NewRequest(http.MethodPost, "/v1/accounts/123e4567-e89b-12d3-a456-426614174000/speed-limit",
+		strings.NewReader(`{"operation_id":"123e4567-e89b-12d3-a456-426614174001","device_id":"123e4567-e89b-12d3-a456-426614174002"}`))
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusBadRequest || len(client.requests) != 0 {
+		t.Fatalf("missing speed value status=%d calls=%+v body=%s", response.Code, client.requests, response.Body.String())
+	}
+}
