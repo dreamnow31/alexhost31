@@ -154,9 +154,15 @@ internal class AccountApiClient(
 }
 
 
+internal fun isValidAccountSpeedLimit(value: Double): Boolean {
+    if (!value.isFinite() || value < 0.0 || value > 10_000.0 || (value > 0.0 && value < 0.1)) return false
+    val scaled = value * 1000.0
+    return kotlin.math.abs(scaled - kotlin.math.round(scaled)) <= 1e-7
+}
+
 internal fun parseAccountSummary(json: JSONObject): AccountSummary {
     val speed = if (json.has("max_client_mbps") && !json.isNull("max_client_mbps")) {
-        json.optDouble("max_client_mbps").takeIf { it.isFinite() && it >= 0.0 }
+        json.optDouble("max_client_mbps").takeIf(::isValidAccountSpeedLimit)
             ?: throw AccountApiException(502, "Сервер вернул некорректное ограничение скорости.")
     } else null
     val days = if (json.has("remaining_days") && !json.isNull("remaining_days")) {
