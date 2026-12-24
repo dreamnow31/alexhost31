@@ -110,6 +110,15 @@ func TestPostgresClientConfigurationJournalPendingReplayFailsClosed(t *testing.T
  if err != nil { t.Fatalf("initial reservation: %v", err) }
  if reservation.Completed || reservation.Pending { t.Fatalf("new reservation has unexpected state: %+v", reservation) }
 
+ // A different operation and newer version must not overtake this unresolved
+ // operation on the same configuration.
+ newer := in
+ newer.OperationID = journalUniqueUUID(t)
+ newer.ConfigVersion = 2
+ if _, err := journal.Reserve(ctx, "activate", newer); !errors.Is(err, ErrJournalOperationPending) {
+  t.Fatalf("new operation while prior operation is pending: %v, want ErrJournalOperationPending", err)
+ }
+
  delegate := &journalTestAdapter{}
  adapter := &JournaledClientConfigurationAdapter{Journal: journal, Delegate: delegate}
  _, err = adapter.Execute(ctx, "prepare", in)
