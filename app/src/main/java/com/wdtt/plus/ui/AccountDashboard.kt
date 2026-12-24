@@ -266,6 +266,23 @@ fun AccountDashboard(
                     )
                 }
             }
+            HorizontalDivider()
+            Text("История покупок", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            val purchaseHistory = tariffs?.purchaseHistory.orEmpty()
+            if (purchaseHistory.isEmpty()) {
+                Text("Покупок пока нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                purchaseHistory.forEach { purchase ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(purchase.planName, fontWeight = FontWeight.SemiBold)
+                            Text("Покупка: ${purchase.purchasedAt}", style = MaterialTheme.typography.bodySmall)
+                            Text("Сумма: ${DecimalFormat("#,##0.00").format(purchase.priceKopecks / 100.0)} ₽ · Статус: ${purchase.status}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+
             Text(
                 "В тариф включено 5 устройств. Каждое дополнительное устройство — 20 ₽ в месяц. Максимум — 50 устройств.",
                 style = MaterialTheme.typography.bodySmall,
