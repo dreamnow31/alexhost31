@@ -52,6 +52,13 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
  m.HandleFunc("DELETE /api/v1/admin/plans/{planID}",a.adminDeletePlan)
  m.HandleFunc("POST /api/v1/admin/accounts/{accountID}/subscriptions",a.adminAssignSubscription)
  m.HandleFunc("PATCH /api/v1/admin/subscriptions/{subscriptionID}",a.adminUpdateSubscription)
+ m.HandleFunc("GET /api/v1/admin/addons",a.adminListAddons)
+ m.HandleFunc("POST /api/v1/admin/addons",a.adminCreateAddon)
+ m.HandleFunc("PATCH /api/v1/admin/addons/{addonID}",a.adminUpdateAddon)
+ m.HandleFunc("DELETE /api/v1/admin/addons/{addonID}",a.adminDeleteAddon)
+ m.HandleFunc("GET /api/v1/admin/accounts/{accountID}/addons",a.adminListAccountAddons)
+ m.HandleFunc("POST /api/v1/admin/accounts/{accountID}/addons/{addonID}",a.adminAssignAddon)
+ m.HandleFunc("DELETE /api/v1/admin/accounts/{accountID}/addons/assignments/{addonInstanceID}",a.adminRevokeAddon)
  return securityHeaders(m)
 }
 func securityHeaders(next http.Handler)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Cache-Control","no-store");w.Header().Set("Referrer-Policy","no-referrer");next.ServeHTTP(w,r)})}
