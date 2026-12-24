@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS tariff_purchases (
     idempotency_key TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('pending_activation', 'activated', 'cancelled')),
     price_kopecks BIGINT NOT NULL CHECK (price_kopecks >= 0),
+    traffic_quota_bytes BIGINT CHECK (traffic_quota_bytes IS NULL OR traffic_quota_bytes >= 0),
     plan_name_snapshot TEXT NOT NULL,
     purchased_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     activated_at TIMESTAMPTZ,
