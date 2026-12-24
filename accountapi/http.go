@@ -33,6 +33,7 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
  m.HandleFunc("POST /api/v1/account/tariff-purchases/{purchaseID}/activate",a.activateTariffPurchase)
  m.HandleFunc("POST /api/v1/account/tariff-purchases/{purchaseID}/cancel",a.cancelTariffPurchase)
  m.HandleFunc("PATCH /api/v1/account/subscription/auto-renew",a.setAutoRenew)
+ m.HandleFunc("GET /api/v1/account/locations",a.listLocations)
  m.HandleFunc("GET /api/v1/account/devices",a.listDevices)
  m.HandleFunc("POST /api/v1/account/devices",a.registerDevice)
  m.HandleFunc("DELETE /api/v1/account/devices/{deviceID}",a.revokeDevice)
@@ -69,6 +70,17 @@ func(a *API)setAutoRenew(w http.ResponseWriter,r *http.Request){
  if errors.Is(e,ErrSubscriptionNotFound){writeError(w,http.StatusNotFound,"active subscription not found");return}
  if e!=nil{writeError(w,http.StatusInternalServerError,"could not update automatic renewal");return}
  writeJSON(w,http.StatusOK,map[string]bool{"auto_renew":*in.Enabled})
+}
+
+func(a *API)listLocations(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ store,ok:=a.store.(LocationStore);if !ok{writeError(w,http.StatusNotImplemented,"location discovery requires PostgreSQL storage");return}
+ result,e:=store.ListLocations(token)
+ if e!=nil{
+  if errors.Is(e, ErrInvalidAccountSession){writeError(w,http.StatusUnauthorized,"session expired or revoked");return}
+  writeError(w,http.StatusInternalServerError,"could not list account locations");return
+ }
+ writeJSON(w,http.StatusOK,result)
 }
 
 func(a *API)listDevices(w http.ResponseWriter,r *http.Request){
