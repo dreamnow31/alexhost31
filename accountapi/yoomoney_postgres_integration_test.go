@@ -62,11 +62,24 @@ func TestPostgresYooMoneyDuplicateNotificationsAreIdempotentAndConflictsRejected
 	cleanupYooMoneyIntegrationData(t, store, accountID, []string{firstID, secondID}, []string{operationID})
 
 	notification := yooMoneyIntegrationNotification(firstID, operationID, "signed-payload-for-first-payment", 2500)
-	if err := store.ConfirmYooMoneyPayment(notification); err != nil {
-		t.Fatalf("confirm first notification: %v", err)
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var duplicateWG sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		duplicateWG.Add(1)
+		go func() {
+			defer duplicateWG.Done()
+			<-start
+			errs <- store.ConfirmYooMoneyPayment(notification)
+		}()
 	}
-	if err := store.ConfirmYooMoneyPayment(notification); err != nil {
-		t.Fatalf("repeat identical notification: %v", err)
+	close(start)
+	duplicateWG.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent duplicate notification: %v", err)
+		}
 	}
 
 	var topUps int
