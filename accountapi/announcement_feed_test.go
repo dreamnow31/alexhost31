@@ -37,6 +37,7 @@ func (s *managedAnnouncementTestStore) PublicManagedAnnouncements(platform strin
  return out,nil
 }
 func (s *managedAnnouncementTestStore) AdminManagedAnnouncements() ([]ManagedAnnouncement,error) { return s.items,nil }
+func (s *managedAnnouncementTestStore) ManagedAnnouncementAudit(id int64) ([]ManagedAnnouncementAuditEvent,error) { return []ManagedAnnouncementAuditEvent{},nil }
 func (s *managedAnnouncementTestStore) CreateManagedAnnouncement(in ManagedAnnouncementInput, actor AdminIdentity)(ManagedAnnouncement,error){return ManagedAnnouncement{},nil}
 func (s *managedAnnouncementTestStore) UpdateManagedAnnouncement(id int64,in ManagedAnnouncementInput,actor AdminIdentity)(ManagedAnnouncement,error){return ManagedAnnouncement{},ErrManagedAnnouncementNotFound}
 func (s *managedAnnouncementTestStore) ArchiveManagedAnnouncement(id int64,actor AdminIdentity)error{return ErrManagedAnnouncementNotFound}
