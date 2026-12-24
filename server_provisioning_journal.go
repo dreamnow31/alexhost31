@@ -111,14 +111,14 @@ func (j *provisioningJournal) transition(operationID string, next ProvisioningOp
 		return ProvisioningOperation{}, fmt.Errorf("invalid provisioning operation transition: %s -> %s", current.State, next)
 	}
 
+	previous := current
 	current.UpdatedAt = now.Unix()
 	current.State = next
 	j.database.ProvisioningOperations[operationID] = current
 	if err := j.persist(j.database); err != nil {
 		// Restore only this journal entry; the caller serializes access with
 		// dbMutex, so unrelated database fields are not overwritten.
-		current.State = j.database.ProvisioningOperations[operationID].State
-		_ = current
+		j.database.ProvisioningOperations[operationID] = previous
 		return ProvisioningOperation{}, fmt.Errorf("persist provisioning operation transition: %w", err)
 	}
 	return current, nil
