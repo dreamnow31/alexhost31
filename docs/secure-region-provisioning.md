@@ -11,6 +11,20 @@
 - Android owns a single system VPN slot for this app. A true two-tunnel make-before-break handover cannot be assumed. The implementation must preserve the previous encrypted profile and provide rollback/reconnect behavior if the new tunnel cannot be started and verified.
 - No documented, authenticated region-agent provisioning protocol or central allocation bridge was identified in the current account-location implementation.
 
+## Repository integration findings
+
+The existing region and account-move schema is a central registry/journal only. `regions.api_base_url` is stored centrally, but the public location DTO intentionally omits it. The current schema does not define a region-agent identity, certificate registry, agent heartbeat, peer allocation, or per-device region allocation record.
+
+The existing VPN daemon is not an HTTP provisioning service:
+- Its normal client transport is DTLS, followed by the custom `GETCONF:` exchange.
+- The daemon resolves a client identity from its wrapped transport credentials, checks its active/expired state, and then processes the client connection.
+- A WireGuard peer is applied locally through the daemon's WireGuard IPC adapter (`upsertPeerInWG`) after a valid client connection has been established. Peer removal is also a local daemon operation.
+- The installer documentation describes SSH as an operator-only channel for installation, administration, updates and diagnostics; ordinary VPN clients do not use SSH.
+
+Consequently, a central coordinator cannot safely provision a peer by calling an existing public node API: no such node provisioning API was found in the inspected server code. Nor should the coordinator edit the node's `passwords.json` or invoke raw `wg` commands remotely; that would bypass the daemon's access lifecycle, persistence and concurrency rules.
+
+**Implementation prerequisite:** add a narrowly scoped node-local provisioning interface owned by the VPN daemon (or a tightly coupled local agent that calls an explicit daemon API). It must serialize changes with the daemon's existing database and WireGuard peer lifecycle, persist operation IDs for idempotency, and never expose the daemon's main password or general administrator functions. Only after that interface is specified and tested should the central coordinator call it over the authenticated private service channel.
+
 ## Security boundary
 
 The mobile app must communicate only with the central HTTPS account API. It must never receive:
