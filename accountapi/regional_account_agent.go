@@ -119,8 +119,7 @@ func (c *RegionalAccountAgentHTTPClient) call(ctx context.Context, regionID, met
 	base, err := validateRegionalAgentTarget(target)
 	if err != nil { return err }
 	endpoint := base.JoinPath(path...)
-	client := c.HTTPClient
-	if client == nil { client = secureRegionalHTTPClient() }
+	client := regionalHTTPClient(c.HTTPClient)
 	var body io.Reader
 	if input != nil {
 		encoded, marshalErr := json.Marshal(input)
