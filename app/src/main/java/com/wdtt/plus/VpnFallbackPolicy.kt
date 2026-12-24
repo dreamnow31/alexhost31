@@ -130,6 +130,7 @@ internal fun shouldRunPreferredVpnRecovery(
     mode: String,
     tunnelRunning: Boolean,
     sessionConfirmed: Boolean,
+    endpointHealthConfirmed: Boolean,
     networkAvailable: Boolean,
     stopRequested: Boolean,
     paused: Boolean,
