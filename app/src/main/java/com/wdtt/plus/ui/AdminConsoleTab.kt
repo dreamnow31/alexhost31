@@ -57,6 +57,9 @@ private sealed class AdminDialog {
     data class AssignAddon(val account: AdminConsoleAccount) : AdminDialog()
     data class AccountAddons(val account: AdminConsoleAccount, val addons: List<AdminConsoleAccountAddon>) : AdminDialog()
     data class ConfirmRevokeAddon(val account: AdminConsoleAccount, val addon: AdminConsoleAccountAddon) : AdminDialog()
+    data class ConfirmToggleAccount(val account: AdminConsoleAccount) : AdminDialog()
+    data class ConfirmArchivePlan(val plan: AdminConsolePlan) : AdminDialog()
+    data class ConfirmArchiveAddon(val addon: AdminConsoleAddon) : AdminDialog()
     data object CreatePlan : AdminDialog()
     data class EditPlan(val plan: AdminConsolePlan) : AdminDialog()
     data object CreateAddon : AdminDialog()
@@ -180,12 +183,7 @@ fun AdminConsoleTab() {
                             onViewAddons = {
                                 runAction { dialog = AdminDialog.AccountAddons(account, api.listAccountAddons(account.id)) }
                             },
-                            onToggleActive = {
-                                runAction {
-                                    api.updateAccount(account.id, active = !account.active)
-                                    accounts = api.listAccounts(query)
-                                }
-                            },
+                            onToggleActive = { dialog = AdminDialog.ConfirmToggleAccount(account) },
                         )
                     }
                 }
@@ -205,9 +203,7 @@ fun AdminConsoleTab() {
                                 Text(if (plan.isActive) "Активен" else "Архив", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { dialog = AdminDialog.EditPlan(plan) }, enabled = !busy) { Text("Изменить") }
-                                    OutlinedButton(onClick = {
-                                        runAction { api.deactivatePlan(plan.id); plans = api.listPlans() }
-                                    }, enabled = !busy && plan.isActive) { Text("В архив") }
+                                    OutlinedButton(onClick = { dialog = AdminDialog.ConfirmArchivePlan(plan) }, enabled = !busy && plan.isActive) { Text("В архив") }
                                 }
                             }
                         }
@@ -227,9 +223,7 @@ fun AdminConsoleTab() {
                                 Text("ID: ${addon.id} · ${if (addon.isActive) "Активна" else "В архиве"}")
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { dialog = AdminDialog.EditAddon(addon) }, enabled = !busy) { Text("Изменить") }
-                                    OutlinedButton(onClick = {
-                                        runAction { api.deactivateAddon(addon.id); addons = api.listAddons() }
-                                    }, enabled = !busy && addon.isActive) { Text("В архив") }
+                                    OutlinedButton(onClick = { dialog = AdminDialog.ConfirmArchiveAddon(addon) }, enabled = !busy && addon.isActive) { Text("В архив") }
                                 }
                             }
                         }
@@ -332,6 +326,43 @@ fun AdminConsoleTab() {
                 }, enabled = !busy) { Text("Отозвать") }
             },
             dismissButton = { TextButton(onClick = { runAction { dialog = AdminDialog.AccountAddons(current.account, api.listAccountAddons(current.account.id)) } }) { Text("Отмена") } }
+        )
+        is AdminDialog.ConfirmToggleAccount -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(if (current.account.active) "Отключить аккаунт?" else "Включить аккаунт?") },
+            text = { Text(if (current.account.active) "Аккаунт ${current.account.username} будет деактивирован. История платежей и подписок сохранится." else "Аккаунт ${current.account.username} снова станет активным.") },
+            confirmButton = {
+                Button(onClick = {
+                    runAction {
+                        api.updateAccount(current.account.id, active = !current.account.active)
+                        accounts = api.listAccounts(query)
+                        dialog = null
+                    }
+                }, enabled = !busy) { Text(if (current.account.active) "Отключить" else "Включить") }
+            },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Отмена") } }
+        )
+        is AdminDialog.ConfirmArchivePlan -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("Архивировать тариф?") },
+            text = { Text("Тариф «${current.plan.name}» перестанет быть доступен для новых назначений. Существующие подписки не удаляются.") },
+            confirmButton = {
+                Button(onClick = {
+                    runAction { api.deactivatePlan(current.plan.id); plans = api.listPlans(); dialog = null }
+                }, enabled = !busy) { Text("В архив") }
+            },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Отмена") } }
+        )
+        is AdminDialog.ConfirmArchiveAddon -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("Архивировать услугу?") },
+            text = { Text("Услуга «${current.addon.name}» перестанет быть доступна для новых назначений.") },
+            confirmButton = {
+                Button(onClick = {
+                    runAction { api.deactivateAddon(current.addon.id); addons = api.listAddons(); dialog = null }
+                }, enabled = !busy) { Text("В архив") }
+            },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Отмена") } }
         )
         is AdminDialog.CreatePlan -> PlanEditorDialog(
             plan = null, onDismiss = { dialog = null },
