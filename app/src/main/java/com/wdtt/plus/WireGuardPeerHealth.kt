@@ -59,34 +59,24 @@ internal fun presentWireGuardPeerHealth(
             details = "Нативная статистика WireGuard сейчас недоступна. Это не подтверждает отказ VPN.",
         )
     }
-    val counters = "RX=${'
-}{snapshot.rxBytes} байт; TX=${'
-}{snapshot.txBytes} байт."
+    val counters = "RX=" + snapshot.rxBytes + " байт; TX=" + snapshot.txBytes + " байт."
     val handshake = snapshot.latestHandshakeEpochMillis
     val age = if (handshake > 0L && nowEpochMillis >= handshake) {
         val seconds = (nowEpochMillis - handshake) / 1_000L
-        if (seconds < 60L) "${'
-}seconds с назад" else "${'
-}{seconds / 60L} мин назад"
+        if (seconds < 60L) seconds.toString() + " с назад" else (seconds / 60L).toString() + " мин назад"
     } else {
         "не зафиксирован"
     }
     return when (state) {
         WireGuardPeerHandshakeState.NO_DATA -> WireGuardPeerHealthPresentation("Нет данных", counters)
         WireGuardPeerHandshakeState.NO_HANDSHAKE ->
-            WireGuardPeerHealthPresentation("Handshake ещё не зафиксирован", "${'
-}counters Последний handshake: ${'
-}age.")
+            WireGuardPeerHealthPresentation("Handshake ещё не зафиксирован", counters + " Последний handshake: " + age + ".")
         WireGuardPeerHandshakeState.RECENT ->
-            WireGuardPeerHealthPresentation("Недавний handshake", "${'
-}counters Последний handshake: ${'
-}age.")
+            WireGuardPeerHealthPresentation("Недавний handshake", counters + " Последний handshake: " + age + ".")
         WireGuardPeerHandshakeState.STALE ->
             WireGuardPeerHealthPresentation(
                 "Устаревший handshake",
-                "${'
-}counters Последний handshake: ${'
-}age. У старого handshake нет самостоятельного значения отказа: простаивающий peer может не обмениваться handshake.",
+                counters + " Последний handshake: " + age + ". У старого handshake нет самостоятельного значения отказа: простаивающий peer может не обмениваться handshake.",
             )
         WireGuardPeerHandshakeState.INVALID ->
             WireGuardPeerHealthPresentation(
