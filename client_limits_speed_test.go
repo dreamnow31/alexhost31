@@ -19,7 +19,7 @@ func TestClientSpeedMbpsToKbps(t *testing.T) {
 		{name: "maximum supported", mbps: 10000, want: maxClientRateKbps},
 		{name: "negative", mbps: -0.1, wantErr: true},
 		{name: "too many decimals", mbps: 0.0001, wantErr: true},
-		{name: "above maximum", mbps: 1000.001, wantErr: true},
+		{name: "above maximum", mbps: 10000.001, wantErr: true},
 		{name: "NaN", mbps: math.NaN(), wantErr: true},
 		{name: "positive infinity", mbps: math.Inf(1), wantErr: true},
 	}
