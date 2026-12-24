@@ -119,6 +119,32 @@ class AccountApiTest {
     }
 
     @Test
+    fun reloadAfterCancellationShowsPurchaseOnlyInHistory() {
+        // This is the server response expected on the next dashboard load:
+        // the refunded purchase is absent from pending_activation but remains
+        // visible in purchase_history with its cancelled status.
+        val tariffs = AccountApi.parseAccountTariffs(
+            JSONObject()
+                .put("subscriptions", org.json.JSONArray())
+                .put("pending_activation", org.json.JSONArray())
+                .put("purchase_history", org.json.JSONArray().put(
+                    JSONObject()
+                        .put("id", "33333333-3333-4333-8333-333333333333")
+                        .put("plan_id", "pro")
+                        .put("plan_name", "Профессиональный")
+                        .put("status", "cancelled")
+                        .put("price_kopecks", 19900)
+                        .put("purchased_at", "2026-12-20T10:00:00Z")
+                ))
+        )
+
+        assertEquals(0, tariffs.pendingActivation.size)
+        assertEquals(1, tariffs.purchaseHistory.size)
+        assertEquals("cancelled", tariffs.purchaseHistory.single().status)
+        assertEquals(19900L, tariffs.purchaseHistory.single().priceKopecks)
+    }
+
+    @Test
     fun parsesActivatedPurchaseReplay() {
         val purchase = AccountApi.parseTariffPurchase(
             JSONObject()
