@@ -14,26 +14,49 @@ internal sealed partial class MainWindow
     private Button? addConnectionAction;
     private FrameworkElement? startServerChoice;
     private FrameworkElement? announcementCard;
-    private readonly TextBlock announcementTitle = Paragraph("");
-    private readonly TextBlock announcementBody = Paragraph("");
+    private StackPanel? announcementItems;
+    private DispatcherTimer? announcementRefreshTimer;
 
     private async Task RefreshClientAnnouncementAsync()
     {
-        if (closing || announcementCard == null) return;
+        if (closing || announcementCard == null || announcementItems == null) return;
         try
         {
-            var announcement = await remoteGateway.AnnouncementAsync();
-            if (closing || announcementCard == null) return;
-            announcementCard.Visibility = announcement == null ? Visibility.Collapsed : Visibility.Visible;
-            announcementTitle.Text = announcement?.Title ?? "";
-            announcementBody.Text = announcement?.Body ?? "";
+            var announcements = await remoteGateway.AnnouncementsAsync();
+            if (closing || announcementCard == null || announcementItems == null) return;
+            announcementItems.Children.Clear();
+            foreach (var announcement in announcements)
+            {
+                var item = new StackPanel { Spacing = 6 };
+                var label = Paragraph(announcement.Mandatory ? "Объявление · обязательное" : "Объявление");
+                label.FontSize = 12;
+                item.Children.Add(label);
+                var title = Paragraph(announcement.Title);
+                title.FontSize = 17;
+                title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                item.Children.Add(title);
+                item.Children.Add(Paragraph(announcement.Body));
+                if (announcement.ActionUrl is { } actionUrl)
+                    item.Children.Add(Button("Подробнее", () => LaunchAnnouncementActionAsync(actionUrl)));
+                announcementItems.Children.Add(item);
+            }
+            announcementCard.Visibility = announcements.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
         catch
         {
             // A temporary API outage must not affect VPN connection or startup.
-            if (announcementCard != null && announcementTitle.Text.Length == 0)
+            if (announcementItems.Children.Count == 0 && announcementCard != null)
                 announcementCard.Visibility = Visibility.Collapsed;
         }
+    }
+
+    private static async Task LaunchAnnouncementActionAsync(string actionUrl)
+    {
+        if (!Uri.TryCreate(actionUrl, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps || string.IsNullOrWhiteSpace(uri.Host) ||
+            !string.IsNullOrEmpty(uri.UserInfo)) return;
+        try { await Windows.System.Launcher.LaunchUriAsync(uri); }
+        catch { }
     }
 
     private FrameworkElement StartChoices()
