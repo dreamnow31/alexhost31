@@ -1,11 +1,29 @@
 package com.wdtt.plus.account
 
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AccountApiTest {
+    @Test
+    fun acceptsCanonicalPurchaseUuid() {
+        assertEquals(true, AccountApi.isValidPurchaseId("33333333-3333-4333-8333-333333333333"))
+        assertEquals(true, AccountApi.isValidPurchaseId("ABCDEF12-ABCD-ABCD-ABCD-ABCDEF123456"))
+    }
+
+    @Test
+    fun rejectsMalformedPurchaseUuid() {
+        assertEquals(false, AccountApi.isValidPurchaseId("33333333333343338333333333333333"))
+        assertEquals(false, AccountApi.isValidPurchaseId("33333333-3333-4333-8333-33333333333"))
+        assertEquals(false, AccountApi.isValidPurchaseId("33333333-3333-4333-8333-33333333333Z"))
+        assertEquals(false, AccountApi.isValidPurchaseId("../../../cancel"))
+        assertEquals(false, AccountApi.isValidPurchaseId(""))
+    }
+
     @Test
     fun parsesAccountSummaryWithoutInventingUnavailableValues() {
         val summary = AccountApi.parseAccountSummary(JSONObject().put("balance_rub", 125.5))
@@ -43,4 +61,696 @@ class AccountApiTest {
         assertEquals(7, summary.deviceCount)
         assertEquals("Основной", summary.planName)
     }
+
+    @Test
+    fun parsesMultipleSubscriptionsAndPrepaidQueue() {
+        val tariffs = AccountApi.parseAccountTariffs(
+            JSONObject()
+                .put("subscriptions", org.json.JSONArray().put(
+                    JSONObject()
+                        .put("id", "11111111-1111-4111-8111-111111111111")
+                        .put("plan_id", "basic")
+                        .put("plan_name", "Базовый")
+                        .put("status", "active")
+                        .put("starts_at", "2026-12-01T00:00:00Z")
+                        .put("ends_at", "2027-01-01T00:00:00Z")
+                        .put("auto_renew", true)
+                        .put("price_kopecks", 9900)
+                ).put(
+                    JSONObject()
+                        .put("id", "22222222-2222-4222-8222-222222222222")
+                        .put("plan_id", "pro")
+                        .put("plan_name", "Профессиональный")
+                        .put("status", "active")
+                        .put("starts_at", "2026-12-02T00:00:00Z")
+                        .put("auto_renew", false)
+                        .put("price_kopecks", 19900)
+                ))
+                .put("pending_activation", org.json.JSONArray().put(
+                    JSONObject()
+                        .put("id", "33333333-3333-4333-8333-333333333333")
+                        .put("plan_id", "pro")
+                        .put("plan_name", "Профессиональный")
+                        .put("status", "pending_activation")
+                        .put("price_kopecks", 19900)
+                        .put("purchased_at", "2026-12-20T10:00:00Z")
+                ))
+                .put("purchase_history", org.json.JSONArray().put(
+                    JSONObject()
+                        .put("id", "33333333-3333-4333-8333-333333333333")
+                        .put("plan_id", "pro")
+                        .put("plan_name", "Профессиональный")
+                        .put("status", "pending_activation")
+                        .put("price_kopecks", 19900)
+                        .put("purchased_at", "2026-12-20T10:00:00Z")
+                ))
+        )
+
+        assertEquals(2, tariffs.subscriptions.size)
+        assertEquals("basic", tariffs.subscriptions[0].planId)
+        assertEquals(true, tariffs.subscriptions[0].autoRenew)
+        assertEquals(19900L, tariffs.subscriptions[1].priceKopecks)
+        assertNull(tariffs.subscriptions[1].endsAt)
+        assertEquals(1, tariffs.pendingActivation.size)
+        assertEquals("pending_activation", tariffs.pendingActivation[0].status)
+        assertNull(tariffs.pendingActivation[0].subscriptionId)
+        assertEquals(1, tariffs.purchaseHistory.size)
+        assertEquals("pending_activation", tariffs.purchaseHistory[0].status)
+    }
+
+    @Test
+    fun reloadAfterCancellationShowsPurchaseOnlyInHistory() {
+        // This is the server response expected on the next dashboard load:
+        // the refunded purchase is absent from pending_activation but remains
+        // visible in purchase_history with its cancelled status.
+        val tariffs = AccountApi.parseAccountTariffs(
+            JSONObject()
+                .put("subscriptions", org.json.JSONArray())
+                .put("pending_activation", org.json.JSONArray())
+                .put("purchase_history", org.json.JSONArray().put(
+                    JSONObject()
+                        .put("id", "33333333-3333-4333-8333-333333333333")
+                        .put("plan_id", "pro")
+                        .put("plan_name", "Профессиональный")
+                        .put("status", "cancelled")
+                        .put("price_kopecks", 19900)
+                        .put("purchased_at", "2026-12-20T10:00:00Z")
+                ))
+        )
+
+        assertEquals(0, tariffs.pendingActivation.size)
+        assertEquals(1, tariffs.purchaseHistory.size)
+        assertEquals("cancelled", tariffs.purchaseHistory.single().status)
+        assertEquals(19900L, tariffs.purchaseHistory.single().priceKopecks)
+    }
+
+    @Test
+    fun confirmedCancellationIsInsertedIntoHistoryAndRemovedFromPending() {
+        val pending = TariffPurchase(
+            id = "33333333-3333-4333-8333-333333333333",
+            planId = "pro",
+            planName = "Профессиональный",
+            status = "pending_activation",
+            priceKopecks = 19900,
+            purchasedAt = "2026-12-20T10:00:00Z",
+            activatedAt = null,
+            subscriptionId = null,
+        )
+        val cancelled = pending.copy(status = "cancelled")
+        val current = AccountTariffs(
+            subscriptions = emptyList(),
+            pendingActivation = listOf(pending),
+            purchaseHistory = emptyList(),
+        )
+
+        val updated = AccountApi.withCancelledPurchase(current, cancelled)
+
+        assertEquals(0, updated.pendingActivation.size)
+        assertEquals(1, updated.purchaseHistory.size)
+        assertEquals("cancelled", updated.purchaseHistory.single().status)
+        assertEquals(19900L, updated.purchaseHistory.single().priceKopecks)
+    }
+
+    @Test
+    fun confirmedCancellationReplacesExistingHistoryEntryWithoutDuplicates() {
+        val pending = TariffPurchase(
+            id = "33333333-3333-4333-8333-333333333333",
+            planId = "pro",
+            planName = "Профессиональный",
+            status = "pending_activation",
+            priceKopecks = 19900,
+            purchasedAt = "2026-12-20T10:00:00Z",
+            activatedAt = null,
+            subscriptionId = null,
+        )
+        val existing = pending.copy(status = "pending_activation")
+        val cancelled = pending.copy(status = "cancelled")
+        val current = AccountTariffs(emptyList(), listOf(pending), listOf(existing))
+
+        val updated = AccountApi.withCancelledPurchase(current, cancelled)
+
+        assertEquals(0, updated.pendingActivation.size)
+        assertEquals(1, updated.purchaseHistory.size)
+        assertEquals("cancelled", updated.purchaseHistory.single().status)
+    }
+
+    @Test
+    fun parsesActivatedPurchaseReplay() {
+        val purchase = AccountApi.parseTariffPurchase(
+            JSONObject()
+                .put("id", "33333333-3333-4333-8333-333333333333")
+                .put("plan_id", "pro")
+                .put("plan_name", "Профессиональный")
+                .put("status", "activated")
+                .put("price_kopecks", 19900)
+                .put("purchased_at", "2026-12-20T10:00:00Z")
+                .put("activated_at", "2026-12-24T10:00:00Z")
+                .put("subscription_id", "44444444-4444-4444-8444-444444444444")
+        )
+
+        assertEquals("activated", purchase.status)
+        assertEquals("44444444-4444-4444-8444-444444444444", purchase.subscriptionId)
+        assertEquals("2026-12-24T10:00:00Z", purchase.activatedAt)
+    }
+
+
+    @Test
+    fun parsesCancelledPrepaidPurchaseRefund() {
+        val purchase = AccountApi.parseTariffPurchase(
+            JSONObject()
+                .put("id", "33333333-3333-4333-8333-333333333333")
+                .put("plan_id", "pro")
+                .put("plan_name", "Профессиональный")
+                .put("status", "cancelled")
+                .put("price_kopecks", 19900)
+                .put("purchased_at", "2026-12-20T10:00:00Z")
+        )
+
+        assertEquals("cancelled", purchase.status)
+        assertEquals(19900L, purchase.priceKopecks)
+        assertNull(purchase.subscriptionId)
+    }
+
+    @Test
+    fun parsesDeviceListAndBillingMetadata() {
+        val result = AccountApi.parseAccountDevices(
+            JSONObject()
+                .put("included_devices", 5)
+                .put("max_devices", 50)
+                .put("extra_device_monthly_kopecks", 2000)
+                .put("devices", org.json.JSONArray().put(
+                    JSONObject()
+                        .put("id", "11111111-1111-4111-8111-111111111111")
+                        .put("display_name", "Pixel")
+                        .put("platform", "android")
+                        .put("created_at", "2026-12-20T10:00:00Z")
+                        .put("last_seen_at", "2026-12-24T10:00:00Z")
+                        .put("billing_status", "included")
+                ))
+        )
+
+        assertEquals(1, result.devices.size)
+        assertEquals("Pixel", result.devices.single().displayName)
+        assertEquals("android", result.devices.single().platform)
+        assertEquals("included", result.devices.single().billingStatus)
+        assertNull(result.devices.single().billingPeriodEndsAt)
+        assertEquals(5, result.includedDevices)
+        assertEquals(50, result.maxDevices)
+        assertEquals(2000L, result.extraDeviceMonthlyKopecks)
+    }
+
+    @Test
+    fun parsesYooMoneyPaymentIntentWithoutTreatingItAsPaid() {
+        val intent = AccountApi.parseAccountPaymentIntent(
+            JSONObject()
+                .put("id", "11111111-1111-4111-8111-111111111111")
+                .put("label", "AH31111111111141118111111111111111")
+                .put("amount_kopecks", 50000)
+                .put("currency", "RUB")
+                .put("checkout_url", "https://yoomoney.ru/quickpay/confirm")
+                .put("receiver", "410000000000000")
+                .put("form_type", "button")
+                .put("payment_types", org.json.JSONArray().put("PC").put("AC"))
+        )
+
+        assertEquals(50000L, intent.amountKopecks)
+        assertEquals("RUB", intent.currency)
+        assertEquals("https://yoomoney.ru/quickpay/confirm", intent.checkoutUrl)
+        assertEquals(listOf("PC", "AC"), intent.paymentTypes)
+    }
+
+
+
+    @Test
+    fun unauthorizedAccountResponseExposesHttpStatusForSessionRecovery() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"message":"session expired"}""")
+        )
+        server.start()
+        try {
+            val api = AccountApi(server.url("/").toString())
+            val error = runCatching { api.summary("expired-token") }.exceptionOrNull()
+            assertEquals(true, error is AccountApiException)
+            assertEquals(401, (error as AccountApiException).httpStatusCode)
+            val request = server.takeRequest()
+            assertEquals("Bearer expired-token", request.getHeader("Authorization"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun cancellationUsesAuthenticatedPostAndParsesServerConfirmation() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"id":"33333333-3333-4333-8333-333333333333","plan_id":"pro","plan_name":"Профессиональный","status":"cancelled","price_kopecks":19900,"purchased_at":"2026-12-20T10:00:00Z"}"""
+                )
+        )
+        server.start()
+        try {
+            val api = AccountApi(server.url("/").toString())
+            val purchase = api.cancelTariffPurchase(
+                "test-access-token",
+                "33333333-3333-4333-8333-333333333333"
+            )
+
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals(
+                "/api/v1/account/tariff-purchases/33333333-3333-4333-8333-333333333333/cancel",
+                request.path
+            )
+            assertEquals("Bearer test-access-token", request.getHeader("Authorization"))
+            assertEquals("application/json; charset=utf-8", request.getHeader("Content-Type"))
+            assertEquals("{}", request.body.readUtf8())
+            assertEquals("cancelled", purchase.status)
+            assertEquals(19900L, purchase.priceKopecks)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun planCatalogUsesDocumentedAccountRoute() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"plans":[]}""")
+        )
+        server.start()
+        try {
+            val api = AccountApi(server.url("/").toString())
+            assertEquals(emptyList<AccountPlan>(), api.catalog())
+            assertEquals("/api/v1/account/plans", server.takeRequest().path)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun planCatalogParsesServerPricingAndDeviceLimits() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"plans":[
+                        {"id":"basic","name":"Базовый","category":"personal",
+                         "billing_interval":"month","monthly_price_kopecks":9900,
+                         "included_devices":5,"max_devices":50,
+                         "extra_device_monthly_kopecks":2000,"max_members":1,"version":3},
+                        {"id":"","name":"Некорректный тариф"}
+                    ]}"""
+                )
+        )
+        server.start()
+        try {
+            val plan = AccountApi(server.url("/").toString()).catalog().single()
+            assertEquals("basic", plan.id)
+            assertEquals("Базовый", plan.name)
+            assertEquals(9900L, plan.monthlyPriceKopecks)
+            assertEquals(5, plan.includedDevices)
+            assertEquals(50, plan.maxDevices)
+            assertEquals(2000L, plan.extraDeviceMonthlyKopecks)
+            assertEquals(1, plan.maxMembers)
+            assertEquals(3, plan.version)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun loginUsesDocumentedRouteAndReturnsAccessToken() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"access_token":"session-token"}""")
+        )
+        server.start()
+        try {
+            val token = AccountApi(server.url("/").toString()).login("  alex  ", " secret ")
+            val request = server.takeRequest()
+            assertEquals("session-token", token)
+            assertEquals("/api/v1/auth/login", request.path)
+            assertEquals("POST", request.method)
+            val payload = JSONObject(request.body.readUtf8())
+            assertEquals("alex", payload.getString("username"))
+            assertEquals(" secret ", payload.getString("password"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun loginRejectsSuccessfulResponseWithoutAccessToken() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"message":"ok"}""")
+        )
+        server.start()
+        try {
+            val error = runCatching {
+                AccountApi(server.url("/").toString()).login("alex", "secret")
+            }.exceptionOrNull()
+            assertEquals("Сервер не вернул токен доступа.", error?.message)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun yoomoneyPaymentUsesDocumentedRouteAndIdempotencyKey() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"id":"payment-1","label":"Пополнение AlexHost31",
+                        "amount_kopecks":50000,"currency":"RUB",
+                        "checkout_url":"https://pay.example/checkout",
+                        "receiver":"410000000000000","form_type":"payment",
+                        "payment_types":["AC"]}"""
+                )
+        )
+        server.start()
+        try {
+            val intent = AccountApi(server.url("/").toString())
+                .createYooMoneyPayment("session-token", 50000, "idempotency-key-123")
+            val request = server.takeRequest()
+            assertEquals("/api/v1/payments/yoomoney", request.path)
+            assertEquals("POST", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+            val payload = JSONObject(request.body.readUtf8())
+            assertEquals(50000L, payload.getLong("amount_kopecks"))
+            assertEquals("idempotency-key-123", payload.getString("idempotency_key"))
+            assertEquals("payment-1", intent.id)
+            assertEquals("https://pay.example/checkout", intent.checkoutUrl)
+            assertEquals("RUB", intent.currency)
+            assertEquals(listOf("AC"), intent.paymentTypes)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun subscriptionAutoRenewUsesDocumentedPatchRoute() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(204))
+        server.start()
+        try {
+            AccountApi(server.url("/").toString())
+                .setSubscriptionAutoRenew(
+                    "session-token",
+                    "11111111-1111-4111-8111-111111111111",
+                    false,
+                )
+            val request = server.takeRequest()
+            assertEquals(
+                "/api/v1/account/subscriptions/11111111-1111-4111-8111-111111111111/auto-renew",
+                request.path,
+            )
+            assertEquals("PATCH", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+            assertEquals(false, JSONObject(request.body.readUtf8()).getBoolean("enabled"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun tariffPurchaseUsesDocumentedPostRouteAndIdempotencyKey() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(201)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"id":"33333333-3333-4333-8333-333333333333",
+                        "plan_id":"pro","plan_name":"Профессиональный",
+                        "status":"pending","price_kopecks":19900,
+                        "purchased_at":"2026-12-24T10:00:00Z"}"""
+                )
+        )
+        server.start()
+        try {
+            val purchase = AccountApi(server.url("/").toString()).purchaseTariff(
+                "session-token", "pro", "purchase-idempotency-123", false,
+            )
+            val request = server.takeRequest()
+            assertEquals("/api/v1/account/tariff-purchases", request.path)
+            assertEquals("POST", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+            val payload = JSONObject(request.body.readUtf8())
+            assertEquals("pro", payload.getString("plan_id"))
+            assertEquals("purchase-idempotency-123", payload.getString("idempotency_key"))
+            assertEquals(false, payload.getBoolean("activate_now"))
+            assertEquals("pending", purchase.status)
+            assertEquals(19900L, purchase.priceKopecks)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun tariffActivationUsesDocumentedPostRoute() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"id":"33333333-3333-4333-8333-333333333333",
+                        "plan_id":"pro","plan_name":"Профессиональный",
+                        "status":"activated","price_kopecks":19900,
+                        "purchased_at":"2026-12-24T10:00:00Z"}"""
+                )
+        )
+        server.start()
+        try {
+            val purchase = AccountApi(server.url("/").toString()).activateTariffPurchase(
+                "session-token", "33333333-3333-4333-8333-333333333333",
+            )
+            val request = server.takeRequest()
+            assertEquals(
+                "/api/v1/account/tariff-purchases/33333333-3333-4333-8333-333333333333/activate",
+                request.path,
+            )
+            assertEquals("POST", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+            assertEquals("activated", purchase.status)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun deviceListUsesDocumentedRouteAndParsesServerBillingPolicy() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"devices":[{"id":"44444444-4444-4444-8444-444444444444",
+                        "display_name":"Pixel","platform":"android",
+                        "created_at":"2026-12-24T10:00:00Z","billing_status":"included"}],
+                        "included_devices":5,"max_devices":50,
+                        "extra_device_monthly_kopecks":2000}"""
+                )
+        )
+        server.start()
+        try {
+            val result = AccountApi(server.url("/").toString()).devices("session-token")
+            val request = server.takeRequest()
+            assertEquals("/api/v1/account/devices", request.path)
+            assertEquals("GET", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+            assertEquals(1, result.devices.size)
+            assertEquals("Pixel", result.devices.single().displayName)
+            assertEquals(5, result.includedDevices)
+            assertEquals(50, result.maxDevices)
+            assertEquals(2000L, result.extraDeviceMonthlyKopecks)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun deviceRegistrationUsesDocumentedPostRouteAndPayload() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(201)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"id":"44444444-4444-4444-8444-444444444444",
+                        "display_name":"Pixel","platform":"android",
+                        "created_at":"2026-12-24T10:00:00Z","billing_status":"included"}"""
+                )
+        )
+        server.start()
+        try {
+            val device = AccountApi(server.url("/").toString()).registerDevice(
+                "session-token", "android-device-key-123", "Pixel", "android",
+            )
+            val request = server.takeRequest()
+            assertEquals("/api/v1/account/devices", request.path)
+            assertEquals("POST", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+            val payload = JSONObject(request.body.readUtf8())
+            assertEquals("android-device-key-123", payload.getString("device_key"))
+            assertEquals("Pixel", payload.getString("display_name"))
+            assertEquals("android", payload.getString("platform"))
+            assertEquals("44444444-4444-4444-8444-444444444444", device.id)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun deviceRevocationUsesDocumentedDeleteRouteAndAcceptsNoContent() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(204))
+        server.start()
+        try {
+            AccountApi(server.url("/").toString()).revokeDevice(
+                "session-token", "44444444-4444-4444-8444-444444444444",
+            )
+            val request = server.takeRequest()
+            assertEquals(
+                "/api/v1/account/devices/44444444-4444-4444-8444-444444444444",
+                request.path,
+            )
+            assertEquals("DELETE", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun deviceRegistrationPreservesPaymentRequiredStatus() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(402)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"code":"insufficient_balance","message":"top up required","monthly_price_kopecks":2000}""")
+        )
+        server.start()
+        try {
+            val error = try {
+                AccountApi(server.url("/").toString()).registerDevice(
+                    "session-token", "android-device-key-123", "Pixel", "android",
+                )
+                throw AssertionError("Expected AccountApiException")
+            } catch (expected: AccountApiException) {
+                expected
+            }
+            assertEquals(402, error.httpStatusCode)
+            assertEquals("insufficient_balance", error.errorCode)
+            assertEquals(
+                "Для выполнения операции недостаточно средств. Пополните баланс или проверьте стоимость услуги.",
+                error.message,
+            )
+            val request = server.takeRequest()
+            assertEquals("/api/v1/account/devices", request.path)
+            assertEquals("POST", request.method)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun deviceListPreservesUnauthorizedStatusForSessionRecovery() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(401)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"message":"session expired"}""")
+        )
+        server.start()
+        try {
+            val error = try {
+                AccountApi(server.url("/").toString()).devices("expired-token")
+                throw AssertionError("Expected AccountApiException")
+            } catch (expected: AccountApiException) {
+                expected
+            }
+            assertEquals(401, error.httpStatusCode)
+            assertEquals("Bearer expired-token", server.takeRequest().getHeader("Authorization"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun locationListUsesAuthenticatedRouteAndParsesOnlySafePublicFields() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setHeader("Cache-Control", "no-store")
+                .setBody(
+                    """{"generated_at":"2026-12-24T12:00:00Z","locations":[
+                        {"id":"de-fra-1","name":"Germany — Frankfurt","country_code":"DE","city":"Frankfurt","status":"available","load_percent":42,"maintenance":false},
+                        {"id":"nl-ams-1","name":"Netherlands — Amsterdam","country_code":"NL","city":"Amsterdam","status":"busy","load_percent":120,"maintenance":false},
+                        {"id":"bad-status","name":"Unknown","status":"unknown","load_percent":20},
+                        {"id":"missing-name","status":"offline"}
+                    ]}""".trimIndent()
+                )
+        )
+        server.start()
+        try {
+            val result = AccountApi(server.url("/").toString()).locations("session-token")
+            assertEquals(2, result.locations.size)
+            assertEquals("de-fra-1", result.locations[0].id)
+            assertEquals("DE", result.locations[0].countryCode)
+            assertEquals(42, result.locations[0].loadPercent)
+            assertEquals("available", result.locations[0].status)
+            assertNull(result.locations[1].loadPercent)
+            assertEquals("2026-12-24T12:00:00Z", result.generatedAt)
+            val request = server.takeRequest()
+            assertEquals("/api/v1/account/locations", request.path)
+            assertEquals("GET", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun locationListPreservesUnauthorizedStatus() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(401)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"message":"session expired"}""")
+        )
+        server.start()
+        try {
+            val error = try {
+                AccountApi(server.url("/").toString()).locations("expired-token")
+                throw AssertionError("Expected AccountApiException")
+            } catch (expected: AccountApiException) {
+                expected
+            }
+            assertEquals(401, error.httpStatusCode)
+        } finally {
+            server.shutdown()
+        }
+    }
+
 }

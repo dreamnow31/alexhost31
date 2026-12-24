@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,6 +30,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,12 +47,25 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import android.provider.Settings
+import android.os.Build
+import android.content.Intent
+import android.net.Uri
 import com.wdtt.plus.account.AccountApi
+import com.wdtt.plus.account.AccountApiException
+import com.wdtt.plus.account.AccountDevice
+import com.wdtt.plus.account.AccountLocation
+import com.wdtt.plus.account.AccountDevices
 import com.wdtt.plus.account.AccountSessionStore
+import com.wdtt.plus.account.AccountPlan
 import com.wdtt.plus.account.AccountSummary
+import com.wdtt.plus.account.AccountTariffs
+import com.wdtt.plus.account.AccountSubscription
+import com.wdtt.plus.account.TariffPurchase
 import kotlinx.coroutines.launch
 import java.text.DecimalFormat
 import java.util.Locale
+import java.util.UUID
 
 @Composable
 fun AccountDashboard(
@@ -85,23 +100,71 @@ fun AccountDashboard(
     val sessionStore = remember { AccountSessionStore(context) }
     var accessToken by remember { mutableStateOf(sessionStore.readAccessToken()) }
     var summary by remember { mutableStateOf<AccountSummary?>(null) }
+    var tariffs by remember { mutableStateOf<AccountTariffs?>(null) }
+    var plans by remember { mutableStateOf<List<AccountPlan>>(emptyList()) }
+    var devices by remember { mutableStateOf<List<AccountDevice>>(emptyList()) }
+    var devicePolicy by remember { mutableStateOf<AccountDevices?>(null) }
+    var locations by remember { mutableStateOf<List<AccountLocation>?>(null) }
+    var locationMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var topUpAmount by rememberSaveable { mutableStateOf("500") }
+    var paymentIdempotencyKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    var selectedPlan by remember { mutableStateOf<AccountPlan?>(null) }
+    var selectedCancellation by remember { mutableStateOf<TariffPurchase?>(null) }
+    var immediatePurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    var prepaidPurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    fun handleAccountError(error: Throwable, fallback: String) {
+        errorMessage = error.message ?: fallback
+        if (error is AccountApiException && error.httpStatusCode == 401) {
+            sessionStore.clear()
+            accessToken = null
+            summary = null
+            tariffs = null
+            plans = emptyList()
+            devices = emptyList()
+            devicePolicy = null
+            locations = null
+            locationMessage = null
+        }
+    }
+
+    suspend fun refreshLocations(token: String) {
+        try {
+            locations = api.locations(token).locations
+            locationMessage = null
+        } catch (error: Exception) {
+            if (error is AccountApiException && error.httpStatusCode == 401) {
+                handleAccountError(error, "Сессия аккаунта завершилась.")
+            } else {
+                locations = emptyList()
+                locationMessage = "Список локаций пока недоступен. Существующее подключение не изменено."
+            }
+        }
+    }
+
     LaunchedEffect(accessToken) {
         val token = accessToken ?: return@LaunchedEffect
-        runCatching { api.summary(token) }
-            .onSuccess { summary = it; errorMessage = null }
-            .onFailure { error ->
-                errorMessage = error.message ?: "Не удалось загрузить данные кабинета."
-                if (errorMessage?.contains("сессия", ignoreCase = true) == true) {
-                    sessionStore.clear()
-                    accessToken = null
-                }
+        if (sessionStore.readDeviceId() == null) {
+            val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                ?.takeIf { it.length >= 16 }
+            if (deviceKey != null) {
+                runCatching { api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" }) }
+                    .onSuccess { sessionStore.writeDeviceId(it.id) }
             }
+        }
+        runCatching { Triple(api.summary(token), api.tariffs(token), api.catalog()) to api.devices(token) }
+            .onSuccess { (accountData, accountDevices) ->
+                val (accountSummary, accountTariffs, planCatalog) = accountData
+                summary = accountSummary; tariffs = accountTariffs; plans = planCatalog
+                devices = accountDevices.devices; devicePolicy = accountDevices; errorMessage = null
+                refreshLocations(token)
+            }
+            .onFailure { error -> handleAccountError(error, "Не удалось загрузить данные кабинета.") }
     }
 
     Column(
@@ -150,11 +213,17 @@ fun AccountDashboard(
                                 try {
                                     val token = api.login(username, password)
                                     sessionStore.writeAccessToken(token)
-                                    accessToken = token
+                                    val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                                        ?.takeIf { it.length >= 16 }
+                                    if (deviceKey != null) {
+                                        runCatching { api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" }) }
+                                            .onSuccess { sessionStore.writeDeviceId(it.id) }
+                                    }
                                     password = ""
-                                    summary = api.summary(token)
+                                    // The accessToken change triggers the single canonical dashboard load below.
+                                    accessToken = token
                                 } catch (error: Exception) {
-                                    errorMessage = error.message ?: "Не удалось войти в аккаунт."
+                                    handleAccountError(error, "Не удалось войти в аккаунт.")
                                 } finally {
                                     isBusy = false
                                 }
@@ -187,8 +256,16 @@ fun AccountDashboard(
                         scope.launch {
                             isBusy = true
                             errorMessage = null
-                            try { summary = api.summary(accessToken!!) }
-                            catch (error: Exception) { errorMessage = error.message ?: "Ошибка обновления." }
+                            try {
+                                summary = api.summary(accessToken!!)
+                                tariffs = api.tariffs(accessToken!!)
+                                plans = api.catalog()
+                                val accountDevices = api.devices(accessToken!!)
+                                devices = accountDevices.devices
+                                devicePolicy = accountDevices
+                                refreshLocations(accessToken!!)
+                            }
+                            catch (error: Exception) { handleAccountError(error, "Ошибка обновления.") }
                             finally { isBusy = false }
                         }
                     },
@@ -198,6 +275,44 @@ fun AccountDashboard(
                 }
             }
             SummaryTile("Баланс", summary?.balanceRub?.let { "${DecimalFormat("#,##0.00").format(it)} ₽" } ?: "—", Icons.Filled.AccountBalanceWallet)
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Пополнение баланса", fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(
+                        value = topUpAmount,
+                        onValueChange = { value -> if (value.matches(Regex("\\d{0,7}([.,]\\d{0,2})?"))) topUpAmount = value },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Сумма, ₽") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    Button(enabled = !isBusy && topUpAmount.replace(",", ".").toBigDecimalOrNull()?.let { it >= java.math.BigDecimal.ONE && it <= java.math.BigDecimal("1000000") } == true, onClick = {
+                        val token = accessToken
+                        if (token != null) scope.launch {
+                            isBusy = true
+                            errorMessage = null
+                            try {
+                                val amount = (topUpAmount.replace(",", ".").toBigDecimal() * java.math.BigDecimal(100)).longValueExact()
+                                val intent = api.createYooMoneyPayment(token, amount, paymentIdempotencyKey)
+                                val paymentUri = Uri.parse(intent.checkoutUrl)
+                                require(paymentUri.scheme == "https" && paymentUri.host == "yoomoney.ru") { "Сервер вернул недопустимый адрес оплаты." }
+                                val paymentType = intent.paymentTypes.firstOrNull() ?: "AC"
+                                val checkout = paymentUri.buildUpon()
+                                    .appendQueryParameter("receiver", intent.receiver)
+                                    .appendQueryParameter("quickpay-form", intent.formType)
+                                    .appendQueryParameter("sum", (intent.amountKopecks / 100.0).toString())
+                                    .appendQueryParameter("label", intent.label)
+                                    .appendQueryParameter("paymentType", paymentType)
+                                    .build()
+                                context.startActivity(Intent(Intent.ACTION_VIEW, checkout))
+                            } catch (error: Exception) {
+                                handleAccountError(error, "Не удалось создать платёж.")
+                            } finally { isBusy = false }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Перейти к оплате") }
+                    Text("Зачисление произойдёт только после подтверждения платежа сервером YooMoney. Возврат из браузера не считается оплатой.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             SummaryTile("Тариф", summary?.planName ?: "—", Icons.Filled.Info)
             SummaryTile("Подписка", summary?.subscriptionStatus ?: "—", Icons.Filled.Info)
             SummaryTile("Осталось дней", summary?.remainingDays?.toString() ?: "—", Icons.Filled.Info)
@@ -205,9 +320,211 @@ fun AccountDashboard(
             val quota = summary?.trafficQuotaBytes
             SummaryTile("Трафик", if (used != null && quota != null) "${formatBytes(used)} / ${formatBytes(quota)}" else "—", Icons.Filled.Info)
             SummaryTile("Ping", summary?.pingMs?.let { "$it мс" } ?: "—", Icons.Filled.Info)
-            SummaryTile("Устройства", summary?.deviceCount?.let { "$it / 50" } ?: "—", Icons.Filled.Devices)
+            SummaryTile(
+                "Устройства",
+                "${summary?.deviceCount ?: devices.size} / ${devicePolicy?.maxDevices ?: 50}",
+                Icons.Filled.Devices,
+            )
+
+            HorizontalDivider()
+            Text("Мои устройства", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            if (devices.isEmpty()) {
+                Text("Список устройств пуст или пока недоступен.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                devices.forEach { device ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(device.displayName, fontWeight = FontWeight.SemiBold)
+                                Text("${device.platform} · ${device.billingStatus}", style = MaterialTheme.typography.bodySmall)
+                                device.billingPeriodEndsAt?.let { Text("Оплачено до: $it", style = MaterialTheme.typography.bodySmall) }
+                            }
+                            TextButton(enabled = !isBusy, onClick = {
+                                val token = accessToken
+                                if (token != null) scope.launch {
+                                    isBusy = true
+                                    try {
+                                        api.revokeDevice(token, device.id)
+                                        if (sessionStore.readDeviceId() == device.id) sessionStore.clearDeviceId()
+                                        val accountDevices = api.devices(token)
+                                        devices = accountDevices.devices
+                                        devicePolicy = accountDevices
+                                        summary = api.summary(token)
+                                        errorMessage = null
+                                    }
+                                    catch (error: Exception) { handleAccountError(error, "Не удалось отключить устройство.") }
+                                    finally { isBusy = false }
+                                }
+                            }) { Text("Отключить") }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Локации VPN", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Spacer(Modifier.weight(1f))
+                OutlinedButton(
+                    enabled = !isBusy,
+                    onClick = {
+                        val token = accessToken
+                        if (token != null) scope.launch {
+                            isBusy = true
+                            refreshLocations(token)
+                            isBusy = false
+                        }
+                    },
+                ) { Text("Обновить") }
+            }
+            when {
+                locationMessage != null -> Text(
+                    locationMessage!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                locations == null -> Text(
+                    "Загружаем доступные локации…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                locations!!.isEmpty() -> Text(
+                    "Для аккаунта пока нет доступных локаций.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> {
+                    locations.orEmpty().forEach { location ->
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(location.name, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    listOf(location.city, location.countryCode).filter { it.isNotBlank() }.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                val statusLabel = when (location.status) {
+                                    "available" -> "Доступна"
+                                    "busy" -> "Высокая нагрузка"
+                                    "maintenance" -> "Техническое обслуживание"
+                                    "offline" -> "Недоступна"
+                                    else -> "Статус неизвестен"
+                                }
+                                Text(
+                                    "$statusLabel · " + (location.loadPercent?.let { "Нагрузка: $it%" } ?: "Нагрузка неизвестна"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        "Смена локации станет доступна после включения безопасной выдачи конфигурации сервером. Текущий VPN-профиль не затрагивается.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            HorizontalDivider()
+            Text("Активные тарифы", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            val activeTariffs = tariffs?.subscriptions.orEmpty()
+            if (activeTariffs.isEmpty()) {
+                Text("Активные подписки не найдены.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                activeTariffs.forEach { subscription ->
+                    SubscriptionCard(
+                        subscription = subscription,
+                        enabled = !isBusy,
+                        onAutoRenewChange = { enabled ->
+                            val token = accessToken
+                            if (token != null) scope.launch {
+                                isBusy = true
+                                try {
+                                    api.setSubscriptionAutoRenew(token, subscription.id, enabled)
+                                    tariffs = api.tariffs(token)
+                                } catch (error: Exception) {
+                                    handleAccountError(error, "Не удалось изменить автопродление.")
+                                } finally { isBusy = false }
+                            }
+                        },
+                    )
+                }
+            }
+
+            HorizontalDivider()
+            Text("Ожидают активации", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            val pendingPurchases = tariffs?.pendingActivation.orEmpty()
+            if (pendingPurchases.isEmpty()) {
+                Text("Предоплаченных тарифов в очереди нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                pendingPurchases.forEach { purchase ->
+                    PendingTariffCard(
+                        purchase = purchase,
+                        enabled = !isBusy,
+                        onActivate = {
+                            val token = accessToken
+                            if (token != null) scope.launch {
+                                isBusy = true
+                                errorMessage = null
+                                try {
+                                    api.activateTariffPurchase(token, purchase.id)
+                                    tariffs = api.tariffs(token)
+                                    summary = api.summary(token)
+                                } catch (error: Exception) {
+                                    handleAccountError(error, "Не удалось активировать тариф.")
+                                } finally { isBusy = false }
+                            }
+                        },
+                        onCancel = { selectedCancellation = purchase },
+                    )
+                }
+            }
+            HorizontalDivider()
+            Text("Каталог тарифов", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            if (plans.isEmpty()) {
+                Text("Публичные тарифы пока не опубликованы.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                plans.forEach { plan ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(plan.name, fontWeight = FontWeight.SemiBold)
+                            Text(if (plan.priceOnRequest) "Цена по запросу" else "${DecimalFormat("#,##0.00").format(plan.monthlyPriceKopecks / 100.0)} ₽ / месяц · ${plan.includedDevices} устройств включено", style = MaterialTheme.typography.bodySmall)
+                            if (!plan.priceOnRequest && plan.monthlyPriceKopecks > 0) {
+                                Button(onClick = { selectedPlan = plan }, enabled = !isBusy, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Выбрать способ покупки")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider()
+            Text("История покупок", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            val purchaseHistory = tariffs?.purchaseHistory.orEmpty()
+            if (purchaseHistory.isEmpty()) {
+                Text("Покупок пока нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                purchaseHistory.forEach { purchase ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(purchase.planName, fontWeight = FontWeight.SemiBold)
+                            Text("Покупка: ${purchase.purchasedAt}", style = MaterialTheme.typography.bodySmall)
+                            Text("Сумма: ${DecimalFormat("#,##0.00").format(purchase.priceKopecks / 100.0)} ₽ · Статус: ${purchase.status}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+
             Text(
-                "В тариф включено 5 устройств. Каждое дополнительное устройство — 20 ₽ в месяц. Максимум — 50 устройств.",
+                "В тариф включено ${devicePolicy?.includedDevices ?: 5} устройств. " +
+                    "Дополнительное устройство — ${DecimalFormat("#,##0.00").format((devicePolicy?.extraDeviceMonthlyKopecks ?: 2000L) / 100.0)} ₽/мес. " +
+                    "Максимум — ${devicePolicy?.maxDevices ?: 50} устройств.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -221,6 +538,11 @@ fun AccountDashboard(
                         sessionStore.clear()
                         accessToken = null
                         summary = null
+                        tariffs = null
+                        devices = emptyList()
+                        devicePolicy = null
+                        locations = null
+                        locationMessage = null
                         password = ""
                         errorMessage = null
                         isBusy = false
@@ -230,19 +552,157 @@ fun AccountDashboard(
             ) { Text("Выйти из аккаунта") }
         }
 
+        selectedPlan?.let { plan ->
+        AlertDialog(
+            onDismissRequest = { if (!isBusy) selectedPlan = null },
+            title = { Text("Покупка тарифа") },
+            text = { Text("${plan.name} · ${DecimalFormat("#,##0.00").format(plan.monthlyPriceKopecks / 100.0)} ₽. Покупка спишет средства с баланса. Выберите момент активации.") },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(enabled = !isBusy, onClick = {
+                        val token = accessToken
+                        if (token != null) scope.launch {
+                            isBusy = true
+                            try {
+                                api.purchaseTariff(token, plan.id, immediatePurchaseKey, true)
+                                summary = api.summary(token); tariffs = api.tariffs(token)
+                                errorMessage = null
+                                immediatePurchaseKey = UUID.randomUUID().toString()
+                                selectedPlan = null
+                            } catch (error: Exception) {
+                                handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
+                            } finally { isBusy = false }
+                        }
+                    }) { Text("Сразу") }
+                    Button(enabled = !isBusy, onClick = {
+                        val token = accessToken
+                        if (token != null) scope.launch {
+                            isBusy = true
+                            try {
+                                api.purchaseTariff(token, plan.id, prepaidPurchaseKey, false)
+                                summary = api.summary(token); tariffs = api.tariffs(token)
+                                errorMessage = null
+                                prepaidPurchaseKey = UUID.randomUUID().toString()
+                                selectedPlan = null
+                            } catch (error: Exception) {
+                                handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
+                            } finally { isBusy = false }
+                        }
+                    }) { Text("Впрок") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { selectedPlan = null }, enabled = !isBusy) { Text("Отмена") } },
+        )
+    }
+
+    selectedCancellation?.let { purchase ->
+            AlertDialog(
+                onDismissRequest = { if (!isBusy) selectedCancellation = null },
+                title = { Text("Отменить предоплаченный тариф?") },
+                text = {
+                    Text(
+                        "Покупка «${purchase.planName}» будет отменена. На баланс вернётся ${DecimalFormat("#,##0.00").format(purchase.priceKopecks / 100.0)} ₽. Отменить можно только тариф, который ещё ожидает активации."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !isBusy,
+                        onClick = {
+                            val token = accessToken
+                            if (token != null) scope.launch {
+                                isBusy = true
+                                errorMessage = null
+                                try {
+                                    val cancelled = api.cancelTariffPurchase(token, purchase.id)
+                                    // The server has confirmed the refund. Reflect that immediately so a
+                                    // later dashboard refresh failure cannot make the user retry a refund.
+                                    tariffs = AccountApi.withCancelledPurchase(
+                                        tariffs ?: AccountTariffs(
+                                            subscriptions = emptyList(),
+                                            pendingActivation = emptyList(),
+                                            purchaseHistory = emptyList(),
+                                        ),
+                                        cancelled,
+                                    )
+                                    selectedCancellation = null
+                                    try {
+                                        tariffs = api.tariffs(token)
+                                        summary = api.summary(token)
+                                        errorMessage = null
+                                    } catch (error: Exception) {
+                                        handleAccountError(error, "Покупка отменена, возврат подтверждён. Не удалось обновить баланс и историю — обновите кабинет.")
+                                    }
+                                } catch (error: Exception) {
+                                    handleAccountError(error, "Не удалось получить подтверждение отмены. Возможно, сервер уже выполнил возврат. Повторите запрос: повторная отмена безопасна и не создаст второй возврат.")
+                                } finally { isBusy = false }
+                            }
+                        },
+                    ) { Text("Отменить и вернуть деньги") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { selectedCancellation = null }, enabled = !isBusy) {
+                        Text("Оставить покупку")
+                    }
+                },
+            )
+        }
+
         if (errorMessage != null) {
             Text(errorMessage!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
 
         HorizontalDivider()
-        Text("Оплата, тарифы и история платежей", fontWeight = FontWeight.SemiBold)
+        Text("Платежи и пополнение баланса", fontWeight = FontWeight.SemiBold)
         Text(
-            "Эти разделы станут доступны после реализации платёжного API и серверной проверки YooMoney. Возврат из платёжной формы сам по себе не подтверждает оплату.",
+            "Покупка тарифов списывает средства с внутреннего баланса. Внешняя оплата и подтверждение YooMoney выполняются отдельным платёжным процессом.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         OutlinedButton(onClick = { showInfo = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Справка и диагностика")
+        }
+    }
+}
+
+
+@Composable
+private fun SubscriptionCard(
+    subscription: AccountSubscription,
+    enabled: Boolean,
+    onAutoRenewChange: (Boolean) -> Unit,
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(subscription.planName, fontWeight = FontWeight.SemiBold)
+            Text("Статус: ${subscription.status}", style = MaterialTheme.typography.bodySmall)
+            Text("Окончание: ${subscription.endsAt ?: "—"}", style = MaterialTheme.typography.bodySmall)
+            Text("Цена: ${DecimalFormat("#,##0.00").format(subscription.priceKopecks / 100.0)} ₽", style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Автопродление", modifier = Modifier.weight(1f))
+                Switch(checked = subscription.autoRenew, onCheckedChange = onAutoRenewChange, enabled = enabled)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingTariffCard(
+    purchase: TariffPurchase,
+    enabled: Boolean,
+    onActivate: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(purchase.planName, fontWeight = FontWeight.SemiBold)
+            Text("Куплен: ${purchase.purchasedAt}", style = MaterialTheme.typography.bodySmall)
+            Text("Стоимость: ${DecimalFormat("#,##0.00").format(purchase.priceKopecks / 100.0)} ₽", style = MaterialTheme.typography.bodySmall)
+            Button(onClick = onActivate, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text("Активировать")
+            }
+            OutlinedButton(onClick = onCancel, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text("Отменить и вернуть деньги")
+            }
         }
     }
 }
