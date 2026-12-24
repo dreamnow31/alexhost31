@@ -1,0 +1,80 @@
+using Tarvis.Core;
+using Tarvis.Protocol;
+using Tarvis.Service;
+
+namespace Tarvis.Core.Tests;
+
+public sealed class VpnFallbackCoordinatorTests
+{
+    private static ProfileStore CreateStore()
+    {
+        var store = new ProfileStore();
+        foreach (var profile in store.Profiles)
+        {
+            profile.Connection.Host = $"vpn{profile.Slot + 1}.example.com";
+            profile.Connection.Password = "valid-test-password";
+            profile.Mode = "vpn";
+        }
+        store.Validate();
+        return store;
+    }
+
+    [Fact]
+    public async Task UnexpectedTransportLossStartsVpn1OnlyOnceAndKeepsGenerationBound()
+    {
+        var store = CreateStore();
+        var preferred = RuntimeSettings.CreateStart(store, 2);
+        var fallbacks = new[] { RuntimeSettings.CreateStart(store, 0), RuntimeSettings.CreateStart(store, 1) };
+        var coordinator = new VpnFallbackCoordinator();
+        Assert.True(coordinator.Begin(10, preferred, fallbacks));
+        StartRequest? started = null;
+        Task<bool> Start(StartRequest value, CancellationToken _) { started = value; return Task.FromResult(true); }
+
+        Assert.True(await coordinator.TryFailoverAsync(10, VpnFallbackFailure.TransportLost, 100, Start, default));
+        Assert.Equal(0, started!.Slot);
+        Assert.Equal(0, coordinator.Snapshot(10)!.ActiveSlot);
+        Assert.False(await coordinator.TryFailoverAsync(9, VpnFallbackFailure.TransportLost, 200, Start, default));
+    }
+
+    [Fact]
+    public async Task FailedCandidateIsNotRepeatedAndNextConfiguredCandidateCanBeTried()
+    {
+        var store = CreateStore();
+        var coordinator = new VpnFallbackCoordinator();
+        Assert.True(coordinator.Begin(11, RuntimeSettings.CreateStart(store, 2),
+            [RuntimeSettings.CreateStart(store, 0), RuntimeSettings.CreateStart(store, 1)]));
+        var attempts = new List<int>();
+        Task<bool> Start(StartRequest value, CancellationToken _) { attempts.Add(value.Slot); return Task.FromResult(false); }
+        Assert.True(await coordinator.TryFailoverAsync(11, VpnFallbackFailure.TransportLost, 1, Start, default));
+        Assert.True(await coordinator.TryFailoverAsync(11, VpnFallbackFailure.StartFailed, 30_001, Start, default));
+        Assert.Equal(new[] { 0, 1 }, attempts);
+    }
+
+    [Fact]
+    public async Task ManualOverridePreventsFurtherFailover()
+    {
+        var store = CreateStore();
+        var coordinator = new VpnFallbackCoordinator();
+        Assert.True(coordinator.Begin(12, RuntimeSettings.CreateStart(store, 2), [RuntimeSettings.CreateStart(store, 0)]));
+        Assert.True(coordinator.SetManualOverride(12));
+        bool called = false;
+        Task<bool> Start(StartRequest _, CancellationToken _) { called = true; return Task.FromResult(true); }
+        Assert.False(await coordinator.TryFailoverAsync(12, VpnFallbackFailure.TransportLost, 1, Start, default));
+        Assert.False(called);
+    }
+
+    [Fact]
+    public async Task PreferredProfileIsRecoveredOnlyAfterStabilityWindow()
+    {
+        var store = CreateStore();
+        var coordinator = new VpnFallbackCoordinator();
+        Assert.True(coordinator.Begin(13, RuntimeSettings.CreateStart(store, 2), [RuntimeSettings.CreateStart(store, 0)]));
+        Task<bool> Start(StartRequest _, CancellationToken _) => Task.FromResult(true);
+        Assert.True(await coordinator.TryFailoverAsync(13, VpnFallbackFailure.TransportLost, 100, Start, default));
+        StartRequest? recovered = null;
+        Task<bool> Recover(StartRequest value, CancellationToken _) { recovered = value; return Task.FromResult(true); }
+        Assert.False(await coordinator.TryRecoverPreferredAsync(13, true, 1_000, 30_000, Recover, default));
+        Assert.True(await coordinator.TryRecoverPreferredAsync(13, true, 1_000, 61_000, Recover, default));
+        Assert.Equal(2, recovered!.Slot);
+    }
+}
