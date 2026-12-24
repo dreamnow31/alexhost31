@@ -1,0 +1,27 @@
+name: Main branch cleanup validation
+
+on:
+  push:
+    branches:
+      - "fix/**"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-cleanup-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Verify incomplete fragment removal
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check patch whitespace
+        run: git diff --check
+      - name: Verify orphaned Go file is absent
+        run: test ! -e accountapi/admin_speed_policy_search.go
