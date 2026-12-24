@@ -2,7 +2,10 @@
 
 package main
 
-import "errors"
+import (
+	"errors"
+	"net"
+)
 
 func lockServerManagementFile(path string) (func(), error) {
 	return nil, errors.New("managed server operations require Linux flock")
