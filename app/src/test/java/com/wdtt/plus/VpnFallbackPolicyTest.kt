@@ -82,3 +82,39 @@ class VpnFallbackPolicyTest {
             recoverPreferredVpnProfile(session.copy(manualOverride = true), setOf(0, 2), true, 10_000, 70_000))
     }
 }
+
+class VpnFallbackRuntimeGateTest {
+    private fun allowed(
+        activeProfile: Int? = 2,
+        mode: String = TUNNEL_MODE_VPN,
+        reason: TunnelStopReason? = TunnelStopReason.TransportLost,
+        confirmed: Boolean = true,
+        network: Boolean = true,
+        stop: Boolean = false,
+        paused: Boolean = false,
+        trusted: Boolean = false,
+        captcha: Boolean = false,
+        yield: Boolean = false,
+    ) = shouldAttemptVpnFallback(
+        activeProfile, mode, reason, confirmed, network, stop, paused, trusted, captcha, yield,
+    )
+
+    @Test fun onlyConfirmedVpnTransportLossCanStartFallback() {
+        assertEquals(true, allowed())
+        assertEquals(false, allowed(reason = TunnelStopReason.User))
+        assertEquals(false, allowed(reason = TunnelStopReason.CriticalError))
+        assertEquals(false, allowed(confirmed = false))
+        assertEquals(false, allowed(mode = TUNNEL_MODE_SOCKS5))
+        assertEquals(false, allowed(activeProfile = 0))
+        assertEquals(false, allowed(activeProfile = null))
+    }
+
+    @Test fun runtimeSafetyBlocksPreventFallback() {
+        assertEquals(false, allowed(network = false))
+        assertEquals(false, allowed(stop = true))
+        assertEquals(false, allowed(paused = true))
+        assertEquals(false, allowed(trusted = true))
+        assertEquals(false, allowed(captcha = true))
+        assertEquals(false, allowed(yield = true))
+    }
+}

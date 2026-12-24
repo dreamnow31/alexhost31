@@ -618,6 +618,8 @@ class TunnelService : Service() {
     @Volatile
     private var trustedWifiWaitingSsid = ""
     private var lastStartParams: TunnelParams? = null
+    private var fallbackAttemptedGeneration: Long = -1L
+    @Volatile private var fallbackInProgress = false
 
     override fun onCreate() {
         super.onCreate()
@@ -675,10 +677,15 @@ class TunnelService : Service() {
             }
         }
         serviceScope.launch {
-            TunnelManager.running.collect {
+            combine(TunnelManager.running, TunnelManager.lastStopReason, TunnelManager.transition) { running, reason, transition ->
+                Triple(running, reason, transition)
+            }.collect { (running, reason, transition) ->
                 // В том числе немедленно берём усиленные locks, если служба
                 // была запущена уже при погашенном экране.
                 reconcileBackgroundConnectionLocks()
+                if (!running && transition == TunnelTransition.IDLE && reason == TunnelStopReason.TransportLost) {
+                    attemptAutomaticVpnFallback()
+                }
             }
         }
         serviceScope.launch {
@@ -1588,6 +1595,110 @@ class TunnelService : Service() {
         }
     }
 
+
+    /**
+     * Switches to the first configured VPN fallback only after the native transport
+     * has exited unexpectedly. User disconnects and all policy/network pauses remain terminal.
+     * The automation journal intentionally retains the preferred profile so the next
+     * service restoration starts with the user's choice again.
+     */
+    private fun attemptAutomaticVpnFallback() {
+        val preferred = connectionProfileIndex ?: return
+        val originalParams = lastStartParams ?: return
+        if (fallbackInProgress || preferred !in 1 until VPN_PROFILE_COUNT ||
+            normalizeTunnelMode(originalParams.mode) != TUNNEL_MODE_VPN
+        ) return
+
+        val journal = TunnelAutomationRuntime.journal(applicationContext)
+        val sessionState = journal.snapshot()
+        if (!shouldAttemptVpnFallback(
+                activeProfile = preferred,
+                mode = originalParams.mode,
+                stopReason = TunnelManager.lastStopReason.value,
+                sessionConfirmed = sessionState.profile == preferred && sessionState.confirmed,
+                networkAvailable = hasAnyRealNetwork(),
+                stopRequested = requestedStopReason != null || stopSequenceJob?.isActive == true,
+                paused = isTunnelPaused || sleepPausedByPolicy,
+                trustedWifiWaiting = trustedWifiWaiting,
+                captchaActive = TunnelManager.isCaptchaInProgress(),
+                vpnSlotYieldRequested = TunnelManager.vpnSlotYieldRequested.value,
+            ) || sessionState.generation <= 0L || fallbackAttemptedGeneration == sessionState.generation
+        ) return
+
+        val expectedGeneration = sessionState.generation
+        val expectedControlGeneration = startRequestGate.current()
+        fallbackAttemptedGeneration = expectedGeneration
+        fallbackInProgress = true
+        serviceScope.launch {
+            try {
+                val candidates = withContext(Dispatchers.IO) {
+                    buildMap {
+                        for (slot in 0 until VPN_PROFILE_COUNT) {
+                            val candidate = buildTunnelParamsFromSettings(applicationContext, slot)
+                            if (candidate != null && normalizeTunnelMode(candidate.mode) == TUNNEL_MODE_VPN) {
+                                put(slot, candidate)
+                            }
+                        }
+                    }
+                }
+                fun requestIsCurrent(): Boolean {
+                    val current = journal.snapshot()
+                    return activeInstance === this@TunnelService &&
+                        startRequestGate.isCurrent(expectedControlGeneration) &&
+                        current.generation == expectedGeneration && current.profile == preferred &&
+                        connectionProfileIndex == preferred &&
+                        TunnelManager.lastStopReason.value == TunnelStopReason.TransportLost &&
+                        !TunnelManager.running.value && TunnelManager.transition.value == TunnelTransition.IDLE &&
+                        requestedStopReason == null && !isTunnelPaused && !sleepPausedByPolicy &&
+                        !trustedWifiWaiting && !TunnelManager.isCaptchaInProgress() &&
+                        !TunnelManager.vpnSlotYieldRequested.value && hasAnyRealNetwork()
+                }
+                if (!requestIsCurrent()) return@launch
+
+                val decision = nextVpnFallback(
+                    session = VpnFallbackSession(
+                        generation = expectedGeneration,
+                        preferredSlot = preferred,
+                        activeSlot = preferred,
+                        automaticIntent = sessionState.confirmed,
+                    ),
+                    failure = VpnFallbackFailure.TRANSPORT_LOST,
+                    configuredSlots = candidates.keys,
+                    nowElapsedMs = SystemClock.elapsedRealtime(),
+                )
+                val target = (decision as? VpnFallbackDecision.Start)?.slot ?: return@launch
+                val access = withContext(Dispatchers.IO) {
+                    AccessLifecycleCoordinator.prepareStart(applicationContext, target)
+                }
+                if (!requestIsCurrent()) return@launch
+                if (access is AccessStartDecision.Denied) {
+                    reportAccessDenied(access.status)
+                    return@launch
+                }
+                val fallbackParams = withContext(Dispatchers.IO) {
+                    buildTunnelParamsFromSettings(applicationContext, target)
+                } ?: return@launch
+                if (normalizeTunnelMode(fallbackParams.mode) != TUNNEL_MODE_VPN || !requestIsCurrent()) return@launch
+
+                rememberConnectionProfile(
+                    profile = target,
+                    persist = false,
+                    updateAutomationJournal = false,
+                )
+                lastStartParams = fallbackParams
+                TunnelManager.noteSystemLifecycleEvent(
+                    "vpn_fallback",
+                    "Основной VPN-профиль $preferred потерял транспорт; запускаем резервный профиль VPN${target + 1}.",
+                )
+                startTunnel(fallbackParams, restoreSessionTraffic = true)
+            } catch (error: Exception) {
+                Log.w("TunnelService", "Автоматическое переключение на резервный VPN-профиль не выполнено", error)
+            } finally {
+                fallbackInProgress = false
+            }
+        }
+    }
+
     private fun startActiveProfileRefresh(profileIndex: Int) {
         activeProfileRefreshJob?.cancel()
         activeProfileRefreshJob = serviceScope.launch(Dispatchers.IO) {
@@ -1618,15 +1729,21 @@ class TunnelService : Service() {
         }
     }
 
-    private suspend fun rememberConnectionProfile(profile: Int, persist: Boolean = true) {
-        val normalized = profile.coerceIn(0, 2)
+    private suspend fun rememberConnectionProfile(
+        profile: Int,
+        persist: Boolean = true,
+        updateAutomationJournal: Boolean = true,
+    ) {
+        val normalized = profile.coerceIn(0, VPN_PROFILE_COUNT - 1)
         if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(normalized)) throw kotlinx.coroutines.CancellationException("Account logout")
         val accountProfile = SettingsStore(applicationContext).localContinuationProfile(normalized)
         if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(normalized)) throw kotlinx.coroutines.CancellationException("Account logout")
         connectionUsesAuthorizedVk = com.wdtt.plus.vk.VkAuthorizedGateway.enabled(applicationContext, accountProfile)
-        TunnelAutomationRuntime.journal(applicationContext).remember(
-            normalized, TunnelAutomationRuntime.bootCount(applicationContext), SystemClock.elapsedRealtime(),
-        )
+        if (updateAutomationJournal) {
+            TunnelAutomationRuntime.journal(applicationContext).remember(
+                normalized, TunnelAutomationRuntime.bootCount(applicationContext), SystemClock.elapsedRealtime(),
+            )
+        }
         connectionProfileIndex = normalized
         TunnelManager.activeTunnelProfile.value = normalized
         if (!persist) return

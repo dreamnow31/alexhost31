@@ -715,6 +715,7 @@ enum class TunnelStopReason(val displayText: String) {
     NetworkRecoveryFailed("связь не восстановилась после ошибки сети"),
     WakeRecoveryFailed("VPN не восстановился после пробуждения"),
     CriticalError("критическая ошибка подключения"),
+    TransportLost("потеряно транспортное соединение"),
     CaptchaCancelled("проверка отменена пользователем"),
     TrustedWifi("подключена доверенная сеть Wi-Fi"),
     RestoreFailed("не удалось восстановить соединение"),
@@ -3559,7 +3560,7 @@ object TunnelManager {
                             )
                         }
                         updateWarningLog("native_unexpected_exit", "[СТОП] Транспорт завершился; подключение остановлено. Проверьте ВК-хеши и журнал.", 99)
-                        stop(TunnelStopReason.CriticalError) {
+                        stop(TunnelStopReason.TransportLost) {
                             process == null && currentParams === exitedParams
                         }
                     }
