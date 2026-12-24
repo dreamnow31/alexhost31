@@ -74,3 +74,31 @@ func TestRegionalAgentHTTPClientRejectsAdapterVersionDowngrade(t *testing.T) {
  code,err:=c.ExecuteClientConfigOperation(context.Background(),op)
  if err==nil||code!="regional_response_mismatch"{t.Fatalf("expected adapter version mismatch, got code=%q err=%v",code,err)}
 }
+
+
+func TestRegionalAgentHTTPClientRejectsLegacyContractByDefault(t *testing.T) {
+ token := strings.Repeat("t", 32)
+ server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+  if r.URL.Path != "/v1/capabilities" { t.Fatalf("unexpected path %s", r.URL.Path) }
+  w.Header().Set("Content-Type", "application/json")
+  _, _ = w.Write([]byte(`{"region_id":"eu1","agent_version":"1.0","contract_version":"1","protocols":[]}`))
+ }))
+ defer server.Close()
+
+ c := RegionalAgentHTTPClient{
+  Resolver: staticRegionalResolver{target: RegionalAgentTarget{BaseURL: server.URL, BearerToken: token}},
+  HTTPClient: server.Client(),
+ }
+ op := ClientConfigOperation{
+  OperationID: "123e4567-e89b-12d3-a456-426614174000",
+  ConfigurationID: "123e4567-e89b-12d3-a456-426614174001",
+  AccountID: "123e4567-e89b-12d3-a456-426614174002",
+  DeviceID: "123e4567-e89b-12d3-a456-426614174003",
+  RegionID: "eu1", ProtocolMode: "srtp-wrap-a", Type: ClientConfigPrepare,
+  ConfigVersion: 1, Payload: json.RawMessage(`{}`),
+ }
+ code, err := c.ExecuteClientConfigOperation(context.Background(), op)
+ if err == nil || code != "regional_contract_mismatch" {
+  t.Fatalf("expected default v2 client to reject legacy v1 agent, got code=%q err=%v", code, err)
+ }
+}
