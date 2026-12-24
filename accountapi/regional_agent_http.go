@@ -148,6 +148,22 @@ func regionalHTTPClient(client *http.Client) *http.Client {
 	if safe.Timeout <= 0 || safe.Timeout > 12*time.Second {
 		safe.Timeout = 12 * time.Second
 	}
+	transport := safe.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	if standard, ok := transport.(*http.Transport); ok {
+		cloned := standard.Clone()
+		tlsConfig := &tls.Config{}
+		if cloned.TLSClientConfig != nil {
+			tlsConfig = cloned.TLSClientConfig.Clone()
+		}
+		if tlsConfig.MinVersion < tls.VersionTLS12 {
+			tlsConfig.MinVersion = tls.VersionTLS12
+		}
+		cloned.TLSClientConfig = tlsConfig
+		safe.Transport = cloned
+	}
 	safe.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
