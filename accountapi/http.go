@@ -130,6 +130,7 @@ func(a *API)activateTariffPurchase(w http.ResponseWriter,r *http.Request){
  store,ok:=a.store.(interface{ActivateTariffPurchase(string,string)(TariffPurchase,error)});if !ok{writeError(w,http.StatusNotImplemented,"tariff activation requires PostgreSQL storage");return}
  result,e:=store.ActivateTariffPurchase(token,r.PathValue("purchaseID"))
  if errors.Is(e,ErrTariffPurchaseNotFound){writeError(w,http.StatusNotFound,"pending tariff purchase not found");return}
+ if errors.Is(e,ErrTariffPurchaseNotNext){writeError(w,http.StatusConflict,"activate prepaid tariffs in purchase order");return}
  if e!=nil{if strings.Contains(e.Error(),"session"){writeError(w,http.StatusUnauthorized,"session expired or revoked")}else{writeError(w,http.StatusInternalServerError,"could not activate tariff")};return}
  writeJSON(w,http.StatusOK,result)
 }
