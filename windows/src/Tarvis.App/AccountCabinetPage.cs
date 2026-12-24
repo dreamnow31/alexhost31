@@ -84,9 +84,9 @@ internal sealed partial class MainWindow
     {
         string? refreshToken = accountToken;
         if (string.IsNullOrWhiteSpace(refreshToken)) return;
-        // Ignore overlapping refresh requests. A late response from an older
-        // session must never repaint the cabinet after logout or a new login.
-        if (!await accountRefreshGate.WaitAsync(0)) return;
+        // Serialize refreshes. A late response from an older session must
+        // never repaint the cabinet after logout or a new login.
+        await accountRefreshGate.WaitAsync();
         try
         {
             if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
@@ -209,6 +209,7 @@ internal sealed partial class MainWindow
                 error.StatusCode == System.Net.HttpStatusCode.NotFound ||
                 error.StatusCode == System.Net.HttpStatusCode.NotImplemented)
             {
+                if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
                 accountBillingHistory.Children.Add(new TextBlock
                 {
                     Text = "Сервер пока не предоставляет объединённую историю платежей. Она появится после обновления Account API.",
