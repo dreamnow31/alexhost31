@@ -720,7 +720,7 @@ class AccountApiTest {
             assertEquals("DE", result.locations[0].countryCode)
             assertEquals(42, result.locations[0].loadPercent)
             assertEquals("available", result.locations[0].status)
-            assertEquals(null, result.locations[1].loadPercent)
+            assertNull(result.locations[1].loadPercent)
             assertEquals("2026-12-24T12:00:00Z", result.generatedAt)
             val request = server.takeRequest()
             assertEquals("/api/v1/account/locations", request.path)
