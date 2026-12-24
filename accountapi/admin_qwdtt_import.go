@@ -2,6 +2,11 @@ package accountapi
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,13 +16,14 @@ import (
 )
 
 type QWDTTImportPreviewRequest struct {
-	PanelURL string `json:"panel_url"`
-	AdminToken string `json:"admin_token"`
+	SourceURL string `json:"source_url"`
+	Passwords map[string]json.RawMessage `json:"passwords"`
 }
 
 type QWDTTImportCommitRequest struct {
-	PanelURL string `json:"panel_url"`
-	AdminToken string `json:"admin_token"`
+	SourceURL string `json:"source_url"`
+	Passwords map[string]json.RawMessage `json:"passwords"`
+	SnapshotToken string `json:"snapshot_token"`
 	PlanID string `json:"plan_id"`
 	IdempotencyKey string `json:"idempotency_key"`
 	SelectedSourceKeys []string `json:"selected_source_keys"`
@@ -28,46 +34,70 @@ func (a *API) registerQWDTTImportRoutes(m *http.ServeMux) {
 	m.Handle("POST /api/v1/admin/import/qwdtt/commit", a.requireAdminPermission("clients.import.commit", http.HandlerFunc(a.adminCommitQWDTTImport)))
 }
 
-func qwdttImportNamespace(panelURL string) (string, error) {
-	parsed, err := url.Parse(strings.TrimSpace(panelURL))
+func qwdttImportNamespace(sourceURL string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(sourceURL))
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return "", ErrWDTTImportSelectionInvalid
 	}
-	namespace := "qwdtt+" + parsed.Scheme + "://" + parsed.Host + strings.TrimRight(parsed.EscapedPath(), "/")
+	namespace := "qwdtt+https://" + parsed.Host + strings.TrimRight(parsed.EscapedPath(), "/")
 	if len(namespace) > 512 {
 		return "", ErrWDTTImportSelectionInvalid
 	}
 	return namespace, nil
 }
 
-func (a *API) newQWDTTImportClient(panelURL, adminToken string) (*wdttimport.QWDTTClient, string, error) {
-	namespace, err := qwdttImportNamespace(panelURL)
-	if err != nil {
-		return nil, "", err
+func decodeQWDTTImportBody(w http.ResponseWriter, r *http.Request, target any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, wdttimport.QWDTTBackupMaxBytesForRequest())
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
 	}
-	client, err := wdttimport.NewQWDTTClient(panelURL, adminToken, nil)
-	if err != nil {
-		return nil, "", err
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return err
 	}
-	return client, namespace, nil
+	return nil
 }
 
-func (a *API) fetchQWDTTImportPreview(r *http.Request, panelURL, adminToken string) (wdttimport.Preview, error) {
-	client, namespace, err := a.newQWDTTImportClient(panelURL, adminToken)
+func qwdttSnapshotToken(namespace string, passwords map[string]json.RawMessage, key []byte) (string, error) {
+	encoded, err := json.Marshal(passwords)
+	if err != nil {
+		return "", err
+	}
+	mac := hmac.New(sha256.New, key)
+	_, _ = mac.Write([]byte("qwdtt-file-snapshot-v1\x00"))
+	_, _ = mac.Write([]byte(namespace))
+	_, _ = mac.Write([]byte{0})
+	_, _ = mac.Write(encoded)
+	return hex.EncodeToString(mac.Sum(nil)), nil
+}
+
+func (a *API) fetchQWDTTFilePreview(r *http.Request, sourceURL string, passwords map[string]json.RawMessage) (wdttimport.Preview, error) {
+	namespace, err := qwdttImportNamespace(sourceURL)
 	if err != nil {
 		return wdttimport.Preview{}, err
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	if len(passwords) == 0 {
+		return wdttimport.Preview{}, ErrWDTTImportSelectionInvalid
+	}
+	encoded, err := json.Marshal(struct {
+		Passwords map[string]json.RawMessage `json:"passwords"`
+	}{Passwords: passwords})
+	if err != nil {
+		return wdttimport.Preview{}, err
+	}
+	users, err := wdttimport.ParseQWDTTBackup(encoded)
+	if err != nil {
+		return wdttimport.Preview{}, err
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	users, err := client.FetchUsers(ctx)
-	if err != nil {
-		return wdttimport.Preview{}, err
-	}
 	preview, err := wdttimport.BuildPreview(users, wdttimport.ImportPolicy{
 		Now: time.Now().UTC(),
 		SourceNamespace: namespace,
 		SourceSystem: "qwdtt",
-		SourceVersion: "qwdtt-admin-api",
+		SourceVersion: "qwdtt-passwords-json",
 		FingerprintKey: a.wdttImportFingerprintKey,
 	})
 	if err != nil {
@@ -100,6 +130,10 @@ func (a *API) fetchQWDTTImportPreview(r *http.Request, panelURL, adminToken stri
 			preview.Importable++
 		}
 	}
+	preview.SnapshotToken, err = qwdttSnapshotToken(namespace, passwords, a.wdttImportFingerprintKey)
+	if err != nil {
+		return wdttimport.Preview{}, err
+	}
 	return preview, nil
 }
 
@@ -109,13 +143,13 @@ func (a *API) adminPreviewQWDTTImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in QWDTTImportPreviewRequest
-	if decodeBody(w, r, &in) != nil || strings.TrimSpace(in.PanelURL) == "" || len(in.PanelURL) > 2048 || in.AdminToken == "" || len(in.AdminToken) > 1024 {
-		writeError(w, http.StatusBadRequest, "panel_url and admin_token are required")
+	if decodeQWDTTImportBody(w, r, &in) != nil || strings.TrimSpace(in.SourceURL) == "" || len(in.SourceURL) > 2048 || len(in.Passwords) == 0 {
+		writeError(w, http.StatusBadRequest, "source_url and a sanitized qWDTT passwords object are required")
 		return
 	}
-	preview, err := a.fetchQWDTTImportPreview(r, in.PanelURL, in.AdminToken)
+	preview, err := a.fetchQWDTTFilePreview(r, in.SourceURL, in.Passwords)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "could not authenticate to or read the qWDTT admin API")
+		writeError(w, http.StatusBadRequest, "could not validate the qWDTT passwords backup")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -133,10 +167,11 @@ func (a *API) adminCommitQWDTTImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in QWDTTImportCommitRequest
-	if decodeBody(w, r, &in) != nil || strings.TrimSpace(in.PanelURL) == "" || len(in.PanelURL) > 2048 ||
-		in.AdminToken == "" || len(in.AdminToken) > 1024 || !planIDPattern.MatchString(in.PlanID) ||
-		!wdttIdempotencyPattern.MatchString(in.IdempotencyKey) || len(in.SelectedSourceKeys) == 0 || len(in.SelectedSourceKeys) > 20 {
-		writeError(w, http.StatusBadRequest, "invalid qWDTT import selection or commit settings")
+	if decodeQWDTTImportBody(w, r, &in) != nil || strings.TrimSpace(in.SourceURL) == "" || len(in.SourceURL) > 2048 ||
+		len(in.Passwords) == 0 || !wdttFingerprintPattern.MatchString(in.SnapshotToken) ||
+		!planIDPattern.MatchString(in.PlanID) || !wdttIdempotencyPattern.MatchString(in.IdempotencyKey) ||
+		len(in.SelectedSourceKeys) == 0 || len(in.SelectedSourceKeys) > 20 {
+		writeError(w, http.StatusBadRequest, "invalid qWDTT backup, snapshot, or commit selection")
 		return
 	}
 	seen := make(map[string]bool, len(in.SelectedSourceKeys))
@@ -147,9 +182,13 @@ func (a *API) adminCommitQWDTTImport(w http.ResponseWriter, r *http.Request) {
 		}
 		seen[key] = true
 	}
-	preview, err := a.fetchQWDTTImportPreview(r, in.PanelURL, in.AdminToken)
+	preview, err := a.fetchQWDTTFilePreview(r, in.SourceURL, in.Passwords)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "could not authenticate to or re-read the qWDTT admin API")
+		writeError(w, http.StatusBadRequest, "could not validate the qWDTT passwords backup")
+		return
+	}
+	if !hmac.Equal([]byte(preview.SnapshotToken), []byte(in.SnapshotToken)) {
+		writeError(w, http.StatusConflict, "qWDTT backup changed after preview; refresh the preview")
 		return
 	}
 	selected := make(map[string]bool, len(in.SelectedSourceKeys))
@@ -162,7 +201,7 @@ func (a *API) adminCommitQWDTTImport(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if !item.Importable {
-			writeError(w, http.StatusConflict, "one or more selected qWDTT clients are no longer eligible; refresh the preview")
+			writeError(w, http.StatusConflict, "one or more selected qWDTT clients are not eligible; refresh the preview")
 			return
 		}
 		chosen = append(chosen, item)
@@ -177,9 +216,9 @@ func (a *API) adminCommitQWDTTImport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "administrator authentication required")
 		return
 	}
-	namespace, err := qwdttImportNamespace(in.PanelURL)
+	namespace, err := qwdttImportNamespace(in.SourceURL)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid qWDTT source URL")
+		writeError(w, http.StatusBadRequest, "invalid qWDTT source namespace")
 		return
 	}
 	result, err := committer.ImportWDTTAccounts(r.Context(), namespace, in.PlanID, in.IdempotencyKey, actor, adminRequestID(r), chosen)
