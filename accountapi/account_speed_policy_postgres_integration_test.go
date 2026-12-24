@@ -2,10 +2,8 @@ package accountapi
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"testing"
-	"time"
 )
 
 func TestPostgresAccountSpeedPolicyIdempotencyAndLatestState(t *testing.T) {
@@ -18,10 +16,6 @@ func TestPostgresAccountSpeedPolicyIdempotencyAndLatestState(t *testing.T) {
 		VALUES($1::uuid,$2::uuid,$3,'speed policy device','android','active')`,
 		deviceID,fixture.accountID,make([]byte,32)); err != nil { t.Fatal(err) }
 
-	token := "speed-policy-integration-session-token"
-	sessionHash := sha256.Sum256([]byte(token))
-	if _, err := store.db.Exec(`INSERT INTO account_sessions(token_hash,account_id,expires_at)
-		VALUES($1,$2::uuid,$3)`,sessionHash[:],fixture.accountID,time.Now().UTC().Add(time.Hour)); err != nil { t.Fatal(err) }
 
 	const key = "speed-policy-integration-idempotency-0001"
 	first, err := store.BeginAccountSpeedPolicyForAdmin(context.Background(),fixture.accountID,deviceID,key,0.1,"integration-admin")
@@ -35,7 +29,7 @@ func TestPostgresAccountSpeedPolicyIdempotencyAndLatestState(t *testing.T) {
 	if _, err := store.BeginAccountSpeedPolicyForAdmin(context.Background(),fixture.accountID,deviceID,key,0.2,"integration-admin"); !errors.Is(err,ErrAccountSpeedPolicyConflict) {
 		t.Fatalf("reused key with changed speed error=%v",err)
 	}
-	latest, err := store.LatestAccountSpeedPolicy(context.Background(),token)
+	latest, err := store.LatestAccountSpeedPolicyForAccount(context.Background(),fixture.accountID)
 	if err != nil { t.Fatal(err) }
 	if latest.OperationID!=first.OperationID || latest.State!="pending" || latest.IdempotencyKey!=key {
 		t.Fatalf("unexpected pending status: %+v",latest)
