@@ -3,6 +3,9 @@ package accountapi
 import (
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -180,6 +183,35 @@ func TestPostgresPendingTariffCancellationIntegration(t *testing.T) {
 	if err:=db.QueryRow(`SELECT SUM(amount_kopecks) FROM account_ledger WHERE account_id=$1::uuid`,accountID).Scan(&balance);err!=nil{t.Fatal(err)}
 	if balance!=5000 { t.Fatalf("balance=%d, want original 5000",balance) }
 	if _,err:=store.ActivateTariffPurchase(token,purchase.ID);err!=ErrTariffPurchaseCancelled { t.Fatalf("activation after cancellation=%v, want ErrTariffPurchaseCancelled",err) }
+
+	// Exercise the real HTTP handler against PostgreSQL storage, including
+	// authentication, route dispatch, response decoding, and idempotent replay.
+	httpPurchase, err := store.PurchaseTariff(token, "basic", "http-cancel-key-0001", false)
+	if err != nil { t.Fatalf("purchase for HTTP cancellation: %v", err) }
+	handler := NewHTTPHandler(store)
+	callCancel := func() (int, TariffPurchase) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/account/tariff-purchases/"+httpPurchase.ID+"/cancel", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, req)
+		var body TariffPurchase
+		if recorder.Code == http.StatusOK {
+			if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil { t.Fatalf("decode HTTP cancellation response: %v", err) }
+		}
+		return recorder.Code, body
+	}
+	status, httpCancelled := callCancel()
+	if status != http.StatusOK || httpCancelled.ID != httpPurchase.ID || httpCancelled.Status != "cancelled" {
+		t.Fatalf("HTTP cancellation status=%d body=%+v, want 200 cancelled purchase", status, httpCancelled)
+	}
+	replayStatus, httpReplay := callCancel()
+	if replayStatus != http.StatusOK || httpReplay.ID != httpPurchase.ID || httpReplay.Status != "cancelled" {
+		t.Fatalf("HTTP cancellation replay status=%d body=%+v, want 200 cancelled purchase", replayStatus, httpReplay)
+	}
+	unauthorized := httptest.NewRecorder()
+	unauthReq := httptest.NewRequest(http.MethodPost, "/api/v1/account/tariff-purchases/"+httpPurchase.ID+"/cancel", nil)
+	handler.ServeHTTP(unauthorized, unauthReq)
+	if unauthorized.Code != http.StatusUnauthorized { t.Fatalf("unauthorized HTTP cancellation status=%d, want 401", unauthorized.Code) }
 
 	activated,err:=store.PurchaseTariff(token,"basic","active-purchase-key-2",true)
 	if err!=nil{t.Fatal(err)}
