@@ -219,7 +219,7 @@ el("loginForm").addEventListener("submit",async function(e){
  catch(err){notice(err.message,"error")}
 });
 el("previewForm").addEventListener("submit",async function(e){
- e.preventDefault();notice("Подключаемся к источнику и проверяем список клиентов…");
+ e.preventDefault();notice("Подготавливаем данные источника и проверяем список клиентов…");
  el("previewPanel").hidden=true;el("resultPanel").hidden=true;
  try{
   var provider=el("sourceProvider").value;
