@@ -49,6 +49,9 @@ func TestAdminSpeedPolicyUIKeepsBearerTokenInMemoryAndRetryKeyInSession(t *testi
 	if !strings.Contains(body, "/api/v1/admin/accounts/search?q=") || !strings.Contains(body, "/devices") {
 		t.Fatal("UI must search accounts and load active devices from the administrator API")
 	}
+	for _, marker := range []string{"dataset.regionName", "Несколько активных привязок", "subscriptionStatus!==\"active\"", "activeDevices<1"} {
+		if !strings.Contains(body, marker) { t.Fatalf("UI must prevent speed changes for ineligible account state: missing %q", marker) }
+	}
 	if strings.Contains(body, `id="accountID"`) || strings.Contains(body, `id="deviceID"`) {
 		t.Fatal("UI must not require administrators to enter raw UUIDs manually")
 	}
