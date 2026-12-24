@@ -18,6 +18,16 @@ namespace Tarvis.Core.Tests
             Assert.False(call.CheckHashes); Assert.Equal(cancellation.Token, call.Token); Assert.Null(call.Fallbacks);
         }
 
+        [Fact] public async Task ConditionalConnectPassesValidatedFallbackProfilesToService()
+        {
+            var runtime = new TransportRuntime();
+            var start = new StartRequest { Slot = 2, Mode = "vpn" };
+            var expected = new RuntimeExpectation(Guid.NewGuid(), 40);
+            IReadOnlyList<StartRequest> fallbacks = [new StartRequest { Slot = 0, Mode = "vpn" }];
+            await runtime.ConnectIfCurrentAsync(start, expected, fallbacks, default);
+            Assert.Same(fallbacks, runtime.LastStart!.Fallbacks);
+        }
+
         [Fact] public async Task DirectManualConnectAlsoAcknowledgesTeamsRetry()
         {
             var runtime = new TransportRuntime();

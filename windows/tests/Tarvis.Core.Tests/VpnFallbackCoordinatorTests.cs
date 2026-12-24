@@ -70,6 +70,23 @@ public sealed class VpnFallbackCoordinatorTests
     }
 
     [Fact]
+    public async Task ManualOverrideDuringPendingStartPreventsLateCompletion()
+    {
+        var store = CreateStore();
+        var coordinator = new VpnFallbackCoordinator();
+        Assert.True(coordinator.Begin(17, RuntimeSettings.CreateStart(store, 2), [RuntimeSettings.CreateStart(store, 0)]));
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<bool> Start(StartRequest value, CancellationToken token) { started.TrySetResult(true); return release.Task; }
+        var attempt = coordinator.TryFailoverAsync(17, VpnFallbackFailure.TransportLost, 100, Start, default);
+        await started.Task;
+        Assert.True(coordinator.SetManualOverride(17));
+        release.SetResult(true);
+        Assert.False(await attempt);
+        Assert.Equal(2, coordinator.Snapshot(17)!.ActiveSlot);
+    }
+
+    [Fact]
     public async Task NonRetryableNetworkLossDoesNotStartFallback()
     {
         var store = CreateStore();
