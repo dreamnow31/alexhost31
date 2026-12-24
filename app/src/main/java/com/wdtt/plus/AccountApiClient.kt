@@ -200,7 +200,7 @@ internal fun parseAccountLocationCatalog(json: JSONObject): AccountLocationCatal
         val load = if (item.isNull("load_percent")) null else item.optInt("load_percent", -1)
         if (!Regex("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$").matches(id) ||
             name.isBlank() || name.length > 120 || !Regex("^[A-Z]{2}$").matches(country) ||
-            city.length > 120 || status !in setOf("available", "offline", "maintenance") ||
+            city.length > 120 || status !in setOf("available", "busy", "offline", "maintenance") ||
             (load != null && load !in 0..100)) {
             throw AccountApiException(502, "Сервер вернул некорректные данные локации.")
         }
