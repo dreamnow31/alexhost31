@@ -54,6 +54,9 @@ func(h *Handler)clientConfigurationOperation(w http.ResponseWriter,r *http.Reque
  if strings.TrimSpace(result.Status)==""||strings.TrimSpace(result.AdapterVersion)==""{
   writeError(w,http.StatusBadGateway,"regional adapter returned incomplete operation metadata");return
  }
+ if !validClientConfigurationOperationStatus(operation,result.Status){
+  writeError(w,http.StatusBadGateway,"regional adapter returned a status that is invalid for this operation");return
+ }
  if result.AdapterVersion!=verifiedAdapterVersion{
   writeError(w,http.StatusBadGateway,"regional adapter version does not match verified capability");return
  }
@@ -79,4 +82,21 @@ func validClientConfigurationOperation(in ClientConfigurationOperation,regionID,
   if json.Unmarshal(raw,&value)!=nil||len(value)>128{return false}
  }
  return true
+}
+
+func validClientConfigurationOperationStatus(operation,status string)bool{
+ if status=="pending"{return true}
+ switch operation{
+ case "prepare": return status=="prepared"||status=="already_prepared"
+ case "validate": return status=="validated"||status=="already_validated"
+ case "activate": return status=="active"||status=="already_active"
+ case "deactivate": return status=="deactivated"||status=="already_deactivated"
+ case "revoke": return status=="revoked"||status=="already_revoked"
+ case "status":
+  switch status{
+  case "prepared","validated","active","deactivated","revoked","failed","expired": return true
+  default: return false
+  }
+ default: return false
+ }
 }
