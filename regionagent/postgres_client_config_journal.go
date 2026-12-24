@@ -174,7 +174,7 @@ func(a *JournaledClientConfigurationAdapter)Execute(ctx context.Context,operatio
  reservation,err:=a.Journal.Reserve(ctx,operation,in);if err!=nil{return ClientConfigurationOperationResult{},err}
  if reservation.Completed{return reservation.Result,nil}
  if reservation.Pending{return ClientConfigurationOperationResult{},ErrJournalOperationPending}
- result,err:=a.Delegate.Execute(ctx,operation,in);if err!=nil{return ClientConfigurationOperationResult{},err}
+ result,err:=a.executeWithLeaseHeartbeat(ctx,operation,in,reservation.ExecutionToken,reservation.ExecutionGeneration);if err!=nil{return ClientConfigurationOperationResult{},err}
  // The result must match the exact verified capability advertised for this mode.
  // Otherwise the HTTP handler would reject it after the journal had cached it.
  verifiedVersion:=""
@@ -188,6 +188,42 @@ func(a *JournaledClientConfigurationAdapter)Execute(ctx context.Context,operatio
  // Never persist an incomplete or mismatched response as a completed replay result.
  if strings.TrimSpace(result.Status)==""||strings.TrimSpace(result.AdapterVersion)==""{return ClientConfigurationOperationResult{},errors.New("regional delegate returned incomplete operation metadata")}
  if result.AdapterVersion!=verifiedVersion{return ClientConfigurationOperationResult{},errors.New("regional delegate result version does not match verified capability")}
- if err:=a.Journal.Complete(ctx,in.OperationID,result);err!=nil{return ClientConfigurationOperationResult{},err}
+ if err:=a.Journal.Complete(ctx,in.OperationID,reservation.ExecutionToken,reservation.ExecutionGeneration,result);err!=nil{return ClientConfigurationOperationResult{},err}
+ return result,nil
+}
+
+func(a *JournaledClientConfigurationAdapter)executeWithLeaseHeartbeat(ctx context.Context,operation string,in ClientConfigurationOperation,token string,generation int64)(ClientConfigurationOperationResult,error){
+ execCtx,cancelExec:=context.WithCancel(ctx)
+ defer cancelExec()
+ heartbeatCtx,cancelHeartbeat:=context.WithCancel(context.Background())
+ heartbeatDone:=make(chan struct{})
+ heartbeatErr:=make(chan error,1)
+ ticker:=time.NewTicker(journalExecutionLease/3)
+ defer ticker.Stop()
+ go func(){
+  defer close(heartbeatDone)
+  for{
+   select{
+   case <-heartbeatCtx.Done():return
+   case <-ticker.C:
+    renewCtx,cancel:=context.WithTimeout(heartbeatCtx,5*time.Second)
+    err:=a.Journal.RenewExecutionLease(renewCtx,in.OperationID,token,generation,journalExecutionLease)
+    cancel()
+    if err!=nil{
+     select{case heartbeatErr<-err:default:}
+     cancelExec()
+     return
+    }
+   }
+  }
+ }()
+ result,executeErr:=a.Delegate.Execute(execCtx,operation,in)
+ cancelHeartbeat()
+ <-heartbeatDone
+ select{
+ case err:=<-heartbeatErr:return ClientConfigurationOperationResult{},fmt.Errorf("%w: %v",ErrJournalLeaseLost,err)
+ default:
+ }
+ if executeErr!=nil{return ClientConfigurationOperationResult{},executeErr}
  return result,nil
 }
