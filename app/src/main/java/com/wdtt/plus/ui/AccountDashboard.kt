@@ -103,6 +103,7 @@ fun AccountDashboard(
     var topUpAmount by rememberSaveable { mutableStateOf("500") }
     var paymentIdempotencyKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var selectedPlan by remember { mutableStateOf<AccountPlan?>(null) }
+    var selectedCancellation by remember { mutableStateOf<TariffPurchase?>(null) }
     var immediatePurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var prepaidPurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var username by rememberSaveable { mutableStateOf("") }
@@ -353,6 +354,7 @@ fun AccountDashboard(
                                 } finally { isBusy = false }
                             }
                         },
+                        onCancel = { selectedCancellation = purchase },
                     )
                 }
             }
@@ -462,7 +464,44 @@ fun AccountDashboard(
         )
     }
 
-    if (errorMessage != null) {
+    selectedCancellation?.let { purchase ->
+            AlertDialog(
+                onDismissRequest = { if (!isBusy) selectedCancellation = null },
+                title = { Text("Отменить предоплаченный тариф?") },
+                text = {
+                    Text(
+                        "Покупка «${purchase.planName}» будет отменена. На баланс вернётся ${DecimalFormat("#,##0.00").format(purchase.priceKopecks / 100.0)} ₽. Отменить можно только тариф, который ещё ожидает активации."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !isBusy,
+                        onClick = {
+                            val token = accessToken
+                            if (token != null) scope.launch {
+                                isBusy = true
+                                errorMessage = null
+                                try {
+                                    api.cancelTariffPurchase(token, purchase.id)
+                                    tariffs = api.tariffs(token)
+                                    summary = api.summary(token)
+                                    selectedCancellation = null
+                                } catch (error: Exception) {
+                                    errorMessage = error.message ?: "Не удалось отменить покупку и вернуть средства."
+                                } finally { isBusy = false }
+                            }
+                        },
+                    ) { Text("Отменить и вернуть деньги") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { selectedCancellation = null }, enabled = !isBusy) {
+                        Text("Оставить покупку")
+                    }
+                },
+            )
+        }
+
+        if (errorMessage != null) {
             Text(errorMessage!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
 
@@ -505,6 +544,7 @@ private fun PendingTariffCard(
     purchase: TariffPurchase,
     enabled: Boolean,
     onActivate: () -> Unit,
+    onCancel: () -> Unit,
 ) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -513,6 +553,9 @@ private fun PendingTariffCard(
             Text("Стоимость: ${DecimalFormat("#,##0.00").format(purchase.priceKopecks / 100.0)} ₽", style = MaterialTheme.typography.bodySmall)
             Button(onClick = onActivate, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                 Text("Активировать")
+            }
+            OutlinedButton(onClick = onCancel, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text("Отменить и вернуть деньги")
             }
         }
     }
