@@ -75,3 +75,7 @@ Every concrete adapter/journal implementation must demonstrate:
 The `ClientConfigurationAdapter` interface documents the idempotency and monotonic-version obligation, but the production `cmd/region-agent` currently injects no adapter. The endpoint therefore returns HTTP 501 and capabilities remain empty. This is intentional fail-closed behavior.
 
 This document does not implement a journal, enable a protocol, create credentials, or change any deployed region. A concrete storage backend and adapter must be implemented and pass the conformance tests before a capability can be marked verified.
+
+
+## Implementation status
+The PostgreSQL journal, fail-closed pending replay, renewable execution claims and reconciliation claim fencing are now implemented in the stacked feature chain. These mechanisms do not authorize automatic retry: an `Unknown` external outcome remains pending until a concrete protocol adapter can prove the result or safely deduplicate the original operation ID.
