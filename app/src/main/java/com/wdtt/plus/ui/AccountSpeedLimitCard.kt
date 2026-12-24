@@ -29,7 +29,7 @@ import java.math.BigDecimal
 
 internal fun formatAccountSpeedLimit(mbps: Double?): String = when {
     mbps == null || !mbps.isFinite() || mbps < 0.0 -> "Неизвестно"
-    mbps == 0.0 -> "без ограничений"
+    mbps == 0.0 -> "без индивидуального лимита"
     else -> BigDecimal.valueOf(mbps).stripTrailingZeros().toPlainString().replace('.', ',') + " Мбит/с"
 }
 

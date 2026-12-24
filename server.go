@@ -1596,6 +1596,7 @@ func main() {
 	clientMbpsFlag := flag.Float64("max-client-mbps", defaultClientMbps, "общий лимит Мбит/с на один доступ; 0 отключает")
 	wgBackendFlag := flag.String("wg-backend", "auto", "WireGuard backend: auto, kernel или userspace")
 	networkCleanupFlag := flag.Bool("network-cleanup", false, "восстановить только подтверждённые сетевые изменения остановленного WDTT")
+	enableLocalProvisioningFlag := flag.Bool("enable-local-provisioning", false, "разрешить локальный peer-credential Unix socket для политики аккаунтов")
 	manageInputFlag := flag.Bool("manage-input", false, "разрешить только UDP-порты этого WDTT в локальном firewall")
 	flag.Parse()
 	if *networkCleanupFlag {
@@ -1705,8 +1706,16 @@ func main() {
 		log.Printf("[DB] Удалено истёкших паролей при старте: %d", removed)
 	}
 	syncPersistedPeersToWG(wgDev)
+	if err := recoverLocalProvisioningOperations(); err != nil {
+		log.Printf("[PROVISIONING] Восстановление отложено: %v", err)
+	}
 	if err := startAdminSocket(ctx, *configDir, wgDev); err != nil {
 		log.Fatalf("[ADMIN] Локальное управление: %v", err)
+	}
+	if *enableLocalProvisioningFlag {
+		if err := startLocalProvisioningSocket(ctx, *configDir); err != nil { log.Fatalf("[PROVISIONING] Локальное управление: %v", err) }
+	} else {
+		log.Printf("[PROVISIONING] Локальный policy socket отключён; включите --enable-local-provisioning после настройки region-agent")
 	}
 	startServerBackupScheduler(ctx, *configDir)
 	defer func() {

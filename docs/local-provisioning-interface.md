@@ -1,24 +1,41 @@
 # Local VPN-daemon provisioning interface
 
-Status: design contract; strict request-envelope parsing is implemented, but the socket interface and provisioning actions are not enabled.
+Status: opt-in local speed-policy socket is implemented; remote region-agent authentication and VPN peer provisioning remain blocked.
 
 This document defines the boundary required before the account API can provision a
 client on a region. It deliberately does not introduce a second writer for
 
 ## Implementation progress
 
-The repository now contains a strict, bounded JSON envelope parser in
-`server_local_provisioning_protocol.go`. It accepts protocol version 1 and
-only the `prepare`, `commit`, `abort`, and `status` action names; rejects
-unknown fields, trailing JSON values, unsupported versions/actions, invalid
-identifiers, and oversized bodies; and derives the request digest locally.
-Unit tests cover these validation boundaries.
+The daemon now has a narrow local Unix-domain socket for **account speed-policy
+updates only**:
 
-This is only the parser and contract groundwork. There is not yet a dedicated
-provisioning socket, reservation/commit implementation, startup recovery
-coordinator, region-agent authentication, or profile-grant delivery. No caller
-can provision a peer through this parser, and the central locations API remains
-discovery-only.
+- `server_local_provisioning_protocol.go` strictly parses a bounded JSON-line
+  envelope (version 1, account ID, device ID, operation ID, action and
+  `speed_mbps`). The request digest excludes the action so prepare/commit/
+  abort retries share one idempotency key, but it includes the exact speed.
+- `server_local_provisioning_socket.go` serves the socket only when started
+  with `--enable-local-provisioning`. For `/etc/wdtt`, the path is
+  `/run/wdtt/provisioning.sock`; for another config directory it is
+  `<config-dir>/provisioning.sock`. The socket is mode 0600 in a private
+  parent directory and accepts only a Linux Unix-socket peer whose UID matches
+  the daemon's effective UID. It never listens on TCP.
+- The durable journal stores the account/device binding, request digest and
+  requested Mbps. `prepare`, `commit`, `abort` and `status` are idempotent.
+  A commit applies the speed policy to every VPN access entry bound to that
+  central account, using the existing per-client token buckets; active
+  sessions update without a daemon restart. A crash during `committing` is
+  replayed at daemon startup.
+- New VPN access entries can be associated with an account by the privileged
+  admin create command using `--account-id` and optional `--device-id`.
+
+This is **not** a peer-creation or account-migration socket. It does not create
+WireGuard keys, allocate addresses, add/remove peers, issue profile grants or
+return credentials. A matching account/device binding must already exist in
+the daemon database. The central Account API still does not call this socket:
+there is no authenticated region-agent service/channel yet. Keep the flag off
+in production until the agent identity, service UID and authenticated central
+channel are configured and tested.
 
 `passwords.json`, a public listener on the VPN node, or a remote shell command
 that edits WireGuard state.
@@ -90,40 +107,47 @@ The daemon must derive all region-local state itself. A caller must not choose a
 WireGuard interface, arbitrary IP address, filesystem path, peer IPC string,
 daemon command, or client password.
 
-Initial actions:
+Initial actions currently implemented for speed policy:
 
 | Action | Purpose | Mutates state |
 | --- | --- | --- |
-| `prepare` | Validate eligibility and create a durable pending operation; reserve a device/IP without enabling a peer | Yes, pending state only |
-| `commit` | Activate the already-prepared operation after the caller confirms that the grant is ready | Yes |
-| `abort` | Cancel a pending operation and release only resources owned by that operation | Yes |
+| `prepare` | Validate and durably record a pending account speed policy | Yes, journal only |
+| `commit` | Apply the prepared Mbps limit to all VPN access entries bound to the account | Yes |
+| `abort` | Cancel a prepared operation before commit begins | Yes |
 | `status` | Return the durable state for an operation ID | No |
 
-The response contains only `operation_id`, protocol version, state, safe error
-code, and non-secret result metadata required by the central API. Profile/key
-material must be delivered through a separately designed, short-lived,
-device-bound grant; it must not be included in generic status.
+The request contains `version`, `operation_id`, `account_id`, `device_id`,
+`action` and `speed_mbps`. The speed is required for prepare/commit/abort.
+The digest covers version, operation ID, account ID, device ID and exact
+`speed_mbps`, but deliberately excludes the action so prepare/commit/abort
+retries refer to the same operation. The response contains only the operation
+ID, protocol version, state, safe error code/message, configured speed and
+number of VPN access entries updated. It never contains passwords, private
+keys, profile grants or reusable central service secrets.
 
 ## Durable state machine and idempotency
 
 Persist an operation journal using the daemon's protected persistence layer.
 The operation ID is unique within the region. Repeating an identical request
 returns the existing operation/result. Reusing an ID with different
-account/device/action data is a conflict and must not mutate state.
+account/device/speed data is a conflict and must not mutate state.
 
-Allowed states:
+For a speed-policy operation, the allowed states are:
 
 `prepared -> committing -> committed`
 `prepared -> aborted`
-`committing -> compensation_required -> aborted`
 
-Terminal states are immutable. A committed operation cannot be aborted by a
-retry; reversing a committed operation requires a separate explicit
-revocation operation with its own ID and authorization.
+A commit that encounters a transient persistence or device-mapping error stays
+in `committing` and may be retried. Startup recovery replays the idempotent
+policy update and finishes the journal transition. A committed operation
+cannot be aborted by a retry; reversing a committed policy requires a new
+operation ID with the desired replacement speed (zero means no per-account
+limit).
 
-The journal records the account/device binding, allocated resources, phase,
-timestamps, and a request digest. It must not store bearer tokens or reusable
-central service secrets.
+The journal records the account/device binding, speed value, phase, timestamps
+and request digest. It must not store bearer tokens or reusable central
+service secrets. The state `compensation_required` remains reserved for the
+future peer-provisioning lifecycle; speed-policy updates do not alter peers.
 
 ## Commit and recovery rules
 

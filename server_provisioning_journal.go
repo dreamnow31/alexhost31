@@ -25,6 +25,7 @@ type ProvisioningOperation struct {
 	OperationID  string                     `json:"operation_id"`
 	AccountID    string                     `json:"account_id"`
 	DeviceID     string                     `json:"device_id"`
+	SpeedMbps    *float64                   `json:"speed_mbps,omitempty"`
 	RequestDigest string                    `json:"request_digest"`
 	State        ProvisioningOperationState  `json:"state"`
 	CreatedAt    int64                      `json:"created_at"`
@@ -35,6 +36,7 @@ type ProvisioningOperationRequest struct {
 	OperationID   string
 	AccountID     string
 	DeviceID      string
+	SpeedMbps     *float64
 	RequestDigest string
 }
 
@@ -79,6 +81,7 @@ func (j *provisioningJournal) prepare(request ProvisioningOperationRequest, now 
 		OperationID: request.OperationID,
 		AccountID: request.AccountID,
 		DeviceID: request.DeviceID,
+		SpeedMbps: cloneFloat64(request.SpeedMbps),
 		RequestDigest: strings.ToLower(request.RequestDigest),
 		State: ProvisioningOperationPrepared,
 		CreatedAt: now.Unix(),
@@ -145,6 +148,9 @@ func validateProvisioningOperationRequest(request ProvisioningOperationRequest) 
 	if _, err := hex.DecodeString(request.RequestDigest); err != nil {
 		return errors.New("invalid provisioning request digest")
 	}
+	if request.SpeedMbps != nil {
+		if _, err := clientSpeedMbpsToKbps(*request.SpeedMbps); err != nil { return fmt.Errorf("invalid provisioning speed limit: %w", err) }
+	}
 	return nil
 }
 
@@ -161,12 +167,15 @@ func validProvisioningTransition(current, next ProvisioningOperationState) bool 
 	}
 }
 
+func cloneFloat64(value *float64) *float64 { if value == nil { return nil }; copy := *value; return &copy }
+
 func cloneProvisioningOperations(source map[string]ProvisioningOperation) map[string]ProvisioningOperation {
 	if source == nil {
 		return nil
 	}
 	clone := make(map[string]ProvisioningOperation, len(source))
 	for key, operation := range source {
+		operation.SpeedMbps = cloneFloat64(operation.SpeedMbps)
 		clone[key] = operation
 	}
 	return clone
