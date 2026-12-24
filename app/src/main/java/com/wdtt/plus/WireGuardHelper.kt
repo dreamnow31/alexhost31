@@ -421,7 +421,7 @@ class WireGuardHelper(context: Context) {
     }
 
     /** Reads native WireGuard peer counters and handshake time for the active tunnel only. */
-    suspend fun peerHealthSnapshot(): WireGuardPeerStatsSnapshot? = wgMutex.withLock {
+    internal suspend fun peerHealthSnapshot(): WireGuardPeerStatsSnapshot? = wgMutex.withLock {
         withContext(Dispatchers.IO) {
             val current = sharedTunnel ?: return@withContext null
             val peerKey = sharedPeerPublicKey ?: return@withContext null
