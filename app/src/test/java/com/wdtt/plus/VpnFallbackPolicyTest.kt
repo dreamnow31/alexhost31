@@ -1,0 +1,57 @@
+package com.wdtt.plus
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class VpnFallbackPolicyTest {
+    @Test fun userDisconnectAndManualOverrideNeverFailOver() {
+        val session = VpnFallbackSession(1, preferredSlot = 1, activeSlot = 1, automaticIntent = true)
+        assertEquals(VpnFallbackDecision.NoAction,
+            nextVpnFallback(session, VpnFallbackFailure.USER_DISCONNECT, setOf(0, 2), nowElapsedMs = 90_000))
+        assertEquals(VpnFallbackDecision.NoAction,
+            nextVpnFallback(session.copy(manualOverride = true), VpnFallbackFailure.TRANSPORT_LOST, setOf(0, 2), nowElapsedMs = 90_000))
+    }
+
+    @Test fun transientNetworkAndAccessFailuresDoNotSwitchProfiles() {
+        val session = VpnFallbackSession(1, 2, 2, automaticIntent = true)
+        listOf(VpnFallbackFailure.NETWORK_UNAVAILABLE, VpnFallbackFailure.ACCESS_REVOKED,
+            VpnFallbackFailure.TRUSTED_NETWORK, VpnFallbackFailure.VPN_CONFLICT,
+            VpnFallbackFailure.USER_INTERACTION_REQUIRED, VpnFallbackFailure.SLEEP_PAUSED).forEach { failure ->
+            assertEquals(VpnFallbackDecision.NoAction,
+                nextVpnFallback(session, failure, setOf(0, 1, 2), nowElapsedMs = 90_000))
+        }
+    }
+
+    @Test fun userProfileFailurePrefersReservedVpn1() {
+        val session = VpnFallbackSession(4, preferredSlot = 2, activeSlot = 2, automaticIntent = true)
+        assertEquals(VpnFallbackDecision.Start(0),
+            nextVpnFallback(session, VpnFallbackFailure.TRANSPORT_LOST, setOf(0, 1, 2), nowElapsedMs = 90_000))
+    }
+
+    @Test fun vpn1FailureReturnsToPreferredThenOtherConfiguredProfiles() {
+        val session = VpnFallbackSession(4, preferredSlot = 2, activeSlot = 0, automaticIntent = true)
+        assertEquals(VpnFallbackDecision.Start(2),
+            nextVpnFallback(session, VpnFallbackFailure.SERVER_UNAVAILABLE, setOf(0, 1, 2), nowElapsedMs = 90_000))
+        assertEquals(VpnFallbackDecision.Start(1),
+            nextVpnFallback(session.copy(attemptedSlots = setOf(2)), VpnFallbackFailure.SERVER_UNAVAILABLE, setOf(0, 1, 2), nowElapsedMs = 90_000))
+    }
+
+    @Test fun exhaustedCandidatesDoNotLoopAndCooldownIsHonoured() {
+        val session = VpnFallbackSession(4, 2, 2, attemptedSlots = setOf(0, 1),
+            automaticIntent = true, lastAttemptElapsedMs = 10_000, retryDelayMs = 30_000)
+        assertEquals(VpnFallbackDecision.DeferUntil(40_000),
+            nextVpnFallback(session, VpnFallbackFailure.START_FAILED, setOf(0, 1, 2), nowElapsedMs = 20_000))
+        assertEquals(VpnFallbackDecision.NoAction,
+            nextVpnFallback(session.copy(lastAttemptElapsedMs = null), VpnFallbackFailure.START_FAILED, setOf(0, 1, 2), nowElapsedMs = 50_000))
+    }
+
+    @Test fun preferredRecoveryRequiresStableAvailabilityAndAutomaticIntent() {
+        val session = VpnFallbackSession(4, 2, 0, automaticIntent = true)
+        assertEquals(VpnFallbackDecision.NoAction,
+            recoverPreferredVpnProfile(session, setOf(0, 2), true, 10_000, 69_999))
+        assertEquals(VpnFallbackDecision.RecoverPreferred(2),
+            recoverPreferredVpnProfile(session, setOf(0, 2), true, 10_000, 70_000))
+        assertEquals(VpnFallbackDecision.NoAction,
+            recoverPreferredVpnProfile(session.copy(manualOverride = true), setOf(0, 2), true, 10_000, 70_000))
+    }
+}
