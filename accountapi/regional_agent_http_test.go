@@ -1,7 +1,7 @@
 package accountapi
 
 import (
- "context"
+ "context"\n "crypto/tls"
  "encoding/json"
  "net/http"
  "net/http/httptest"
@@ -90,6 +90,13 @@ func TestRegionalHTTPClientDisablesRedirectsAndBoundsTimeout(t *testing.T) {
 	}
 	if original.Timeout != 0 {
 		t.Fatal("regional policy unexpectedly mutated the caller's HTTP client")
+	}
+	transport, ok := safe.Transport.(*http.Transport)
+	if !ok {
+		t.Fatal("regional HTTP client must use a cloned standard transport")
+	}
+	if transport.TLSClientConfig == nil || transport.TLSClientConfig.MinVersion < tls.VersionTLS12 {
+		t.Fatal("regional HTTP client must enforce TLS 1.2 or newer")
 	}
 }
 
