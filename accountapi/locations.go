@@ -23,6 +23,8 @@ type AccountLocations struct {
 	GeneratedAt time.Time  `json:"generated_at"`
 }
 
+var ErrInvalidAccountSession = errors.New("invalid or expired account session")
+
 type LocationStore interface {
 	ListLocations(token string) (AccountLocations, error)
 }
@@ -36,7 +38,7 @@ func (s *PostgresStore) ListLocations(token string) (AccountLocations, error) {
 		WHERE x.token_hash = $1 AND x.revoked_at IS NULL
 		  AND x.expires_at > now() AND a.is_active = TRUE`, hash[:]).Scan(&accountID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return AccountLocations{}, errors.New("invalid or expired session")
+		return AccountLocations{}, ErrInvalidAccountSession
 	}
 	if err != nil {
 		return AccountLocations{}, fmt.Errorf("validate location-list session: %w", err)
