@@ -78,6 +78,7 @@ internal sealed partial class MainWindow
         navigation.OpenPaneLength = 280; navigation.IsSettingsVisible = false;
         InitializeWindowPlacement();
         navigation.MenuItems.Add(Destination("Подключение"));
+        navigation.MenuItems.Add(Destination("Кабинет"));
         connectionsNavigation = Group("Подключения", "Параметры профиля", "Импорт и экспорт", "Доступ и хеши");
         navigation.MenuItems.Add(connectionsNavigation);
         serverNavigation = Group("Свой сервер", "Мой сервер", "Клиенты сервера", "Профиль владельца", "SSH-доступ", "Резервные копии", "Обслуживание", "Установка сервера");
@@ -259,6 +260,7 @@ internal sealed partial class MainWindow
         "Резервные копии" => "Создание, расписание, выгрузка и восстановление копий вашего сервера.",
         "Установка сервера" => "Проверка совместимости, установка и восстановление незавершённой операции.",
         "Журнал" => "Общие события и история каждого использованного профиля.",
+        "Кабинет" => "Личный кабинет AlexHost31: баланс, подписки, предоплаченные тарифы и каталог.",
         "Настройки" => "Оформление приложения, обновления и сведения о версии.",
         _ => "Сведения и действия для выбранного профиля."
     };
@@ -292,6 +294,7 @@ internal sealed partial class MainWindow
                     ActionRow("Установить или обновить", "Выполнить проверенный план с возможностью отката.", "Открыть план", DeployServerAsync));
                 AddCard("Восстановление", "Используйте после разрыва связи или незавершённого обновления.",
                     ActionRow("Незавершённая операция", "Проверить журнал и выбрать безопасное продолжение.", "Восстановить", RecoverDeploymentAsync)); break;
+            case "Кабинет": BuildAccountCabinetPage(); break;
             case "Журнал":
                 logLevel.MaxWidth = 260; logLevel.HorizontalAlignment = HorizontalAlignment.Left;
                 BuildJournalPage(); break;
