@@ -80,6 +80,9 @@ class ServerClientLimitsTest {
         val limits = com.wdtt.plus.ui.limitsFromInputs("0", "0.1", "0.1")!!
         assertEquals(100L, limits.downloadKbps)
         assertEquals(100L, limits.uploadKbps)
+        assertNull(com.wdtt.plus.ui.limitsFromInputs("0", "0.001", "0.1"))
+        assertNull(com.wdtt.plus.ui.limitsFromInputs("0", "0.1", "0.099"))
+        assertEquals(0L, com.wdtt.plus.ui.limitsFromInputs("0", "0", "0")!!.downloadKbps)
         assertEquals("0.1 Мбит/с", limitSpeed(limits.downloadKbps))
         assertEquals("0.1 Мбит/с", limitSpeed(limits.uploadKbps))
     }
