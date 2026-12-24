@@ -67,7 +67,7 @@ func(s *PostgresStore)processAccountBilling(ctx context.Context,accountID string
  if e=tx.QueryRowContext(ctx,`SELECT COALESCE(SUM(amount_kopecks),0) FROM account_ledger WHERE account_id=$1::uuid`,accountID).Scan(&balance);e!=nil{return report,fmt.Errorf("load billing balance: %w",e)}
 
  subs,e:=tx.QueryContext(ctx,`SELECT s.id::text,s.plan_id,s.status,s.ends_at,COALESCE(s.billing_price_kopecks,p.monthly_price_kopecks)
- FROM subscriptions s JOIN plans p ON p.id=s.plan_id
+ FROM subscriptions s LEFT JOIN plans p ON p.id=s.plan_id
  WHERE s.account_id=$1::uuid AND s.auto_renew=TRUE AND s.status IN ('trial','active','past_due')
  AND s.ends_at<=$2 ORDER BY s.ends_at FOR UPDATE OF s`,accountID,now)
  if e!=nil{return report,fmt.Errorf("load due subscriptions: %w",e)}
