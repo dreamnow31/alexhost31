@@ -38,13 +38,14 @@ public sealed class VpnFallbackCoordinator
         ArgumentNullException.ThrowIfNull(start);
         VpnFallbackDecision decision;
         StartRequest? candidate;
+        int slot;
         lock (sync)
         {
             decision = state.Next(generation, failure, nowElapsedMs);
-            if (decision.Kind != "start" || decision.Slot is not int slot) return false;
+            if (decision.Kind != "start" || decision.Slot is not int selectedSlot) return false;
+            slot = selectedSlot;
             candidates.TryGetValue(slot, out candidate);
         }
-        int slot = decision.Slot!.Value;
         if (candidate == null) { state.CompleteAttempt(generation, slot, connected: false); return false; }
         bool connected;
         try { connected = await start(candidate, token).ConfigureAwait(false); }
@@ -61,13 +62,14 @@ public sealed class VpnFallbackCoordinator
         ArgumentNullException.ThrowIfNull(start);
         VpnFallbackDecision decision;
         StartRequest? candidate;
+        int slot;
         lock (sync)
         {
             decision = state.RecoverPreferred(generation, preferredReady, preferredStableSinceElapsedMs, nowElapsedMs, stableForMs);
-            if (decision.Kind != "recover_preferred" || decision.Slot is not int slot) return false;
+            if (decision.Kind != "recover_preferred" || decision.Slot is not int selectedSlot) return false;
+            slot = selectedSlot;
             candidates.TryGetValue(slot, out candidate);
         }
-        int slot = decision.Slot!.Value;
         if (candidate == null) { state.CompleteAttempt(generation, slot, connected: false); return false; }
         bool connected;
         try { connected = await start(candidate, token).ConfigureAwait(false); }
