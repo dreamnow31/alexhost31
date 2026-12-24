@@ -107,40 +107,47 @@ The daemon must derive all region-local state itself. A caller must not choose a
 WireGuard interface, arbitrary IP address, filesystem path, peer IPC string,
 daemon command, or client password.
 
-Initial actions:
+Initial actions currently implemented for speed policy:
 
 | Action | Purpose | Mutates state |
 | --- | --- | --- |
-| `prepare` | Validate eligibility and create a durable pending operation; reserve a device/IP without enabling a peer | Yes, pending state only |
-| `commit` | Activate the already-prepared operation after the caller confirms that the grant is ready | Yes |
-| `abort` | Cancel a pending operation and release only resources owned by that operation | Yes |
+| `prepare` | Validate and durably record a pending account speed policy | Yes, journal only |
+| `commit` | Apply the prepared Mbps limit to all VPN access entries bound to the account | Yes |
+| `abort` | Cancel a prepared operation before commit begins | Yes |
 | `status` | Return the durable state for an operation ID | No |
 
-The response contains only `operation_id`, protocol version, state, safe error
-code, and non-secret result metadata required by the central API. Profile/key
-material must be delivered through a separately designed, short-lived,
-device-bound grant; it must not be included in generic status.
+The request contains `version`, `operation_id`, `account_id`, `device_id`,
+`action` and `speed_mbps`. The speed is required for prepare/commit/abort.
+The digest covers version, operation ID, account ID, device ID and exact
+`speed_mbps`, but deliberately excludes the action so prepare/commit/abort
+retries refer to the same operation. The response contains only the operation
+ID, protocol version, state, safe error code/message, configured speed and
+number of VPN access entries updated. It never contains passwords, private
+keys, profile grants or reusable central service secrets.
 
 ## Durable state machine and idempotency
 
 Persist an operation journal using the daemon's protected persistence layer.
 The operation ID is unique within the region. Repeating an identical request
 returns the existing operation/result. Reusing an ID with different
-account/device/action data is a conflict and must not mutate state.
+account/device/speed data is a conflict and must not mutate state.
 
-Allowed states:
+For a speed-policy operation, the allowed states are:
 
 `prepared -> committing -> committed`
 `prepared -> aborted`
-`committing -> compensation_required -> aborted`
 
-Terminal states are immutable. A committed operation cannot be aborted by a
-retry; reversing a committed operation requires a separate explicit
-revocation operation with its own ID and authorization.
+A commit that encounters a transient persistence or device-mapping error stays
+in `committing` and may be retried. Startup recovery replays the idempotent
+policy update and finishes the journal transition. A committed operation
+cannot be aborted by a retry; reversing a committed policy requires a new
+operation ID with the desired replacement speed (zero means no per-account
+limit).
 
-The journal records the account/device binding, allocated resources, phase,
-timestamps, and a request digest. It must not store bearer tokens or reusable
-central service secrets.
+The journal records the account/device binding, speed value, phase, timestamps
+and request digest. It must not store bearer tokens or reusable central
+service secrets. The state `compensation_required` remains reserved for the
+future peer-provisioning lifecycle; speed-policy updates do not alter peers.
 
 ## Commit and recovery rules
 
