@@ -1,5 +1,8 @@
 package com.wdtt.plus.account
 
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -198,6 +201,42 @@ class AccountApiTest {
         assertEquals("RUB", intent.currency)
         assertEquals("https://yoomoney.ru/quickpay/confirm", intent.checkoutUrl)
         assertEquals(listOf("PC", "AC"), intent.paymentTypes)
+    }
+
+
+    @Test
+    fun cancellationUsesAuthenticatedPostAndParsesServerConfirmation() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"id":"33333333-3333-4333-8333-333333333333","plan_id":"pro","plan_name":"Профессиональный","status":"cancelled","price_kopecks":19900,"purchased_at":"2026-12-20T10:00:00Z"}"""
+                )
+        )
+        server.start()
+        try {
+            val api = AccountApi(server.url("/").toString())
+            val purchase = api.cancelTariffPurchase(
+                "test-access-token",
+                "33333333-3333-4333-8333-333333333333"
+            )
+
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals(
+                "/api/v1/account/tariff-purchases/33333333-3333-4333-8333-333333333333/cancel",
+                request.path
+            )
+            assertEquals("Bearer test-access-token", request.getHeader("Authorization"))
+            assertEquals("application/json; charset=utf-8", request.getHeader("Content-Type"))
+            assertEquals("{}", request.body.readUtf8())
+            assertEquals("cancelled", purchase.status)
+            assertEquals(19900L, purchase.priceKopecks)
+        } finally {
+            server.shutdown()
+        }
     }
 
 }
