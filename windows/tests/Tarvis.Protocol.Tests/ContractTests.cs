@@ -84,7 +84,7 @@ public sealed class ContractTests
     [Fact]
     public async Task ReportsAndOptionsRoundTripWithoutChangingNativeContract()
     {
-        Assert.Equal(16, PipeProtocol.Version); Assert.EndsWith(".v16", PipeProtocol.PipeName);
+        Assert.Equal(17, PipeProtocol.Version); Assert.EndsWith(".v17", PipeProtocol.PipeName);
         var request = new RpcRequest { Operation = "check_hashes", Start = new() { Options = new() { ProxyAuthentication = true, ProxyUsername = "fixture-user", ProxyPassword = "fixture-password" } } };
         using var stream = new MemoryStream(); await PipeProtocol.WriteAsync(stream, request, default); stream.Position = 0;
         var decoded = await PipeProtocol.ReadAsync<RpcRequest>(stream, default);
@@ -122,6 +122,24 @@ public sealed class ContractTests
     [InlineData("{\"trustedNetworks\":{\"executable\":\"untrusted.exe\"}}")]
     public void TrustedSettingsCannotAddAnExecutionPathOrNullPolicy(string json) =>
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<StartRequest>(json, PipeProtocol.Json));
+    [Fact]
+    public async Task FallbackCandidatesRoundTripAsTypedStartRequests()
+    {
+        var request = new RpcRequest
+        {
+            Operation = "connect_if_current",
+            Start = new() { Slot = 2, DeviceId = Guid.NewGuid().ToString("D") },
+            ExpectedRuntime = new(Guid.NewGuid(), 7),
+            Fallbacks = [new() { Slot = 0, DeviceId = Guid.NewGuid().ToString("D") }, new() { Slot = 1, DeviceId = Guid.NewGuid().ToString("D") }]
+        };
+        using var stream = new MemoryStream();
+        await PipeProtocol.WriteAsync(stream, request, default); stream.Position = 0;
+        var decoded = await PipeProtocol.ReadAsync<RpcRequest>(stream, default);
+        Assert.Equal(2, decoded.Fallbacks!.Count);
+        Assert.Equal(new[] { 0, 1 }, decoded.Fallbacks.Select(value => value.Slot));
+        Assert.Equal(request.ExpectedRuntime, decoded.ExpectedRuntime);
+    }
+
     [Theory]
     [InlineData("connect_if_idle")]
     [InlineData("connect_if_current")]
