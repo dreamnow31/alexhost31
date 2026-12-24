@@ -2,6 +2,7 @@ package regionagent
 
 import (
  "context"
+ "crypto/rand"
  "errors"
  "fmt"
  "os"
@@ -30,14 +31,25 @@ func openRegionAgentJournalIntegration(t *testing.T)*PostgresClientConfiguration
 
 func journalUUID(n int)string{return fmt.Sprintf("123e4567-e89b-12d3-a456-%012x",n)}
 
+func journalUniqueUUID(t *testing.T) string {
+ t.Helper()
+ var raw [16]byte
+ if _,err:=rand.Read(raw[:]);err!=nil { t.Fatalf("generate integration UUID: %v",err) }
+ raw[6]=(raw[6]&0x0f)|0x40
+ raw[8]=(raw[8]&0x3f)|0x80
+ return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+  raw[0:4],raw[4:6],raw[6:8],raw[8:10],raw[10:16])
+}
+
+
 func TestPostgresClientConfigurationJournalReplayAndVersionFencing(t *testing.T){
  journal:=openRegionAgentJournalIntegration(t)
  ctx:=context.Background()
  configID:=journalUUID(int(time.Now().UnixNano()&0xffffff))
  t.Cleanup(func(){_,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID);_,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)})
  in:=ClientConfigurationOperation{
-  OperationID:journalUUID(101),ConfigurationID:configID,
-  AccountID:journalUUID(102),DeviceID:journalUUID(103),RegionID:"journal-test",
+  OperationID:journalUniqueUUID(t),ConfigurationID:configID,
+  AccountID:journalUniqueUUID(t),DeviceID:journalUniqueUUID(t),RegionID:"journal-test",
   ProtocolMode:"srtp-wrap-a",ConfigVersion:1,
  }
  delegate:=&journalTestAdapter{}
@@ -53,16 +65,16 @@ func TestPostgresClientConfigurationJournalReplayAndVersionFencing(t *testing.T)
  if _,err:=adapter.Execute(ctx,"validate",in);!errors.Is(err,ErrJournalOperationConflict){t.Fatalf("changed operation replay error=%v",err)}
 
  changed:=in
- changed.OperationID=journalUUID(104)
- changed.DeviceID=journalUUID(105)
+ changed.OperationID=journalUniqueUUID(t)
+ changed.DeviceID=journalUniqueUUID(t)
  if _,err:=adapter.Execute(ctx,"prepare",changed);!errors.Is(err,ErrJournalVersionConflict){t.Fatalf("same-version content change error=%v",err)}
 
  newer:=in
- newer.OperationID=journalUUID(106)
+ newer.OperationID=journalUniqueUUID(t)
  newer.ConfigVersion=2
  if _,err:=adapter.Execute(ctx,"prepare",newer);err!=nil{t.Fatalf("advance config version: %v",err)}
  older:=in
- older.OperationID=journalUUID(107)
+ older.OperationID=journalUniqueUUID(t)
  if _,err:=adapter.Execute(ctx,"prepare",older);!errors.Is(err,ErrJournalStaleConfigVersion){t.Fatalf("stale config version error=%v",err)}
  if delegate.calls!=2{t.Fatalf("rejected journal operations reached delegate; calls=%d",delegate.calls)}
 
@@ -87,8 +99,8 @@ func TestPostgresClientConfigurationJournalPendingReplayFailsClosed(t *testing.T
   _, _ = journal.pool.Exec(context.Background(), "DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid", configID)
  })
  in := ClientConfigurationOperation{
-  OperationID: journalUUID(201), ConfigurationID: configID,
-  AccountID: journalUUID(202), DeviceID: journalUUID(203),
+  OperationID: journalUniqueUUID(t), ConfigurationID: configID,
+  AccountID: journalUniqueUUID(t), DeviceID: journalUniqueUUID(t),
   RegionID: "journal-pending-test", ProtocolMode: "srtp-wrap-a", ConfigVersion: 1,
  }
 
@@ -131,8 +143,8 @@ func TestPostgresClientConfigurationJournalConcurrentSameOperationExecutesDelega
   _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
  })
  in:=ClientConfigurationOperation{
-  OperationID:journalUUID(301),ConfigurationID:configID,
-  AccountID:journalUUID(302),DeviceID:journalUUID(303),
+  OperationID:journalUniqueUUID(t),ConfigurationID:configID,
+  AccountID:journalUniqueUUID(t),DeviceID:journalUniqueUUID(t),
   RegionID:"journal-concurrency-test",ProtocolMode:"srtp-wrap-a",ConfigVersion:1,
  }
  delegate:=&concurrentJournalTestAdapter{}
@@ -184,8 +196,8 @@ func TestPostgresClientConfigurationJournalDoesNotCompleteIncompleteResult(t *te
   _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
  })
  in:=ClientConfigurationOperation{
-  OperationID:journalUUID(401),ConfigurationID:configID,
-  AccountID:journalUUID(402),DeviceID:journalUUID(403),
+  OperationID:journalUniqueUUID(t),ConfigurationID:configID,
+  AccountID:journalUniqueUUID(t),DeviceID:journalUniqueUUID(t),
   RegionID:"journal-incomplete-result-test",ProtocolMode:"srtp-wrap-a",ConfigVersion:1,
  }
  delegate:=&incompleteJournalTestAdapter{}
