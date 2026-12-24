@@ -18,7 +18,7 @@ public sealed class SignedUpdateManifestTests : IDisposable
     private ApplicationUpdate Candidate(string label = "")
     {
         string tag = "windows-v20.0.8" + (label.Length > 0 ? "-" + label : "");
-        string url = $"https://github.com/Ivan4537/WDTT-Plus/releases/download/{tag}/";
+        string url = $"https://github.com/dreamnow31/alexhost31/releases/download/{tag}/";
         return new(new(20, 0, 8), new(ApplicationUpdates.Releases + "/tag/" + tag),
             new(url + "TARVIS-20.0.8-x64" + (label.Length > 0 ? "-" + label : "") + "-setup.exe"),
             package.Length, label, true, ManifestUrl: url + SignedUpdateManifest.FileName);

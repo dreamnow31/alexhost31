@@ -6,7 +6,7 @@ namespace Tarvis.Core.Tests;
 
 public sealed class ApplicationUpdatesTests
 {
-    private static string Release(int version, string name, string extras = "", string host = "https://github.com/Ivan4537/WDTT-Plus") => $$"""
+    private static string Release(int version, string name, string extras = "", string host = "https://github.com/dreamnow31/alexhost31") => $$"""
         {"draft":false,"prerelease":false,"tag_name":"v{{version}}","html_url":"{{host}}/releases/tag/v{{version}}",
          "assets":[{"name":"{{name}}","state":"uploaded","size":100,"browser_download_url":"{{host}}/releases/download/v{{version}}/{{name}}"}]{{extras}}}
         """;
@@ -36,7 +36,7 @@ public sealed class ApplicationUpdatesTests
     private static string PatchRelease(string tag, string[] names, bool prerelease = false) => System.Text.Json.JsonSerializer.Serialize(new
     {
         draft = false, prerelease, tag_name = tag, html_url = ApplicationUpdates.Releases + "/tag/" + tag,
-        assets = names.Select(name => new { name, state = "uploaded", size = 100, browser_download_url = $"https://github.com/Ivan4537/WDTT-Plus/releases/download/{tag}/{name}" })
+        assets = names.Select(name => new { name, state = "uploaded", size = 100, browser_download_url = $"https://github.com/dreamnow31/alexhost31/releases/download/{tag}/{name}" })
     });
     private static ApplicationUpdate? SelectRelease(string json, bool beta = false, Version? installed = null)
         => ApplicationUpdates.Select(Encoding.UTF8.GetBytes("[" + json + "]"), installed ?? new(20, 0, 3), beta);
@@ -75,7 +75,7 @@ public sealed class ApplicationUpdatesTests
     {
         const string file = "TARVIS-20.0.4-x64-setup.exe";
         string json = PatchRelease("v20.0.4", [file]);
-        Assert.Null(SelectRelease(json.Replace("github.com/Ivan4537/WDTT-Plus/releases/download", "foreign.example/releases/download")));
+        Assert.Null(SelectRelease(json.Replace("github.com/dreamnow31/alexhost31/releases/download", "foreign.example/releases/download")));
         Assert.Null(SelectRelease(json.Replace("\"draft\":false", "\"draft\":true")));
         Assert.Null(SelectRelease(json.Replace("\"size\":100", "\"size\":1073741825")));
         Assert.Null(SelectRelease(PatchRelease("v20.0.4", [file, file])));

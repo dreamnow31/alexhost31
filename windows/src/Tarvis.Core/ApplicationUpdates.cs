@@ -14,14 +14,14 @@ public sealed record ApplicationUpdate(Version Version, Uri Release, Uri Downloa
 // Discovery and authenticated metadata do not download or run an installer.
 public sealed class ApplicationUpdates(HttpClient http, IReadOnlyDictionary<string, string>? verificationKeys = null)
 {
-    public const string Releases = "https://github.com/Ivan4537/WDTT-Plus/releases";
-    public const string Endpoint = "https://api.github.com/repos/Ivan4537/WDTT-Plus/releases?per_page=100";
+    public const string Releases = "https://github.com/dreamnow31/alexhost31/releases";
+    public const string Endpoint = "https://api.github.com/repos/dreamnow31/alexhost31/releases?per_page=100";
     public async Task<ApplicationUpdate?> CheckAsync(Version installed, CancellationToken token = default, bool includePrereleases = false)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
         using var request = new HttpRequestMessage(HttpMethod.Get, Endpoint);
-        request.Headers.UserAgent.ParseAdd($"Tarvis-Windows/{installed}");
+        request.Headers.UserAgent.ParseAdd($"TARVIS-Windows/{installed}");
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         request.Headers.Add("X-GitHub-Api-Version", "2026-03-10");
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
@@ -69,7 +69,7 @@ public sealed class ApplicationUpdates(HttpClient http, IReadOnlyDictionary<stri
                 string name = asset.GetProperty("name").GetString() ?? "";
                 bool setup = name == prefix + "-setup.exe";
                 if (!setup && name != prefix + ".msi" || names.Count(x => x == name) != 1) continue;
-                string download = $"https://github.com/Ivan4537/WDTT-Plus/releases/download/{tag}/{name}";
+                string download = $"https://github.com/dreamnow31/alexhost31/releases/download/{tag}/{name}";
                 long bytes = asset.GetProperty("size").GetInt64();
                 if (asset.GetProperty("browser_download_url").GetString() != download ||
                     asset.GetProperty("state").GetString() != "uploaded" || bytes is < 1 or > 1024L * 1024 * 1024) continue;
@@ -86,7 +86,7 @@ public sealed class ApplicationUpdates(HttpClient http, IReadOnlyDictionary<stri
                     if (setup && names.Count(x => x == SignedUpdateManifest.FileName) == 1)
                     {
                         var entry = assets.EnumerateArray().Single(x => x.GetProperty("name").GetString() == SignedUpdateManifest.FileName);
-                        string expected = $"https://github.com/Ivan4537/WDTT-Plus/releases/download/{tag}/{SignedUpdateManifest.FileName}";
+                        string expected = $"https://github.com/dreamnow31/alexhost31/releases/download/{tag}/{SignedUpdateManifest.FileName}";
                         if (entry.GetProperty("browser_download_url").GetString() == expected && entry.GetProperty("state").GetString() == "uploaded" &&
                             entry.GetProperty("size").GetInt64() is > 0 and <= SignedUpdateManifest.MaxBytes) manifest = expected;
                     }
