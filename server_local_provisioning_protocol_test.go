@@ -50,6 +50,9 @@ func TestDecodeLocalProvisioningRequestRejectsUnsafeInput(t *testing.T) {
 		{name: "trailing JSON", body: validLocalProvisioningJSON() + ` {}`},
 		{name: "invalid JSON", body: `{"version":`},
 		{name: "whitespace operation ID", body: strings.Replace(validLocalProvisioningJSON(), `"op-1"`, `" op-1"`, 1)},
+		{name: "missing speed", body: strings.Replace(validLocalProvisioningJSON(), `,"speed_mbps":0.1`, "", 1)},
+		{name: "account ID control character", body: strings.Replace(validLocalProvisioningJSON(), `"acct-1"`, `"acct\\u0001"`, 1)},
+		{name: "operation ID control character", body: strings.Replace(validLocalProvisioningJSON(), `"op-1"`, `"op\\u0001"`, 1)},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
