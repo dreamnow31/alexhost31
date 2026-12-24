@@ -115,6 +115,19 @@ fun AccountDashboard(
     var isBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    fun handleAccountError(error: Throwable, fallback: String) {
+        errorMessage = error.message ?: fallback
+        if (error is AccountApiException && error.httpStatusCode == 401) {
+            sessionStore.clear()
+            accessToken = null
+            summary = null
+            tariffs = null
+            plans = emptyList()
+            devices = emptyList()
+            devicePolicy = null
+        }
+    }
+
     LaunchedEffect(accessToken) {
         val token = accessToken ?: return@LaunchedEffect
         runCatching { Triple(api.summary(token), api.tariffs(token), api.catalog()) to api.devices(token) }
@@ -123,18 +136,7 @@ fun AccountDashboard(
                 summary = accountSummary; tariffs = accountTariffs; plans = planCatalog
                 devices = accountDevices.devices; devicePolicy = accountDevices; errorMessage = null
             }
-            .onFailure { error ->
-                errorMessage = error.message ?: "Не удалось загрузить данные кабинета."
-                if (error is AccountApiException && error.httpStatusCode == 401) {
-                    sessionStore.clear()
-                    accessToken = null
-                    summary = null
-                    tariffs = null
-                    plans = emptyList()
-                    devices = emptyList()
-                    devicePolicy = null
-                }
-            }
+            .onFailure { error -> handleAccountError(error, "Не удалось загрузить данные кабинета.") }
     }
 
     Column(
@@ -197,7 +199,7 @@ fun AccountDashboard(
                                     devices = accountDevices.devices
                                     devicePolicy = accountDevices
                                 } catch (error: Exception) {
-                                    errorMessage = error.message ?: "Не удалось войти в аккаунт."
+                                    handleAccountError(error, "Не удалось войти в аккаунт.")
                                 } finally {
                                     isBusy = false
                                 }
@@ -238,7 +240,7 @@ fun AccountDashboard(
                                 devices = accountDevices.devices
                                 devicePolicy = accountDevices
                             }
-                            catch (error: Exception) { errorMessage = error.message ?: "Ошибка обновления." }
+                            catch (error: Exception) { handleAccountError(error, "Ошибка обновления.") }
                             finally { isBusy = false }
                         }
                     },
@@ -279,7 +281,7 @@ fun AccountDashboard(
                                     .build()
                                 context.startActivity(Intent(Intent.ACTION_VIEW, checkout))
                             } catch (error: Exception) {
-                                errorMessage = error.message ?: "Не удалось создать платёж."
+                                handleAccountError(error, "Не удалось создать платёж.")
                             } finally { isBusy = false }
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text("Перейти к оплате") }
@@ -324,7 +326,7 @@ fun AccountDashboard(
                                         summary = api.summary(token)
                                         errorMessage = null
                                     }
-                                    catch (error: Exception) { errorMessage = error.message ?: "Не удалось отключить устройство." }
+                                    catch (error: Exception) { handleAccountError(error, "Не удалось отключить устройство.") }
                                     finally { isBusy = false }
                                 }
                             }) { Text("Отключить") }
@@ -350,7 +352,7 @@ fun AccountDashboard(
                                     api.setSubscriptionAutoRenew(token, subscription.id, enabled)
                                     tariffs = api.tariffs(token)
                                 } catch (error: Exception) {
-                                    errorMessage = error.message ?: "Не удалось изменить автопродление."
+                                    handleAccountError(error, "Не удалось изменить автопродление.")
                                 } finally { isBusy = false }
                             }
                         },
@@ -378,7 +380,7 @@ fun AccountDashboard(
                                     tariffs = api.tariffs(token)
                                     summary = api.summary(token)
                                 } catch (error: Exception) {
-                                    errorMessage = error.message ?: "Не удалось активировать тариф."
+                                    handleAccountError(error, "Не удалось активировать тариф.")
                                 } finally { isBusy = false }
                             }
                         },
@@ -470,7 +472,7 @@ fun AccountDashboard(
                                 immediatePurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
                             } catch (error: Exception) {
-                                errorMessage = error.message ?: "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом."
+                                handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
                             } finally { isBusy = false }
                         }
                     }) { Text("Сразу") }
@@ -485,7 +487,7 @@ fun AccountDashboard(
                                 prepaidPurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
                             } catch (error: Exception) {
-                                errorMessage = error.message ?: "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом."
+                                handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
                             } finally { isBusy = false }
                         }
                     }) { Text("Впрок") }
