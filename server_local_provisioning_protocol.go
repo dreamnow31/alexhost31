@@ -41,6 +41,7 @@ type localProvisioningResponse struct {
 	OperationID    string   `json:"operation_id,omitempty"`
 	State          string   `json:"state,omitempty"`
 	Code           string   `json:"code,omitempty"`
+	Message        string   `json:"message,omitempty"`
 	SpeedMbps      *float64 `json:"speed_mbps,omitempty"`
 	AppliedDevices int      `json:"applied_devices,omitempty"`
 }
