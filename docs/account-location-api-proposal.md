@@ -1,6 +1,6 @@
 # AlexHost31: proposal for central VPN locations API
 
-**Status: proposal only. These routes are not implemented or deployed.** This document records the client/server contract that must be agreed before wiring location selection into the Android app. It does not change the existing VPN transport or server configuration.
+**Status: partially implemented in separate Draft PR #71; not merged or deployed.** The authenticated read-only `GET /api/v1/account/locations` endpoint and entitlement filtering are implemented on `feature/alexhost31-account-location-discovery`. The `POST .../connection-config` route remains a proposal. This document records the remaining client/server contract and does not change the existing VPN transport or server configuration.
 
 ## Goals
 
@@ -13,6 +13,8 @@
 ## Proposed routes
 
 ### `GET /api/v1/account/locations`
+
+<badge>Implemented in Draft PR #71 only; not deployed</badge>
 
 Requires `Authorization: Bearer <access_token>`.
 
@@ -78,4 +80,4 @@ The response must be non-cacheable and contain a short-lived, device-bound conne
 
 ## Current implementation boundary
 
-The current account API contract documents login, account summary, devices, plans and billing. The account HTTP handler inspected during this work registers those account routes, but does not register a locations endpoint. The Android app has an existing tunnel/profile startup pipeline. Therefore this proposal is not evidence that central location discovery, allocation, or remote VPN configuration is working.
+The current account API contract documents login, account summary, devices, plans and billing. The account HTTP handler inspected during this work registers those account routes, but does not register a locations endpoint. The Android app now has a read-only locations section and a parser for the public catalog. It persists the registered device ID encrypted with Android Keystore for a future device-bound grant. The list depends on PR #71 being merged/deployed and region entitlements being populated. There is still no central allocation, node provisioning bridge, connection-config endpoint, or remote VPN profile delivery. Therefore this is not yet a working location-switch feature.
