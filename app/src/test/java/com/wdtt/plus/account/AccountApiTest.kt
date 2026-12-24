@@ -357,4 +357,37 @@ class AccountApiTest {
         }
     }
 
+    @Test
+    fun planCatalogParsesServerPricingAndDeviceLimits() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"plans":[
+                        {"id":"basic","name":"Базовый","category":"personal",
+                         "billing_interval":"month","monthly_price_kopecks":9900,
+                         "included_devices":5,"max_devices":50,
+                         "extra_device_monthly_kopecks":2000,"max_members":1,"version":3},
+                        {"id":"","name":"Некорректный тариф"}
+                    ]}"""
+                )
+        )
+        server.start()
+        try {
+            val plan = AccountApi(server.url("/").toString()).catalog().single()
+            assertEquals("basic", plan.id)
+            assertEquals("Базовый", plan.name)
+            assertEquals(9900L, plan.monthlyPriceKopecks)
+            assertEquals(5, plan.includedDevices)
+            assertEquals(50, plan.maxDevices)
+            assertEquals(2000L, plan.extraDeviceMonthlyKopecks)
+            assertEquals(1, plan.maxMembers)
+            assertEquals(3, plan.version)
+        } finally {
+            server.shutdown()
+        }
+    }
+
 }
