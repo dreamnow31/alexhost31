@@ -596,7 +596,7 @@ private fun PlanEditorDialog(plan:AdminConsolePlan?,onDismiss:()->Unit,onSave:(A
             val p=parseKopecks(price);val q=quota.takeIf{it.isNotBlank()}?.toLongOrNull();val sp=speed.takeIf{it.isNotBlank()}?.replace(',', '.')?.toDoubleOrNull()
             if(id.isNotBlank()&&name.isNotBlank()&&p!=null&&p>=0&&(quota.isBlank()||q!=null&&q>=0)&&(speed.isBlank()||sp!=null&&sp>=0.1))
                 onSave(AdminConsolePlan(id.trim(),name.trim(),p,q?.times(1_000_000_000L),sp,active,plan?.includedDevices?:5,plan?.maxDevices?:50,plan?.extraDeviceMonthlyKopecks?:2000))
-        },enabled=id.isNotBlank()&&name.isNotBlank()&&parseKopecks(price)!=null){Text("Сохранить")}},
+        },enabled=id.isNotBlank()&&name.isNotBlank()&&parseKopecks(price)!=null&&(quota.isBlank()||quota.toLongOrNull()?.let{it>=0}==true)&&(speed.isBlank()||speed.replace(',', '.').toDoubleOrNull()?.let{it>=0.1}==true)){Text("Сохранить")}},
         dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}}
     )
 }
