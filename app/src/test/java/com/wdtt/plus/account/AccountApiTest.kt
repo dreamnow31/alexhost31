@@ -660,6 +660,11 @@ class AccountApiTest {
                 expected
             }
             assertEquals(402, error.httpStatusCode)
+            assertEquals("insufficient_balance", error.errorCode)
+            assertEquals(
+                "Для выполнения операции недостаточно средств. Пополните баланс или проверьте стоимость услуги.",
+                error.message,
+            )
             val request = server.takeRequest()
             assertEquals("/api/v1/account/devices", request.path)
             assertEquals("POST", request.method)
