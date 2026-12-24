@@ -63,7 +63,8 @@ func (h *Handler) setAccountSpeedLimit(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if prepared.OperationID != in.OperationID || prepared.SpeedMbps == nil ||
+	if prepared.Version != localProvisioningClientProtocolVersion ||
+		prepared.OperationID != in.OperationID || prepared.SpeedMbps == nil ||
 		*prepared.SpeedMbps != *in.SpeedMbps || prepared.AppliedDevices < 0 || prepared.AppliedDevices > 10000 {
 		writeError(w, http.StatusBadGateway, "regional speed policy prepare returned an inconsistent result")
 		return
@@ -95,8 +96,10 @@ func (h *Handler) setAccountSpeedLimit(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if committed.State != "committed" || committed.OperationID != in.OperationID ||
-		committed.SpeedMbps == nil || *committed.SpeedMbps != *in.SpeedMbps {
+	if committed.Version != localProvisioningClientProtocolVersion ||
+		committed.State != "committed" || committed.OperationID != in.OperationID ||
+		committed.SpeedMbps == nil || *committed.SpeedMbps != *in.SpeedMbps ||
+		committed.AppliedDevices < 0 || committed.AppliedDevices > 10000 {
 		writeError(w, http.StatusBadGateway, "regional speed policy commit returned an inconsistent result")
 		return
 	}
