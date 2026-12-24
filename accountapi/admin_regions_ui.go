@@ -7,7 +7,7 @@ import (
 const adminRegionsHTML = `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VPN-локации — AlexHost31</title><link rel="stylesheet" href="/admin/regions/style.css"><script src="/admin/regions/app.js" defer></script></head>
-<body><header><a class="brand" href="/admin/regions"><span>A</span><b>AlexHost31</b></a><nav><a href="/admin/import/wdtt">Импорт WDTT</a><a class="active" href="/admin/regions">VPN-локации</a><a href="/admin/announcement">Объявление</a><a href="/admin/support">Поддержка</a></nav><small>Панель администратора</small></header>
+<body><header><a class="brand" href="/admin/regions"><span>A</span><b>AlexHost31</b></a><nav><a href="/admin/import/wdtt">Импорт WDTT</a><a class="active" href="/admin/regions">VPN-локации</a><a href="/admin/speed">Скорость аккаунта</a><a href="/admin/announcement">Объявление</a><a href="/admin/support">Поддержка</a></nav><small>Панель администратора</small></header>
 <main><section class="intro"><p>ИНФРАСТРУКТУРА</p><h1>Управление VPN-локациями</h1><div>Центральный реестр регионов, состояние агентов и управление доступом.</div></section>
 <div id="notice" role="status" hidden></div>
 <section id="login" class="panel narrow"><h2>Вход администратора</h2><p>Используется отдельная учётная запись AlexHost31.</p><form id="loginForm"><label>Email<input id="email" type="email" autocomplete="username" required></label><label>Пароль<input id="password" type="password" autocomplete="current-password" required></label><button>Войти</button></form></section>
