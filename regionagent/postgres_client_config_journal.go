@@ -131,9 +131,9 @@ func(j *PostgresClientConfigurationJournal)Reserve(ctx context.Context,operation
   if _,err:=tx.Exec(ctx,`UPDATE region_agent_config_versions SET config_version=$2,config_fingerprint=$3,updated_at=now() WHERE configuration_id=$1::uuid`,in.ConfigurationID,in.ConfigVersion,configHash[:]);err!=nil{return JournalReservation{},fmt.Errorf("advance regional configuration version: %w",err)}
  }
  var executionGeneration int64
- if err:=tx.QueryRow(ctx,`UPDATE region_agent_config_versions SET fencing_generation=fencing_generation+1,updated_at=now() WHERE configuration_id=$1::uuid RETURNING fencing_generation`,in.ConfigurationID).Scan(&executionGeneration);err!=nil{return JournalReservation{},fmt.Errorf("advance regional execution fencing generation: %w",err)}
+ if err:=tx.QueryRow(ctx,`UPDATE region_agent_config_versions SET execution_generation=execution_generation+1,updated_at=now() WHERE configuration_id=$1::uuid RETURNING execution_generation`,in.ConfigurationID).Scan(&executionGeneration);err!=nil{return JournalReservation{},fmt.Errorf("advance regional execution fencing generation: %w",err)}
  tag,err:=tx.Exec(ctx,`INSERT INTO region_agent_operations(operation_id,configuration_id,operation,config_version,request_fingerprint,state,execution_token,execution_generation,execution_lease_expires_at,execution_purpose)
- VALUES($1::uuid,$2::uuid,$3,$4,$5,'pending',$6::uuid,$7,now()+($8 * interval '1 second'),'execute') ON CONFLICT(operation_id) DO NOTHING`,in.OperationID,in.ConfigurationID,operation,in.ConfigVersion,requestHash[:],executionToken,executionGeneration,int64(journalExecutionLease.Seconds()))
+ VALUES($1::uuid,$2::uuid,$3,$4,$5,'pending',$6::uuid,$7,now()+make_interval(secs => $8::double precision),'execute') ON CONFLICT(operation_id) DO NOTHING`,in.OperationID,in.ConfigurationID,operation,in.ConfigVersion,requestHash[:],executionToken,executionGeneration,int64(journalExecutionLease.Seconds()))
  if err!=nil{return JournalReservation{},fmt.Errorf("persist regional operation reservation: %w",err)}
  if tag.RowsAffected()==0{
   // Another request reserved this operation ID while this transaction waited on the version row.
