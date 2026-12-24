@@ -42,6 +42,11 @@ func TestPostgresAdminSpeedPolicyAccountAndDeviceDirectory(t *testing.T) {
 	if err!=nil || len(byUppercaseUUID)!=1 || byUppercaseUUID[0].ID!=fixture.accountID {
 		t.Fatalf("uppercase UUID search should find the same account: results=%+v err=%v",byUppercaseUUID,err)
 	}
+	secondBindingID,err:=newUUID()
+	if err!=nil{t.Fatal(err)}
+	if _,err:=store.db.Exec(`INSERT INTO vpn_account_bindings(id,account_id,region_id,remote_account_ref,status) VALUES($1::uuid,$2::uuid,$3,$4,'active')`,secondBindingID,fixture.accountID,fixture.targetRegionID,fixture.accountID);err!=nil{t.Fatal(err)}
+	ambiguous,err:=store.SearchAdminSpeedPolicyAccounts(context.Background(),username,20)
+	if err!=nil || len(ambiguous)!=1 || ambiguous[0].RegionName!="Несколько активных привязок" { t.Fatalf("multiple active regions must be flagged instead of selecting one: results=%+v err=%v",ambiguous,err) }
 	devices,err:=store.ListAdminSpeedPolicyDevices(context.Background(),fixture.accountID)
 	if err!=nil{t.Fatal(err)}
 	if len(devices)!=1 || devices[0].ID!=activeID || devices[0].DisplayName!="Active Android" {
