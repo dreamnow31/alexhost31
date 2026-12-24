@@ -132,8 +132,12 @@ func TestAdminManagedAnnouncementCRUDAndAudit(t *testing.T) {
  if archived.Code!=http.StatusNoContent { t.Fatalf("archive status=%d body=%s",archived.Code,archived.Body.String()) }
  history:=request(http.MethodGet,"/api/v1/admin/announcements/1/audit","")
  if history.Code!=http.StatusOK { t.Fatalf("audit status=%d body=%s",history.Code,history.Body.String()) }
- if !strings.Contains(history.Body.String(),"\"published\"")||!strings.Contains(history.Body.String(),"\"unpublished\"")||!strings.Contains(history.Body.String(),"\"archived\"") { t.Fatalf("missing audit actions: %s",history.Body.String()) }
- if !strings.Contains(history.Body.String(),store.audit[0].ActorID) { t.Fatalf("audit actor missing: %s",history.Body.String()) }
+ var historyResponse struct { Events []ManagedAnnouncementAuditEvent `json:"events"` }
+ if err:=json.Unmarshal(history.Body.Bytes(),&historyResponse);err!=nil { t.Fatalf("invalid audit response: %v %s",err,history.Body.String()) }
+ actions:=map[string]bool{}
+ for _,event:=range historyResponse.Events { actions[event.Action]=true }
+ if !actions["published"]||!actions["unpublished"]||!actions["archived"] { t.Fatalf("missing audit actions: %+v",historyResponse.Events) }
+ if len(historyResponse.Events)!=3||historyResponse.Events[0].ActorID!=store.audit[0].ActorID { t.Fatalf("audit actor/history mismatch: %+v",historyResponse.Events) }
 }
 
 func TestAdminManagedAnnouncementAuditRequiresPermission(t *testing.T) {
