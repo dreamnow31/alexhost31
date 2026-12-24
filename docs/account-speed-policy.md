@@ -1,6 +1,6 @@
 # Account speed policy
 
-The customer account API can optionally expose `POST /api/v1/account/speed-limit`.
+The customer cabinet displays speed controls when the account speed-policy feature is enabled. The API exposes authenticated `GET` and `POST /api/v1/account/speed-limit` endpoints.
 The endpoint is enabled only when the account API is started with
 `ALEXHOST31_ACCOUNT_SPEED_POLICY_ENABLED=true`, PostgreSQL storage, a configured
 regional-agent token source, and the matching regional agent local provisioning
@@ -16,7 +16,7 @@ Request (authenticated account session):
 }
 ```
 
-- `device_id` must identify an active, billed device belonging to the authenticated account.
+- `device_id` must identify an active, billed device belonging to the authenticated account. The cabinet obtains this ID from the authenticated device list; users cannot submit an arbitrary account or region ID.
 - The central API resolves the one active, healthy region binding itself. Clients cannot select a region or remote account reference.
 - `idempotency_key` must be 16-128 characters. Reuse the same key and identical values after timeouts or network failures.
 - `speed_mbps=0` means unlimited; otherwise values must be between 0.1 and 10000 Mbps, with at most three decimal places.
