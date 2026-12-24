@@ -121,6 +121,90 @@ func TestPostgresTariffPurchaseAndActivationIntegration(t *testing.T) {
 	if autoRenew { t.Fatal("auto-renew remained enabled") }
 }
 
+
+func TestPostgresAccountLocationEntitlementsIntegration(t *testing.T) {
+	dsn := strings.TrimSpace(os.Getenv("ALEXHOST31_TEST_POSTGRES_DSN"))
+	if dsn == "" {
+		t.Skip("set ALEXHOST31_TEST_POSTGRES_DSN to run PostgreSQL integration tests")
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil { t.Fatalf("open test database: %v", err) }
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	if err := db.Ping(); err != nil { t.Fatalf("connect to test database: %v", err) }
+
+	schema := fmt.Sprintf("alexhost31_locations_%d", time.Now().UnixNano())
+	if _, err := db.Exec("CREATE SCHEMA " + schema); err != nil { t.Fatalf("create isolated schema: %v", err) }
+	defer func() { _, _ = db.Exec("DROP SCHEMA " + schema + " CASCADE") }()
+	if _, err := db.Exec("SET search_path TO " + schema + ", public"); err != nil { t.Fatalf("set isolated search_path: %v", err) }
+
+	for _, migration := range []string{
+		"001_account_core.sql",
+		"002_regions_and_account_moves.sql",
+		"003_recurring_billing.sql",
+		"004_multiple_tariff_subscriptions.sql",
+		"005_account_region_entitlements.sql",
+	} {
+		raw, err := os.ReadFile(filepath.Join("..", "migrations", "postgres", migration))
+		if err != nil { t.Fatalf("read %s: %v", migration, err) }
+		var executableLines []string
+		for _, line := range strings.Split(string(raw), "\\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "--") { continue }
+			executableLines = append(executableLines, line)
+		}
+		for _, statement := range strings.Split(strings.Join(executableLines, "\\n"), ";") {
+			statement = strings.TrimSpace(statement)
+			if statement == "" { continue }
+			if _, err := db.Exec(statement); err != nil {
+				t.Fatalf("apply %s statement %q: %v", migration, statement, err)
+			}
+		}
+	}
+
+	accountID := mustUUID(t)
+	token := "integration-location-token"
+	tokenHash := sha256.Sum256([]byte(token))
+	if _, err := db.Exec(`INSERT INTO accounts(id,username,username_normalized,password_hash)
+		VALUES($1::uuid,'location-user','location-user','unused')`, accountID); err != nil { t.Fatal(err) }
+	if _, err := db.Exec(`INSERT INTO account_sessions(token_hash,account_id,expires_at)
+		VALUES($1,$2::uuid,now()+interval '1 hour')`, tokenHash[:], accountID); err != nil { t.Fatal(err) }
+	if _, err := db.Exec(`INSERT INTO plans(id,name,monthly_price_kopecks,traffic_quota_bytes,is_active)
+		VALUES('location-basic','Location Basic',1000,1000000,TRUE)`); err != nil { t.Fatal(err) }
+	if _, err := db.Exec(`INSERT INTO subscriptions(id,account_id,plan_id,status,starts_at,ends_at,traffic_quota_bytes,billing_price_kopecks,plan_name_snapshot)
+		VALUES($1::uuid,$2::uuid,'location-basic','active',now()-interval '1 day',now()+interval '30 days',1000000,1000,'Location Basic')`,
+		mustUUID(t), accountID); err != nil { t.Fatal(err) }
+
+	if _, err := db.Exec(`INSERT INTO regions(id,display_name,country_code,api_base_url,is_enabled,city,status,load_percent,maintenance)
+		VALUES
+		('de-fra','Germany — Frankfurt','DE','https://internal-fra.invalid',TRUE,'Frankfurt','available',35,FALSE),
+		('nl-ams','Netherlands — Amsterdam','NL','https://internal-ams.invalid',TRUE,'Amsterdam','maintenance',NULL,TRUE)`); err != nil { t.Fatal(err) }
+	if _, err := db.Exec(`INSERT INTO account_region_entitlements(account_id,region_id,is_enabled)
+		VALUES($1::uuid,'de-fra',TRUE),($1::uuid,'nl-ams',FALSE)`, accountID); err != nil { t.Fatal(err) }
+
+	store := &PostgresStore{db: db}
+	result, err := store.ListLocations(token)
+	if err != nil { t.Fatalf("list account locations: %v", err) }
+	if len(result.Locations) != 1 {
+		t.Fatalf("locations = %+v, want only one explicitly entitled region", result.Locations)
+	}
+	location := result.Locations[0]
+	if location.ID != "de-fra" || location.CountryCode != "DE" || location.City != "Frankfurt" ||
+		location.Status != "available" || location.LoadPercent == nil || *location.LoadPercent != 35 {
+		t.Fatalf("unexpected public location: %+v", location)
+	}
+	if result.GeneratedAt.IsZero() { t.Fatal("generated_at must be set") }
+
+	// The API-facing model intentionally contains no node address or credentials.
+	encoded, err := json.Marshal(result)
+	if err != nil { t.Fatal(err) }
+	for _, forbidden := range []string{"internal-fra.invalid", "internal-ams.invalid", "api_base_url", "private_key"} {
+		if strings.Contains(string(encoded), forbidden) {
+			t.Fatalf("location response leaked %q: %s", forbidden, encoded)
+		}
+	}
+}
+
 func mustUUID(t *testing.T) string {
 	t.Helper()
 	id, err := newUUID()
