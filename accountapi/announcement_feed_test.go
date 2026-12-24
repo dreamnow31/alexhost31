@@ -64,8 +64,7 @@ func (s *managedAnnouncementTestStore) CreateManagedAnnouncement(in ManagedAnnou
  now:=time.Now().UTC()
  item:=ManagedAnnouncement{ID:s.nextID,Title:in.Title,Body:in.Body,Enabled:in.Enabled,StartsAt:in.StartsAt,EndsAt:in.EndsAt,Priority:in.Priority,Platforms:in.Platforms,ActionURL:in.ActionURL,Mandatory:in.Mandatory,CreatedAt:now,UpdatedAt:now}
  s.items=append(s.items,item)
- action:="created";if item.Enabled{action="published"}
- s.audit=append(s.audit,ManagedAnnouncementAuditEvent{ID:int64(len(s.audit)+1),AnnouncementID:item.ID,ActorID:actor.ID,Action:action,CreatedAt:now})
+ s.audit=append(s.audit,ManagedAnnouncementAuditEvent{ID:int64(len(s.audit)+1),AnnouncementID:item.ID,ActorID:actor.ID,Action:"created",CreatedAt:now})
  return item,nil
 }
 func (s *managedAnnouncementTestStore) UpdateManagedAnnouncement(id int64,in ManagedAnnouncementInput,actor AdminIdentity)(ManagedAnnouncement,error) {
@@ -136,7 +135,7 @@ func TestAdminManagedAnnouncementCRUDAndAudit(t *testing.T) {
  if err:=json.Unmarshal(history.Body.Bytes(),&historyResponse);err!=nil { t.Fatalf("invalid audit response: %v %s",err,history.Body.String()) }
  actions:=map[string]bool{}
  for _,event:=range historyResponse.Events { actions[event.Action]=true }
- if !actions["published"]||!actions["unpublished"]||!actions["archived"] { t.Fatalf("missing audit actions: %+v",historyResponse.Events) }
+ if !actions["created"]||!actions["unpublished"]||!actions["archived"] { t.Fatalf("missing audit actions: %+v",historyResponse.Events) }
  if len(historyResponse.Events)!=3||historyResponse.Events[0].ActorID!=store.audit[0].ActorID { t.Fatalf("audit actor/history mismatch: %+v",historyResponse.Events) }
 }
 
