@@ -203,6 +203,14 @@ func appendManagedAnnouncementAudit(tx *sql.Tx, announcementID int64, actorID, a
  return err
 }
 func (s *PostgresStore) ManagedAnnouncementAudit(id int64) ([]ManagedAnnouncementAuditEvent, error) {
+ var exists int
+ err := s.db.QueryRow("SELECT 1 FROM managed_announcements WHERE id=$1", id).Scan(&exists)
+ if errors.Is(err, sql.ErrNoRows) {
+  return nil, ErrManagedAnnouncementNotFound
+ }
+ if err != nil {
+  return nil, err
+ }
  rows, err := s.db.Query("SELECT id,announcement_id,actor_id::text,action,before_data,after_data,created_at FROM managed_announcement_audit WHERE announcement_id=$1 ORDER BY id DESC", id)
  if err != nil { return nil, err }
  defer rows.Close()
