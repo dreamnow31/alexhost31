@@ -15,6 +15,7 @@ const (
  IncludedDevices=5
  MaxDevices=50
  WDTTMaxDevices=20
+ QWDTTMaxDevices=MaxDevices
  ExtraDeviceMonthlyKopecks=int64(2000)
  decimalGB=float64(1_000_000_000)
 )
@@ -98,12 +99,18 @@ func BuildPreview(users []User,policy ImportPolicy)(Preview,error) {
  return out,nil
 }
 
+func sourceSystemForUser(u User,p ImportPolicy)string {
+ sourceSystem:=sourceSystemForUser(u,p)
+ return sourceSystem
+}
 func mapUser(u User,p ImportPolicy)(PreviewUser,error) {
  if strings.TrimSpace(u.PasswordKey)==""||len(u.PasswordKey)>256||strings.IndexFunc(u.PasswordKey,func(r rune)bool{return r<0x20||r==0x7f})>=0 {return PreviewUser{},errors.New("missing or oversized source client identifier")}
  if len(u.SourceVkHash)>4096||len(u.SourcePorts)>256||u.SourceActiveDevices<0||
   strings.IndexFunc(u.SourceVkHash,func(r rune)bool{return r<0x20||r==0x7f})>=0||
   strings.IndexFunc(u.SourcePorts,func(r rune)bool{return r<0x20||r==0x7f})>=0 {return PreviewUser{},errors.New("invalid source client metadata")}
- if u.MaxDevices<1||u.MaxDevices>WDTTMaxDevices {return PreviewUser{},errors.New("device limit is outside AlexHost31 supported range")}
+ maxSourceDevices:=WDTTMaxDevices
+ if sourceSystemForUser(u,p)=="qwdtt" {maxSourceDevices=QWDTTMaxDevices}
+ if u.MaxDevices<1||u.MaxDevices>maxSourceDevices {return PreviewUser{},errors.New("device limit is outside AlexHost31 supported range")}
  if u.ExpiresAt<0||u.TotalBytes<0||u.TrafficUsedBytes<0||u.TrafficUsed<0||u.DownBytes<0||u.UpBytes<0||u.DevicesBound<0||u.TotalGB<0||math.IsNaN(u.TotalGB)||math.IsInf(u.TotalGB,0)||u.MaxDownMbps<0||u.MaxUpMbps<0||math.IsNaN(u.MaxDownMbps)||math.IsNaN(u.MaxUpMbps)||math.IsInf(u.MaxDownMbps,0)||math.IsInf(u.MaxUpMbps,0) {return PreviewUser{},errors.New("invalid expiry, quota, or traffic value")}
  used:=u.DownBytes+u.UpBytes;if used<u.DownBytes{return PreviewUser{},errors.New("traffic counters overflow")}
  fingerprint:=sourceKey(u.PasswordKey,p)
