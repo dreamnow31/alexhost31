@@ -68,7 +68,7 @@ internal sealed class AccountApiClient : IDisposable
             throw new ArgumentException("Задайте HTTPS-адрес Account API через ALEXHOST31_API_BASE_URL.", nameof(baseUrl));
 
         http = handler is null ? new HttpClient() : new HttpClient(handler);
-        http.BaseAddress = new Uri(uri.AbsoluteUri + "/");
+        http.BaseAddress = new Uri(uri.AbsoluteUri.TrimEnd('/') + "/");
         http.Timeout = TimeSpan.FromSeconds(15);
     }
 
