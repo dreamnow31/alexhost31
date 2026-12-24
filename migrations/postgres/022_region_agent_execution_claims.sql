@@ -1,5 +1,8 @@
 -- Execution fencing for durable regional client-configuration operations.
 -- Existing pending rows intentionally remain unclaimed and cannot be replayed automatically.
+ALTER TABLE region_agent_config_versions
+    ADD COLUMN IF NOT EXISTS execution_generation BIGINT NOT NULL DEFAULT 0 CHECK (execution_generation >= 0);
+
 ALTER TABLE region_agent_operations
     ADD COLUMN IF NOT EXISTS execution_token UUID,
     ADD COLUMN IF NOT EXISTS execution_generation BIGINT NOT NULL DEFAULT 0,
