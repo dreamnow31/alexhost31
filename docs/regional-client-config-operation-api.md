@@ -50,3 +50,26 @@ external side effect happened before a crash, and it does not claim exactly-once
 execution on its own. A concrete protocol adapter must provide durable
 operation-ID deduplication and a verified reconciliation path. Until that
 adapter exists, the production command remains unconfigured and fail-closed.
+
+### Required pending-operation reconciliation contract
+
+A future concrete adapter may clear a pending operation only after querying
+authoritative protocol state using the same durable `operation_id` (or a
+protocol-native idempotency key derived from it). Reconciliation must return
+one of three explicit outcomes:
+
+- **Applied:** the external side effect is authoritatively confirmed. Persist
+  the verified operation result and mark the journal row completed.
+- **Not applied:** the external system authoritatively confirms that no side
+  effect occurred. The adapter may retry only if it can atomically retain the
+  same idempotency key so a concurrent or delayed original request cannot
+  duplicate the effect.
+- **Unknown:** state cannot be established, the protocol has no query facility,
+  or the query is inconclusive. Keep the row pending and require operator
+  intervention; never infer failure from a timeout or connection reset.
+
+Reconciliation itself must be concurrency-safe: only one reconciler may own a
+pending operation at a time, and stale reconcilers must not overwrite a newer
+decision. The durable journal needs an explicit reconciliation lease or
+compare-and-swap transition before this flow is implemented. No generic
+"delete pending row and retry" path is permitted.
