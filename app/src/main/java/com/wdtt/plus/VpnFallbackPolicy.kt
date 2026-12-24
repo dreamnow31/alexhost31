@@ -121,6 +121,36 @@ internal fun shouldAttemptVpnFallback(
         !vpnSlotYieldRequested
 
 
+
+/** Runtime gate for recovery to the preferred profile while a fallback tunnel is active. */
+internal fun shouldRunPreferredVpnRecovery(
+    activeProfile: Int?,
+    preferredProfile: Int?,
+    mode: String,
+    tunnelRunning: Boolean,
+    sessionConfirmed: Boolean,
+    networkAvailable: Boolean,
+    stopRequested: Boolean,
+    paused: Boolean,
+    trustedWifiWaiting: Boolean,
+    captchaActive: Boolean,
+    vpnSlotYieldRequested: Boolean,
+): Boolean =
+    activeProfile != null &&
+        preferredProfile != null &&
+        activeProfile in 0 until VPN_PROFILE_COUNT &&
+        preferredProfile in 0 until VPN_PROFILE_COUNT &&
+        activeProfile != preferredProfile &&
+        normalizeTunnelMode(mode) == TUNNEL_MODE_VPN &&
+        tunnelRunning &&
+        sessionConfirmed &&
+        networkAvailable &&
+        !stopRequested &&
+        !paused &&
+        !trustedWifiWaiting &&
+        !captchaActive &&
+        !vpnSlotYieldRequested
+
 /** Claims at most one automatic attempt per profile and confirmed session generation. */
 internal class VpnFallbackAttemptGate {
     private var currentGeneration: Long = -1L
