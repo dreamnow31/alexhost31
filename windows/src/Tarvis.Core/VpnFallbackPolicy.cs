@@ -40,18 +40,25 @@ public static class VpnFallbackPolicy
         long nowElapsedMs,
         int profileCount = 3)
     {
-        if (!session.AutomaticIntent || session.ManualOverride ||
+        if (session is null || configuredSlots is null || session.AttemptedSlots is null ||
+            profileCount <= 0 || nowElapsedMs < 0 || session.Generation < 0 ||
+            !session.AutomaticIntent || session.ManualOverride ||
             session.PreferredSlot < 0 || session.PreferredSlot >= profileCount ||
             !Retryable.Contains(failure)) return VpnFallbackDecision.None;
 
+        // A failover is only meaningful after a concrete profile was active.
+        // A null slot represents an idle/unknown runtime and must fail closed.
         int? active = session.ActiveSlot;
-        if (active is < 0 || active >= profileCount) return VpnFallbackDecision.None;
-        var candidates = configuredSlots.Where(slot => slot >= 0 && slot < profileCount && slot != active).ToHashSet();
+        if (active is not int activeSlot || activeSlot < 0 || activeSlot >= profileCount)
+            return VpnFallbackDecision.None;
+        if (session.LastAttemptElapsedMs is < 0) return VpnFallbackDecision.None;
+        var candidates = configuredSlots.Where(slot => slot >= 0 && slot < profileCount && slot != activeSlot).ToHashSet();
         if (candidates.Count == 0) return VpnFallbackDecision.None;
 
         if (session.LastAttemptElapsedMs is long last)
         {
-            long until = last + Math.Max(0, session.RetryDelayMs);
+            long delay = Math.Max(0, session.RetryDelayMs);
+            long until = last > long.MaxValue - delay ? long.MaxValue : last + delay;
             if (nowElapsedMs < until) return VpnFallbackDecision.Defer(until);
         }
 
@@ -75,11 +82,15 @@ public static class VpnFallbackPolicy
         long nowElapsedMs,
         long stableForMs = 60_000)
     {
+        if (session is null || configuredSlots is null || nowElapsedMs < 0 ||
+            session.Generation < 0 || session.PreferredSlot < 0 ||
+            !session.AutomaticIntent || session.ManualOverride)
+            return VpnFallbackDecision.None;
+
         int preferred = session.PreferredSlot;
-        if (!session.AutomaticIntent || session.ManualOverride ||
-            !configuredSlots.Contains(preferred) || session.ActiveSlot == preferred ||
+        if (!configuredSlots.Contains(preferred) || session.ActiveSlot == preferred ||
             !preferredReady || preferredStableSinceElapsedMs is not long since ||
-            since > nowElapsedMs || nowElapsedMs - since < Math.Max(0, stableForMs))
+            since < 0 || since > nowElapsedMs || nowElapsedMs - since < Math.Max(0, stableForMs))
             return VpnFallbackDecision.None;
         return VpnFallbackDecision.Recover(preferred);
     }
