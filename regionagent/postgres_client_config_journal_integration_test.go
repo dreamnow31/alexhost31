@@ -74,3 +74,35 @@ func TestPostgresClientConfigurationJournalReplayAndVersionFencing(t *testing.T)
  if err!=nil||replayed!=first{t.Fatalf("completed replay after restart: result=%+v err=%v",replayed,err)}
  if afterRestart.calls!=0{t.Fatalf("restart replay unexpectedly called delegate %d times",afterRestart.calls)}
 }
+
+
+func TestPostgresClientConfigurationJournalPendingReplayFailsClosed(t *testing.T) {
+ journal := openRegionAgentJournalIntegration(t)
+ ctx := context.Background()
+ configID := journalUUID(int(time.Now().UnixNano() & 0xffffff))
+ t.Cleanup(func() {
+  _, _ = journal.pool.Exec(context.Background(), "DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid", configID)
+  _, _ = journal.pool.Exec(context.Background(), "DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid", configID)
+ })
+ in := ClientConfigurationOperation{
+  OperationID: journalUUID(201), ConfigurationID: configID,
+  AccountID: journalUUID(202), DeviceID: journalUUID(203),
+  RegionID: "journal-pending-test", ProtocolMode: "srtp-wrap-a", ConfigVersion: 1,
+ }
+
+ // Simulate a process that committed its reservation and stopped before
+ // recording completion. A retry must not repeat an unknown external effect.
+ reservation, err := journal.Reserve(ctx, "prepare", in)
+ if err != nil { t.Fatalf("initial reservation: %v", err) }
+ if reservation.Completed || reservation.Pending { t.Fatalf("new reservation has unexpected state: %+v", reservation) }
+
+ delegate := &journalTestAdapter{}
+ adapter := &JournaledClientConfigurationAdapter{Journal: journal, Delegate: delegate}
+ _, err = adapter.Execute(ctx, "prepare", in)
+ if !errors.Is(err, ErrJournalOperationPending) {
+  t.Fatalf("pending replay error = %v, want ErrJournalOperationPending", err)
+ }
+ if delegate.calls != 0 {
+  t.Fatalf("pending replay invoked delegate %d times", delegate.calls)
+ }
+}
