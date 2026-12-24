@@ -5,6 +5,30 @@ using System.Text.Json;
 
 namespace Tarvis.App;
 
+internal sealed record AccountSubscription(
+    string Id,
+    string PlanId,
+    string PlanName,
+    string Status,
+    DateTimeOffset StartsAt,
+    DateTimeOffset? EndsAt,
+    bool AutoRenew,
+    long PriceKopecks);
+
+internal sealed record TariffPurchase(
+    string Id,
+    string PlanId,
+    string PlanName,
+    string Status,
+    long PriceKopecks,
+    DateTimeOffset PurchasedAt,
+    DateTimeOffset? ActivatedAt,
+    string? SubscriptionId);
+
+internal sealed record AccountTariffs(
+    IReadOnlyList<AccountSubscription> Subscriptions,
+    IReadOnlyList<TariffPurchase> PendingActivation);
+
 internal sealed record AccountSummary(
     decimal? BalanceRub,
     string? SubscriptionStatus,
@@ -74,6 +98,86 @@ internal sealed class AccountApiClient : IDisposable
             ReadString(root, "plan_name"));
     }
 
+    internal async Task<AccountTariffs> GetTariffsAsync(string accessToken, CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "api/v1/account/subscriptions");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", RequireToken(accessToken));
+        using var response = await http.SendAsync(request, cancellationToken);
+        using var payload = await ReadPayloadAsync(response, cancellationToken);
+        JsonElement root = payload.RootElement;
+        var subscriptions = new List<AccountSubscription>();
+        if (root.TryGetProperty("subscriptions", out var items) && items.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in items.EnumerateArray())
+            {
+                if (ReadString(item, "id") is not { } id ||
+                    ReadString(item, "plan_id") is not { } planId ||
+                    ReadString(item, "status") is not { } status ||
+                    !ReadDateTimeOffset(item, "starts_at").HasValue)
+                    continue;
+                subscriptions.Add(new AccountSubscription(id, planId,
+                    ReadString(item, "plan_name") ?? "—", status,
+                    ReadDateTimeOffset(item, "starts_at")!.Value,
+                    ReadDateTimeOffset(item, "ends_at"),
+                    ReadBoolean(item, "auto_renew") ?? false,
+                    ReadInt64(item, "price_kopecks") ?? 0));
+            }
+        }
+
+        var pending = new List<TariffPurchase>();
+        if (root.TryGetProperty("pending_activation", out var queued) && queued.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in queued.EnumerateArray())
+                if (TryReadTariffPurchase(item) is { } purchase) pending.Add(purchase);
+        }
+        return new AccountTariffs(subscriptions, pending);
+    }
+
+    internal async Task SetSubscriptionAutoRenewAsync(
+        string accessToken, string subscriptionId, bool enabled, CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(new HttpMethod("PATCH"),
+            $"api/v1/account/subscriptions/{Uri.EscapeDataString(RequireIdentifier(subscriptionId))}/auto-renew")
+        {
+            Content = JsonContent.Create(new { enabled })
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", RequireToken(accessToken));
+        using var response = await http.SendAsync(request, cancellationToken);
+        using var _ = await ReadPayloadAsync(response, cancellationToken);
+    }
+
+    internal async Task<TariffPurchase> PurchaseTariffAsync(
+        string accessToken, string planId, string idempotencyKey, bool activateNow,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(planId)) throw new AccountApiException("Не выбран тариф.");
+        if (string.IsNullOrWhiteSpace(idempotencyKey)) throw new AccountApiException("Не задан ключ операции покупки.");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/account/tariff-purchases")
+        {
+            Content = JsonContent.Create(new { plan_id = planId, idempotency_key = idempotencyKey, activate_now = activateNow })
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", RequireToken(accessToken));
+        using var response = await http.SendAsync(request, cancellationToken);
+        using var payload = await ReadPayloadAsync(response, cancellationToken);
+        return TryReadTariffPurchase(payload.RootElement)
+            ?? throw new AccountApiException("Сервер вернул неполные данные покупки.", response.StatusCode);
+    }
+
+    internal async Task<TariffPurchase> ActivateTariffPurchaseAsync(
+        string accessToken, string purchaseId, CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post,
+            $"api/v1/account/tariff-purchases/{Uri.EscapeDataString(RequireIdentifier(purchaseId))}/activate")
+        {
+            Content = JsonContent.Create(new { })
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", RequireToken(accessToken));
+        using var response = await http.SendAsync(request, cancellationToken);
+        using var payload = await ReadPayloadAsync(response, cancellationToken);
+        return TryReadTariffPurchase(payload.RootElement)
+            ?? throw new AccountApiException("Сервер вернул неполные данные активации.", response.StatusCode);
+    }
+
     internal async Task LogoutAsync(string accessToken, CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/auth/logout")
@@ -111,6 +215,28 @@ internal sealed class AccountApiClient : IDisposable
         }
 
         return document ?? throw new AccountApiException("Сервер вернул некорректный ответ.", response.StatusCode);
+    }
+
+    private static string RequireIdentifier(string value) =>
+        Guid.TryParse(value, out _) ? value : throw new AccountApiException("Некорректный идентификатор операции.");
+
+    private static bool? ReadBoolean(JsonElement root, string name) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var value) &&
+        (value.ValueKind == JsonValueKind.True || value.ValueKind == JsonValueKind.False) ? value.GetBoolean() : null;
+
+    private static DateTimeOffset? ReadDateTimeOffset(JsonElement root, string name) =>
+        ReadString(root, name) is { } value && DateTimeOffset.TryParse(value, out var parsed) ? parsed : null;
+
+    private static TariffPurchase? TryReadTariffPurchase(JsonElement root)
+    {
+        if (ReadString(root, "id") is not { } id ||
+            ReadString(root, "plan_id") is not { } planId ||
+            ReadString(root, "status") is not { } status ||
+            !ReadDateTimeOffset(root, "purchased_at").HasValue)
+            return null;
+        return new TariffPurchase(id, planId, ReadString(root, "plan_name") ?? "—", status,
+            ReadInt64(root, "price_kopecks") ?? 0, ReadDateTimeOffset(root, "purchased_at")!.Value,
+            ReadDateTimeOffset(root, "activated_at"), ReadString(root, "subscription_id"));
     }
 
     private static string? ReadString(JsonElement root, string name) =>
