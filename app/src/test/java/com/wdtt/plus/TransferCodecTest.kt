@@ -363,4 +363,27 @@ class TransferCodecTest {
 
         WdttTransferCodec.decryptServerBackup(encrypted, "wrong-password".toCharArray())
     }
+    @Test
+    fun qwdttConnectionKeyRoundTripsAndKeepsWdttCompatibility() {
+        val original = WdttLinkParts(
+            host = "vpn.example.org",
+            dtlsPort = 56000,
+            wgPort = 56001,
+            localPort = 9000,
+            password = "qwdtt-client-secret",
+            hashes = "1234567890abcdef",
+            profileName = "Дополнительный ключ",
+            maxWorkers = 9
+        )
+
+        val qwdtt = WdttTransferCodec.buildQwdttConnectionLink(original)
+        assertTrue(qwdtt.startsWith("qwdtt://connect?"))
+        assertEquals(original, WdttTransferCodec.parseConnectionLink(qwdtt))
+        assertEquals(qwdtt, WdttTransferCodec.extractWdttLink("Ключ: $qwdtt\\n"))
+
+        val legacy = WdttTransferCodec.buildConnectionLink(original)
+        assertTrue(legacy.startsWith("wdtt://connect?"))
+        assertEquals(original, WdttTransferCodec.parseConnectionLink(legacy))
+    }
+
 }
