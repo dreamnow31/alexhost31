@@ -219,14 +219,29 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             Event("error", StatusText.Error(error.Code), "error", error.Code);
             throw;
         }
-        catch (Exception error) when (error is RuntimeBusyException or RemoteManagementException or RuntimeChangedException or OtherVpnActiveException) { throw; }
+        catch (Exception error) when (error is RuntimeBusyException or RemoteManagementException or RuntimeChangedException or OtherVpnActiveException)
+        {
+            readySignal?.TrySetResult(false);
+            if (ReferenceEquals(fallbackReadySignal, readySignal)) fallbackReadySignal = null;
+            throw;
+        }
         catch
         {
             readySignal?.TrySetResult(false);
             if (ReferenceEquals(fallbackReadySignal, readySignal)) fallbackReadySignal = null;
-            // A failed validation/preflight must leave the existing operation
-            // untouched. Only clean up after replacement actually began.
-            if (changingConnection) { CancelDesired(); Event("error", teamsIssues.Count > 0 ? TeamsDiagnostics.Message(teamsIssues.Values.Last()) : "Не удалось запустить транспорт", "error"); await StopChildAsync(); }
+            // A failed fallback candidate must not destroy the owning fallback session;
+            // the coordinator records the failed slot and advances after its cooldown.
+            if (changingConnection && fallbackSessionGeneration is long)
+            {
+                Event(null, "Не удалось запустить резервный VPN-профиль; проверим следующий вариант.", "warning", "vpn_fallback_start_failed");
+                await StopChildAsync();
+            }
+            else if (changingConnection)
+            {
+                CancelDesired();
+                Event("error", teamsIssues.Count > 0 ? TeamsDiagnostics.Message(teamsIssues.Values.Last()) : "Не удалось запустить транспорт", "error");
+                await StopChildAsync();
+            }
             throw;
         }
         finally { gate.Release(); }
@@ -259,6 +274,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
         {
             if (disposed) return;
             sleeping = suspended;
+            if (sleeping) CancelFallbackSession();
             string previousSharingCode = sharing.Snapshot?.Code ?? "";
             try { await sharing.ObserveAsync(); }
             catch (Exception error) when (SharingFailure(error))
@@ -268,6 +284,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             if (!mobileSharing.Healthy()) { CancelDesired(); await StopChildAsync(); Event("error", VpnSharingPolicy.Message("sharing_mobile_route"), "warning", "sharing_mobile_route"); return; }
             if (desired == null || state == "user_interaction_required" || state == "error") return;
             Underlay? current = sleeping ? underlay : selectUnderlay();
+            if (sleeping || current == null) CancelFallbackSession();
             // Removing a crashed child's Wintun adapter also raises this event.
             // With the same physical network, let ObserveExit own completion;
             // do not race it by launching an unsolicited replacement process.
@@ -290,7 +307,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             IReadOnlyList<string> commands;
             lock (stateLock) commands = networkLifecycle.Update(sleeping, sleeping ? networkLifecycle.Online : current != null, networkChanged);
             // SSID может измениться без смены IP/маршрута: проверяем до раннего return.
-            if (await HoldForTrustedAsync(current)) { underlay = current; return; }
+            if (await HoldForTrustedAsync(current)) { CancelFallbackSession(); underlay = current; return; }
             if (!sleeping && !checkingHashes && desired?.Mode == "vpn" && VpnCoexistence.RequiresExclusiveRouting(desired.Routing) && otherVpnActive(vpnInterfaceIndex))
             {
                 CancelProbe(); CancelDesired(); await StopChildAsync();
