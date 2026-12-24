@@ -15,7 +15,7 @@ import java.util.Locale
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ClientLimitFields(quota: String, down: String, up: String, onQuota: (String) -> Unit, onDown: (String) -> Unit, onUp: (String) -> Unit,
-    split: Boolean = false, quotaDown: String = "0", quotaUp: String = "0", onSplit: (Boolean) -> Unit = {}, onQuotaDown: (String) -> Unit = {}, onQuotaUp: (String) -> Unit = {}, directionalSupported: Boolean = false) {
+    split: Boolean = false, quotaDown: String = "0", quotaUp: String = "0", onSplit: (Boolean) -> Unit = {}, onQuotaDown: (String) -> Unit = {}, onQuotaUp: (String) -> Unit = {}, directionalSupported: Boolean = false, previousDownloadKbps: Long = 0, previousUploadKbps: Long = 0) {
     Text("Общая квота включает приём и отдачу. Смена режима сохраняет расход с момента включения или последнего сброса. Автоматического сброса нет. 0 — без ограничений.", style = MaterialTheme.typography.bodySmall)
     Row { FilterChip(selected = !split, onClick = { onSplit(false) }, label = { Text("Общая") }); Spacer(Modifier.width(8.dp)); FilterChip(selected = split, onClick = { onSplit(true) }, enabled = directionalSupported, label = { Text("Раздельно") }) }
     if (!directionalSupported) Text("Для раздельных квот обновите сервер.", style = MaterialTheme.typography.bodySmall)
@@ -24,16 +24,16 @@ internal fun ClientLimitFields(quota: String, down: String, up: String, onQuota:
         LimitValueField("Отдача, ГБ", quotaUp, 1_000_000_000, 1_000_000_000_000_000, listOf("0", "5", "10", "50", "100"), onQuotaUp)
         Text("Приём — на устройство, отдача — с устройства. Исчерпание одного направления может остановить TCP в обоих.", style = MaterialTheme.typography.bodySmall)
     } else LimitValueField("Трафик, ГБ", quota, 1_000_000_000, 1_000_000_000_000_000, listOf("0", "5", "10", "50", "100", "500"), onQuota)
-    LimitValueField("Скачивание, Мбит/с", down, 1000, 10_000_000, listOf("0", "0.1", "0.8", "1", "5", "10", "50", "100"), onDown, minimum = 100)
-    LimitValueField("Отдача, Мбит/с", up, 1000, 10_000_000, listOf("0", "0.1", "0.8", "1", "5", "10", "50", "100"), onUp, minimum = 100)
+    LimitValueField("Скачивание, Мбит/с", down, 1000, 10_000_000, listOf("0", "0.1", "0.8", "1", "5", "10", "50", "100"), onDown, minimum = 100, allowExisting = previousDownloadKbps)
+    LimitValueField("Отдача, Мбит/с", up, 1000, 10_000_000, listOf("0", "0.1", "0.8", "1", "5", "10", "50", "100"), onUp, minimum = 100, allowExisting = previousUploadKbps)
     Text("Скорость суммарная для всех потоков. 0,8 Мбит/с ≈ 100 КБ/с. Общий лимит сервера, если задан, продолжает действовать.", style = MaterialTheme.typography.bodySmall)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LimitValueField(title: String, value: String, multiplier: Long, maximum: Long, presets: List<String>, onChange: (String) -> Unit, minimum: Long = 0) {
+private fun LimitValueField(title: String, value: String, multiplier: Long, maximum: Long, presets: List<String>, onChange: (String) -> Unit, minimum: Long = 0, allowExisting: Long? = null) {
     val parsed = parseLimitValue(value, multiplier, maximum)
-    val valid = parsed != null && (parsed == 0L || parsed >= minimum)
+    val valid = parsed != null && (parsed == 0L || parsed >= minimum || parsed == allowExisting)
     OutlinedTextField(value = value, onValueChange = { onChange(it.take(20)) }, label = { Text(title) }, singleLine = true,
         isError = !valid, supportingText = if (!valid) ({ Text(if (minimum > 0) "Введите 0 или от 0,1 до ${limitNumber(maximum, multiplier)}" else "Введите число от 0 до ${limitNumber(maximum, multiplier)}") }) else null,
         modifier = Modifier.fillMaxWidth())
@@ -51,8 +51,8 @@ internal fun limitsFromInputs(quota: String, down: String, up: String, split: Bo
         downloadQuotaBytes = if (split) parseLimitValue(quotaDown, 1_000_000_000, 1_000_000_000_000_000) ?: return null else previous.downloadQuotaBytes,
         uploadQuotaBytes = if (split) parseLimitValue(quotaUp, 1_000_000_000, 1_000_000_000_000_000) ?: return null else previous.uploadQuotaBytes,
         quotaBytes = if (split) previous.quotaBytes else parseLimitValue(quota, 1_000_000_000, 1_000_000_000_000_000) ?: return null,
-        downloadKbps = parseLimitValue(down, 1000, 10_000_000)?.takeIf { it == 0L || it >= 100L } ?: return null,
-        uploadKbps = parseLimitValue(up, 1000, 10_000_000)?.takeIf { it == 0L || it >= 100L } ?: return null,
+        downloadKbps = parseLimitValue(down, 1000, 10_000_000)?.takeIf { it == 0L || it >= 100L || it == previous.downloadKbps } ?: return null,
+        uploadKbps = parseLimitValue(up, 1000, 10_000_000)?.takeIf { it == 0L || it >= 100L || it == previous.uploadKbps } ?: return null,
     )
 }
 
@@ -72,7 +72,7 @@ internal fun ServerClientLimitsDialog(client: ServerClientInfo, busy: Boolean, o
         title = { DialogTitle("Трафик и скорость", onDismiss, enabled = !busy) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ClientLimitFields(quota, down, up, { quota = it }, { down = it }, { up = it }, split, quotaDown, quotaUp, { split = it }, { quotaDown = it }, { quotaUp = it }, initial.version >= 2)
+                ClientLimitFields(quota, down, up, { quota = it }, { down = it }, { up = it }, split, quotaDown, quotaUp, { split = it }, { quotaDown = it }, { quotaUp = it }, initial.version >= 2, initial.downloadKbps, initial.uploadKbps)
                 if (initial.directionalState) Text("Учтённый приём: ${limitNumber(initial.downloadUsedBytes, 1_000_000_000)} ГБ · отдача: ${limitNumber(initial.uploadUsedBytes, 1_000_000_000)} ГБ")
                 if (split && initial.unattributed > 0) Text("Старый расход без направления: ${volume(initial.unattributed)}. Он учитывается в обеих квотах до явного сброса.")
                 Text("Израсходовано по квоте: ${limitNumber(initial.usedBytes, 1_000_000_000)} ГБ", fontWeight = FontWeight.Bold)
