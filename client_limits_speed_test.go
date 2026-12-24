@@ -71,6 +71,7 @@ func TestAdminSetSymmetricMbpsLimitRejectsAmbiguousAndInvalidUpdates(t *testing.
 		{"--password", "client", "--speed-mbps", "0.0001"},
 		{"--password", "client", "--speed-mbps", "-0.1"},
 		{"--password", "client", "--speed-mbps", "10000.001"},
+		{"--password", "client", "--speed-mbps", "NaN"},
 	} {
 		if _, err := adminSetClientLimits(dir, db, args); err == nil {
 			t.Fatalf("invalid speed update accepted: %v", args)
