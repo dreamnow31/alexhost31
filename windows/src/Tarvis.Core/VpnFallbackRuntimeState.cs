@@ -53,12 +53,12 @@ public sealed class VpnFallbackRuntimeState
                 return VpnFallbackDecision.None;
 
             var decision = VpnFallbackPolicy.Next(session, failure, configuredSlots, nowElapsedMs, profileCount);
-            if (decision is VpnFallbackDecision.Start start)
+            if (decision.Kind == "start" && decision.Slot is int slot)
             {
                 var attempted = session.AttemptedSlots.ToHashSet();
-                attempted.Add(start.Slot);
+                attempted.Add(slot);
                 session = session with { AttemptedSlots = attempted, LastAttemptElapsedMs = nowElapsedMs };
-                pendingSlot = start.Slot;
+                pendingSlot = slot;
             }
             return decision;
         }
@@ -74,7 +74,7 @@ public sealed class VpnFallbackRuntimeState
 
             var decision = VpnFallbackPolicy.RecoverPreferred(session, configuredSlots, preferredReady,
                 preferredStableSinceElapsedMs, nowElapsedMs, stableForMs);
-            if (decision is VpnFallbackDecision.Recover recover) pendingSlot = recover.Slot;
+            if (decision.Kind == "recover_preferred" && decision.Slot is int slot) pendingSlot = slot;
             return decision;
         }
     }
