@@ -96,7 +96,8 @@ func (s *PostgresStore) SummaryForToken(token string) (Summary, error) {
 		"sub.status, " +
 		"CASE WHEN sub.ends_at IS NULL THEN NULL ELSE GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (sub.ends_at - now())) / 86400))::bigint END, " +
 		"COALESCE(traffic.bytes_used, 0)::bigint, sub.traffic_quota_bytes, NULL::bigint, " +
-		"(SELECT COUNT(*)::bigint FROM account_devices d WHERE d.account_id = a.id AND d.revoked_at IS NULL), p.name " +
+		"(SELECT COUNT(*)::bigint FROM account_devices d WHERE d.account_id = a.id AND d.revoked_at IS NULL), p.name, " +
+		"COALESCE(a.max_client_mbps_override, p.max_client_mbps) " +
 		"FROM accounts a " +
 		"LEFT JOIN LATERAL (SELECT s.plan_id, s.status, s.ends_at, s.traffic_quota_bytes FROM subscriptions s " +
 		"WHERE s.account_id = a.id AND s.status IN ('trial', 'active', 'past_due') ORDER BY s.starts_at DESC LIMIT 1) sub ON TRUE " +
@@ -106,7 +107,8 @@ func (s *PostgresStore) SummaryForToken(token string) (Summary, error) {
 	var balance float64
 	var status, plan sql.NullString
 	var days, used, quota, ping, devices sql.NullInt64
-	err = s.db.QueryRow(summarySQL, accountID).Scan(&balance, &status, &days, &used, &quota, &ping, &devices, &plan)
+	var speed sql.NullFloat64
+	err = s.db.QueryRow(summarySQL, accountID).Scan(&balance, &status, &days, &used, &quota, &ping, &devices, &plan, &speed)
 	if err != nil { return Summary{}, fmt.Errorf("load account summary: %w", err) }
 	result := Summary{BalanceRub:&balance}
 	if status.Valid { result.SubscriptionStatus = &status.String }
@@ -116,6 +118,7 @@ func (s *PostgresStore) SummaryForToken(token string) (Summary, error) {
 	if ping.Valid { result.PingMs = &ping.Int64 }
 	if devices.Valid { count := int(devices.Int64); result.DeviceCount = &count }
 	if plan.Valid { result.PlanName = &plan.String }
+	if speed.Valid { result.MaxClientMbps = &speed.Float64 }
 	return result, nil
 }
 
