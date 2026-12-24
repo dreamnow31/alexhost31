@@ -107,7 +107,11 @@ func(a *API)listDevices(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  store,ok:=a.store.(DeviceStore);if !ok{writeError(w,http.StatusNotImplemented,"device management requires PostgreSQL storage");return}
  devices,e:=store.ListDevices(token);if e!=nil{writeError(w,http.StatusUnauthorized,"session expired or revoked");return}
- writeJSON(w,http.StatusOK,map[string]any{"devices":devices,"included_devices":includedDeviceCount,"max_devices":maximumDeviceCount,"extra_device_monthly_kopecks":extraDeviceMonthlyKopecks})
+ policy:=DevicePolicy{IncludedDevices:includedDeviceCount,MaxDevices:maximumDeviceCount,ExtraDeviceMonthlyKopecks:extraDeviceMonthlyKopecks}
+ if policyStore,ok:=a.store.(DevicePolicyStore);ok {
+  if accountPolicy,policyErr:=policyStore.GetDevicePolicy(token);policyErr==nil{policy=accountPolicy}
+ }
+ writeJSON(w,http.StatusOK,map[string]any{"devices":devices,"included_devices":policy.IncludedDevices,"max_devices":policy.MaxDevices,"extra_device_monthly_kopecks":policy.ExtraDeviceMonthlyKopecks})
 }
 func(a *API)registerDevice(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
