@@ -27,6 +27,22 @@ internal fun accountLocationStatusLabel(location: AccountLocation): String = whe
 internal fun accountLocationLoadLabel(loadPercent: Int?): String =
     loadPercent?.let { "Нагрузка: $it%" } ?: "Нагрузка неизвестна"
 
+internal fun sortAccountLocations(
+    locations: List<AccountLocation>,
+    currentRegionId: String?,
+): List<AccountLocation> = locations.sortedWith(
+    compareBy<AccountLocation> { if (it.id == currentRegionId) 0 else 1 }
+        .thenBy {
+            when (it.status) {
+                "available" -> 0
+                "busy" -> 1
+                else -> 2
+            }
+        }
+        .thenBy { it.loadPercent ?: Int.MAX_VALUE }
+        .thenBy { it.name.lowercase() }
+)
+
 @Composable
 internal fun AccountLocationsCard(
     catalog: AccountLocationCatalog?,
@@ -73,7 +89,7 @@ internal fun AccountLocationsCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                else -> catalog.locations.forEach { location ->
+                else -> sortAccountLocations(catalog.locations, catalog.currentRegionId).forEach { location ->
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
