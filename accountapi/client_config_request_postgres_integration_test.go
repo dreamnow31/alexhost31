@@ -6,7 +6,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestPostgresClientConfigRejectsPastDueDevice(t *testing.T) {
