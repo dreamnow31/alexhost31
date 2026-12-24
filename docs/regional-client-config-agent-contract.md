@@ -36,7 +36,14 @@ Returns agent build/version, contract version, region ID and the list of locally
 
 Example response (metadata only):
 
-```json\n{\n  "region_id": "eu-central-1",\n  "agent_version": "1.1.0",\n  "contract_version": "2",\n  "protocols": []\n}\n```
+```json
+{
+  "region_id": "eu-central-1",
+  "agent_version": "1.1.0",
+  "contract_version": "2",
+  "protocols": []
+}
+```
 
 ### Prepare / provision
 
