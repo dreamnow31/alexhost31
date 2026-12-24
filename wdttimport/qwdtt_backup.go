@@ -9,6 +9,7 @@ import (
 
 const (
 	qwdttBackupMaxBytes = 8 << 20
+	QWDTTBackupMaxRequestBytes = qwdttBackupMaxBytes + (64 << 10)
 	qwdttBackupMaxClients = 10000
 	qwdttBackupSourceVersion = "qwdtt-passwords-json"
 )
