@@ -20,8 +20,9 @@ const maxClientRateKbps int64 = 10_000_000
 const quotaReservationBytes int64 = 1024 * 1024
 
 func clientSpeedMbpsToKbps(mbps float64) (int64, error) {
-	if math.IsNaN(mbps) || math.IsInf(mbps, 0) || mbps < 0 {
-		return 0, errors.New("speed limit must be a finite non-negative Mbps value")
+	if math.IsNaN(mbps) || math.IsInf(mbps, 0) || mbps < 0 ||
+		(mbps > 0 && mbps < 0.1) || mbps > 10000 {
+		return 0, errors.New("speed limit must be 0 (unlimited) or between 0.1 and 10000 Mbps")
 	}
 	scaled := mbps * 1000
 	rounded := math.Round(scaled)
