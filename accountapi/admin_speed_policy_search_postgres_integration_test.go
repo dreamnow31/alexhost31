@@ -2,6 +2,7 @@ package accountapi
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -36,6 +37,10 @@ func TestPostgresAdminSpeedPolicyAccountAndDeviceDirectory(t *testing.T) {
 	}
 	if accounts[0].ActiveDevices!=1 || accounts[0].SubscriptionStatus!="active" {
 		t.Fatalf("search result should count only active paid devices and active subscription: %+v",accounts[0])
+	}
+	byUppercaseUUID,err:=store.SearchAdminSpeedPolicyAccounts(context.Background(),strings.ToUpper(fixture.accountID),20)
+	if err!=nil || len(byUppercaseUUID)!=1 || byUppercaseUUID[0].ID!=fixture.accountID {
+		t.Fatalf("uppercase UUID search should find the same account: results=%+v err=%v",byUppercaseUUID,err)
 	}
 	devices,err:=store.ListAdminSpeedPolicyDevices(context.Background(),fixture.accountID)
 	if err!=nil{t.Fatal(err)}
