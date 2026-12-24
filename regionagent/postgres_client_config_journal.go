@@ -50,7 +50,7 @@ func(j *PostgresClientConfigurationJournal)healthy()bool{
  // A live PostgreSQL server is not enough: capabilities must stay hidden until
  // the exact journal schema is installed and queryable.
  if _,err:=j.pool.Exec(ctx,`SELECT operation_id,configuration_id,operation,config_version,request_fingerprint,state,result,execution_token,execution_generation,execution_lease_expires_at,execution_purpose FROM region_agent_operations LIMIT 0`);err!=nil{return false}
- if _,err:=j.pool.Exec(ctx,`SELECT configuration_id,config_version,config_fingerprint FROM region_agent_config_versions LIMIT 0`);err!=nil{return false}
+ if _,err:=j.pool.Exec(ctx,`SELECT configuration_id,config_version,config_fingerprint,execution_generation FROM region_agent_config_versions LIMIT 0`);err!=nil{return false}
  return true
 }
 func(j *PostgresClientConfigurationJournal)Capabilities(delegate ClientConfigurationAdapter)[]AdapterCapability{
@@ -147,7 +147,7 @@ func(j *PostgresClientConfigurationJournal)Reserve(ctx context.Context,operation
 func(j *PostgresClientConfigurationJournal)RenewExecutionLease(ctx context.Context,operationID,token string,generation int64,lease time.Duration)error{
  if j==nil||j.pool==nil{return errors.New("regional operation journal is unavailable")}
  if strings.TrimSpace(token)==""||generation<1||lease<10*time.Second||lease>5*time.Minute{return errors.New("invalid regional execution lease renewal")}
- tag,err:=j.pool.Exec(ctx,`UPDATE region_agent_operations SET execution_lease_expires_at=now()+($4 * interval '1 second'),updated_at=now() WHERE operation_id=$1::uuid AND state='pending' AND execution_token=$2::uuid AND execution_generation=$3 AND execution_purpose='execute' AND execution_lease_expires_at>now()`,operationID,token,generation,lease.Seconds())
+ tag,err:=j.pool.Exec(ctx,`UPDATE region_agent_operations SET execution_lease_expires_at=now()+make_interval(secs => $4::double precision),updated_at=now() WHERE operation_id=$1::uuid AND state='pending' AND execution_token=$2::uuid AND execution_generation=$3 AND execution_purpose='execute' AND execution_lease_expires_at>now()`,operationID,token,generation,lease.Seconds())
  if err!=nil{return fmt.Errorf("renew regional execution lease: %w",err)}
  if tag.RowsAffected()!=1{return ErrJournalLeaseLost}
  return nil
