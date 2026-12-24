@@ -101,7 +101,6 @@ internal fun shouldAttemptVpnFallback(
     mode: String,
     stopReason: TunnelStopReason?,
     sessionConfirmed: Boolean,
-    endpointHealthConfirmed: Boolean,
     networkAvailable: Boolean,
     stopRequested: Boolean,
     paused: Boolean,
