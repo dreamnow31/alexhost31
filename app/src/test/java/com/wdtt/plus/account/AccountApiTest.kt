@@ -732,6 +732,72 @@ class AccountApiTest {
     }
 
     @Test
+    fun parsesUnifiedBillingHistoryAndPreservesSignedAmounts() {
+        val history = AccountApi.parseAccountBillingHistory(
+            JSONObject().put("items", org.json.JSONArray()
+                .put(JSONObject().put("id", "ledger-1").put("kind", "top_up")
+                    .put("status", "completed").put("amount_kopecks", 12500)
+                    .put("currency", "RUB").put("description", "Пополнение баланса")
+                    .put("reference_type", "payment").put("reference_id", "payment-1")
+                    .put("provider", "yoomoney").put("created_at", "2026-12-24T10:00:00Z"))
+                .put(JSONObject().put("id", "ledger-2").put("kind", "refund")
+                    .put("status", "completed").put("amount_kopecks", -2500)
+                    .put("currency", "RUB").put("created_at", "2026-12-23T10:00:00Z"))
+                .put(JSONObject().put("kind", "malformed-without-id"))
+            )
+        )
+        assertEquals(2, history.items.size)
+        assertEquals("top_up", history.items[0].kind)
+        assertEquals(12500L, history.items[0].amountKopecks)
+        assertEquals("payment", history.items[0].referenceType)
+        assertEquals("payment-1", history.items[0].referenceId)
+        assertEquals("yoomoney", history.items[0].provider)
+        assertEquals(-2500L, history.items[1].amountKopecks)
+        assertNull(history.items[1].referenceId)
+        assertEquals("2026-12-23T10:00:00Z", history.items[1].createdAt)
+    }
+
+    @Test
+    fun billingHistoryUsesAuthenticatedDocumentedRoute() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(200)
+            .setHeader("Content-Type", "application/json")
+            .setBody("""{"items":[{"id":"event-1","kind":"top_up","status":"completed","amount_kopecks":50000,"currency":"RUB","created_at":"2026-12-24T10:00:00Z"}]}"""))
+        server.start()
+        try {
+            val result = AccountApi(server.url("/").toString()).billingHistory("session-token")
+            val request = server.takeRequest()
+            assertEquals("/api/v1/account/billing-history", request.path)
+            assertEquals("GET", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+            assertEquals(1, result.items.size)
+            assertEquals(50000L, result.items.single().amountKopecks)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun billingHistoryPreservesUnauthorizedStatus() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(401)
+            .setHeader("Content-Type", "application/json")
+            .setBody("""{"message":"session expired"}"""))
+        server.start()
+        try {
+            val error = try {
+                AccountApi(server.url("/").toString()).billingHistory("expired-token")
+                throw AssertionError("Expected AccountApiException")
+            } catch (expected: AccountApiException) {
+                expected
+            }
+            assertEquals(401, error.httpStatusCode)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun locationListPreservesUnauthorizedStatus() = runBlocking {
         val server = MockWebServer()
         server.enqueue(

@@ -52,6 +52,7 @@ import android.os.Build
 import android.content.Intent
 import android.net.Uri
 import com.wdtt.plus.account.AccountApi
+import com.wdtt.plus.account.AccountBillingHistoryItem
 import com.wdtt.plus.account.AccountApiException
 import com.wdtt.plus.account.AccountDevice
 import com.wdtt.plus.account.AccountLocation
@@ -107,6 +108,8 @@ fun AccountDashboard(
     var devicePolicy by remember { mutableStateOf<AccountDevices?>(null) }
     var locations by remember { mutableStateOf<List<AccountLocation>?>(null) }
     var locationMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var billingHistory by remember { mutableStateOf<List<AccountBillingHistoryItem>?>(null) }
+    var billingHistoryMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var topUpAmount by rememberSaveable { mutableStateOf("500") }
     var paymentIdempotencyKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var selectedPlan by remember { mutableStateOf<AccountPlan?>(null) }
@@ -131,6 +134,8 @@ fun AccountDashboard(
             devicePolicy = null
             locations = null
             locationMessage = null
+            billingHistory = null
+            billingHistoryMessage = null
         }
     }
 
@@ -144,6 +149,20 @@ fun AccountDashboard(
             } else {
                 locations = emptyList()
                 locationMessage = "Список локаций пока недоступен. Существующее подключение не изменено."
+            }
+        }
+    }
+
+    suspend fun refreshBillingHistory(token: String) {
+        try {
+            billingHistory = api.billingHistory(token).items
+            billingHistoryMessage = null
+        } catch (error: Exception) {
+            if (error is AccountApiException && error.httpStatusCode == 401) {
+                handleAccountError(error, "Сессия аккаунта завершилась.")
+            } else {
+                billingHistory = emptyList()
+                billingHistoryMessage = "Единая история операций пока недоступна на сервере."
             }
         }
     }
@@ -164,6 +183,7 @@ fun AccountDashboard(
                 summary = accountSummary; tariffs = accountTariffs; plans = planCatalog
                 devices = accountDevices.devices; devicePolicy = accountDevices; errorMessage = null
                 refreshLocations(token)
+                refreshBillingHistory(token)
             }
             .onFailure { error -> handleAccountError(error, "Не удалось загрузить данные кабинета.") }
     }
@@ -265,6 +285,7 @@ fun AccountDashboard(
                                 devices = accountDevices.devices
                                 devicePolicy = accountDevices
                                 refreshLocations(accessToken!!)
+                                refreshBillingHistory(accessToken!!)
                             }
                             catch (error: Exception) { handleAccountError(error, "Ошибка обновления.") }
                             finally { isBusy = false }
@@ -508,6 +529,44 @@ fun AccountDashboard(
                 }
             }
 
+            HorizontalDivider()
+            Text("История платежей и операций", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            when {
+                billingHistoryMessage != null -> Text(
+                    billingHistoryMessage!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                billingHistory == null -> Text(
+                    "Загружаем историю операций…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                billingHistory?.isEmpty() == true -> Text(
+                    "Финансовых операций пока нет.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> billingHistory.orEmpty().forEach { item ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                item.description.ifBlank { billingHistoryKindLabel(item.kind) },
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                "${formatBillingHistoryAmount(item)} · ${billingHistoryStatusLabel(item.status)}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(item.createdAt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (!item.provider.isNullOrBlank()) {
+                                Text("Провайдер: ${item.provider}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+
             Text(
                 "В тариф включено ${devicePolicy?.includedDevices ?: 5} устройств. " +
                     "Дополнительное устройство — ${DecimalFormat("#,##0.00").format((devicePolicy?.extraDeviceMonthlyKopecks ?: 2000L) / 100.0)} ₽/мес. " +
@@ -530,6 +589,8 @@ fun AccountDashboard(
                         devicePolicy = null
                         locations = null
                         locationMessage = null
+                        billingHistory = null
+                        billingHistoryMessage = null
                         password = ""
                         errorMessage = null
                         isBusy = false
@@ -553,6 +614,7 @@ fun AccountDashboard(
                             try {
                                 api.purchaseTariff(token, plan.id, immediatePurchaseKey, true)
                                 summary = api.summary(token); tariffs = api.tariffs(token)
+                                refreshBillingHistory(token)
                                 errorMessage = null
                                 immediatePurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
@@ -568,6 +630,7 @@ fun AccountDashboard(
                             try {
                                 api.purchaseTariff(token, plan.id, prepaidPurchaseKey, false)
                                 summary = api.summary(token); tariffs = api.tariffs(token)
+                                refreshBillingHistory(token)
                                 errorMessage = null
                                 prepaidPurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
@@ -615,6 +678,7 @@ fun AccountDashboard(
                                     try {
                                         tariffs = api.tariffs(token)
                                         summary = api.summary(token)
+                                        refreshBillingHistory(token)
                                         errorMessage = null
                                     } catch (error: Exception) {
                                         handleAccountError(error, "Покупка отменена, возврат подтверждён. Не удалось обновить баланс и историю — обновите кабинет.")
@@ -765,6 +829,41 @@ private fun formatBytes(bytes: Long): String {
     if (bytes < 0) return "—"
     if (bytes < 1_000_000_000L) return String.format(Locale.getDefault(), "%.0f МБ", bytes / 1_000_000.0)
     return String.format(Locale.getDefault(), "%.2f ГБ", bytes / 1_000_000_000.0)
+}
+
+internal fun billingHistoryKindLabel(kind: String): String = when (kind) {
+    "top_up" -> "Пополнение баланса"
+    "refund" -> "Возврат средств"
+    "payment" -> "Платёж"
+    "subscription_charge" -> "Оплата подписки"
+    "tariff_purchase" -> "Покупка тарифа"
+    "device_charge" -> "Оплата дополнительного устройства"
+    else -> kind.replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
+
+internal fun billingHistoryStatusLabel(status: String): String = when (status.lowercase()) {
+    "completed", "confirmed", "succeeded" -> "Успешно"
+    "pending", "processing" -> "В обработке"
+    "refunded" -> "Возвращено"
+    "failed" -> "Ошибка"
+    "cancelled", "canceled" -> "Отменено"
+    else -> status.ifBlank { "Статус неизвестен" }
+}
+
+internal fun formatBillingHistoryAmount(item: AccountBillingHistoryItem): String {
+    val amountValue = java.math.BigDecimal.valueOf(item.amountKopecks).abs()
+        .divide(java.math.BigDecimal.valueOf(100))
+    val amount = DecimalFormat("#,##0.00").format(amountValue)
+    val signedAmount = when {
+        item.amountKopecks > 0 -> "+$amount"
+        item.amountKopecks < 0 -> "-$amount"
+        else -> amount
+    }
+    return if (item.currency.equals("RUB", ignoreCase = true) || item.currency.equals("RUR", ignoreCase = true)) {
+        "$signedAmount ₽"
+    } else {
+        "$signedAmount ${item.currency.ifBlank { "—" }}"
+    }
 }
 
 internal fun deviceRevocationConfirmationMessage(displayName: String): String =
