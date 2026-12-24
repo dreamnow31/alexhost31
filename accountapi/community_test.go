@@ -105,6 +105,8 @@ func TestPostgresCommunityIntegrationTicketsGlobalChatAndAttachments(t *testing.
 	controls:=CommunityAdminControls(store)
 	if err:=controls.SetGlobalChatEnabled(ctx,admin,false);err!=nil{t.Fatal(err)}
 	enabled,err:=controls.GlobalChatEnabled(ctx);if err!=nil||enabled{t.Fatalf("expected chat disabled, enabled=%v err=%v",enabled,err)}
+	if _,err:=store.SendCommunityMessage(ctx,token1,nil,globalCommunityConversationID,"This must be blocked while chat is disabled.",nil);!errors.Is(err,ErrCommunityDisabled){t.Fatalf("disabled global chat send error=%v, want ErrCommunityDisabled",err)}
+	if _,err:=store.SendCommunityMessage(ctx,"",&admin,globalCommunityConversationID,"Administrator notice while chat is disabled.",nil);err!=nil{t.Fatalf("administrator must retain chat access while disabled: %v",err)}
 	if _,err:=controls.ClearGlobalChat(ctx,admin);err!=nil{t.Fatal(err)}
 	cleared,err:=store.ListCommunityMessages(ctx,token2,nil,globalCommunityConversationID,0,50);if err!=nil{t.Fatal(err)}
 	if len(cleared)!=0{t.Fatalf("expected empty global chat, got %d messages",len(cleared))}

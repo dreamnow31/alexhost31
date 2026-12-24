@@ -44,6 +44,10 @@ func (s *PostgresStore) SetGlobalChatEnabled(ctx context.Context, admin AdminIde
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil { return err }
 	defer tx.Rollback()
+	var lockedID string
+	if err = tx.QueryRowContext(ctx, `SELECT id::text FROM support_conversations WHERE id=$1::uuid AND kind='global' FOR UPDATE`, globalCommunityConversationID).Scan(&lockedID); err != nil {
+		return fmt.Errorf("lock global chat for settings update: %w", err)
+	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO support_chat_settings(singleton,enabled,updated_at,updated_by)
 		VALUES(TRUE,$1,now(),$2::uuid)
 		ON CONFLICT(singleton) DO UPDATE SET enabled=EXCLUDED.enabled,updated_at=now(),updated_by=EXCLUDED.updated_by`, enabled, admin.ID); err != nil {
@@ -62,6 +66,10 @@ func (s *PostgresStore) ClearGlobalChat(ctx context.Context, admin AdminIdentity
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil { return 0, err }
 	defer tx.Rollback()
+	var lockedID string
+	if err = tx.QueryRowContext(ctx, `SELECT id::text FROM support_conversations WHERE id=$1::uuid AND kind='global' FOR UPDATE`, globalCommunityConversationID).Scan(&lockedID); err != nil {
+		return 0, fmt.Errorf("lock global chat for clearing: %w", err)
+	}
 	result, err := tx.ExecContext(ctx, `DELETE FROM support_messages WHERE conversation_id=$1::uuid`, globalCommunityConversationID)
 	if err != nil { return 0, fmt.Errorf("clear global chat: %w", err) }
 	count, err := result.RowsAffected()
