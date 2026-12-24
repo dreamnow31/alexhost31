@@ -558,4 +558,87 @@ class AccountApiTest {
         }
     }
 
+    @Test
+    fun deviceListUsesDocumentedRouteAndParsesServerBillingPolicy() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"devices":[{"id":"44444444-4444-4444-8444-444444444444",
+                        "display_name":"Pixel","platform":"android",
+                        "created_at":"2026-12-24T10:00:00Z","billing_status":"included"}],
+                        "included_devices":5,"max_devices":50,
+                        "extra_device_monthly_kopecks":2000}"""
+                )
+        )
+        server.start()
+        try {
+            val result = AccountApi(server.url("/").toString()).devices("session-token")
+            val request = server.takeRequest()
+            assertEquals("/api/v1/account/devices", request.path)
+            assertEquals("GET", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+            assertEquals(1, result.devices.size)
+            assertEquals("Pixel", result.devices.single().displayName)
+            assertEquals(5, result.includedDevices)
+            assertEquals(50, result.maxDevices)
+            assertEquals(2000L, result.extraDeviceMonthlyKopecks)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun deviceRegistrationUsesDocumentedPostRouteAndPayload() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(201)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"id":"44444444-4444-4444-8444-444444444444",
+                        "display_name":"Pixel","platform":"android",
+                        "created_at":"2026-12-24T10:00:00Z","billing_status":"included"}"""
+                )
+        )
+        server.start()
+        try {
+            val device = AccountApi(server.url("/").toString()).registerDevice(
+                "session-token", "android-device-key-123", "Pixel", "android",
+            )
+            val request = server.takeRequest()
+            assertEquals("/api/v1/account/devices", request.path)
+            assertEquals("POST", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+            val payload = JSONObject(request.body.readUtf8())
+            assertEquals("android-device-key-123", payload.getString("device_key"))
+            assertEquals("Pixel", payload.getString("display_name"))
+            assertEquals("android", payload.getString("platform"))
+            assertEquals("44444444-4444-4444-8444-444444444444", device.id)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun deviceRevocationUsesDocumentedDeleteRouteAndAcceptsNoContent() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(204))
+        server.start()
+        try {
+            AccountApi(server.url("/").toString()).revokeDevice(
+                "session-token", "44444444-4444-4444-8444-444444444444",
+            )
+            val request = server.takeRequest()
+            assertEquals(
+                "/api/v1/account/devices/44444444-4444-4444-8444-444444444444",
+                request.path,
+            )
+            assertEquals("DELETE", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
 }
