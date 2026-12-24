@@ -188,7 +188,7 @@ internal class AccountApi {
 
     suspend fun activateTariffPurchase(accessToken: String, purchaseId: String): TariffPurchase =
         withContext(Dispatchers.IO) {
-            require(purchaseId.matches(Regex("[0-9a-fA-F-]{36}"))) { "Некорректный идентификатор покупки." }
+            require(purchaseId.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) { "Некорректный идентификатор покупки." }
             parseTariffPurchase(execute(
                 Request.Builder().url("$baseUrl/api/v1/account/tariff-purchases/$purchaseId/activate")
                     .header("Authorization", "Bearer $accessToken")
