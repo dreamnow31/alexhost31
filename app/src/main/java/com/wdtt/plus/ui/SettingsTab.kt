@@ -529,7 +529,7 @@ fun SettingsTabContent(
                     }
                     .onFailure { error ->
                         if (error is AccountApiException &&
-                            error.statusCode == android.net.wifi.WifiEnterpriseConfig.INVALID_CA_CERT) {
+                            error.statusCode == java.net.HttpURLConnection.HTTP_UNAUTHORIZED) {
                             sessionExpired = true
                             accountSummary = null
                             accountUsername = null
@@ -548,7 +548,7 @@ fun SettingsTabContent(
                         }
                         .onFailure { error ->
                             if (error is AccountApiException &&
-                                error.statusCode == android.net.wifi.WifiEnterpriseConfig.INVALID_CA_CERT) {
+                                error.statusCode == java.net.HttpURLConnection.HTTP_UNAUTHORIZED) {
                                 accountSummary = null
                                 accountUsername = null
                                 accountLocations = null
@@ -581,7 +581,7 @@ fun SettingsTabContent(
                         }
                         .onFailure { error ->
                             if (error is AccountApiException &&
-                                error.statusCode == android.net.wifi.WifiEnterpriseConfig.INVALID_CA_CERT) {
+                                error.statusCode == java.net.HttpURLConnection.HTTP_UNAUTHORIZED) {
                                 accountSummary = null
                                 accountUsername = null
                                 accountLocations = null
