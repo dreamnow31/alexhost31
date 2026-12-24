@@ -216,8 +216,11 @@ func TestPostgresClientConfigEntitlementChecksBillingAndLeaseForAllOperations(t 
 		WHERE operation_id=$1::uuid`, terminalActivate.OperationID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.ClaimClientConfigOperation(context.Background(), "worker-recovery", 45*time.Second); !errors.Is(err, ErrOutboxNotFound) {
-		t.Fatalf("expired exhausted activation should not be claimed: %v", err)
+	// Claim performs the expired-final-lease sweep before it selects a due
+	// operation. The queue may legitimately contain another claimable row, so
+	// assert the terminal row itself rather than requiring an empty queue.
+	if _, err := store.ClaimClientConfigOperation(context.Background(), "worker-recovery", 45*time.Second); err != nil && !errors.Is(err, ErrOutboxNotFound) {
+		t.Fatalf("sweep expired exhausted activation: %v", err)
 	}
 	assertTerminalFailure(terminalActivate, "attempts_exhausted")
 
