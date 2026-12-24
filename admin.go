@@ -689,13 +689,9 @@ func callAdminSocket(configDir string, request adminRequest) (adminResponse, err
 
 func startAdminSocket(ctx context.Context, configDir string, wgDev wgDevice) error {
 	path := adminSocketPath(configDir)
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
+	if err := prepareAdminSocketPath(path); err != nil {
+		return fmt.Errorf("prepare admin socket path: %w", err)
 	}
-	if err := os.Chmod(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	_ = os.Remove(path)
 	listener, err := net.Listen("unix", path)
 	if err != nil {
 		return err
