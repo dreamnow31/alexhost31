@@ -252,7 +252,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
         val payload = JSONObject().put("amount_kopecks", amountKopecks)
             .put("idempotency_key", idempotencyKey)
         parseAccountPaymentIntent(execute(
-            Request.Builder().url("$baseUrl/api/v1/account/payments/yoomoney")
+            Request.Builder().url("$baseUrl/api/v1/payments/yoomoney")
                 .header("Authorization", "Bearer $accessToken")
                 .post(payload.toString().toRequestBody(jsonMediaType)).build()
         ))
