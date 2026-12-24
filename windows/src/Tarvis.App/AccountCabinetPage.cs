@@ -6,6 +6,7 @@ namespace Tarvis.App;
 internal sealed partial class MainWindow
 {
     private readonly AccountSessionStore accountSession = new();
+    private readonly SemaphoreSlim accountRefreshGate = new(1, 1);
     private readonly StackPanel accountContent = new() { Spacing = 12 };
     private readonly TextBox accountUsername = new() { Header = "Логин", PlaceholderText = "Логин личного кабинета", MaxWidth = 420 };
     private readonly PasswordBox accountPassword = new() { Header = "Пароль", MaxWidth = 420 };
@@ -67,28 +68,46 @@ internal sealed partial class MainWindow
     private async Task AccountLogoutAsync()
     {
         string? token = accountToken;
+        // Invalidate the local session before awaiting the network logout so any
+        // in-flight refresh or rendered action becomes stale immediately.
+        accountToken = null;
+        accountSession.Clear();
+        pendingTariffPurchaseKeys.Clear();
+        string? logoutWarning = null;
         if (!string.IsNullOrWhiteSpace(token))
         {
             using var api = CreateAccountApi();
             try { await api.LogoutAsync(token); }
-            finally { accountSession.Clear(); accountToken = null; }
+            catch (Exception error)
+            {
+                logoutWarning = "Локальная сессия завершена, но сервер не подтвердил выход: " + error.Message;
+            }
         }
-        else { accountSession.Clear(); accountToken = null; }
-        pendingTariffPurchaseKeys.Clear();
         BuildAccountCabinetPage();
-        ShowSuccess("Вы вышли из личного кабинета.");
+        if (logoutWarning is null) ShowSuccess("Вы вышли из личного кабинета.");
+        else accountStatus.Text = logoutWarning;
     }
 
     private async Task RefreshAccountCabinetAsync()
     {
-        if (string.IsNullOrWhiteSpace(accountToken)) return;
-        accountStatus.Text = "Загружаем данные личного кабинета…";
+        string? refreshToken = accountToken;
+        if (string.IsNullOrWhiteSpace(refreshToken)) return;
+        // Serialize refreshes. A late response from an older session must
+        // never repaint the cabinet after logout or a new login.
+        await accountRefreshGate.WaitAsync();
         try
         {
-            using var api = CreateAccountApi();
-            var summary = await api.GetSummaryAsync(accountToken);
-            var tariffs = await api.GetTariffsAsync(accountToken);
-            var catalog = await api.GetCatalogAsync();
+            if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
+            accountStatus.Text = "Загружаем данные личного кабинета…";
+            try
+            {
+                using var api = CreateAccountApi();
+                var summary = await api.GetSummaryAsync(refreshToken);
+                if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
+                var tariffs = await api.GetTariffsAsync(refreshToken);
+                if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
+                var catalog = await api.GetCatalogAsync();
+                if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
             accountSummary.Children.Clear();
             accountSummary.Children.Add(new TextBlock { Text = $"Баланс: {(summary.BalanceRub is { } balance ? balance.ToString("N2") + " ₽" : "—")}", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             accountSummary.Children.Add(new TextBlock { Text = $"Тариф в сводке: {summary.PlanName ?? "—"} · Устройств: {summary.DeviceCount?.ToString() ?? "—"}" });
@@ -123,9 +142,11 @@ internal sealed partial class MainWindow
                     cardBody.Children.Add(new TextBlock { Text = "Автопродление недоступно для этого состояния подписки.", Opacity = .7 });
                 renew.Toggled += async (_, _) => await RunAsync(async () =>
                 {
+                    if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
                     using var client = CreateAccountApi();
-                    await client.SetSubscriptionAutoRenewAsync(accountToken!, subscription.Id, renew.IsOn);
-                    await RefreshAccountCabinetAsync();
+                    await client.SetSubscriptionAutoRenewAsync(refreshToken, subscription.Id, renew.IsOn);
+                    if (AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken))
+                        await RefreshAccountCabinetAsync();
                 }, "Изменить автопродление");
                 cardBody.Children.Add(renew);
                 accountSubscriptions.Children.Add(card);
@@ -147,14 +168,14 @@ internal sealed partial class MainWindow
                 cardBody.Children.Add(new TextBlock { Text = $"Куплен: {purchase.PurchasedAt.ToLocalTime():g} · Сумма: {purchase.PriceKopecks / 100m:N2} ₽" });
                 if (index == 0)
                 {
-                    cardBody.Children.Add(Button("Активировать следующий тариф", () => ActivateAccountPurchaseAsync(purchase),
+                    cardBody.Children.Add(Button("Активировать следующий тариф", () => ActivateAccountPurchaseAsync(refreshToken, purchase),
                         "Активировать первый ожидающий тариф. Порядок активации проверяет сервер."));
                 }
                 else
                 {
                     cardBody.Children.Add(new TextBlock { Text = "Сначала активируйте или отмените предыдущую покупку в очереди.", Opacity = .75 });
                 }
-                cardBody.Children.Add(Button("Отменить и вернуть деньги", () => CancelAccountPurchaseAsync(purchase),
+                cardBody.Children.Add(Button("Отменить и вернуть деньги", () => CancelAccountPurchaseAsync(refreshToken, purchase),
                     "Отменить ожидающий тариф и вернуть списанную сумму на баланс."));
                 accountPending.Children.Add(card);
             }
@@ -177,7 +198,8 @@ internal sealed partial class MainWindow
             accountBillingHistory.Children.Clear();
             try
             {
-                var billingItems = await api.GetBillingHistoryAsync(accountToken);
+                var billingItems = await api.GetBillingHistoryAsync(refreshToken);
+                if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
                 if (billingItems.Count == 0)
                     accountBillingHistory.Children.Add(new TextBlock { Text = "Операций пополнения и списания пока нет." });
                 foreach (var item in billingItems)
@@ -188,7 +210,7 @@ internal sealed partial class MainWindow
                     if (!string.IsNullOrWhiteSpace(item.Provider)) details += " · " + item.Provider;
                     accountBillingHistory.Children.Add(new TextBlock
                     {
-                        Text = $"{item.CreatedAt.ToLocalTime():g} · {BillingKindLabel(item.Kind)} · {BillingStatusLabel(item.Status)} · {amountText}{details}",
+                        Text = $"{item.CreatedAt.ToLocalTime():g} · {AccountTariffPresentation.BillingKind(item.Kind)} · {AccountTariffPresentation.BillingStatus(item.Status)} · {amountText}{details}",
                         TextWrapping = TextWrapping.Wrap
                     });
                 }
@@ -197,6 +219,7 @@ internal sealed partial class MainWindow
                 error.StatusCode == System.Net.HttpStatusCode.NotFound ||
                 error.StatusCode == System.Net.HttpStatusCode.NotImplemented)
             {
+                if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
                 accountBillingHistory.Children.Add(new TextBlock
                 {
                     Text = "Сервер пока не предоставляет объединённую историю платежей. Она появится после обновления Account API.",
@@ -226,20 +249,31 @@ internal sealed partial class MainWindow
                     cardBody.Children.Add(new TextBlock { Text = $"Участников аккаунта: до {plan.MaxMembers}" });
                 if (!plan.PriceOnRequest && plan.MonthlyPriceKopecks > 0)
                 {
-                    cardBody.Children.Add(Button("Купить и активировать", () => PurchaseAccountPlanAsync(plan, true)));
-                    cardBody.Children.Add(Button("Купить впрок", () => PurchaseAccountPlanAsync(plan, false)));
+                    cardBody.Children.Add(Button("Купить и активировать", () => PurchaseAccountPlanAsync(refreshToken, plan, true)));
+                    cardBody.Children.Add(Button("Купить впрок", () => PurchaseAccountPlanAsync(refreshToken, plan, false)));
                 }
                 accountCatalog.Children.Add(card);
             }
-            accountStatus.Text = "Данные личного кабинета обновлены. История тарифных покупок и финансовых операций показана отдельно.";
+                if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
+                accountStatus.Text = "Данные личного кабинета обновлены. История тарифных покупок и финансовых операций показана отдельно.";
+            }
+            catch (Exception error)
+            {
+                if (AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken))
+                    accountStatus.Text = "Не удалось обновить кабинет: " + error.Message;
+            }
         }
-        catch (Exception error) { accountStatus.Text = "Не удалось обновить кабинет: " + error.Message; }
+        finally
+        {
+            accountRefreshGate.Release();
+        }
     }
 
-    private async Task PurchaseAccountPlanAsync(AccountPlan plan, bool activateNow)
+    private async Task PurchaseAccountPlanAsync(string sessionToken, AccountPlan plan, bool activateNow)
     {
         string intent = activateNow ? "Списать стоимость с баланса и активировать тариф сразу?" : "Списать стоимость с баланса и добавить тариф в очередь?";
         if (!await ConfirmAsync("Покупка тарифа", $"{plan.Name}. Стоимость: {plan.MonthlyPriceKopecks / 100m:N2} ₽. {intent}", "Подтвердить покупку")) return;
+        if (!AccountTariffPresentation.IsCurrentSession(sessionToken, accountToken)) return;
 
         string operationKey = plan.Id + (activateNow ? ":activate" : ":prepaid");
         if (!pendingTariffPurchaseKeys.TryGetValue(operationKey, out var idempotencyKey))
@@ -249,22 +283,26 @@ internal sealed partial class MainWindow
         }
 
         using var api = CreateAccountApi();
-        await api.PurchaseTariffAsync(accountToken!, plan.Id, idempotencyKey, activateNow);
+        await api.PurchaseTariffAsync(sessionToken, plan.Id, idempotencyKey, activateNow);
+        if (!AccountTariffPresentation.IsCurrentSession(sessionToken, accountToken)) return;
         pendingTariffPurchaseKeys.Remove(operationKey);
         await RefreshAccountCabinetAsync();
-        ShowSuccess(activateNow ? "Покупка выполнена и тариф активирован." : "Покупка выполнена. Тариф добавлен в очередь.");
+        if (AccountTariffPresentation.IsCurrentSession(sessionToken, accountToken))
+            ShowSuccess(activateNow ? "Покупка выполнена и тариф активирован." : "Покупка выполнена. Тариф добавлен в очередь.");
     }
 
-    private async Task ActivateAccountPurchaseAsync(TariffPurchase purchase)
+    private async Task ActivateAccountPurchaseAsync(string sessionToken, TariffPurchase purchase)
     {
         if (!await ConfirmAsync("Активировать тариф?", $"Тариф «{purchase.PlanName}» будет активирован. Повторная оплата не требуется.", "Активировать")) return;
+        if (!AccountTariffPresentation.IsCurrentSession(sessionToken, accountToken)) return;
         using var api = CreateAccountApi();
-        await api.ActivateTariffPurchaseAsync(accountToken!, purchase.Id);
+        await api.ActivateTariffPurchaseAsync(sessionToken, purchase.Id);
+        if (!AccountTariffPresentation.IsCurrentSession(sessionToken, accountToken)) return;
         await RefreshAccountCabinetAsync();
-        ShowSuccess("Тариф активирован.");
+        if (AccountTariffPresentation.IsCurrentSession(sessionToken, accountToken)) ShowSuccess("Тариф активирован.");
     }
 
-    private async Task CancelAccountPurchaseAsync(TariffPurchase purchase)
+    private async Task CancelAccountPurchaseAsync(string sessionToken, TariffPurchase purchase)
     {
         if (!await ConfirmAsync(
                 "Отменить покупку тарифа?",
@@ -272,42 +310,24 @@ internal sealed partial class MainWindow
                 "Отменить можно только тариф, который ещё не активирован.",
                 "Отменить и вернуть деньги"))
             return;
+        if (!AccountTariffPresentation.IsCurrentSession(sessionToken, accountToken)) return;
 
         try
         {
             using var api = CreateAccountApi();
-            var cancelled = await api.CancelPendingTariffPurchaseAsync(accountToken!, purchase.Id);
+            var cancelled = await api.CancelPendingTariffPurchaseAsync(sessionToken, purchase.Id);
+            if (!AccountTariffPresentation.IsCurrentSession(sessionToken, accountToken)) return;
             await RefreshAccountCabinetAsync();
-            ShowSuccess($"Покупка отменена. Возвращено {cancelled.PriceKopecks / 100m:N2} ₽ на баланс.");
+            if (AccountTariffPresentation.IsCurrentSession(sessionToken, accountToken))
+                ShowSuccess($"Покупка отменена. Возвращено {cancelled.PriceKopecks / 100m:N2} ₽ на баланс.");
         }
         catch (AccountApiException error) when (error.StatusCode == System.Net.HttpStatusCode.Conflict)
         {
+            if (!AccountTariffPresentation.IsCurrentSession(sessionToken, accountToken)) return;
             accountStatus.Text = "Этот тариф уже активирован или его статус изменился. Обновите данные кабинета.";
             await RefreshAccountCabinetAsync();
         }
     }
-
-    private static string BillingKindLabel(string kind) => kind switch
-    {
-        "payment" or "top_up" => "Пополнение баланса",
-        "subscription_charge" => "Оплата подписки",
-        "extra_device_charge" => "Дополнительное устройство",
-        "refund" => "Возврат средств",
-        "traffic_charge" => "Оплата трафика",
-        "adjustment" => "Корректировка баланса",
-        _ => "Операция баланса"
-    };
-
-    private static string BillingStatusLabel(string status) => status switch
-    {
-        "completed" or "confirmed" => "Выполнено",
-        "pending" => "Ожидает оплаты",
-        "manual_review" => "Проверяется",
-        "failed" => "Не выполнено",
-        "cancelled" => "Отменено",
-        "refunded" => "Возвращено",
-        _ => status
-    };
 
     private static string FormatTraffic(long? bytes) => bytes is null ? "—" : bytes.Value >= 1_000_000_000
         ? $"{bytes.Value / 1_000_000_000d:N2} GB" : $"{bytes.Value / 1_000_000d:N2} MB";

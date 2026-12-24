@@ -185,15 +185,18 @@ internal sealed class AccountApiClient : IDisposable
         using var response = await http.SendAsync(request, cancellationToken);
         using var payload = await ReadPayloadAsync(response, cancellationToken);
         var result = new List<BillingHistoryItem>();
-        if (!payload.RootElement.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
+        if (payload.RootElement.ValueKind != JsonValueKind.Object ||
+            !payload.RootElement.TryGetProperty("items", out var items) ||
+            items.ValueKind != JsonValueKind.Array)
             return result;
 
         foreach (JsonElement item in items.EnumerateArray())
         {
+            DateTimeOffset? createdAt = ReadDateTimeOffset(item, "created_at");
             if (ReadString(item, "id") is not { } id ||
                 ReadString(item, "kind") is not { } kind ||
                 ReadString(item, "status") is not { } status ||
-                !ReadDateTimeOffset(item, "created_at").HasValue)
+                createdAt is null)
                 continue;
             result.Add(new BillingHistoryItem(id, kind, status,
                 ReadInt64(item, "amount_kopecks") ?? 0,
@@ -202,7 +205,7 @@ internal sealed class AccountApiClient : IDisposable
                 ReadString(item, "reference_type") ?? "",
                 ReadString(item, "reference_id") ?? "",
                 ReadString(item, "provider") ?? "",
-                ReadDateTimeOffset(item, "created_at")!.Value));
+                createdAt.Value));
         }
         return result;
     }
