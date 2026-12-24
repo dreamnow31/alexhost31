@@ -10,20 +10,20 @@ import (
 // BillingHistoryItem is a normalized ledger or payment event for the account timeline.
 // AmountKopecks preserves the signed ledger value; pending payment intents are positive.
 type BillingHistoryItem struct {
-	ID             string    \`json:"id"\`
-	Kind           string    \`json:"kind"\`
-	Status         string    \`json:"status"\`
-	AmountKopecks  int64     \`json:"amount_kopecks"\`
-	Currency       string    \`json:"currency"\`
-	Description    string    \`json:"description"\`
-	ReferenceType  string    \`json:"reference_type,omitempty"\`
-	ReferenceID    string    \`json:"reference_id,omitempty"\`
-	Provider       string    \`json:"provider,omitempty"\`
-	CreatedAt      time.Time \`json:"created_at"\`
+	ID             string    `json:"id"`
+	Kind           string    `json:"kind"`
+	Status         string    `json:"status"`
+	AmountKopecks  int64     `json:"amount_kopecks"`
+	Currency       string    `json:"currency"`
+	Description    string    `json:"description"`
+	ReferenceType  string    `json:"reference_type,omitempty"`
+	ReferenceID    string    `json:"reference_id,omitempty"`
+	Provider       string    `json:"provider,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 type BillingHistory struct {
-	Items []BillingHistoryItem \`json:"items"\`
+	Items []BillingHistoryItem `json:"items"`
 }
 
 type BillingHistoryStore interface {
@@ -36,16 +36,16 @@ func (s *PostgresStore) ListBillingHistory(token string, limit int) (BillingHist
 	}
 	tokenHash := sha256.Sum256([]byte(token))
 	var accountID string
-	err := s.db.QueryRow(\`SELECT a.id::text
+	err := s.db.QueryRow(`SELECT a.id::text
 		FROM account_sessions s
 		JOIN accounts a ON a.id = s.account_id
 		WHERE s.token_hash = $1 AND s.revoked_at IS NULL
-		  AND s.expires_at > now() AND a.is_active = TRUE\`, tokenHash[:]).Scan(&accountID)
+		  AND s.expires_at > now() AND a.is_active = TRUE`, tokenHash[:]).Scan(&accountID)
 	if err != nil {
 		return BillingHistory{}, errors.New("invalid or expired session")
 	}
 
-	rows, err := s.db.Query(\`
+	rows, err := s.db.Query(`
 		SELECT id, kind, status, amount_kopecks, currency, description,
 		       reference_type, reference_id, provider, created_at
 		FROM (
@@ -81,7 +81,7 @@ func (s *PostgresStore) ListBillingHistory(token string, limit int) (BillingHist
 			  )
 		) history
 		ORDER BY created_at DESC, id DESC
-		LIMIT $2\`, accountID, limit)
+		LIMIT $2`, accountID, limit)
 	if err != nil {
 		return BillingHistory{}, fmt.Errorf("query account billing history: %w", err)
 	}
