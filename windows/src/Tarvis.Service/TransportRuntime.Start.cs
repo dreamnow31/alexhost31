@@ -11,6 +11,9 @@ internal sealed partial class TransportRuntime
         StartAsync(start, false, token, retryPending: true);
     public Task ConnectIfCurrentAsync(StartRequest start, RuntimeExpectation expected, IReadOnlyList<StartRequest>? fallbacks, CancellationToken token) =>
         StartAsync(start, false, token, expected, replaceCurrent: true, retryPending: true, fallbackCandidates: fallbacks);
+
+    public Task ConnectIfCurrentAsync(StartRequest start, RuntimeExpectation expected, CancellationToken token) =>
+        ConnectIfCurrentAsync(start, expected, null, token);
     public Task ConnectIfIdleAsync(StartRequest start, RuntimeExpectation expected, CancellationToken token)
     {
         if (start.ConfirmRemoteDisconnect) throw new ArgumentException("Background start cannot confirm remote disconnect");
