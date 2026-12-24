@@ -153,7 +153,7 @@ public sealed class AccountApiClient : IDisposable
     public static string FormatSpeedLimit(double? mbps)
     {
         if (mbps is null || !double.IsFinite(mbps.Value) || mbps.Value < 0) return "Неизвестно";
-        if (mbps.Value == 0) return "без ограничений";
+        if (mbps.Value == 0) return "без индивидуального лимита";
         return mbps.Value.ToString("0.###", System.Globalization.CultureInfo.GetCultureInfo("ru-RU")) + " Мбит/с";
     }
 
