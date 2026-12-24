@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"testing"
-	"time"
 )
 
 func TestPostgresClientConfigEntitlementChecksBillingAndLeaseForAllOperations(t *testing.T) {
