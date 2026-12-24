@@ -117,32 +117,85 @@ func (a *API) setAccountSpeedPolicy(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, accountSpeedPolicyResponseFromOperation(op))
 		return
 	}
-	result, err := a.speedPolicyAgent.SetAccountSpeedLimit(r.Context(), op.RegionID, op.RemoteAccountRef,
-		op.DeviceID, op.OperationID, op.SpeedMbps)
-	if err != nil {
-		_ = store.RecordAccountSpeedPolicyRetry(r.Context(), op.OperationID, "regional_operation_pending")
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-			"operation_id": op.OperationID, "state": "pending",
-			"message": "speed policy is pending; retry with the same idempotency_key",
+	a.applyAccountSpeedPolicy(w,r,op,store)
+}
+
+func (a *API) setAdminAccountSpeedPolicy(w http.ResponseWriter, r *http.Request) {
+	if a.speedPolicyAgent == nil {
+		writeError(w,http.StatusServiceUnavailable,"account speed policy is not configured")
+		return
+	}
+	if !a.rateCheck(w,r,a.adminLimiter,"admin-account-speed-policy") { return }
+	identity,ok:=adminIdentityFromRequest(r)
+	if !ok { writeError(w,http.StatusUnauthorized,"administrator authentication required");return }
+	accountID:=strings.ToLower(strings.TrimSpace(r.PathValue("accountID")))
+	if !clientConfigUUIDPattern.MatchString(accountID) {
+		if !a.rateFail(w,r,a.adminLimiter,"admin-account-speed-policy"){return}
+		writeError(w,http.StatusBadRequest,"invalid account ID");return
+	}
+	var in accountSpeedPolicyInput
+	if decodeBody(w,r,&in)!=nil||validateAccountSpeedPolicyInput(in)!=nil {
+		if !a.rateFail(w,r,a.adminLimiter,"admin-account-speed-policy"){return}
+		writeError(w,http.StatusBadRequest,"invalid account speed policy request");return
+	}
+	store,ok:=a.store.(interface {
+		AdminAccountSpeedPolicyStore
+		AccountSpeedPolicyStore
+	})
+	if !ok { writeError(w,http.StatusNotImplemented,"account speed policy requires PostgreSQL storage");return }
+	in.DeviceID=strings.ToLower(strings.TrimSpace(in.DeviceID))
+	in.IdempotencyKey=strings.TrimSpace(in.IdempotencyKey)
+	op,err:=store.BeginAccountSpeedPolicyForAdmin(r.Context(),accountID,in.DeviceID,in.IdempotencyKey,*in.SpeedMbps,identity.ID)
+	switch {
+	case errors.Is(err,ErrAccountSpeedPolicyAccountInvalid):
+		writeError(w,http.StatusNotFound,"account not found or inactive");return
+	case errors.Is(err,ErrAccountSpeedPolicyDeviceInvalid):
+		writeError(w,http.StatusForbidden,"device is not active for this account");return
+	case errors.Is(err,ErrAccountSpeedPolicyRegionUnavailable):
+		writeError(w,http.StatusServiceUnavailable,"account region is unavailable");return
+	case errors.Is(err,ErrAccountSpeedPolicySubscriptionRequired):
+		writeError(w,http.StatusPaymentRequired,"an active subscription or trial is required");return
+	case errors.Is(err,ErrAccountSpeedPolicyConflict):
+		writeError(w,http.StatusConflict,"idempotency_key was already used for a different speed policy");return
+	case errors.Is(err,ErrAccountSpeedPolicyRegionMoving):
+		writeError(w,http.StatusConflict,"account location is being changed; retry after migration completes");return
+	case err!=nil:
+		writeError(w,http.StatusInternalServerError,"could not create speed policy operation");return
+	}
+	if !a.rateSuccess(w,r,a.adminLimiter,"admin-account-speed-policy"){return}
+	if op.State=="committed" {
+		writeJSON(w,http.StatusOK,accountSpeedPolicyResponseFromOperation(op))
+		return
+	}
+	a.applyAccountSpeedPolicy(w,r,op,store)
+}
+
+func (a *API) applyAccountSpeedPolicy(w http.ResponseWriter,r *http.Request,op AccountSpeedPolicyOperation,store AccountSpeedPolicyStore) {
+	result,err:=a.speedPolicyAgent.SetAccountSpeedLimit(r.Context(),op.RegionID,op.RemoteAccountRef,
+		op.DeviceID,op.OperationID,op.SpeedMbps)
+	if err!=nil {
+		_ = store.RecordAccountSpeedPolicyRetry(r.Context(),op.OperationID,"regional_operation_pending")
+		writeJSON(w,http.StatusServiceUnavailable,map[string]any{
+			"operation_id":op.OperationID,"state":"pending",
+			"message":"speed policy is pending; retry with the same idempotency_key",
 		})
 		return
 	}
-	if result.State != "committed" || result.OperationID != op.OperationID || result.AccountRef != op.RemoteAccountRef ||
-		result.SpeedMbps != op.SpeedMbps {
-		_ = store.RecordAccountSpeedPolicyRetry(r.Context(), op.OperationID, "regional_response_mismatch")
-		writeError(w, http.StatusBadGateway, "regional agent returned an inconsistent speed policy result")
+	if result.State!="committed"||result.OperationID!=op.OperationID||result.AccountRef!=op.RemoteAccountRef||result.SpeedMbps!=op.SpeedMbps {
+		_ = store.RecordAccountSpeedPolicyRetry(r.Context(),op.OperationID,"regional_response_mismatch")
+		writeError(w,http.StatusBadGateway,"regional agent returned an inconsistent speed policy result")
 		return
 	}
-	if err := store.CompleteAccountSpeedPolicy(r.Context(), op.OperationID, result.AppliedDevices); err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-			"operation_id": op.OperationID, "state": "pending",
-			"message": "regional policy committed; central confirmation is pending, retry with the same idempotency_key",
+	if err:=store.CompleteAccountSpeedPolicy(r.Context(),op.OperationID,result.AppliedDevices);err!=nil {
+		writeJSON(w,http.StatusServiceUnavailable,map[string]any{
+			"operation_id":op.OperationID,"state":"pending",
+			"message":"regional policy committed; central confirmation is pending, retry with the same idempotency_key",
 		})
 		return
 	}
-	op.State = "committed"
-	op.AppliedDevices = result.AppliedDevices
-	writeJSON(w, http.StatusOK, accountSpeedPolicyResponseFromOperation(op))
+	op.State="committed"
+	op.AppliedDevices=result.AppliedDevices
+	writeJSON(w,http.StatusOK,accountSpeedPolicyResponseFromOperation(op))
 }
 
 func accountSpeedPolicyResponseFromOperation(op AccountSpeedPolicyOperation) map[string]any {
