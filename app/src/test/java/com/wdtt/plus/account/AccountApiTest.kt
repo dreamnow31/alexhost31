@@ -119,4 +119,53 @@ class AccountApiTest {
         assertEquals("2026-12-24T10:00:00Z", purchase.activatedAt)
     }
 
+
+    @Test
+    fun parsesDeviceListAndBillingMetadata() {
+        val result = AccountApi.parseAccountDevices(
+            JSONObject()
+                .put("included_devices", 5)
+                .put("max_devices", 50)
+                .put("extra_device_monthly_kopecks", 2000)
+                .put("devices", org.json.JSONArray().put(
+                    JSONObject()
+                        .put("id", "11111111-1111-4111-8111-111111111111")
+                        .put("display_name", "Pixel")
+                        .put("platform", "android")
+                        .put("created_at", "2026-12-20T10:00:00Z")
+                        .put("last_seen_at", "2026-12-24T10:00:00Z")
+                        .put("billing_status", "included")
+                ))
+        )
+
+        assertEquals(1, result.devices.size)
+        assertEquals("Pixel", result.devices.single().displayName)
+        assertEquals("android", result.devices.single().platform)
+        assertEquals("included", result.devices.single().billingStatus)
+        assertNull(result.devices.single().billingPeriodEndsAt)
+        assertEquals(5, result.includedDevices)
+        assertEquals(50, result.maxDevices)
+        assertEquals(2000L, result.extraDeviceMonthlyKopecks)
+    }
+
+    @Test
+    fun parsesYooMoneyPaymentIntentWithoutTreatingItAsPaid() {
+        val intent = AccountApi.parseAccountPaymentIntent(
+            JSONObject()
+                .put("id", "11111111-1111-4111-8111-111111111111")
+                .put("label", "AH31111111111141118111111111111111")
+                .put("amount_kopecks", 50000)
+                .put("currency", "RUB")
+                .put("checkout_url", "https://yoomoney.ru/quickpay/confirm")
+                .put("receiver", "410000000000000")
+                .put("form_type", "button")
+                .put("payment_types", org.json.JSONArray().put("PC").put("AC"))
+        )
+
+        assertEquals(50000L, intent.amountKopecks)
+        assertEquals("RUB", intent.currency)
+        assertEquals("https://yoomoney.ru/quickpay/confirm", intent.checkoutUrl)
+        assertEquals(listOf("PC", "AC"), intent.paymentTypes)
+    }
+
 }
