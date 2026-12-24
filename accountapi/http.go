@@ -31,6 +31,7 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
  m.HandleFunc("PATCH /api/v1/account/subscriptions/{subscriptionID}/auto-renew",a.setSubscriptionAutoRenew)
  m.HandleFunc("POST /api/v1/account/tariff-purchases",a.purchaseTariff)
  m.HandleFunc("POST /api/v1/account/tariff-purchases/{purchaseID}/activate",a.activateTariffPurchase)
+ m.HandleFunc("POST /api/v1/account/tariff-purchases/{purchaseID}/cancel",a.cancelTariffPurchase)
  m.HandleFunc("PATCH /api/v1/account/subscription/auto-renew",a.setAutoRenew)
  m.HandleFunc("GET /api/v1/account/devices",a.listDevices)
  m.HandleFunc("POST /api/v1/account/devices",a.registerDevice)
@@ -125,6 +126,20 @@ func(a *API)purchaseTariff(w http.ResponseWriter,r *http.Request){
  case e!=nil:if strings.Contains(e.Error(),"session"){writeError(w,http.StatusUnauthorized,"session expired or revoked")}else{writeError(w,http.StatusInternalServerError,"could not purchase tariff")};return
  default:writeJSON(w,http.StatusCreated,result)}
 }
+
+func(a *API)cancelTariffPurchase(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ purchaseID:=r.PathValue("purchaseID")
+ if !isCanonicalUUID(purchaseID){writeError(w,http.StatusBadRequest,"invalid purchase id");return}
+ store,ok:=a.store.(interface{CancelPendingTariffPurchase(string,string)(TariffPurchase,error)});if !ok{writeError(w,http.StatusNotImplemented,"tariff cancellation requires PostgreSQL storage");return}
+ result,e:=store.CancelPendingTariffPurchase(token,r.PathValue("purchaseID"))
+ if errors.Is(e,ErrTariffPurchaseNotFound){writeError(w,http.StatusNotFound,"pending tariff purchase not found");return}
+ if errors.Is(e,ErrTariffPurchaseAlreadyActivated){writeError(w,http.StatusConflict,"activated tariff purchase cannot be cancelled");return}
+ if errors.Is(e,ErrTariffRefundIntegrity){writeError(w,http.StatusInternalServerError,"tariff refund ledger is inconsistent");return}
+ if e!=nil{if strings.Contains(e.Error(),"session"){writeError(w,http.StatusUnauthorized,"session expired or revoked")}else{writeError(w,http.StatusInternalServerError,"could not cancel tariff purchase")};return}
+ writeJSON(w,http.StatusOK,result)
+}
+
 func(a *API)activateTariffPurchase(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  store,ok:=a.store.(interface{ActivateTariffPurchase(string,string)(TariffPurchase,error)});if !ok{writeError(w,http.StatusNotImplemented,"tariff activation requires PostgreSQL storage");return}
@@ -162,6 +177,15 @@ func(a *API)yooMoneyNotification(w http.ResponseWriter,r *http.Request){
  }
  w.WriteHeader(http.StatusOK)
 }
+func isCanonicalUUID(value string) bool {
+ if len(value)!=36 { return false }
+ for i,c:=range value {
+  if i==8||i==13||i==18||i==23 { if c!=45 { return false }; continue }
+  if !strings.ContainsRune("0123456789abcdefABCDEF",c) { return false }
+ }
+ return true
+}
+
 func bearerToken(r *http.Request)(string,bool){const prefix="Bearer ";v:=r.Header.Get("Authorization");if !strings.HasPrefix(v,prefix){return "",false};t:=strings.TrimSpace(strings.TrimPrefix(v,prefix));return t,t!=""&&len(t)<=256}
 func decodeBody(w http.ResponseWriter,r *http.Request,target any)error{r.Body=http.MaxBytesReader(w,r.Body,16<<10);defer r.Body.Close();d:=json.NewDecoder(r.Body);d.DisallowUnknownFields();if e:=d.Decode(target);e!=nil{return e};var extra any;if e:=d.Decode(&extra);!errors.Is(e,io.EOF){return errors.New("request must contain one JSON object")};return nil}
 func writeJSON(w http.ResponseWriter,status int,v any){w.Header().Set("Content-Type","application/json; charset=utf-8");w.WriteHeader(status);_=json.NewEncoder(w).Encode(v)}
