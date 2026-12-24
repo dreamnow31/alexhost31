@@ -227,8 +227,10 @@ class AdminConsoleApi(context: Context) {
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
-                val message = runCatching { JSONObject(text).optString("error") }.getOrNull()
-                    ?.takeIf { it.isNotBlank() } ?: "Ошибка Account API ($code)."
+                val message = runCatching {
+                    val payload = JSONObject(text)
+                    payload.optString("message").ifBlank { payload.optString("error") }
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Ошибка Account API ($code)."
                 throw IllegalStateException(message)
             }
             return if (text.isBlank()) JSONObject() else JSONObject(text)
