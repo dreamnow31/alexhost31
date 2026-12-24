@@ -33,7 +33,7 @@ type AdminSpeedPolicyDirectory interface {
 
 func (s *PostgresStore) SearchAdminSpeedPolicyAccounts(ctx context.Context, query string, limit int) ([]AdminSpeedPolicyAccount, error) {
 	if s == nil || s.db == nil { return nil, errors.New("PostgreSQL store is not configured") }
-	query = strings.TrimSpace(query)
+	query = strings.ToLower(strings.TrimSpace(query))
 	if len(query) < 2 || len(query) > 80 { return nil, errors.New("search query must contain 2-80 characters") }
 	if limit < 1 || limit > 50 { limit = 20 }
 	rows, err := s.db.QueryContext(ctx, `
@@ -61,7 +61,7 @@ func (s *PostgresStore) SearchAdminSpeedPolicyAccounts(ctx context.Context, quer
 			ORDER BY b.updated_at DESC LIMIT 1
 		) reg ON TRUE
 		WHERE a.is_active=TRUE
-			AND (a.id::text=$1 OR position(lower($1) in lower(a.username))>0)
+			AND (lower(a.id::text)=$1 OR position($1 in lower(a.username))>0)
 		ORDER BY CASE WHEN a.id::text=$1 THEN 0 WHEN lower(a.username)=lower($1) THEN 1 ELSE 2 END,
 			a.username_normalized
 		LIMIT $2`, query, limit)
@@ -120,7 +120,7 @@ func (a *API) adminSearchSpeedPolicyAccounts(w http.ResponseWriter,r *http.Reque
 func (a *API) adminListSpeedPolicyDevices(w http.ResponseWriter,r *http.Request) {
 	if !a.rateCheck(w,r,a.adminLimiter,"admin-account-directory") { return }
 	accountID:=strings.ToLower(strings.TrimSpace(r.PathValue("accountID")))
-	if !clientConfigUUIDPattern.MatchString(accountID) { writeError(w,http.StatusBadRequest,"invalid account ID");return }
+	if !clientConfigUUIDPattern.MatchString(accountID) { if !a.rateFail(w,r,a.adminLimiter,"admin-account-directory"){return};writeError(w,http.StatusBadRequest,"invalid account ID");return }
 	store,ok:=a.store.(AdminSpeedPolicyDirectory)
 	if !ok { writeError(w,http.StatusServiceUnavailable,"device directory requires PostgreSQL storage");return }
 	items,err:=store.ListAdminSpeedPolicyDevices(r.Context(),accountID)
