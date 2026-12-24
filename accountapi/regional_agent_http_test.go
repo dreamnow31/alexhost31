@@ -1,12 +1,14 @@
 package accountapi
 
 import (
- "context"\n "crypto/tls"
+ "context"
+ "crypto/tls"
  "encoding/json"
  "net/http"
  "net/http/httptest"
  "strings"
- "testing"\n "time"
+ "testing"
+ "time"
 )
 
 type staticRegionalResolver struct{ target RegionalAgentTarget; err error }
