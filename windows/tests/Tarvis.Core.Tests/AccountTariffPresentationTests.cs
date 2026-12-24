@@ -38,7 +38,6 @@ public sealed class AccountTariffPresentationTests
     [InlineData("unknown", "период")]
     public void BillingInterval_IsLocalized(string interval, string expected) =>
         Assert.Equal(expected, AccountTariffPresentation.BillingInterval(interval));
-}
 
     [Theory]
     [InlineData(0, 0, "Подписок в аккаунте: 0 · Ожидают активации: 0")]
@@ -46,3 +45,5 @@ public sealed class AccountTariffPresentationTests
     [InlineData(-1, -3, "Подписок в аккаунте: 0 · Ожидают активации: 0")]
     public void Overview_ShowsAllSubscriptionsAndPendingQueue(int subscriptions, int pending, string expected) =>
         Assert.Equal(expected, AccountTariffPresentation.Overview(subscriptions, pending));
+
+}
