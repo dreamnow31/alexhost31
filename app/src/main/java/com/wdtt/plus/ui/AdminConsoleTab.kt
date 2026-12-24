@@ -513,7 +513,7 @@ private fun AddonEditorDialog(addon:AdminConsoleAddon?,onDismiss:()->Unit,onSave
             val p=parseKopecks(price);val period=days.toIntOrNull()
             if(id.isNotBlank()&&name.isNotBlank()&&p!=null&&p>=0&&period != null && period in 1..3650&&runCatching{org.json.JSONObject(config)}.isSuccess)
                 onSave(AdminConsoleAddon(id.trim(),name.trim(),description,p,period,config,active))
-        },enabled=id.isNotBlank()&&name.isNotBlank()&&parseKopecks(price)!=null&&days.toIntOrNull() in 1..3650){Text("Сохранить")}},
+        },enabled=id.isNotBlank()&&name.isNotBlank()&&parseKopecks(price)!=null&&days.toIntOrNull()?.let { it in 1..3650 } == true){Text("Сохранить")}},
         dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}}
     )
 }
