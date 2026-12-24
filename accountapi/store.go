@@ -212,7 +212,7 @@ func (s *Store) UpdateSummary(username string, summary Summary) error {
 	if summary.TrafficUsedBytes != nil && *summary.TrafficUsedBytes < 0 { return errors.New("traffic used cannot be negative") }
 	if summary.TrafficQuotaBytes != nil && *summary.TrafficQuotaBytes < 0 { return errors.New("traffic quota cannot be negative") }
 	if summary.PingMs != nil && *summary.PingMs < 0 { return errors.New("ping cannot be negative") }
-	if summary.DeviceCount != nil && (*summary.DeviceCount < 0 || *summary.DeviceCount > maximumDeviceCount) { return errors.New("device count must be between 0 and 100") }
+	if summary.DeviceCount != nil && (*summary.DeviceCount < 0 || *summary.DeviceCount > maximumDeviceCount) { return errors.New("device count must be between 0 and 50") }
 	if summary.PlanName != nil && len(*summary.PlanName) > 80 { return errors.New("plan name is too long") }
 	s.mu.Lock()
 	defer s.mu.Unlock()
