@@ -184,7 +184,7 @@ func validateServerBackup(backup *serverBackupDocument) error {
 			return errors.New("TARVIS backup policy is invalid")
 		}
 	} else if backup.BackupPolicyJSONB64 != "" {
-		policy, err := decodeBackupFile(backup.BackupPolicyJSONB64, backup.BackupPolicyJSONSHA256, maxBackupPolicyBytes, true)
+		policy, err := decodeBackupFile(backup.BackupPolicyJSONB64, backup.BackupPolicyJSONSHA256, maxBackupPolicyBytes, true, false)
 		if err != nil || !json.Valid(policy) {
 			zeroBytes(policy)
 			return errors.New("TARVIS backup policy is invalid")
@@ -301,5 +301,3 @@ func zeroBytes(value []byte) {
 	}
 }
 
-// Keep fmt referenced for a useful wrapped diagnostic without exposing secrets.
-var _ = fmt.Errorf
