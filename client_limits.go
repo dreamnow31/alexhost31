@@ -6,6 +6,7 @@ import (
 	"flag"
 	"io"
 	"log"
+	"math"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -16,6 +17,21 @@ const maxClientQuotaBytes int64 = 1_000_000_000_000_000
 const maxClientCounterBytes int64 = 1<<61 - 1
 const maxClientRateKbps int64 = 10_000_000
 const quotaReservationBytes int64 = 1024 * 1024
+
+func clientSpeedMbpsToKbps(mbps float64) (int64, error) {
+	if math.IsNaN(mbps) || math.IsInf(mbps, 0) || mbps < 0 {
+		return 0, errors.New("speed limit must be a finite non-negative Mbps value")
+	}
+	scaled := mbps * 1000
+	rounded := math.Round(scaled)
+	if math.Abs(scaled-rounded) > 1e-7 {
+		return 0, errors.New("speed limit supports at most three decimal places")
+	}
+	if rounded > float64(maxClientRateKbps) {
+		return 0, errors.New("speed limit exceeds the supported maximum")
+	}
+	return int64(rounded), nil
+}
 
 // ClientLimits is management-only data. Never include it in connection documents,
 // GETCONF, transport policy frames or a client-facing error. The separate
@@ -350,6 +366,7 @@ func adminSetClientLimits(configDir string, loaded *Database, args []string) (ad
 	up := fs.Int64("upload-kbps", -1, "скорость отдачи, 0 = без ограничений")
 	expected := fs.Int64("expected-revision", -1, "редакция ограничений")
 	held := fs.String("quota-hold", "", "приостановить расход на время переноса: true/false")
+	speedMbps := fs.Float64("speed-mbps", -1, "единый лимит приёма и отдачи в Мбит/с; 0 = без ограничений")
 	used := fs.Int64("quota-used-bytes", -1, "восстановить расход при переносе")
 	reset := fs.Bool("reset-quota", false, "начать новый отсчёт квоты")
 	if err := fs.Parse(args); err != nil {
@@ -398,6 +415,7 @@ func adminSetClientLimits(configDir string, loaded *Database, args []string) (ad
 		updated.UsedBytes = *used
 		updated.ReservedBytes = *used
 	}
+	if *speedMbps < -1 || (*speedMbps >= 0 && (*down >= 0 || *up >= 0)) { return adminResponse{}, errors.New("--speed-mbps нельзя сочетать с --download-kbps или --upload-kbps") }
 	if *quota < -1 || *down < -1 || *up < -1 {
 		return adminResponse{}, errors.New("значения не могут быть отрицательными")
 	}
@@ -412,6 +430,11 @@ func adminSetClientLimits(configDir string, loaded *Database, args []string) (ad
 	}
 	if *up >= 0 {
 		updated.UploadKbps = *up
+	}
+	if *speedMbps >= 0 {
+		kbps, err := clientSpeedMbpsToKbps(*speedMbps)
+		if err != nil { return adminResponse{}, err }
+		updated.DownloadKbps, updated.UploadKbps = kbps, kbps
 	}
 	if (*quota >= 0 || *dq >= 0 || *uq >= 0 || *mode != "") && *held == "" && ((!updated.split() && updated.QuotaBytes == 0) || (updated.split() && updated.DownloadQuotaBytes == 0 && updated.UploadQuotaBytes == 0)) {
 		updated.QuotaHeld = false
