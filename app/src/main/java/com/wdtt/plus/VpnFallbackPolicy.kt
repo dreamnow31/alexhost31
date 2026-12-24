@@ -119,3 +119,20 @@ internal fun shouldAttemptVpnFallback(
         !trustedWifiWaiting &&
         !captchaActive &&
         !vpnSlotYieldRequested
+
+
+/** Claims at most one automatic fallback attempt for a confirmed session generation. */
+internal class VpnFallbackAttemptGate {
+    private var attemptedGeneration: Long = -1L
+
+    @Synchronized
+    fun claim(generation: Long): Boolean {
+        if (generation <= 0L || generation == attemptedGeneration) return false
+        if (generation < attemptedGeneration) return false
+        attemptedGeneration = generation
+        return true
+    }
+
+    @Synchronized
+    fun attempted(generation: Long): Boolean = generation == attemptedGeneration
+}
