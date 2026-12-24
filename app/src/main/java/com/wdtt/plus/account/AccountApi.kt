@@ -272,7 +272,8 @@ internal class AccountApi {
                 }
                 throw AccountApiException(message)
             }
-                return payload ?: throw AccountApiException("Сервер вернул некорректный ответ.")
+                // Successful commands such as DELETE may legitimately return HTTP 204 with no body.
+                return payload ?: JSONObject()
             }
         } catch (error: AccountApiException) {
             throw error
