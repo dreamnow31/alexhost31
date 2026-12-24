@@ -93,6 +93,35 @@ func TestAccountSpeedPolicyRetryDoesNotCommitAlreadyCommittedOperation(t *testin
 	}
 }
 
+func TestAccountSpeedPolicyRejectsInconsistentPrepareResponse(t *testing.T) {
+	speed := 0.1
+	opID := "123e4567-e89b-12d3-a456-426614174001"
+	accountID := "123e4567-e89b-12d3-a456-426614174000"
+	deviceID := "123e4567-e89b-12d3-a456-426614174002"
+	cases := []struct {
+		name string
+		response LocalProvisioningResponse
+	}{
+		{name: "missing speed", response: LocalProvisioningResponse{Version: 1, OperationID: opID, State: "committed"}},
+		{name: "wrong operation", response: LocalProvisioningResponse{Version: 1, OperationID: "123e4567-e89b-12d3-a456-426614174099", State: "committed", SpeedMbps: &speed}},
+		{name: "negative applied count", response: LocalProvisioningResponse{Version: 1, OperationID: opID, State: "committed", SpeedMbps: &speed, AppliedDevices: -1}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &fakeLocalProvisioningExecutor{responses: []LocalProvisioningResponse{tc.response}}
+			handler, token := speedPolicyTestHandler(t, client)
+			request := httptest.NewRequest(http.MethodPost, "/v1/accounts/"+accountID+"/speed-limit",
+				strings.NewReader(`{"operation_id":"`+opID+`","device_id":"`+deviceID+`","speed_mbps":0.1}`))
+			request.Header.Set("Authorization", "Bearer "+token)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			if response.Code != http.StatusBadGateway || len(client.requests) != 1 {
+				t.Fatalf("inconsistent prepare status=%d calls=%+v body=%s", response.Code, client.requests, response.Body.String())
+			}
+		})
+	}
+}
+
 func TestAccountSpeedPolicyRejectsAbortedOperation(t *testing.T) {
 	speed := 1.0
 	opID := "123e4567-e89b-12d3-a456-426614174001"
