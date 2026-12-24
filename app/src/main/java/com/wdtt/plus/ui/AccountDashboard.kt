@@ -485,9 +485,14 @@ fun AccountDashboard(
                                     val cancelled = api.cancelTariffPurchase(token, purchase.id)
                                     // The server has confirmed the refund. Reflect that immediately so a
                                     // later dashboard refresh failure cannot make the user retry a refund.
-                                    tariffs = tariffs?.let { current ->
-                                        AccountApi.withCancelledPurchase(current, cancelled)
-                                    }
+                                    tariffs = AccountApi.withCancelledPurchase(
+                                        tariffs ?: AccountTariffs(
+                                            subscriptions = emptyList(),
+                                            pendingActivation = emptyList(),
+                                            purchaseHistory = emptyList(),
+                                        ),
+                                        cancelled,
+                                    )
                                     selectedCancellation = null
                                     try {
                                         tariffs = api.tariffs(token)
@@ -497,7 +502,7 @@ fun AccountDashboard(
                                         errorMessage = "Покупка отменена, возврат подтверждён. Не удалось обновить баланс и историю — обновите кабинет."
                                     }
                                 } catch (error: Exception) {
-                                    errorMessage = error.message ?: "Не удалось отменить покупку и вернуть средства."
+                                    errorMessage = "Не удалось получить подтверждение отмены. Возможно, сервер уже выполнил возврат. Повторите запрос: повторная отмена безопасна и не создаст второй возврат."
                                 } finally { isBusy = false }
                             }
                         },
