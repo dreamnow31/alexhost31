@@ -121,7 +121,7 @@ type AccountAddon struct {
 }
 
 func validateAdminAddon(addon AdminAddon) error {
-	addon.ID=strings.TrimSpace(addon.ID);addon.Name=strings.TrimSpace(addon.Name)
+	if addon.ID!=strings.TrimSpace(addon.ID)||addon.Name!=strings.TrimSpace(addon.Name){return errors.New("add-on ID and name must not contain surrounding whitespace")}
 	if len(addon.ID)<2||len(addon.ID)>64{return errors.New("add-on ID must contain 2-64 characters")}
 	for _,r:=range addon.ID{if !(r>='a'&&r<='z'||r>='0'&&r<='9'||r=='-'||r=='_'){return errors.New("add-on ID must use lowercase letters, digits, hyphens or underscores")}}
 	if addon.Name==""||len(addon.Name)>120{return errors.New("add-on name must contain 1-120 characters")}
@@ -483,7 +483,7 @@ func (s *PostgresStore) ListAdminPlans(token string) ([]AdminPlan,error) {
 }
 
 func validateAdminPlan(plan AdminPlan) error {
-	plan.ID=strings.TrimSpace(plan.ID);plan.Name=strings.TrimSpace(plan.Name)
+	if plan.ID!=strings.TrimSpace(plan.ID)||plan.Name!=strings.TrimSpace(plan.Name){return errors.New("tariff ID and name must not contain surrounding whitespace")}
 	if len(plan.ID)<2||len(plan.ID)>64{return errors.New("tariff ID must contain 2-64 characters")}
 	for _,r:=range plan.ID{if !(r>='a'&&r<='z'||r>='0'&&r<='9'||r=='-'||r=='_'){return errors.New("tariff ID must use lowercase letters, digits, hyphens or underscores")}}
 	if plan.Name==""||len(plan.Name)>120{return errors.New("tariff name must contain 1-120 characters")}
@@ -540,7 +540,7 @@ func (s *PostgresStore) getAdminPlan(planID string) (AdminPlan,error) {
 
 func (s *PostgresStore) AssignAdminSubscription(token, accountID string, request AdminSubscriptionRequest) (AccountSubscription,error) {
 	if !isCanonicalUUID(accountID){return AccountSubscription{},errors.New("invalid account id")}
-	if strings.TrimSpace(request.PlanID)==""||request.DurationDays<1||request.DurationDays>3650{return AccountSubscription{},errors.New("plan ID and duration between 1 and 3650 days are required")}
+	if strings.TrimSpace(request.PlanID)==""||request.PlanID!=strings.TrimSpace(request.PlanID)||request.DurationDays<1||request.DurationDays>3650{return AccountSubscription{},errors.New("plan ID and duration between 1 and 3650 days are required")}
 	if request.TrafficQuotaBytes!=nil&&*request.TrafficQuotaBytes<0{return AccountSubscription{},errors.New("traffic quota cannot be negative")}
 	tx,err:=s.db.Begin();if err!=nil{return AccountSubscription{},err};defer tx.Rollback()
 	actor,err:=adminActorID(tx,token);if err!=nil{return AccountSubscription{},err}
