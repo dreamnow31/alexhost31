@@ -24,8 +24,8 @@ internal fun ClientLimitFields(quota: String, down: String, up: String, onQuota:
         LimitValueField("Отдача, ГБ", quotaUp, 1_000_000_000, 1_000_000_000_000_000, listOf("0", "5", "10", "50", "100"), onQuotaUp)
         Text("Приём — на устройство, отдача — с устройства. Исчерпание одного направления может остановить TCP в обоих.", style = MaterialTheme.typography.bodySmall)
     } else LimitValueField("Трафик, ГБ", quota, 1_000_000_000, 1_000_000_000_000_000, listOf("0", "5", "10", "50", "100", "500"), onQuota)
-    LimitValueField("Скачивание, Мбит/с", down, 1000, 10_000_000, listOf("0", "0.8", "1", "5", "10", "50", "100"), onDown)
-    LimitValueField("Отдача, Мбит/с", up, 1000, 10_000_000, listOf("0", "0.8", "1", "5", "10", "50", "100"), onUp)
+    LimitValueField("Скачивание, Мбит/с", down, 1000, 10_000_000, listOf("0", "0.1", "0.8", "1", "5", "10", "50", "100"), onDown)
+    LimitValueField("Отдача, Мбит/с", up, 1000, 10_000_000, listOf("0", "0.1", "0.8", "1", "5", "10", "50", "100"), onUp)
     Text("Скорость суммарная для всех потоков. 0,8 Мбит/с ≈ 100 КБ/с. Общий лимит сервера, если задан, продолжает действовать.", style = MaterialTheme.typography.bodySmall)
 }
 
