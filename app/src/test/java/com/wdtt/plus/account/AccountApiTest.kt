@@ -121,6 +121,23 @@ class AccountApiTest {
 
 
     @Test
+    fun parsesCancelledPrepaidPurchaseRefund() {
+        val purchase = AccountApi.parseTariffPurchase(
+            JSONObject()
+                .put("id", "33333333-3333-4333-8333-333333333333")
+                .put("plan_id", "pro")
+                .put("plan_name", "Профессиональный")
+                .put("status", "cancelled")
+                .put("price_kopecks", 19900)
+                .put("purchased_at", "2026-12-20T10:00:00Z")
+        )
+
+        assertEquals("cancelled", purchase.status)
+        assertEquals(19900L, purchase.priceKopecks)
+        assertNull(purchase.subscriptionId)
+    }
+
+    @Test
     fun parsesDeviceListAndBillingMetadata() {
         val result = AccountApi.parseAccountDevices(
             JSONObject()
