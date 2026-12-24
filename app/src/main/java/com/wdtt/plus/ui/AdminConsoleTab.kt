@@ -246,9 +246,10 @@ fun AdminConsoleTab() {
         is AdminDialog.EditLimits -> EditLimitsDialog(
             account = current.account,
             onDismiss = { dialog = null },
-            onSave = { name, quota, speed, devices ->
+            onSave = { name, quota, speed, devices, clearQuota, clearSpeed ->
                 runAction {
-                    api.updateAccount(current.account.id, username = name, trafficQuotaBytes = quota, maxClientMbps = speed, maxActiveDevices = devices)
+                    api.updateAccount(current.account.id, username = name, trafficQuotaBytes = quota, maxClientMbps = speed,
+                        maxActiveDevices = devices, clearTrafficQuota = clearQuota, clearSpeedLimit = clearSpeed)
                     accounts = api.listAccounts(query); dialog = null
                 }
             }
@@ -366,23 +367,31 @@ private fun CreateAccountDialog(onDismiss: () -> Unit, onCreate: (String,String)
 }
 
 @Composable
-private fun EditLimitsDialog(account: AdminConsoleAccount,onDismiss:()->Unit,onSave:(String,Long,Int,Int)->Unit) {
+private fun EditLimitsDialog(account: AdminConsoleAccount,onDismiss:()->Unit,onSave:(String,Long?,Int?,Int,Boolean,Boolean)->Unit) {
     var username by remember(account.id) { mutableStateOf(account.username) }
-    var quota by remember(account.id) { mutableStateOf(account.trafficQuotaBytes?.let { (it/1_000_000_000L).toString() } ?: "0") }
-    var speed by remember(account.id) { mutableStateOf(account.maxClientMbps?.toString() ?: "0") }
+    var quota by remember(account.id) { mutableStateOf(account.trafficQuotaBytes?.let { (it/1_000_000_000L).toString() }.orEmpty()) }
+    var speed by remember(account.id) { mutableStateOf(account.maxClientMbps?.toString().orEmpty()) }
     var devices by remember(account.id) { mutableStateOf(account.maxActiveDevices.toString()) }
+    var clearQuota by remember(account.id) { mutableStateOf(false) }
+    var clearSpeed by remember(account.id) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest=onDismiss,title={Text("Лимиты и данные клиента")},
         text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
             OutlinedTextField(username,{username=it},label={Text("Логин")},singleLine=true)
-            OutlinedTextField(quota,{quota=it},label={Text("Квота трафика, GB (0 — без ограничения)")},singleLine=true)
-            OutlinedTextField(speed,{speed=it},label={Text("Скорость, Мбит/с (0 — без ограничения)")},singleLine=true)
+            OutlinedTextField(quota,{quota=it},label={Text("Квота трафика, GB")},singleLine=true,enabled=!clearQuota)
+            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(clearQuota,{clearQuota=it});Text("Снять индивидуальную квоту")}
+            OutlinedTextField(speed,{speed=it},label={Text("Скорость, Мбит/с")},singleLine=true,enabled=!clearSpeed)
+            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(clearSpeed,{clearSpeed=it});Text("Снять индивидуальное ограничение скорости")}
             OutlinedTextField(devices,{devices=it},label={Text("Максимум устройств (1–50)")},singleLine=true)
         }},
         confirmButton={Button(onClick={
-            val q=quota.toLongOrNull();val s=speed.toIntOrNull();val d=devices.toIntOrNull()
-            if(q!=null&&q>=0&&s!=null&&s>=0&&d!=null&&d in 1..50) onSave(username,q*1_000_000_000L,s,d)
-        },enabled=quota.toLongOrNull()!=null&&speed.toIntOrNull()!=null&&devices.toIntOrNull()?.let { it in 1..50 } == true){Text("Сохранить")}},
+            val q=quota.takeIf { it.isNotBlank() }?.toLongOrNull()
+            val s=speed.takeIf { it.isNotBlank() }?.toIntOrNull()
+            val d=devices.toIntOrNull()
+            if((clearQuota||q!=null&&q>=0)&&(clearSpeed||s!=null&&s>=0)&&d!=null&&d in 1..50)
+                onSave(username,q?.times(1_000_000_000L),s,d,clearQuota,clearSpeed)
+        },enabled=(clearQuota||quota.isBlank()||quota.toLongOrNull()?.let{it>=0}==true)&&
+            (clearSpeed||speed.isBlank()||speed.toIntOrNull()?.let{it>=0}==true)&&devices.toIntOrNull()?.let { it in 1..50 } == true){Text("Сохранить")}},
         dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}}
     )
 }
