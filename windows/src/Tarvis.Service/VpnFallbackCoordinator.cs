@@ -24,19 +24,28 @@ public sealed class VpnFallbackCoordinator
         foreach (var candidate in fallbackStarts) all.Add(candidate.Slot, candidate);
         var session = new VpnFallbackSession(generation, preferredStart.Slot, preferredStart.Slot,
             new HashSet<int> { preferredStart.Slot }, AutomaticIntent: true);
-        if (!state.Begin(session, all.Keys)) return false;
-        lock (sync) { candidates = all; }
-        return true;
+        lock (sync)
+        {
+            if (!state.Begin(session, all.Keys)) return false;
+            candidates = all;
+            return true;
+        }
     }
 
     public async Task<bool> TryFailoverAsync(long generation, VpnFallbackFailure failure, long nowElapsedMs,
         Func<StartRequest, CancellationToken, Task<bool>> start, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(start);
-        var decision = state.Next(generation, failure, nowElapsedMs);
-        if (decision.Kind != "start" || decision.Slot is not int slot) return false;
+        VpnFallbackDecision decision;
         StartRequest? candidate;
-        lock (sync) candidates.TryGetValue(slot, out candidate);
+        int slot;
+        lock (sync)
+        {
+            decision = state.Next(generation, failure, nowElapsedMs);
+            if (decision.Kind != "start" || decision.Slot is not int selectedSlot) return false;
+            slot = selectedSlot;
+            candidates.TryGetValue(slot, out candidate);
+        }
         if (candidate == null) { state.CompleteAttempt(generation, slot, connected: false); return false; }
         bool connected;
         try { connected = await start(candidate, token).ConfigureAwait(false); }
@@ -51,10 +60,16 @@ public sealed class VpnFallbackCoordinator
         long stableForMs = 60_000)
     {
         ArgumentNullException.ThrowIfNull(start);
-        var decision = state.RecoverPreferred(generation, preferredReady, preferredStableSinceElapsedMs, nowElapsedMs, stableForMs);
-        if (decision.Kind != "recover_preferred" || decision.Slot is not int slot) return false;
+        VpnFallbackDecision decision;
         StartRequest? candidate;
-        lock (sync) candidates.TryGetValue(slot, out candidate);
+        int slot;
+        lock (sync)
+        {
+            decision = state.RecoverPreferred(generation, preferredReady, preferredStableSinceElapsedMs, nowElapsedMs, stableForMs);
+            if (decision.Kind != "recover_preferred" || decision.Slot is not int selectedSlot) return false;
+            slot = selectedSlot;
+            candidates.TryGetValue(slot, out candidate);
+        }
         if (candidate == null) { state.CompleteAttempt(generation, slot, connected: false); return false; }
         bool connected;
         try { connected = await start(candidate, token).ConfigureAwait(false); }
@@ -67,9 +82,12 @@ public sealed class VpnFallbackCoordinator
 
     public bool End(long generation)
     {
-        bool ended = state.End(generation);
-        if (ended) lock (sync) candidates.Clear();
-        return ended;
+        lock (sync)
+        {
+            bool ended = state.End(generation);
+            if (ended) candidates.Clear();
+            return ended;
+        }
     }
 
     public VpnFallbackSession? Snapshot(long generation) => state.Snapshot(generation);
