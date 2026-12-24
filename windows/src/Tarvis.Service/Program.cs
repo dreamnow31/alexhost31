@@ -187,6 +187,11 @@ internal sealed class TarvisService : ServiceBase
                         CaptchaPrompt? prompt = null;
                         VkTurnPrompt? vkTurn = null;
                         IReadOnlyList<NetworkCandidate>? networks = null;
+                        if (request.Fallbacks != null)
+                        {
+                            if (request.Operation != "connect_if_current" || request.Start == null) throw new ArgumentException();
+                            VpnFallbackCandidates.Validate(request.Start, request.Fallbacks);
+                        }
                         if (request.Teams != null && request.Operation != "teams_reset") throw new ArgumentException();
                         if (request.Captcha != null && request.Operation != "captcha_result") throw new ArgumentException();
                         if (request.VkTurn != null && request.Operation != "vk_turn_result") throw new ArgumentException();
@@ -199,7 +204,7 @@ internal sealed class TarvisService : ServiceBase
                             case "connect_if_idle" when request.Start != null && request.ExpectedRuntime != null:
                                 await runtime.ConnectIfIdleAsync(request.Start, request.ExpectedRuntime, deadline.Token); break;
                             case "connect_if_current" when request.Start != null && request.ExpectedRuntime != null:
-                                await runtime.ConnectIfCurrentAsync(request.Start, request.ExpectedRuntime, deadline.Token); break;
+                                await runtime.ConnectIfCurrentAsync(request.Start, request.ExpectedRuntime, request.Fallbacks, deadline.Token); break;
                             case "resume_trusted" when request.Start != null && request.Resume != null: await runtime.ResumeTrustedAsync(request.Start, request.Resume, deadline.Token); break;
                             case "check_hashes" when request.Start != null: await runtime.CheckHashesAsync(request.Start, deadline.Token); break;
                             case "teams_reset" when request.Start == null && request.Teams != null: await runtime.ResetTeamsAsync(request.Teams, deadline.Token); break;

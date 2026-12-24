@@ -34,6 +34,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
     private bool lastVkAuthorized, lastVkTeams;
     private string teamsUser = "";
     private readonly Dictionary<int, TeamsIssue> teamsIssues = [];
+    private StartRequest[] fallbackCandidates = [];
     internal void SetTeamsUser(string sid) { lock (stateLock) { if (teamsUser.Length > 0 && teamsUser != sid) throw new UnauthorizedAccessException(); teamsUser = sid; } }
     private long startedAt, transportEpoch;
     private string trafficStatus = "";
@@ -132,7 +133,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
         }
         finally { gate.Release(); }
     }
-    private async Task StartAsync(StartRequest start, bool checkHashes, CancellationToken token, RuntimeExpectation? expected = null, bool replaceCurrent = false, bool retryPending = false)
+    private async Task StartAsync(StartRequest start, bool checkHashes, CancellationToken token, RuntimeExpectation? expected = null, bool replaceCurrent = false, bool retryPending = false, IReadOnlyList<StartRequest>? fallbackCandidates = null)
     {
         if (!checkHashes) PrepareMobileRequest(start);
         StartValidation.Validate(start, checkHashes);
@@ -146,6 +147,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             if (expected != null && !(replaceCurrent ? ProfileSwitch.CanReplace(expected, Snapshot(), desired != null)
                 : BackgroundStartGuard.CanStart(expected, Snapshot(), desired != null)))
                 throw new RuntimeChangedException();
+            if (fallbackCandidates != null) this.fallbackCandidates = fallbackCandidates.ToArray();
             if (checkHashes && desired != null && state is not ("error" or "user_interaction_required"))
                 throw new RuntimeBusyException();
             if (checkHashes && hashCheckAvailableAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds()) throw new HashCheckCooldownException();
