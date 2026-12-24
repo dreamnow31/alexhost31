@@ -148,6 +148,7 @@ func accountSpeedPolicyResponseFromOperation(op AccountSpeedPolicyOperation) map
 	response := map[string]any{
 		"operation_id": op.OperationID, "state": op.State,
 		"speed_mbps": op.SpeedMbps, "region_id": op.RegionID,
+		"device_id": op.DeviceID, "idempotency_key": op.IdempotencyKey,
 	}
 	if op.AppliedDevices != nil { response["applied_devices"] = *op.AppliedDevices }
 	return response
