@@ -234,9 +234,8 @@ func (s *PostgresStore) CreateManagedAnnouncement(in ManagedAnnouncementInput, a
  query := "INSERT INTO managed_announcements(title,body,is_enabled,starts_at,ends_at,priority,platforms,action_url,is_mandatory,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::uuid,$10::uuid) RETURNING " + managedAnnouncementColumns
  item, err := scanManagedAnnouncement(tx.QueryRow(query, in.Title, in.Body, in.Enabled, in.StartsAt, in.EndsAt, in.Priority, in.Platforms, in.ActionURL, in.Mandatory, actor.ID))
  if err != nil { return ManagedAnnouncement{}, err }
- action := "created"
- if item.Enabled { action = "published" }
- if err := appendManagedAnnouncementAudit(tx,item.ID,actor.ID,action,nil,&item); err != nil { return ManagedAnnouncement{}, err }
+ // Creation is its own audit event; publication transitions are recorded on update.
+ if err := appendManagedAnnouncementAudit(tx,item.ID,actor.ID,"created",nil,&item); err != nil { return ManagedAnnouncement{}, err }
  if err := tx.Commit(); err != nil { return ManagedAnnouncement{}, err }
  return item,nil
 }
