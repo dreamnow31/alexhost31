@@ -120,6 +120,8 @@ class AdminConsoleApi(context: Context) {
         trafficQuotaBytes: Long? = null,
         maxClientMbps: Int? = null,
         maxActiveDevices: Int? = null,
+        clearTrafficQuota: Boolean = false,
+        clearSpeedLimit: Boolean = false,
     ) = withContext(Dispatchers.IO) {
         val body = JSONObject()
         username?.let { body.put("username", it.trim()) }
@@ -127,6 +129,8 @@ class AdminConsoleApi(context: Context) {
         trafficQuotaBytes?.let { body.put("traffic_quota_bytes", it) }
         maxClientMbps?.let { body.put("max_client_mbps", it) }
         maxActiveDevices?.let { body.put("max_active_devices", it) }
+        body.put("clear_traffic_quota", clearTrafficQuota)
+        body.put("clear_speed_limit", clearSpeedLimit)
         parseAccount(request("PATCH", "/api/v1/admin/accounts/$accountId", body = body))
     }
 
