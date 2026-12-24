@@ -12,7 +12,7 @@ type LocalProvisioningExecutor interface {
 type accountSpeedPolicyRequest struct {
 	OperationID string  `json:"operation_id"`
 	DeviceID    string  `json:"device_id"`
-	SpeedMbps   float64 `json:"speed_mbps"`
+	SpeedMbps   *float64 `json:"speed_mbps"`
 }
 
 type accountSpeedPolicyResponse struct {
@@ -37,7 +37,7 @@ func (h *Handler) setAccountSpeedLimit(w http.ResponseWriter, r *http.Request) {
 	if decodeJSON(w, r, &in) != nil ||
 		!configUUIDPattern.MatchString(in.OperationID) ||
 		!validAccountRef(in.DeviceID) ||
-		validateLocalProvisioningSpeed(in.SpeedMbps) != nil {
+		in.SpeedMbps == nil || validateLocalProvisioningSpeed(*in.SpeedMbps) != nil {
 		writeError(w, http.StatusBadRequest, "invalid account speed policy request")
 		return
 	}
@@ -47,7 +47,7 @@ func (h *Handler) setAccountSpeedLimit(w http.ResponseWriter, r *http.Request) {
 		OperationID: in.OperationID,
 		AccountID:   accountRef,
 		DeviceID:    in.DeviceID,
-		SpeedMbps:   &in.SpeedMbps,
+		SpeedMbps:   in.SpeedMbps,
 		Action:      LocalProvisioningPrepare,
 	}
 	prepared, err := h.speedPolicyClient.Execute(r.Context(), request)
@@ -63,7 +63,7 @@ func (h *Handler) setAccountSpeedLimit(w http.ResponseWriter, r *http.Request) {
 	case "committed":
 		writeJSON(w, http.StatusOK, accountSpeedPolicyResponse{
 			AccountRef: accountRef, OperationID: in.OperationID, State: prepared.State,
-			SpeedMbps: in.SpeedMbps, AppliedDevices: prepared.AppliedDevices,
+			SpeedMbps: *in.SpeedMbps, AppliedDevices: prepared.AppliedDevices,
 		})
 		return
 	case "aborted":
@@ -87,13 +87,13 @@ func (h *Handler) setAccountSpeedLimit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if committed.State != "committed" || committed.OperationID != in.OperationID ||
-		committed.SpeedMbps == nil || *committed.SpeedMbps != in.SpeedMbps {
+		committed.SpeedMbps == nil || *committed.SpeedMbps != *in.SpeedMbps {
 		writeError(w, http.StatusBadGateway, "regional speed policy commit returned an inconsistent result")
 		return
 	}
 	writeJSON(w, http.StatusOK, accountSpeedPolicyResponse{
 		AccountRef: accountRef, OperationID: in.OperationID, State: committed.State,
-		SpeedMbps: in.SpeedMbps, AppliedDevices: committed.AppliedDevices,
+		SpeedMbps: *in.SpeedMbps, AppliedDevices: committed.AppliedDevices,
 	})
 }
 
