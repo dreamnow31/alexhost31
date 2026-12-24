@@ -8,7 +8,8 @@ internal sealed partial class MainWindow
 {
     private async Task RefreshAccountSpeedSummaryAsync()
     {
-        if (closing || accountBusy) return;
+        if (closing || accountBusy || accountRefreshInFlight) return;
+        accountRefreshInFlight = true;
         try
         {
             var session = accountApi.CurrentSession();
@@ -37,7 +38,11 @@ internal sealed partial class MainWindow
             accountSummary = null;
             accountSpeedDetail.Text = "Не удалось обновить данные личного кабинета. Проверьте подключение и адрес Account API.";
         }
-        RefreshAccountSpeedPresentation();
+        finally
+        {
+            accountRefreshInFlight = false;
+            RefreshAccountSpeedPresentation();
+        }
     }
 
     private void RefreshAccountSpeedPresentation()
