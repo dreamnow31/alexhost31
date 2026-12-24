@@ -4,6 +4,7 @@ import (
  "context"
  "crypto/rand"
  "errors"
+ "fmt"
  "os"
  "sync"
  "sync/atomic"
@@ -91,7 +92,7 @@ func TestPostgresClientConfigurationJournalReplayAndVersionFencing(t *testing.T)
 func TestPostgresClientConfigurationJournalPendingReplayFailsClosed(t *testing.T) {
  journal := openRegionAgentJournalIntegration(t)
  ctx := context.Background()
- configID := journalUUID(int(time.Now().UnixNano() & 0xffffff))
+ configID := journalUniqueUUID(t)
  t.Cleanup(func() {
   _, _ = journal.pool.Exec(context.Background(), "DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid", configID)
   _, _ = journal.pool.Exec(context.Background(), "DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid", configID)
