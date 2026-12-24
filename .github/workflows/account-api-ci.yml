@@ -34,3 +34,14 @@ jobs:
         run: go build -o /tmp/alexhost31-account-user ./cmd/account-user
       - name: Build PostgreSQL migration runner
         run: go build -o /tmp/alexhost31-account-migrate ./cmd/account-migrate
+      - name: Build Windows legacy import preview CLI
+        run: |
+          mkdir -p /tmp/alexhost31-legacy-import
+          GOOS=windows GOARCH=amd64 go build -trimpath -o /tmp/alexhost31-legacy-import/alexhost31-legacy-import.exe ./cmd/legacy-import
+      - name: Upload Windows preview CLI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: alexhost31-legacy-import-windows-x64
+          path: /tmp/alexhost31-legacy-import/alexhost31-legacy-import.exe
+          if-no-files-found: error
+          retention-days: 7
