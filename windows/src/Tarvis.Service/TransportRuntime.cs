@@ -568,12 +568,77 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
         }
         finally { gate.Release(); }
     }
-    private async Task ObserveExitAsync(Process child, long startedGeneration, Task[] outputReaders)
+    private async Task<bool> StartFallbackCandidateAsync(StartRequest candidate, long sessionGeneration, CancellationToken token)
+    {
+        var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            await StartAsync(candidate, false, token, fallbackSessionGeneration: sessionGeneration, readySignal: ready);
+            return await ready.Task.WaitAsync(TimeSpan.FromSeconds(35), token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            ready.TrySetResult(false);
+            return false;
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException or
+            ArgumentException or System.ComponentModel.Win32Exception or CryptographicException)
+        {
+            ready.TrySetResult(false);
+            if (error is RemoteManagementException or OtherVpnActiveException or RuntimeChangedException)
+                CancelFallbackSession();
+            return false;
+        }
+    }
+
+    private async Task RunFallbackAsync(long sessionGeneration, CancellationToken token)
     {
         try
         {
+            var session = fallbackCoordinator.Snapshot(sessionGeneration);
+            if (session == null) return;
+            bool connected = await fallbackCoordinator.TryFailoverAsync(sessionGeneration,
+                VpnFallbackFailure.TransportLost, Environment.TickCount64,
+                (candidate, cancellation) => StartFallbackCandidateAsync(candidate, sessionGeneration, cancellation), token);
+
+            while (!connected && !token.IsCancellationRequested)
+            {
+                session = fallbackCoordinator.Snapshot(sessionGeneration);
+                if (session is not { AutomaticIntent: true, ManualOverride: false } ||
+                    session.AttemptedSlots.Count >= fallbackCandidates.Length + 1) break;
+
+                await Task.Delay(TimeSpan.FromMilliseconds(session.RetryDelayMs), token);
+                connected = await fallbackCoordinator.TryFailoverAsync(sessionGeneration,
+                    VpnFallbackFailure.StartFailed, Environment.TickCount64,
+                    (candidate, cancellation) => StartFallbackCandidateAsync(candidate, sessionGeneration, cancellation), token);
+            }
+
+            if (connected || token.IsCancellationRequested) return;
+            await gate.WaitAsync(token);
+            try
+            {
+                if (fallbackSessionId == sessionGeneration && process == null &&
+                    fallbackCoordinator.Snapshot(sessionGeneration) is { AutomaticIntent: true, ManualOverride: false })
+                {
+                    CancelDesired();
+                    await StopChildAsync();
+                    Event("error", "Основной VPN и все доступные резервные профили завершились с ошибкой.", "error", "vpn_fallback_exhausted");
+                }
+            }
+            finally { gate.Release(); }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private async Task ObserveExitAsync(Process child, long startedGeneration, Task[] outputReaders)
+    {
+        long fallbackSession = 0;
+        CancellationToken fallbackToken = default;
+        try
+        {
             await child.WaitForExitAsync();
-            await Task.WhenAll(outputReaders); // последние результаты должны попасть в состояние до завершения проверки
+            await Task.WhenAll(outputReaders);
             await gate.WaitAsync();
             try
             {
@@ -581,23 +646,50 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
                 {
                     bool completed = checkingHashes && child.ExitCode == 0 && hashProgress.Complete;
                     bool reportedFailure = state == "error";
-                    if (!reportedFailure && !checkingHashes && desired.Mode != "vpn" && ProxyNetworking.IncludesLan(desired.Options.ProxyAccess) &&
-                        ProxyNetworks.Find(desired.Options.ProxyInterface) == null)
+                    var session = fallbackSessionId > 0 ? fallbackCoordinator.Snapshot(fallbackSessionId) : null;
+                    bool failedCandidate = !checkingHashes && !reportedFailure && desired.Mode == "vpn" &&
+                        session != null && session.ActiveSlot != desired.Slot && readyState == null;
+                    bool canFailover = !checkingHashes && !reportedFailure && desired.Mode == "vpn" &&
+                        readyState == "vpn_ready" && networkLifecycle.Available && !sleeping &&
+                        state is not ("user_interaction_required" or "error" or "trusted_network" or "suspended" or "waiting_network" or "vpn_conflict") &&
+                        session is { AutomaticIntent: true, ManualOverride: false } && session.ActiveSlot == desired.Slot;
+
+                    if (failedCandidate)
                     {
+                        fallbackReadySignal?.TrySetResult(false);
+                        fallbackReadySignal = null;
                         await StopChildAsync();
-                        Event("waiting_network", "Выбранная сеть прокси недоступна. Ожидаем её восстановления.");
-                        return;
                     }
-                    string accessIssue = !checkingHashes && readyState == null ? pendingVkAccessIssue : "";
-                    string failure = accessIssue.Length > 0 ? VkConnectionIssue.Message(accessIssue) : teamsIssues.Count > 0 ? TeamsDiagnostics.Message(teamsIssues.Values.Last()) : TransportFailure.Describe("Процесс подключения завершился. Повторите подключение.", desired.Mode, OtherVpnObserved());
-                    CancelDesired(); lock (stateLock) { hashProgress.Interrupt("cancelled"); transportPath = ""; pathSamples.Reset(); }
-                    await StopChildAsync();
-                    if (!reportedFailure) Event(completed ? "hash_check_complete" : accessIssue.Length > 0 ? "user_interaction_required" : "error",
-                        completed ? "Проверка VK-хешей завершена" : failure, completed ? "info" : accessIssue.Length > 0 ? "warning" : "error",
-                        accessIssue.Length > 0 ? "vk_account_" + accessIssue : "");
+                    else if (canFailover)
+                    {
+                        fallbackSession = fallbackSessionId;
+                        fallbackToken = fallbackCancellation?.Token ?? default;
+                        await StopChildAsync();
+                        Event("connecting", "Основной VPN-транспорт неожиданно завершился. Подготавливаем резервное подключение.");
+                    }
+                    else
+                    {
+                        if (!reportedFailure && !checkingHashes && desired.Mode != "vpn" && ProxyNetworking.IncludesLan(desired.Options.ProxyAccess) &&
+                            ProxyNetworks.Find(desired.Options.ProxyInterface) == null)
+                        {
+                            await StopChildAsync();
+                            Event("waiting_network", "Выбранная сеть прокси недоступна. Ожидаем её восстановления.");
+                            return;
+                        }
+                        string accessIssue = !checkingHashes && readyState == null ? pendingVkAccessIssue : "";
+                        string failure = accessIssue.Length > 0 ? VkConnectionIssue.Message(accessIssue) : teamsIssues.Count > 0 ? TeamsDiagnostics.Message(teamsIssues.Values.Last()) : TransportFailure.Describe("Процесс подключения завершился. Повторите подключение.", desired.Mode, OtherVpnObserved());
+                        CancelDesired();
+                        lock (stateLock) { hashProgress.Interrupt("cancelled"); transportPath = ""; pathSamples.Reset(); }
+                        await StopChildAsync();
+                        if (!reportedFailure) Event(completed ? "hash_check_complete" : accessIssue.Length > 0 ? "user_interaction_required" : "error",
+                            completed ? "Проверка VK-хешей завершена" : failure, completed ? "info" : accessIssue.Length > 0 ? "warning" : "error",
+                            accessIssue.Length > 0 ? "vk_account_" + accessIssue : "");
+                    }
                 }
             }
             finally { gate.Release(); }
+
+            if (fallbackSession > 0) _ = RunFallbackAsync(fallbackSession, fallbackToken);
         }
         catch (InvalidOperationException) { }
     }
