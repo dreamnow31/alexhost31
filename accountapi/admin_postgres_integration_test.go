@@ -25,7 +25,7 @@ func TestPostgresAdminAccountTariffAndAddonIntegration(t *testing.T) {
 	cfg,err:=pgx.ParseConfig(dsn);if err!=nil{t.Fatal(err)}
 	cfg.RuntimeParams["search_path"]=schema+",public"
 	db:=stdlib.OpenDB(*cfg);defer db.Close()
-	for _,migration:=range []string{"001_account_core.sql","003_recurring_billing.sql","004_multiple_tariff_subscriptions.sql","006_admin_roles_addons.sql","007_fractional_speed_limits.sql"}{
+	for _,migration:=range []string{"001_account_core.sql","002_regions_and_account_moves.sql","003_recurring_billing.sql","004_multiple_tariff_subscriptions.sql","005_account_region_entitlements.sql","006_admin_roles_addons.sql","007_fractional_speed_limits.sql","008_region_agent_speed_policy_outbox.sql"}{
 		raw,e:=os.ReadFile(filepath.Join("..","migrations","postgres",migration));if e!=nil{t.Fatal(e)}
 		var executable []string
 		for _,line:=range strings.Split(string(raw),"\n"){if !strings.HasPrefix(strings.TrimSpace(line),"--"){executable=append(executable,line)}}
