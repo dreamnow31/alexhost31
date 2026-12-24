@@ -37,6 +37,28 @@ type DeviceStore interface {
  RevokeDevice(token, deviceID string) error
 }
 
+type DevicePolicy struct {
+ IncludedDevices int `json:"included_devices"`
+ MaxDevices int `json:"max_devices"`
+ ExtraDeviceMonthlyKopecks int64 `json:"extra_device_monthly_kopecks"`
+}
+
+type DevicePolicyStore interface {
+ GetDevicePolicy(token string) (DevicePolicy,error)
+}
+
+func (s *PostgresStore) GetDevicePolicy(token string) (DevicePolicy,error) {
+ hash:=sha256.Sum256([]byte(token))
+ var policy DevicePolicy
+ err:=s.db.QueryRow(`SELECT 5,a.max_active_devices,2000 FROM account_sessions x
+ JOIN accounts a ON a.id=x.account_id
+ WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).
+ Scan(&policy.IncludedDevices,&policy.MaxDevices,&policy.ExtraDeviceMonthlyKopecks)
+ if errors.Is(err,sql.ErrNoRows){return DevicePolicy{},errors.New("invalid or expired session")}
+ if err!=nil{return DevicePolicy{},fmt.Errorf("load account device policy: %w",err)}
+ return policy,nil
+}
+
 func validDeviceInput(deviceKey, displayName, platform string) error {
  if len(deviceKey)<16||len(deviceKey)>128{return errors.New("device_key must contain 16-128 characters")}
  if strings.TrimSpace(displayName)==""||len(displayName)>64{return errors.New("display_name must contain 1-64 characters")}
