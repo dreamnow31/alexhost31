@@ -63,14 +63,21 @@ func (s *PostgresStore) ListBillingHistory(token string, limit int) (BillingHist
 			FROM payments p
 			WHERE p.account_id = $1::uuid
 			  AND NOT (
-			    p.status IN ('confirmed', 'refunded')
-			    AND EXISTS (
+			    (p.status = 'confirmed' AND EXISTS (
 			      SELECT 1 FROM account_ledger l
 			      WHERE l.account_id = p.account_id
 			        AND l.reference_type = 'payment'
 			        AND l.reference_id = p.id::text
-			        AND l.entry_type IN ('top_up', 'refund')
-			    )
+			        AND l.entry_type = 'top_up'
+			    ))
+			    OR
+			    (p.status = 'refunded' AND EXISTS (
+			      SELECT 1 FROM account_ledger l
+			      WHERE l.account_id = p.account_id
+			        AND l.reference_type = 'payment'
+			        AND l.reference_id = p.id::text
+			        AND l.entry_type = 'refund'
+			    ))
 			  )
 		) history
 		ORDER BY created_at DESC, id DESC
@@ -97,4 +104,3 @@ func (s *PostgresStore) ListBillingHistory(token string, limit int) (BillingHist
 }
 
 var _ BillingHistoryStore = (*PostgresStore)(nil)
-
