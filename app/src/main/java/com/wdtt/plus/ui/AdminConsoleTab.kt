@@ -331,7 +331,7 @@ fun AdminConsoleTab() {
                     }
                 }, enabled = !busy) { Text("Отозвать") }
             },
-            dismissButton = { TextButton(onClick = { dialog = AdminDialog.AccountAddons(current.account, api.listAccountAddons(current.account.id)) }) { Text("Отмена") } }
+            dismissButton = { TextButton(onClick = { runAction { dialog = AdminDialog.AccountAddons(current.account, api.listAccountAddons(current.account.id)) } }) { Text("Отмена") } }
         )
         is AdminDialog.CreatePlan -> PlanEditorDialog(
             plan = null, onDismiss = { dialog = null },
