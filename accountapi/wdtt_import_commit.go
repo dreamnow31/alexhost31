@@ -74,6 +74,8 @@ func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,id
  if (sourceSystem!="wdtt"&&sourceSystem!="qwdtt")||len(sourceVersion)==0||len(sourceVersion)>32 {
   return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid
  }
+ maxSourceDevices:=wdttimport.WDTTMaxDevices
+ if sourceSystem=="qwdtt" {maxSourceDevices=wdttimport.QWDTTMaxDevices}
  seen:=map[string]bool{}
  for _,u:=range users{
   userSource:=strings.TrimSpace(u.SourceSystem)
@@ -83,7 +85,7 @@ func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,id
   if userSource!=sourceSystem||userVersion!=sourceVersion {return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid}
   if seen[u.SourceKey]{return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid};seen[u.SourceKey]=true
   if !wdttFingerprintPattern.MatchString(u.SourceKey)||!usernamePattern.MatchString(u.Username)||!u.Importable||!u.ActiveKnown||u.ExpiryNeedsReview||
-   u.TargetDeviceLimit<1||u.TargetDeviceLimit>wdttimport.WDTTMaxDevices||u.BoundDevices<0||u.BoundDevices>u.TargetDeviceLimit||u.QuotaBytes<0||u.TrafficUsedBytes<0{return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid}
+   u.TargetDeviceLimit<1||u.TargetDeviceLimit>maxSourceDevices||u.BoundDevices<0||u.BoundDevices>u.TargetDeviceLimit||u.QuotaBytes<0||u.TrafficUsedBytes<0{return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid}
   if u.ExpiresAt!=nil&&u.ExpiresAt.IsZero(){return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid}
  }
  tx,err:=s.db.BeginTx(ctx,nil);if err!=nil{return WDTTImportCommitResult{},fmt.Errorf("begin WDTT import transaction: %w",err)};defer tx.Rollback()
