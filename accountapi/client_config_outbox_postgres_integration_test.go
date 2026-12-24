@@ -98,6 +98,20 @@ func TestPostgresClientConfigEntitlementChecksBillingAndLeaseForAllOperations(t 
 		t.Fatalf("expired cleanup lease: allowed=%v err=%v, want ErrOutboxLeaseLost", allowed, err)
 	}
 
+
+	// An additional device with an active, unexpired billing period remains entitled.
+	if _, err := store.db.Exec(`
+		UPDATE account_devices SET billing_status='active',
+			billing_period_ends_at=now()+interval '1 month'
+		WHERE id=$1::uuid AND account_id=$2::uuid`, device.ID, accountID); err != nil {
+		t.Fatal(err)
+	}
+	paidOperation := insertOperation(ClientConfigValidate, "worker-paid")
+	allowed, err = store.CheckClientConfigOperationEntitlement(context.Background(), paidOperation, "worker-paid")
+	if err != nil || !allowed {
+		t.Fatalf("active paid device entitlement: allowed=%v err=%v, want allowed", allowed, err)
+	}
+
 	// A past-due paid device must be rejected before remote provisioning.
 	if _, err := store.db.Exec(`
 		UPDATE account_devices SET billing_status='past_due',
@@ -136,5 +150,27 @@ func TestPostgresClientConfigEntitlementChecksBillingAndLeaseForAllOperations(t 
 	}
 	if !leaseCleared {
 		t.Fatal(fmt.Sprintf("unpaid operation retained its worker lease: %s", unpaidOperation.OperationID))
+	}
+
+	// Revoked devices must also be rejected, even if their billing period is active.
+	if _, err := store.db.Exec(`
+		UPDATE account_devices SET billing_status='active',
+			revoked_at=now(),billing_period_ends_at=now()+interval '1 month'
+		WHERE id=$1::uuid AND account_id=$2::uuid`, device.ID, accountID); err != nil {
+		t.Fatal(err)
+	}
+	revokedOperation := insertOperation(ClientConfigPrepare, "worker-revoked")
+	allowed, err = store.CheckClientConfigOperationEntitlement(context.Background(), revokedOperation, "worker-revoked")
+	if err != nil || allowed {
+		t.Fatalf("revoked device provisioning: allowed=%v err=%v, want denied", allowed, err)
+	}
+	var revokedOutboxStatus, revokedError string
+	if err := store.db.QueryRow(`
+		SELECT status,last_error_code FROM client_configuration_outbox
+		WHERE operation_id=$1::uuid`, revokedOperation.OperationID).Scan(&revokedOutboxStatus, &revokedError); err != nil {
+		t.Fatal(err)
+	}
+	if revokedOutboxStatus != "dead" || revokedError != "device_payment_required" {
+		t.Fatalf("revoked device rejection: outbox=%s/%s", revokedOutboxStatus, revokedError)
 	}
 }
