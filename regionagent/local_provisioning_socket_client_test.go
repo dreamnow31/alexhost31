@@ -92,7 +92,7 @@ func TestLocalProvisioningSocketClientRejectsMismatchedSpeedResponse(t *testing.
 
 func TestLocalProvisioningSocketClientRejectsNonCanonicalSocketPath(t *testing.T) {
 	request := validLocalProvisioningRequest(LocalProvisioningPrepare)
-	_, err := (LocalProvisioningSocketClient{SocketPath: filepath.Join(t.TempDir(), "..", "missing.sock")}).Execute(context.Background(), request)
+	_, err := (LocalProvisioningSocketClient{SocketPath: filepath.Join(t.TempDir(), "sub") + "/../missing.sock"}).Execute(context.Background(), request)
 	if err == nil || !strings.Contains(err.Error(), "canonical absolute") {
 		t.Fatalf("expected canonical path validation, got %v", err)
 	}
