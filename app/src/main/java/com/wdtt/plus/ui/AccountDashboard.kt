@@ -52,6 +52,7 @@ import android.os.Build
 import android.content.Intent
 import android.net.Uri
 import com.wdtt.plus.account.AccountApi
+import com.wdtt.plus.account.AccountApiException
 import com.wdtt.plus.account.AccountDevice
 import com.wdtt.plus.account.AccountDevices
 import com.wdtt.plus.account.AccountSessionStore
@@ -124,9 +125,14 @@ fun AccountDashboard(
             }
             .onFailure { error ->
                 errorMessage = error.message ?: "Не удалось загрузить данные кабинета."
-                if (errorMessage?.contains("сессия", ignoreCase = true) == true) {
+                if (error is AccountApiException && error.httpStatusCode == 401) {
                     sessionStore.clear()
                     accessToken = null
+                    summary = null
+                    tariffs = null
+                    plans = emptyList()
+                    devices = emptyList()
+                    devicePolicy = null
                 }
             }
     }
