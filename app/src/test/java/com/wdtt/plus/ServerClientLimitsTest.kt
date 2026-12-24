@@ -76,7 +76,7 @@ class ServerClientLimitsTest {
         assertFalse(limits.args().contains("--reset-quota"))
     }
 
-    @Test fun `0.1 Mbps is converted to 100 Kbps and displayed without rounding`() {
+    @Test fun `minimum speed is converted to 100 Kbps and displayed without rounding`() {
         val limits = com.wdtt.plus.ui.limitsFromInputs("0", "0.1", "0.1")!!
         assertEquals(100L, limits.downloadKbps)
         assertEquals(100L, limits.uploadKbps)
