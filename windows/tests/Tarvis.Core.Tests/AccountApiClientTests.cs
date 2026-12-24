@@ -138,4 +138,20 @@ public sealed class AccountApiClientTests
         Assert.Equal("session-token", captured.Headers.Authorization?.Parameter);
     }
 
+    [Theory]
+    [InlineData("top_up", "Пополнение баланса")]
+    [InlineData("subscription_charge", "Оплата подписки")]
+    [InlineData("traffic_charge", "Оплата трафика")]
+    [InlineData("unknown", "Операция баланса")]
+    public void BillingKind_IsLocalized(string kind, string expected) =>
+        Assert.Equal(expected, AccountTariffPresentation.BillingKind(kind));
+
+    [Theory]
+    [InlineData("completed", "Выполнено")]
+    [InlineData("manual_review", "Проверяется")]
+    [InlineData("refunded", "Возвращено")]
+    [InlineData("unknown", "Статус уточняется")]
+    public void BillingStatus_IsLocalized(string status, string expected) =>
+        Assert.Equal(expected, AccountTariffPresentation.BillingStatus(status));
+
 }
