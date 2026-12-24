@@ -93,8 +93,8 @@ func (c *RegionalAccountAgentHTTPClient) SetAccountSpeedLimit(ctx context.Contex
 }
 
 func validateRegionalSpeedMbps(speed float64) error {
-	if math.IsNaN(speed) || math.IsInf(speed, 0) || speed < 0 || speed > 10000 {
-		return errors.New("speed limit must be a finite value between 0 and 10000 Mbps")
+	if math.IsNaN(speed) || math.IsInf(speed, 0) || speed < 0 || (speed > 0 && speed < 0.1) || speed > 10000 {
+		return errors.New("speed limit must be a finite value 0 (unlimited) or between 0.1 and 10000 Mbps")
 	}
 	scaled := speed * 1000
 	if math.Abs(scaled-math.Round(scaled)) > 1e-7 {
