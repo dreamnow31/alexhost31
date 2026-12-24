@@ -12,6 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
+
+	"wg-turn-client/internal/pgmigration"
 )
 
 func TestPostgresAdminAccountTariffAndAddonIntegration(t *testing.T) {
@@ -27,11 +29,10 @@ func TestPostgresAdminAccountTariffAndAddonIntegration(t *testing.T) {
 	db:=stdlib.OpenDB(*cfg);defer db.Close()
 	for _,migration:=range []string{"001_account_core.sql","002_regions_and_account_moves.sql","003_recurring_billing.sql","004_multiple_tariff_subscriptions.sql","005_account_region_entitlements.sql","006_admin_roles_addons.sql","007_fractional_speed_limits.sql","008_region_agent_speed_policy_outbox.sql"}{
 		raw,e:=os.ReadFile(filepath.Join("..","migrations","postgres",migration));if e!=nil{t.Fatal(e)}
-		var executable []string
-		for _,line:=range strings.Split(string(raw),"\n"){if !strings.HasPrefix(strings.TrimSpace(line),"--"){executable=append(executable,line)}}
-		for _,statement:=range strings.Split(strings.Join(executable,"\n"),";"){
-			statement=strings.TrimSpace(statement);if statement==""{continue}
-			if _,e=db.Exec(statement);e!=nil{t.Fatalf("apply %s: %v",migration,e)}
+		statements, e := pgmigration.Split(string(raw))
+		if e != nil { t.Fatalf("parse %s: %v", migration, e) }
+		for _, statement := range statements {
+			if _, e = db.Exec(statement); e != nil { t.Fatalf("apply %s: %v", migration, e) }
 		}
 	}
 	adminID,clientID:=mustUUID(t),mustUUID(t)
