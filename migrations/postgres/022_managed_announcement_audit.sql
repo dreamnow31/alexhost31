@@ -33,7 +33,8 @@ CREATE INDEX IF NOT EXISTS managed_announcements_public_order
 CREATE TABLE IF NOT EXISTS managed_announcement_audit (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     announcement_id BIGINT NOT NULL REFERENCES managed_announcements(id) ON DELETE RESTRICT,
-    actor_id UUID REFERENCES admin_users(id) ON DELETE SET NULL,
+    -- Preserve the actor identifier even if the administrator account is later removed.
+    actor_id UUID NOT NULL,
     action TEXT NOT NULL CHECK (action IN ('created','updated','published','unpublished','archived')),
     before_data JSONB,
     after_data JSONB,
@@ -42,3 +43,21 @@ CREATE TABLE IF NOT EXISTS managed_announcement_audit (
 );
 CREATE INDEX IF NOT EXISTS managed_announcement_audit_history
     ON managed_announcement_audit (announcement_id, id DESC);
+
+-- Enforce append-only semantics at the database boundary, not only in application code.
+CREATE OR REPLACE FUNCTION reject_managed_announcement_audit_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $
+BEGIN
+    RAISE EXCEPTION 'managed announcement audit is append-only'
+        USING ERRCODE = '55000';
+END;
+$;
+
+DROP TRIGGER IF EXISTS managed_announcement_audit_no_mutation
+    ON managed_announcement_audit;
+CREATE TRIGGER managed_announcement_audit_no_mutation
+    BEFORE UPDATE OR DELETE ON managed_announcement_audit
+    FOR EACH ROW
+    EXECUTE FUNCTION reject_managed_announcement_audit_mutation();
