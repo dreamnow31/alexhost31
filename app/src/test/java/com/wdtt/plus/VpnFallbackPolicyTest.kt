@@ -46,12 +46,12 @@ class VpnFallbackPolicyTest {
         )
         assertEquals(VpnFallbackDecision.Start(1),
             nextVpnFallback(session, VpnFallbackFailure.START_FAILED, setOf(0, 1, 2, 3), nowElapsedMs = 90_000))
-        assertEquals(VpnFallbackDecision.Start(3),
+        assertEquals(VpnFallbackDecision.NoAction,
             nextVpnFallback(session.copy(activeSlot = 1, attemptedSlots = setOf(0, 1, 2)),
-                VpnFallbackFailure.START_FAILED, setOf(0, 1, 2, 3), nowElapsedMs = 90_000))
+                VpnFallbackFailure.START_FAILED, setOf(0, 1, 2), nowElapsedMs = 90_000))
         assertEquals(VpnFallbackDecision.NoAction,
             nextVpnFallback(session.copy(activeSlot = 3, attemptedSlots = setOf(0, 1, 2, 3)),
-                VpnFallbackFailure.START_FAILED, setOf(0, 1, 2, 3), nowElapsedMs = 90_000))
+                VpnFallbackFailure.START_FAILED, setOf(0, 1, 2), nowElapsedMs = 90_000))
     }
 
     @Test fun exhaustedCandidatesDoNotLoopAndCooldownIsHonoured() {
@@ -151,9 +151,9 @@ class VpnFallbackAttemptGateTest {
         assertEquals(true, gate.claim(10L, 0))
         assertEquals(false, gate.claim(9L, 3))
         assertEquals(setOf(2, 0), gate.attemptedProfiles(10L))
-        assertEquals(true, gate.claim(11L, 3))
+        assertEquals(true, gate.claim(11L, 1))
         assertEquals(false, gate.attempted(10L, 2))
-        assertEquals(setOf(3), gate.attemptedProfiles(11L))
+        assertEquals(setOf(1), gate.attemptedProfiles(11L))
     }
 
     @Test fun concurrentClaimsForSameProfileHaveSingleWinner() {
