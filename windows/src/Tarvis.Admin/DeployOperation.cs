@@ -13,8 +13,15 @@ internal static class DeployOperation
     internal const string Runtime = "/var/lib/wdtt-server-installer/update-runtime/runtime";
     internal static byte[] RuntimeBytes()
     {
-        using var source = typeof(DeployOperation).Assembly.GetManifestResourceStream("Tarvis.ServerOperation")!;
-        using var memory = new MemoryStream(); source.CopyTo(memory); return memory.ToArray();
+        const string resourceName = "Tarvis.ServerOperation";
+        var assembly = typeof(DeployOperation).Assembly;
+        using var source = assembly.GetManifestResourceStream(resourceName)
+            ?? throw new InvalidOperationException(
+                $"Required embedded resource '{resourceName}' is missing from '{assembly.GetName().Name}'. " +
+                "Build the Linux server-operation helper before packaging Tarvis.Admin.");
+        using var memory = new MemoryStream();
+        source.CopyTo(memory);
+        return memory.ToArray();
     }
     internal static string Step(string attempt, string command) => $"""
         set -euo pipefail
