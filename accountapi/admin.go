@@ -16,6 +16,7 @@ var (
 	ErrAdminAccountNotFound = errors.New("admin account not found")
 	ErrAdminPlanNotFound = errors.New("admin tariff not found")
 	ErrAdminSubscriptionNotFound = errors.New("admin subscription not found")
+	ErrAdminAddonNotFound = errors.New("admin add-on not found")
 	ErrLastAdministrator = errors.New("cannot deactivate the last active administrator")
 )
 
@@ -81,10 +82,167 @@ type AdminStore interface {
 	CreateAdminPlan(token string, plan AdminPlan) (AdminPlan, error)
 	UpdateAdminPlan(token, planID string, plan AdminPlan) (AdminPlan, error)
 	DeactivateAdminPlan(token, planID string) error
+	ListAdminAddons(token string) ([]AdminAddon,error)
+	CreateAdminAddon(token string, addon AdminAddon) (AdminAddon,error)
+	UpdateAdminAddon(token, addonID string, addon AdminAddon) (AdminAddon,error)
+	DeactivateAdminAddon(token, addonID string) error
+	ListAccountAddons(token, accountID string) ([]AccountAddon,error)
+	AssignAdminAddon(token, accountID, addonID, idempotencyKey string, chargeBalance bool) (AccountAddon,error)
+	RevokeAdminAddon(token, accountID, addonID string) error
 	AssignAdminSubscription(token, accountID string, request AdminSubscriptionRequest) (AccountSubscription, error)
 	UpdateAdminSubscription(token, subscriptionID string, update AdminSubscriptionUpdate) (AccountSubscription, error)
 }
 
+
+
+type AdminAddon struct {
+	ID string `json:"id"`
+	Name string `json:"name"`
+	Description string `json:"description"`
+	PriceKopecks int64 `json:"price_kopecks"`
+	BillingPeriodDays int `json:"billing_period_days"`
+	Config json.RawMessage `json:"config"`
+	IsActive bool `json:"is_active"`
+}
+
+type AccountAddon struct {
+	ID string `json:"id"`
+	AddonID string `json:"addon_id"`
+	Name string `json:"name"`
+	Status string `json:"status"`
+	StartsAt time.Time `json:"starts_at"`
+	EndsAt *time.Time `json:"ends_at,omitempty"`
+	PriceKopecks int64 `json:"price_kopecks"`
+}
+
+func validateAdminAddon(addon AdminAddon) error {
+	addon.ID=strings.TrimSpace(addon.ID);addon.Name=strings.TrimSpace(addon.Name)
+	if len(addon.ID)<2||len(addon.ID)>64{return errors.New("add-on ID must contain 2-64 characters")}
+	for _,r:=range addon.ID{if !(r>='a'&&r<='z'||r>='0'&&r<='9'||r=='-'||r=='_'){return errors.New("add-on ID must use lowercase letters, digits, hyphens or underscores")}}
+	if addon.Name==""||len(addon.Name)>120{return errors.New("add-on name must contain 1-120 characters")}
+	if len(addon.Description)>1000{return errors.New("add-on description is too long")}
+	if addon.PriceKopecks<0{return errors.New("add-on price cannot be negative")}
+	if addon.BillingPeriodDays<1||addon.BillingPeriodDays>3650{return errors.New("add-on billing period must be between 1 and 3650 days")}
+	if len(addon.Config)==0{addon.Config=json.RawMessage("{}")}
+	if len(addon.Config)>8192||!json.Valid(addon.Config)||addon.Config[0]!='{'{return errors.New("add-on config must be a JSON object up to 8 KB")}
+	return nil
+}
+
+func (s *PostgresStore) ListAdminAddons(token string) ([]AdminAddon,error) {
+	if _,err:=s.requireAdmin(token);err!=nil{return nil,err}
+	rows,err:=s.db.Query("SELECT id,name,description,price_kopecks,billing_period_days,config,is_active FROM addon_products ORDER BY is_active DESC,name,id")
+	if err!=nil{return nil,err};defer rows.Close()
+	result:=make([]AdminAddon,0)
+	for rows.Next(){var item AdminAddon;if err=rows.Scan(&item.ID,&item.Name,&item.Description,&item.PriceKopecks,&item.BillingPeriodDays,&item.Config,&item.IsActive);err!=nil{return nil,err};result=append(result,item)}
+	return result,rows.Err()
+}
+
+func (s *PostgresStore) CreateAdminAddon(token string, addon AdminAddon) (AdminAddon,error) {
+	if err:=validateAdminAddon(addon);err!=nil{return AdminAddon{},err}
+	if len(addon.Config)==0{addon.Config=json.RawMessage("{}")}
+	tx,err:=s.db.Begin();if err!=nil{return AdminAddon{},err};defer tx.Rollback()
+	actor,err:=adminActorID(tx,token);if err!=nil{return AdminAddon{},err}
+	_,err=tx.Exec("INSERT INTO addon_products(id,name,description,price_kopecks,billing_period_days,config,is_active) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7)",
+		addon.ID,addon.Name,addon.Description,addon.PriceKopecks,addon.BillingPeriodDays,string(addon.Config),addon.IsActive)
+	if err!=nil{return AdminAddon{},fmt.Errorf("create add-on: %w",err)}
+	if err=writeAdminAudit(tx,actor,"","addon.created",map[string]any{"addon_id":addon.ID,"name":addon.Name,"price_kopecks":addon.PriceKopecks});err!=nil{return AdminAddon{},err}
+	if err=tx.Commit();err!=nil{return AdminAddon{},err}
+	return s.getAdminAddon(addon.ID)
+}
+
+func (s *PostgresStore) UpdateAdminAddon(token, addonID string, addon AdminAddon) (AdminAddon,error) {
+	addon.ID=addonID
+	if err:=validateAdminAddon(addon);err!=nil{return AdminAddon{},err}
+	if len(addon.Config)==0{addon.Config=json.RawMessage("{}")}
+	tx,err:=s.db.Begin();if err!=nil{return AdminAddon{},err};defer tx.Rollback()
+	actor,err:=adminActorID(tx,token);if err!=nil{return AdminAddon{},err}
+	result,err:=tx.Exec("UPDATE addon_products SET name=$2,description=$3,price_kopecks=$4,billing_period_days=$5,config=$6::jsonb,is_active=$7,updated_at=now() WHERE id=$1",
+		addonID,addon.Name,addon.Description,addon.PriceKopecks,addon.BillingPeriodDays,string(addon.Config),addon.IsActive)
+	if err!=nil{return AdminAddon{},err};count,err:=result.RowsAffected();if err!=nil{return AdminAddon{},err};if count!=1{return AdminAddon{},ErrAdminAddonNotFound}
+	if err=writeAdminAudit(tx,actor,"","addon.updated",map[string]any{"addon_id":addonID,"name":addon.Name,"price_kopecks":addon.PriceKopecks,"is_active":addon.IsActive});err!=nil{return AdminAddon{},err}
+	if err=tx.Commit();err!=nil{return AdminAddon{},err}
+	return s.getAdminAddon(addonID)
+}
+
+func (s *PostgresStore) DeactivateAdminAddon(token, addonID string) error {
+	tx,err:=s.db.Begin();if err!=nil{return err};defer tx.Rollback()
+	actor,err:=adminActorID(tx,token);if err!=nil{return err}
+	result,err:=tx.Exec("UPDATE addon_products SET is_active=FALSE,updated_at=now() WHERE id=$1",addonID)
+	if err!=nil{return err};count,err:=result.RowsAffected();if err!=nil{return err};if count!=1{return ErrAdminAddonNotFound}
+	if err=writeAdminAudit(tx,actor,"","addon.deactivated",map[string]any{"addon_id":addonID});err!=nil{return err}
+	return tx.Commit()
+}
+
+func (s *PostgresStore) getAdminAddon(addonID string) (AdminAddon,error) {
+	var item AdminAddon
+	err:=s.db.QueryRow("SELECT id,name,description,price_kopecks,billing_period_days,config,is_active FROM addon_products WHERE id=$1",addonID).
+		Scan(&item.ID,&item.Name,&item.Description,&item.PriceKopecks,&item.BillingPeriodDays,&item.Config,&item.IsActive)
+	if errors.Is(err,sql.ErrNoRows){return AdminAddon{},ErrAdminAddonNotFound};return item,err
+}
+
+func (s *PostgresStore) ListAccountAddons(token, accountID string) ([]AccountAddon,error) {
+	if !isCanonicalUUID(accountID){return nil,errors.New("invalid account id")}
+	if _,err:=s.requireAdmin(token);err!=nil{return nil,err}
+	rows,err:=s.db.Query(`SELECT x.id::text,x.addon_id,x.product_name_snapshot,x.status,x.starts_at,x.ends_at,x.price_kopecks
+		FROM account_addons x WHERE x.account_id=$1::uuid ORDER BY x.created_at DESC,x.id DESC`,accountID)
+	if err!=nil{return nil,err};defer rows.Close()
+	result:=make([]AccountAddon,0)
+	for rows.Next(){var item AccountAddon;var ends sql.NullTime
+		if err=rows.Scan(&item.ID,&item.AddonID,&item.Name,&item.Status,&item.StartsAt,&ends,&item.PriceKopecks);err!=nil{return nil,err}
+		if ends.Valid{item.EndsAt=&ends.Time};result=append(result,item)
+	}
+	return result,rows.Err()
+}
+
+func (s *PostgresStore) AssignAdminAddon(token, accountID, addonID, idempotencyKey string, chargeBalance bool) (AccountAddon,error) {
+	if !isCanonicalUUID(accountID){return AccountAddon{},errors.New("invalid account id")}
+	if len(idempotencyKey)<8||len(idempotencyKey)>128{return AccountAddon{},errors.New("idempotency key must contain 8-128 characters")}
+	tx,err:=s.db.Begin();if err!=nil{return AccountAddon{},err};defer tx.Rollback()
+	actor,err:=adminActorID(tx,token);if err!=nil{return AccountAddon{},err}
+	var active bool
+	err=tx.QueryRow("SELECT is_active FROM accounts WHERE id=$1::uuid FOR UPDATE",accountID).Scan(&active)
+	if errors.Is(err,sql.ErrNoRows){return AccountAddon{},ErrAdminAccountNotFound};if err!=nil{return AccountAddon{},err};if !active{return AccountAddon{},errors.New("cannot assign add-on to inactive account")}
+	var existing AccountAddon;var existingEnds sql.NullTime
+	err=tx.QueryRow(`SELECT id::text,addon_id,product_name_snapshot,status,starts_at,ends_at,price_kopecks
+		FROM account_addons WHERE account_id=$1::uuid AND idempotency_key=$2`,accountID,idempotencyKey).
+		Scan(&existing.ID,&existing.AddonID,&existing.Name,&existing.Status,&existing.StartsAt,&existingEnds,&existing.PriceKopecks)
+	if err==nil{if existing.AddonID!=addonID{return AccountAddon{},ErrIdempotencyConflict};if existingEnds.Valid{existing.EndsAt=&existingEnds.Time};return existing,tx.Commit()}
+	if !errors.Is(err,sql.ErrNoRows){return AccountAddon{},err}
+	var name string;var price int64;var days int;var config []byte
+	err=tx.QueryRow("SELECT name,price_kopecks,billing_period_days,config FROM addon_products WHERE id=$1 AND is_active=TRUE",addonID).Scan(&name,&price,&days,&config)
+	if errors.Is(err,sql.ErrNoRows){return AccountAddon{},ErrAdminAddonNotFound};if err!=nil{return AccountAddon{},err}
+	if chargeBalance {
+		var balance int64
+		if err=tx.QueryRow("SELECT COALESCE(SUM(amount_kopecks),0) FROM account_ledger WHERE account_id=$1::uuid",accountID).Scan(&balance);err!=nil{return AccountAddon{},err}
+		if balance<price{return AccountAddon{},ErrInsufficientBalance}
+	}
+	id,err:=newUUID();if err!=nil{return AccountAddon{},err}
+	var ends time.Time
+	err=tx.QueryRow(`INSERT INTO account_addons(id,account_id,addon_id,status,starts_at,ends_at,price_kopecks,product_name_snapshot,config_snapshot,idempotency_key)
+		VALUES($1::uuid,$2::uuid,$3,'active',now(),now()+($4::text||' days')::interval,$5,$6,$7::jsonb,$8)
+		RETURNING id::text,addon_id,product_name_snapshot,status,starts_at,ends_at,price_kopecks`,
+		id,accountID,addonID,days,price,name,string(config),idempotencyKey).
+		Scan(&existing.ID,&existing.AddonID,&existing.Name,&existing.Status,&existing.StartsAt,&existing.EndsAt,&existing.PriceKopecks)
+	if err!=nil{return AccountAddon{},fmt.Errorf("assign add-on: %w",err)}
+	if chargeBalance {
+		ledgerID,e:=newUUID();if e!=nil{return AccountAddon{},e}
+		if _,err=tx.Exec(`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description)
+			VALUES($1::uuid,$2::uuid,'addon_charge',$3,'RUB','account_addon',$4,$5)`,ledgerID,accountID,-price,id,"Add-on: "+name);err!=nil{return AccountAddon{},fmt.Errorf("charge add-on: %w",err)}
+	}
+	if err=writeAdminAudit(tx,actor,accountID,"addon.assigned",map[string]any{"account_addon_id":id,"addon_id":addonID,"charged":chargeBalance,"price_kopecks":price});err!=nil{return AccountAddon{},err}
+	if err=tx.Commit();err!=nil{return AccountAddon{},err}
+	return existing,nil
+}
+
+func (s *PostgresStore) RevokeAdminAddon(token, accountID, addonInstanceID string) error {
+	if !isCanonicalUUID(accountID)||!isCanonicalUUID(addonInstanceID){return errors.New("invalid account or add-on ID")}
+	tx,err:=s.db.Begin();if err!=nil{return err};defer tx.Rollback()
+	actor,err:=adminActorID(tx,token);if err!=nil{return err}
+	result,err:=tx.Exec("UPDATE account_addons SET status='revoked' WHERE id=$1::uuid AND account_id=$2::uuid AND status='active'",addonInstanceID,accountID)
+	if err!=nil{return err};count,err:=result.RowsAffected();if err!=nil{return err};if count!=1{return ErrAdminAddonNotFound}
+	if err=writeAdminAudit(tx,actor,accountID,"addon.revoked",map[string]any{"account_addon_id":addonInstanceID});err!=nil{return err}
+	return tx.Commit()
+}
 
 func (s *PostgresStore) SetAccountAdmin(username string, enabled bool) error {
 	username = normalizeUsername(username)
