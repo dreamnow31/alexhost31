@@ -28,20 +28,20 @@ func (a *API) registerQWDTTImportRoutes(m *http.ServeMux) {
 	m.Handle("POST /api/v1/admin/import/qwdtt/commit", a.requireAdminPermission("clients.import.commit", http.HandlerFunc(a.adminCommitQWDTTImport)))
 }
 
-func qwdttImportSource(panelURL string) (*wdttimport.QWDTTClient, string, error) {
+func qwdttImportNamespace(panelURL string) (string, error) {
 	parsed, err := url.Parse(strings.TrimSpace(panelURL))
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return nil, "", ErrWDTTImportSelectionInvalid
+		return "", ErrWDTTImportSelectionInvalid
 	}
 	namespace := "qwdtt+" + parsed.Scheme + "://" + parsed.Host + strings.TrimRight(parsed.EscapedPath(), "/")
 	if len(namespace) > 512 {
 		return nil, "", ErrWDTTImportSelectionInvalid
 	}
-	return nil, namespace, nil
+	return namespace, nil
 }
 
 func (a *API) newQWDTTImportClient(panelURL, adminToken string) (*wdttimport.QWDTTClient, string, error) {
-	_, namespace, err := qwdttImportSource(panelURL)
+	namespace, err := qwdttImportNamespace(panelURL)
 	if err != nil {
 		return nil, "", err
 	}
@@ -177,7 +177,7 @@ func (a *API) adminCommitQWDTTImport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "administrator authentication required")
 		return
 	}
-	_, namespace, err := qwdttImportSource(in.PanelURL)
+	namespace, err := qwdttImportNamespace(in.PanelURL)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid qWDTT source URL")
 		return
