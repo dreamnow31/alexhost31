@@ -618,7 +618,7 @@ class TunnelService : Service() {
     @Volatile
     private var trustedWifiWaitingSsid = ""
     private var lastStartParams: TunnelParams? = null
-    private var fallbackAttemptedGeneration: Long = -1L
+    private val fallbackAttemptGate = VpnFallbackAttemptGate()
     @Volatile private var fallbackInProgress = false
 
     override fun onCreate() {
@@ -1622,12 +1622,11 @@ class TunnelService : Service() {
                 trustedWifiWaiting = trustedWifiWaiting,
                 captchaActive = TunnelManager.isCaptchaInProgress(),
                 vpnSlotYieldRequested = TunnelManager.vpnSlotYieldRequested.value,
-            ) || sessionState.generation <= 0L || fallbackAttemptedGeneration == sessionState.generation
+            ) || !fallbackAttemptGate.claim(sessionState.generation)
         ) return
 
         val expectedGeneration = sessionState.generation
         val expectedControlGeneration = startRequestGate.current()
-        fallbackAttemptedGeneration = expectedGeneration
         fallbackInProgress = true
         serviceScope.launch {
             try {

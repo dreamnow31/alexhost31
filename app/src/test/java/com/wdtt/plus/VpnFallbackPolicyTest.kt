@@ -118,3 +118,35 @@ class VpnFallbackRuntimeGateTest {
         assertEquals(false, allowed(yield = true))
     }
 }
+
+
+class VpnFallbackAttemptGateTest {
+    @Test fun claimsOncePerGenerationAndRejectsStaleOrInvalidGenerations() {
+        val gate = VpnFallbackAttemptGate()
+        assertEquals(false, gate.claim(0L))
+        assertEquals(false, gate.claim(-1L))
+        assertEquals(true, gate.claim(10L))
+        assertEquals(true, gate.attempted(10L))
+        assertEquals(false, gate.claim(10L))
+        assertEquals(false, gate.claim(9L))
+        assertEquals(true, gate.claim(11L))
+        assertEquals(false, gate.attempted(10L))
+        assertEquals(true, gate.attempted(11L))
+    }
+
+    @Test fun concurrentClaimsForSameGenerationHaveSingleWinner() {
+        val gate = VpnFallbackAttemptGate()
+        val claims = java.util.concurrent.CountDownLatch(1)
+        val results = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
+        val workers = (0 until 16).map {
+            Thread {
+                claims.await()
+                results += gate.claim(42L)
+            }.apply { start() }
+        }
+        claims.countDown()
+        workers.forEach(Thread::join)
+        assertEquals(1, results.count { it })
+        assertEquals(15, results.count { !it })
+    }
+}
