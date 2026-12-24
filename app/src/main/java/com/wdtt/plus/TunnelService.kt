@@ -54,6 +54,8 @@ private const val TIMER_RESUME_START_WAIT_MS = 30_000L
 private const val TIMER_RESUME_TRANSPORT_WAKE_LOCK_TIMEOUT_MS =
     TIMER_RESUME_START_WAIT_MS + TIMER_RESUME_TRANSPORT_CONFIRM_MS + 15_000L
 private const val ACTIVE_PROFILE_REFRESH_INTERVAL_MS = 2 * 60_000L
+private const val PREFERRED_PROFILE_RECOVERY_CHECK_MS = 60_000L
+private const val PREFERRED_PROFILE_RECOVERY_STABLE_MS = 60_000L
 private const val ACTIVE_PROFILE_REFRESH_MAX_FAILURE_DELAY_MS = 16 * 60_000L
 private const val INITIAL_VPN_START_GRACE_MS = 90_000L
 private const val VPN_INTERFACE_MISSING_CONFIRM_MS = 90_000L
@@ -620,6 +622,7 @@ class TunnelService : Service() {
     private var lastStartParams: TunnelParams? = null
     private val fallbackAttemptGate = VpnFallbackAttemptGate()
     @Volatile private var fallbackPreferredProfile: Int? = null
+    private var preferredProfileRecoveryJob: Job? = null
     @Volatile private var fallbackInProgress = false
 
     override fun onCreate() {
@@ -1436,6 +1439,7 @@ class TunnelService : Service() {
         startNotificationProfileWatcher()
         startStatsUpdater()
         startActiveProfileRefresh(params.profileIndex)
+        startPreferredProfileRecovery(params.profileIndex)
         scheduleSleepPauseIfNeeded(startNewScreenOffCycle = false)
         schedulePeriodicRestart()
     }
@@ -1467,6 +1471,8 @@ class TunnelService : Service() {
         updateJob?.cancel()
         profileNameJob?.cancel()
         activeProfileRefreshJob?.cancel()
+        preferredProfileRecoveryJob?.cancel()
+        preferredProfileRecoveryJob = null
         networkChangeJob?.cancel()
         proxyBindingRefreshJob?.cancel()
         wakeRescueJob?.cancel()
@@ -1711,6 +1717,152 @@ class TunnelService : Service() {
                 Log.w("TunnelService", "Автоматическое переключение на резервный VPN-профиль не выполнено", error)
             } finally {
                 fallbackInProgress = false
+            }
+        }
+    }
+
+
+    /**
+     * Once a fallback profile is carrying the confirmed automatic session, periodically
+     * re-check the user's preferred profile. It must remain available for a full stability
+     * window before a generation-fenced switch is allowed.
+     */
+    private fun startPreferredProfileRecovery(activeProfile: Int) {
+        preferredProfileRecoveryJob?.cancel()
+        preferredProfileRecoveryJob = null
+        val preferred = fallbackPreferredProfile ?: return
+        if (preferred !in 0 until VPN_PROFILE_COUNT || preferred == activeProfile) return
+
+        val journal = TunnelAutomationRuntime.journal(applicationContext)
+        val initialState = journal.snapshot()
+        if (initialState.generation <= 0L || initialState.profile != preferred || !initialState.confirmed) return
+        val expectedGeneration = initialState.generation
+        val expectedControlGeneration = startRequestGate.current()
+
+        preferredProfileRecoveryJob = serviceScope.launch(Dispatchers.IO) {
+            var preferredStableSinceElapsedMs: Long? = null
+
+            fun requestIsCurrent(): Boolean {
+                val current = journal.snapshot()
+                val params = lastStartParams
+                return activeInstance === this@TunnelService &&
+                    startRequestGate.isCurrent(expectedControlGeneration) &&
+                    current.generation == expectedGeneration &&
+                    current.profile == preferred &&
+                    current.confirmed &&
+                    connectionProfileIndex == activeProfile &&
+                    fallbackPreferredProfile == preferred &&
+                    TunnelManager.running.value &&
+                    params != null && normalizeTunnelMode(params.mode) == TUNNEL_MODE_VPN &&
+                    requestedStopReason == null &&
+                    stopSequenceJob?.isActive != true &&
+                    !isTunnelPaused && !sleepPausedByPolicy &&
+                    !trustedWifiWaiting && !TunnelManager.isCaptchaInProgress() &&
+                    !TunnelManager.vpnSlotYieldRequested.value && hasAnyRealNetwork()
+            }
+
+            while (isActive) {
+                delay(PREFERRED_PROFILE_RECOVERY_CHECK_MS)
+                val params = lastStartParams
+                val eligible = shouldRunPreferredVpnRecovery(
+                    activeProfile = connectionProfileIndex,
+                    preferredProfile = fallbackPreferredProfile,
+                    mode = params?.mode.orEmpty(),
+                    tunnelRunning = TunnelManager.running.value,
+                    sessionConfirmed = requestIsCurrent(),
+                    networkAvailable = hasAnyRealNetwork(),
+                    stopRequested = requestedStopReason != null || stopSequenceJob?.isActive == true,
+                    paused = isTunnelPaused || sleepPausedByPolicy,
+                    trustedWifiWaiting = trustedWifiWaiting,
+                    captchaActive = TunnelManager.isCaptchaInProgress(),
+                    vpnSlotYieldRequested = TunnelManager.vpnSlotYieldRequested.value,
+                )
+                if (!eligible) {
+                    preferredStableSinceElapsedMs = null
+                    if (!requestIsCurrent()) return@launch
+                    continue
+                }
+
+                val candidate = withContext(Dispatchers.IO) {
+                    buildTunnelParamsFromSettings(applicationContext, preferred)
+                }
+                if (candidate == null || normalizeTunnelMode(candidate.mode) != TUNNEL_MODE_VPN) {
+                    preferredStableSinceElapsedMs = null
+                    continue
+                }
+
+                val refresh = AccessLifecycleCoordinator.refreshProfile(
+                    context = applicationContext,
+                    profileIndex = preferred,
+                    force = true,
+                )
+                val preferredReady = when (refresh) {
+                    is AccessLifecycleRefreshResult.Success -> refresh.status.allowConnect
+                    is AccessLifecycleRefreshResult.Cached -> refresh.status?.allowConnect == true
+                    is AccessLifecycleRefreshResult.Throttled -> refresh.status?.allowConnect == true
+                    is AccessLifecycleRefreshResult.Failed -> false
+                    AccessLifecycleRefreshResult.Unmanaged -> true
+                }
+                if (!preferredReady || !requestIsCurrent()) {
+                    preferredStableSinceElapsedMs = null
+                    if (!requestIsCurrent()) return@launch
+                    continue
+                }
+
+                val nowElapsedMs = SystemClock.elapsedRealtime()
+                if (preferredStableSinceElapsedMs == null) {
+                    preferredStableSinceElapsedMs = nowElapsedMs
+                }
+                val decision = recoverPreferredVpnProfile(
+                    session = VpnFallbackSession(
+                        generation = expectedGeneration,
+                        preferredSlot = preferred,
+                        activeSlot = activeProfile,
+                        automaticIntent = initialState.confirmed,
+                    ),
+                    configuredSlots = setOf(activeProfile, preferred),
+                    preferredReady = true,
+                    preferredStableSinceElapsedMs = preferredStableSinceElapsedMs,
+                    nowElapsedMs = nowElapsedMs,
+                    stableForMs = PREFERRED_PROFILE_RECOVERY_STABLE_MS,
+                )
+                if (decision !is VpnFallbackDecision.RecoverPreferred || !requestIsCurrent()) continue
+
+                val access = AccessLifecycleCoordinator.prepareStart(applicationContext, preferred)
+                if (access is AccessStartDecision.Denied) {
+                    preferredStableSinceElapsedMs = null
+                    continue
+                }
+                val refreshedParams = withContext(Dispatchers.IO) {
+                    buildTunnelParamsFromSettings(applicationContext, preferred)
+                }
+                if (refreshedParams == null ||
+                    normalizeTunnelMode(refreshedParams.mode) != TUNNEL_MODE_VPN ||
+                    !requestIsCurrent()
+                ) {
+                    preferredStableSinceElapsedMs = null
+                    continue
+                }
+
+                withContext(Dispatchers.Main.immediate) {
+                    if (!requestIsCurrent()) return@withContext
+                    rememberConnectionProfile(
+                        profile = preferred,
+                        persist = false,
+                        updateAutomationJournal = false,
+                    )
+                    TunnelManager.noteSystemLifecycleEvent(
+                        "vpn_preferred_recovery",
+                        "Предпочтительный профиль VPN${preferred + 1} стабильно доступен; возвращаем соединение.",
+                    )
+                    fallbackInProgress = true
+                    try {
+                        startTunnel(refreshedParams, restoreSessionTraffic = true)
+                    } finally {
+                        fallbackInProgress = false
+                    }
+                }
+                return@launch
             }
         }
     }
