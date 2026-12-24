@@ -390,4 +390,48 @@ class AccountApiTest {
         }
     }
 
+    @Test
+    fun loginUsesDocumentedRouteAndReturnsAccessToken() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"access_token":"session-token"}""")
+        )
+        server.start()
+        try {
+            val token = AccountApi(server.url("/").toString()).login("  alex  ", " secret ")
+            val request = server.takeRequest()
+            assertEquals("session-token", token)
+            assertEquals("/api/v1/auth/login", request.path)
+            assertEquals("POST", request.method)
+            val payload = JSONObject(request.body.readUtf8())
+            assertEquals("alex", payload.getString("username"))
+            assertEquals(" secret ", payload.getString("password"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun loginRejectsSuccessfulResponseWithoutAccessToken() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"message":"ok"}""")
+        )
+        server.start()
+        try {
+            val error = runCatching {
+                AccountApi(server.url("/").toString()).login("alex", "secret")
+            }.exceptionOrNull()
+            assertEquals("Сервер не вернул токен доступа.", error?.message)
+        } finally {
+            server.shutdown()
+        }
+    }
+
 }
