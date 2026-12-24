@@ -91,3 +91,18 @@ func TestParseQWDTTBackupHoldsUnknownLegacyMultiDeviceCount(t *testing.T) {
   t.Fatalf("unknown legacy device count must require manual review: %+v", preview)
  }
 }
+
+func TestParseQWDTTBackupDoesNotTreatNullStateAsLegacyDefaults(t *testing.T) {
+ raw := []byte(`{"passwords":{
+  "null-limit":{"max_devices":null,"expires_at":0,"down_bytes":0,"up_bytes":0},
+  "null-expiry":{"max_devices":1,"expires_at":null,"down_bytes":0,"up_bytes":0},
+  "null-active":{"max_devices":1,"expires_at":0,"down_bytes":0,"up_bytes":0,"is_deactivated":null}
+ }}`)
+ users, err := ParseQWDTTBackup(raw)
+ if err != nil { t.Fatal(err) }
+ preview, err := BuildPreview(users, ImportPolicy{SourceNamespace:"qwdtt+https://qwdtt.example", FingerprintKey:[]byte(strings.Repeat("k",32))})
+ if err != nil { t.Fatal(err) }
+ if preview.Importable != 0 || preview.Invalid != 3 {
+  t.Fatalf("null source state must not be interpreted as valid legacy values: %+v", preview)
+ }
+}
