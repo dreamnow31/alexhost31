@@ -135,12 +135,12 @@ func (s *PostgresStore) ClaimRegionSpeedPolicy(regionID string) (RegionSpeedPoli
 			  JOIN regions r ON r.id = o.region_id AND r.is_enabled = TRUE
 			 WHERE o.region_id = $1
 			   AND (
-			       (status = 'pending' AND next_attempt_at <= now())
-			       OR (status = 'claimed' AND lease_expires_at <= now())
+			       (o.status = 'pending' AND o.next_attempt_at <= now())
+			       OR (o.status = 'claimed' AND o.lease_expires_at <= now())
 			   )
-			 ORDER BY next_attempt_at, created_at, id
-			 FOR UPDATE OF o SKIP LOCKED
+			 ORDER BY o.next_attempt_at, o.created_at, o.id
 			 LIMIT 1
+			 FOR UPDATE OF o SKIP LOCKED
 		)
 		UPDATE region_speed_policy_outbox o
 		   SET status = 'claimed',
