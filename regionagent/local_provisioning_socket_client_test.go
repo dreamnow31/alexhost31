@@ -16,6 +16,8 @@ func startProvisioningTestSocket(t *testing.T, respond func(LocalProvisioningReq
 	path := filepath.Join(t.TempDir(), "provisioning.sock")
 	listener, err := net.Listen("unix", path)
 	if err != nil { t.Fatal(err) }
+	if err := os.Chmod(path, 0600); err != nil { t.Fatal(err) }
+	if err := os.Chmod(filepath.Dir(path), 0700); err != nil { t.Fatal(err) }
 	t.Cleanup(func(){ _ = listener.Close(); _ = os.Remove(path) })
 	go func() {
 		conn, err := listener.Accept()
