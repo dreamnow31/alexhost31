@@ -164,7 +164,7 @@ func (s *PostgresStore) ClaimClientConfigOperation(ctx context.Context, worker s
 			SET status='failed',last_error_code='attempts_exhausted',updated_at=now()
 			FROM exhausted o
 			WHERE c.id=o.configuration_id AND c.account_id=o.account_id AND c.device_id=o.device_id
-			  AND o.operation_type='prepare' AND c.status IN ('pending','provisioning')
+			  AND o.operation_type IN ('prepare','validate','activate') AND c.status IN ('pending','provisioning')
 			RETURNING c.id,c.account_id,c.device_id,o.region_id,o.protocol_mode
 		), event AS (
 			INSERT INTO client_configuration_events
@@ -385,7 +385,7 @@ func (s *PostgresStore) RetryClientConfigOperation(ctx context.Context, operatio
 
 	// A prepare operation that exhausts retries is terminally failed in the
 	// same transaction as its outbox row. Non-terminal retries stay provisioning.
-	if status == "dead" && operationType == string(ClientConfigPrepare) {
+	if status == "dead" && (operationType == string(ClientConfigPrepare) || operationType == string(ClientConfigValidate) || operationType == string(ClientConfigActivate)) {
 		result, updateErr := tx.ExecContext(ctx, `
 			UPDATE client_configurations
 			SET status='failed',last_error_code=$1,updated_at=now()
