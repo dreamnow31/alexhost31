@@ -429,8 +429,8 @@ private fun AssignPlanDialog(plans:List<AdminConsolePlan>,onDismiss:()->Unit,onA
 @Composable
 private fun EditSubscriptionDialog(account:AdminConsoleAccount,onDismiss:()->Unit,onSave:(String,String?,Boolean,Long?)->Unit) {
     var status by remember(account.id) { mutableStateOf(account.subscriptionStatus ?: "active") }
-    var endsAt by remember { mutableStateOf("") }
-    var autoRenew by remember { mutableStateOf(true) }
+    var endsAt by remember(account.id) { mutableStateOf(account.subscriptionEndsAt.orEmpty()) }
+    var autoRenew by remember(account.id) { mutableStateOf(account.autoRenew) }
     var quota by remember { mutableStateOf(account.trafficQuotaBytes?.toString() ?: "") }
     AlertDialog(onDismissRequest=onDismiss,title={Text("Редактировать подписку")},
         text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
