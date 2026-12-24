@@ -37,6 +37,28 @@ type DeviceStore interface {
  RevokeDevice(token, deviceID string) error
 }
 
+type DevicePolicy struct {
+ IncludedDevices int `json:"included_devices"`
+ MaxDevices int `json:"max_devices"`
+ ExtraDeviceMonthlyKopecks int64 `json:"extra_device_monthly_kopecks"`
+}
+
+type DevicePolicyStore interface {
+ GetDevicePolicy(token string) (DevicePolicy,error)
+}
+
+func (s *PostgresStore) GetDevicePolicy(token string) (DevicePolicy,error) {
+ hash:=sha256.Sum256([]byte(token))
+ var policy DevicePolicy
+ err:=s.db.QueryRow(`SELECT 5,a.max_active_devices,2000 FROM account_sessions x
+ JOIN accounts a ON a.id=x.account_id
+ WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).
+ Scan(&policy.IncludedDevices,&policy.MaxDevices,&policy.ExtraDeviceMonthlyKopecks)
+ if errors.Is(err,sql.ErrNoRows){return DevicePolicy{},errors.New("invalid or expired session")}
+ if err!=nil{return DevicePolicy{},fmt.Errorf("load account device policy: %w",err)}
+ return policy,nil
+}
+
 func validDeviceInput(deviceKey, displayName, platform string) error {
  if len(deviceKey)<16||len(deviceKey)>128{return errors.New("device_key must contain 16-128 characters")}
  if strings.TrimSpace(displayName)==""||len(displayName)>64{return errors.New("display_name must contain 1-64 characters")}
@@ -68,8 +90,9 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
  sessionHash:=sha256.Sum256([]byte(token));deviceHash:=sha256.Sum256([]byte(deviceKey))
  tx,e:=s.db.Begin();if e!=nil{return Device{},fmt.Errorf("begin device registration: %w",e)};defer tx.Rollback()
  var accountID string
- e=tx.QueryRow(`SELECT a.id::text FROM account_sessions x JOIN accounts a ON a.id=x.account_id
- WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE FOR UPDATE OF a`,sessionHash[:]).Scan(&accountID)
+ var maxDevices int
+ e=tx.QueryRow(`SELECT a.id::text,a.max_active_devices FROM account_sessions x JOIN accounts a ON a.id=x.account_id
+ WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE FOR UPDATE OF a`,sessionHash[:]).Scan(&accountID,&maxDevices)
  if e!=nil{return Device{},errors.New("invalid or expired session")}
 
  var d Device;var lastSeen,revokedAt,periodEnd sql.NullTime
@@ -90,7 +113,7 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
  }
  var activeCount int
  if e=tx.QueryRow(`SELECT COUNT(*) FROM account_devices WHERE account_id=$1::uuid AND revoked_at IS NULL`,accountID).Scan(&activeCount);e!=nil{return Device{},fmt.Errorf("count active devices: %w",e)}
- if activeCount>=maximumDeviceCount{return Device{},ErrDeviceLimitReached}
+ if activeCount>=maxDevices{return Device{},ErrDeviceLimitReached}
  paid:=activeCount>=includedDeviceCount
  if paid{
   var balance int64

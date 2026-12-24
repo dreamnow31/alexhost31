@@ -1,6 +1,7 @@
 package com.wdtt.plus
 
 import com.wdtt.plus.ui.BoundedAlertDialog
+import com.wdtt.plus.ui.AdminConsoleTab
 
 import android.Manifest
 import android.content.Context
@@ -50,12 +51,14 @@ import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.*
@@ -1495,6 +1498,7 @@ private val navItems = listOf(
     NavItem(2, "Исключ.", Icons.Filled.FilterList, Icons.Outlined.FilterList),
     NavItem(3, "Логи", Icons.Filled.Terminal, Icons.Outlined.Terminal),
     NavItem(4, "Инфо", Icons.Filled.Info, Icons.Outlined.Info),
+    NavItem(5, "Админка", Icons.Filled.Settings, Icons.Outlined.Settings),
 )
 
 internal fun isMainTabVisible(
@@ -1503,6 +1507,7 @@ internal fun isMainTabVisible(
     linkMode: Boolean,
     remoteManagedProfile: Boolean,
 ): Boolean {
+    if (tabId == 5) return isAdminInterface && !linkMode && !remoteManagedProfile
     if (tabId != 1) return true
     return isAdminInterface && !linkMode && !remoteManagedProfile
 }
@@ -2117,6 +2122,7 @@ private fun MainScreen(
                                     projectSupportDialogRequest = 0
                                 },
                             )
+                            5 -> AdminConsoleTab()
                         }
                     }
                 }

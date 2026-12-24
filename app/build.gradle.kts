@@ -64,6 +64,11 @@ val wdttPlusDomain = localProperties.getProperty("WDTT_PLUS_DOMAIN")
     ?.trimEnd('/')
     ?.takeIf { it.isNotBlank() }
     ?: "wdttplus.ru"
+val accountApiBaseUrl = localProperties.getProperty("ALEXHOST31_ACCOUNT_API_URL")
+    ?.trim()
+    ?.trimEnd('/')
+    ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+    ?: "https://$wdttPlusDomain"
 val remoteActionPreview = providers.gradleProperty("REMOTE_ACTION_PREVIEW")
     .orNull
     ?.toBooleanStrictOrNull()
@@ -110,6 +115,7 @@ android {
         buildConfigField("String", "MOD_RELEASE_DATE", "\"23.12.2026\"")
         buildConfigField("boolean", "TRANSPORT_DIAGNOSTICS", transportDiagnostics.toString())
         buildConfigField("String", "WDTT_PLUS_DOMAIN", buildConfigString(wdttPlusDomain))
+        buildConfigField("String", "ALEXHOST31_ACCOUNT_API_URL", buildConfigString(accountApiBaseUrl))
         manifestPlaceholders["wdttPlusDomain"] = wdttPlusDomain
         manifestPlaceholders["appLabel"] = "TARVIS"
 

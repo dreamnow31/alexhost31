@@ -1,0 +1,299 @@
+package com.wdtt.plus
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+data class AdminConsoleAccount(
+    val id: String,
+    val username: String,
+    val role: String,
+    val active: Boolean,
+    val balanceKopecks: Long,
+    val subscriptionId: String?,
+    val subscriptionStatus: String?,
+    val subscriptionEndsAt: String?,
+    val autoRenew: Boolean,
+    val planId: String?,
+    val planName: String?,
+    val trafficUsedBytes: Long,
+    val trafficQuotaBytes: Long?,
+    val maxClientMbps: Int?,
+    val activeDevices: Int,
+    val maxActiveDevices: Int,
+)
+
+data class AdminConsolePlan(
+    val id: String,
+    val name: String,
+    val monthlyPriceKopecks: Long,
+    val trafficQuotaBytes: Long?,
+    val maxClientMbps: Int?,
+    val isActive: Boolean,
+    val includedDevices: Int,
+    val maxDevices: Int,
+    val extraDeviceMonthlyKopecks: Long,
+)
+
+data class AdminConsoleAddon(
+    val id: String,
+    val name: String,
+    val description: String,
+    val priceKopecks: Long,
+    val billingPeriodDays: Int,
+    val config: String,
+    val isActive: Boolean,
+)
+
+data class AdminConsoleSubscription(
+    val id: String,
+    val planId: String,
+    val planName: String,
+    val status: String,
+    val startsAt: String,
+    val endsAt: String?,
+    val autoRenew: Boolean,
+    val priceKopecks: Long,
+)
+
+data class AdminConsoleAccountAddon(
+    val id: String,
+    val addonId: String,
+    val name: String,
+    val status: String,
+    val startsAt: String,
+    val endsAt: String?,
+    val priceKopecks: Long,
+)
+
+class AdminConsoleApi(context: Context) {
+    private val appContext = context.applicationContext
+    private val baseUrl = BuildConfig.ALEXHOST31_ACCOUNT_API_URL.trimEnd('/')
+    @Volatile private var accessToken: String = ""
+
+    init {
+        require(baseUrl.startsWith("https://", ignoreCase = true)) {
+            "Центральный Account API должен использовать HTTPS."
+        }
+    }
+
+    suspend fun login(username: String, password: String) = withContext(Dispatchers.IO) {
+        val response = request("POST", "/api/v1/auth/login", body = JSONObject()
+            .put("username", username.trim())
+            .put("password", password))
+        val token = response.optString("access_token")
+        require(token.isNotBlank()) { "Сервер не вернул токен входа." }
+        accessToken = token
+        try {
+            request("GET", "/api/v1/admin/me")
+        } catch (error: Exception) {
+            accessToken = ""
+            throw error
+        }
+    }
+
+    fun logout() {
+        accessToken = ""
+    }
+
+    suspend fun listAccounts(query: String = "") = withContext(Dispatchers.IO) {
+        val suffix = if (query.isBlank()) "" else "?q=" + URLEncoder.encode(query.trim(), "UTF-8")
+        val response = request("GET", "/api/v1/admin/accounts$suffix")
+        val array = response.optJSONArray("accounts") ?: JSONArray()
+        buildList { for (i in 0 until array.length()) add(parseAccount(array.getJSONObject(i))) }
+    }
+
+    suspend fun createAccount(username: String, password: String) = withContext(Dispatchers.IO) {
+        parseAccount(request("POST", "/api/v1/admin/accounts", body = JSONObject()
+            .put("username", username.trim()).put("password", password)))
+    }
+
+    suspend fun updateAccount(
+        accountId: String,
+        username: String? = null,
+        active: Boolean? = null,
+        trafficQuotaBytes: Long? = null,
+        maxClientMbps: Int? = null,
+        maxActiveDevices: Int? = null,
+        clearTrafficQuota: Boolean = false,
+        clearSpeedLimit: Boolean = false,
+    ) = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+        username?.let { body.put("username", it.trim()) }
+        active?.let { body.put("active", it) }
+        trafficQuotaBytes?.let { body.put("traffic_quota_bytes", it) }
+        maxClientMbps?.let { body.put("max_client_mbps", it) }
+        maxActiveDevices?.let { body.put("max_active_devices", it) }
+        body.put("clear_traffic_quota", clearTrafficQuota)
+        body.put("clear_speed_limit", clearSpeedLimit)
+        parseAccount(request("PATCH", "/api/v1/admin/accounts/$accountId", body = body))
+    }
+
+    suspend fun deactivateAccount(accountId: String) = withContext(Dispatchers.IO) {
+        request("DELETE", "/api/v1/admin/accounts/$accountId")
+    }
+
+    suspend fun resetPassword(accountId: String, password: String, revokeSessions: Boolean) = withContext(Dispatchers.IO) {
+        request("PUT", "/api/v1/admin/accounts/$accountId/password", body = JSONObject()
+            .put("password", password).put("revoke_sessions", revokeSessions))
+    }
+
+    suspend fun listPlans() = withContext(Dispatchers.IO) {
+        val array = request("GET", "/api/v1/admin/plans").optJSONArray("plans") ?: JSONArray()
+        buildList { for (i in 0 until array.length()) add(parsePlan(array.getJSONObject(i))) }
+    }
+
+    suspend fun createPlan(plan: AdminConsolePlan) = withContext(Dispatchers.IO) {
+        parsePlan(request("POST", "/api/v1/admin/plans", body = planJson(plan)))
+    }
+
+    suspend fun updatePlan(plan: AdminConsolePlan) = withContext(Dispatchers.IO) {
+        parsePlan(request("PATCH", "/api/v1/admin/plans/${plan.id}", body = planJson(plan)))
+    }
+
+    suspend fun deactivatePlan(planId: String) = withContext(Dispatchers.IO) {
+        request("DELETE", "/api/v1/admin/plans/$planId")
+    }
+
+    suspend fun assignPlan(accountId: String, planId: String, durationDays: Int, autoRenew: Boolean, quotaBytes: Long? = null) =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject().put("plan_id", planId).put("duration_days", durationDays).put("auto_renew", autoRenew)
+            quotaBytes?.let { body.put("traffic_quota_bytes", it) }
+            parseSubscription(request("POST", "/api/v1/admin/accounts/$accountId/subscriptions", body = body))
+        }
+
+    suspend fun updateSubscription(subscriptionId: String, status: String, endsAt: String?, autoRenew: Boolean, quotaBytes: Long?) =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject().put("status", status).put("auto_renew", autoRenew)
+            if (endsAt.isNullOrBlank()) body.put("ends_at", JSONObject.NULL) else body.put("ends_at", endsAt)
+            if (quotaBytes == null) body.put("traffic_quota_bytes", JSONObject.NULL) else body.put("traffic_quota_bytes", quotaBytes)
+            parseSubscription(request("PATCH", "/api/v1/admin/subscriptions/$subscriptionId", body = body))
+        }
+
+    suspend fun listAddons() = withContext(Dispatchers.IO) {
+        val array = request("GET", "/api/v1/admin/addons").optJSONArray("addons") ?: JSONArray()
+        buildList { for (i in 0 until array.length()) add(parseAddon(array.getJSONObject(i))) }
+    }
+
+    suspend fun createAddon(addon: AdminConsoleAddon) = withContext(Dispatchers.IO) {
+        parseAddon(request("POST", "/api/v1/admin/addons", body = addonJson(addon)))
+    }
+
+    suspend fun updateAddon(addon: AdminConsoleAddon) = withContext(Dispatchers.IO) {
+        parseAddon(request("PATCH", "/api/v1/admin/addons/${addon.id}", body = addonJson(addon)))
+    }
+
+    suspend fun deactivateAddon(addonId: String) = withContext(Dispatchers.IO) {
+        request("DELETE", "/api/v1/admin/addons/$addonId")
+    }
+
+    suspend fun listAccountAddons(accountId: String) = withContext(Dispatchers.IO) {
+        val array = request("GET", "/api/v1/admin/accounts/$accountId/addons").optJSONArray("addons") ?: JSONArray()
+        buildList { for (i in 0 until array.length()) {
+            val item = array.getJSONObject(i)
+            add(AdminConsoleAccountAddon(
+                id=item.getString("id"), addonId=item.getString("addon_id"), name=item.getString("name"),
+                status=item.getString("status"), startsAt=item.getString("starts_at"),
+                endsAt=item.optString("ends_at").takeIf { it.isNotBlank() && it!="null" },
+                priceKopecks=item.optLong("price_kopecks")
+            ))
+        } }
+    }
+
+    suspend fun assignAddon(accountId: String, addonId: String, idempotencyKey: String, chargeBalance: Boolean) =
+        withContext(Dispatchers.IO) {
+            request("POST", "/api/v1/admin/accounts/$accountId/addons/$addonId",
+                body = JSONObject().put("idempotency_key", idempotencyKey).put("charge_balance", chargeBalance))
+        }
+
+    suspend fun revokeAddon(accountId: String, addonInstanceId: String) = withContext(Dispatchers.IO) {
+        request("DELETE", "/api/v1/admin/accounts/$accountId/addons/assignments/$addonInstanceId")
+    }
+
+    private fun request(method: String, path: String, body: JSONObject? = null): JSONObject {
+        val connection = openDefaultHttpConnection(appContext, baseUrl + path)
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 12_000
+            connection.readTimeout = 20_000
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Cache-Control", "no-store")
+            if (accessToken.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $accessToken")
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                connection.outputStream.use { it.write(body.toString().toByteArray(StandardCharsets.UTF_8)) }
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val message = runCatching {
+                    val payload = JSONObject(text)
+                    payload.optString("message").ifBlank { payload.optString("error") }
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Ошибка Account API ($code)."
+                throw IllegalStateException(message)
+            }
+            return if (text.isBlank()) JSONObject() else JSONObject(text)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun planJson(plan: AdminConsolePlan) = JSONObject()
+        .put("id", plan.id).put("name", plan.name)
+        .put("monthly_price_kopecks", plan.monthlyPriceKopecks)
+        .put("traffic_quota_bytes", plan.trafficQuotaBytes ?: JSONObject.NULL)
+        .put("max_client_mbps", plan.maxClientMbps ?: JSONObject.NULL)
+        .put("is_active", plan.isActive)
+
+    private fun addonJson(addon: AdminConsoleAddon) = JSONObject()
+        .put("id", addon.id).put("name", addon.name).put("description", addon.description)
+        .put("price_kopecks", addon.priceKopecks).put("billing_period_days", addon.billingPeriodDays)
+        .put("config", JSONObject(addon.config)).put("is_active", addon.isActive)
+
+    private fun parseAccount(o: JSONObject) = AdminConsoleAccount(
+        id = o.getString("id"), username = o.getString("username"), role = o.optString("role","client"),
+        active = o.optBoolean("active"), balanceKopecks = o.optLong("balance_kopecks"),
+        subscriptionId = o.optString("subscription_id").takeIf { it.isNotBlank() && it!="null" },
+        subscriptionStatus = o.optString("subscription_status").takeIf { it.isNotBlank() && it!="null" },
+        subscriptionEndsAt = o.optString("subscription_ends_at").takeIf { it.isNotBlank() && it!="null" },
+        autoRenew = o.optBoolean("auto_renew"),
+        planId = o.optString("plan_id").takeIf { it.isNotBlank() && it!="null" },
+        planName = o.optString("plan_name").takeIf { it.isNotBlank() && it!="null" },
+        trafficUsedBytes = o.optLong("traffic_used_bytes"),
+        trafficQuotaBytes = o.takeLong("traffic_quota_bytes"), maxClientMbps = o.takeInt("max_client_mbps"),
+        activeDevices = o.optInt("active_devices"), maxActiveDevices = o.optInt("max_active_devices",50),
+    )
+
+    private fun parsePlan(o: JSONObject) = AdminConsolePlan(
+        id=o.getString("id"),name=o.getString("name"),monthlyPriceKopecks=o.optLong("monthly_price_kopecks"),
+        trafficQuotaBytes=o.takeLong("traffic_quota_bytes"),maxClientMbps=o.takeInt("max_client_mbps"),
+        isActive=o.optBoolean("is_active"),includedDevices=o.optInt("included_devices",5),
+        maxDevices=o.optInt("max_devices",50),extraDeviceMonthlyKopecks=o.optLong("extra_device_monthly_kopecks",2000)
+    )
+
+    private fun parseAddon(o: JSONObject) = AdminConsoleAddon(
+        id=o.getString("id"),name=o.getString("name"),description=o.optString("description"),
+        priceKopecks=o.optLong("price_kopecks"),billingPeriodDays=o.optInt("billing_period_days"),
+        config=o.optJSONObject("config")?.toString() ?: "{}",isActive=o.optBoolean("is_active")
+    )
+
+    private fun parseSubscription(o: JSONObject) = AdminConsoleSubscription(
+        id=o.getString("id"),planId=o.getString("plan_id"),planName=o.getString("plan_name"),
+        status=o.getString("status"),startsAt=o.getString("starts_at"),
+        endsAt=o.optString("ends_at").takeIf { it.isNotBlank() && it!="null" },
+        autoRenew=o.optBoolean("auto_renew"),priceKopecks=o.optLong("price_kopecks")
+    )
+
+    private fun JSONObject.takeLong(name: String): Long? =
+        if (!has(name) || isNull(name)) null else optLong(name)
+
+    private fun JSONObject.takeInt(name: String): Int? =
+        if (!has(name) || isNull(name)) null else optInt(name)
+}

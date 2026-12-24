@@ -39,6 +39,26 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
  m.HandleFunc("DELETE /api/v1/account/devices/{deviceID}",a.revokeDevice)
  m.HandleFunc("POST /api/v1/account/payments/yoomoney",a.createYooMoneyPayment)
  m.HandleFunc("POST /api/v1/payments/yoomoney/notify",a.yooMoneyNotification)
+ m.HandleFunc("GET /api/v1/admin/me",a.adminMe)
+ m.HandleFunc("GET /api/v1/admin/accounts",a.adminListAccounts)
+ m.HandleFunc("POST /api/v1/admin/accounts",a.adminCreateAccount)
+ m.HandleFunc("GET /api/v1/admin/accounts/{accountID}",a.adminGetAccount)
+ m.HandleFunc("PATCH /api/v1/admin/accounts/{accountID}",a.adminUpdateAccount)
+ m.HandleFunc("DELETE /api/v1/admin/accounts/{accountID}",a.adminDeleteAccount)
+ m.HandleFunc("PUT /api/v1/admin/accounts/{accountID}/password",a.adminResetPassword)
+ m.HandleFunc("GET /api/v1/admin/plans",a.adminListPlans)
+ m.HandleFunc("POST /api/v1/admin/plans",a.adminCreatePlan)
+ m.HandleFunc("PATCH /api/v1/admin/plans/{planID}",a.adminUpdatePlan)
+ m.HandleFunc("DELETE /api/v1/admin/plans/{planID}",a.adminDeletePlan)
+ m.HandleFunc("POST /api/v1/admin/accounts/{accountID}/subscriptions",a.adminAssignSubscription)
+ m.HandleFunc("PATCH /api/v1/admin/subscriptions/{subscriptionID}",a.adminUpdateSubscription)
+ m.HandleFunc("GET /api/v1/admin/addons",a.adminListAddons)
+ m.HandleFunc("POST /api/v1/admin/addons",a.adminCreateAddon)
+ m.HandleFunc("PATCH /api/v1/admin/addons/{addonID}",a.adminUpdateAddon)
+ m.HandleFunc("DELETE /api/v1/admin/addons/{addonID}",a.adminDeleteAddon)
+ m.HandleFunc("GET /api/v1/admin/accounts/{accountID}/addons",a.adminListAccountAddons)
+ m.HandleFunc("POST /api/v1/admin/accounts/{accountID}/addons/{addonID}",a.adminAssignAddon)
+ m.HandleFunc("DELETE /api/v1/admin/accounts/{accountID}/addons/assignments/{addonInstanceID}",a.adminRevokeAddon)
  return securityHeaders(m)
 }
 func securityHeaders(next http.Handler)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.Header().Set("X-Content-Type-Options","nosniff");w.Header().Set("Cache-Control","no-store");w.Header().Set("Referrer-Policy","no-referrer");next.ServeHTTP(w,r)})}
@@ -87,7 +107,11 @@ func(a *API)listDevices(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  store,ok:=a.store.(DeviceStore);if !ok{writeError(w,http.StatusNotImplemented,"device management requires PostgreSQL storage");return}
  devices,e:=store.ListDevices(token);if e!=nil{writeError(w,http.StatusUnauthorized,"session expired or revoked");return}
- writeJSON(w,http.StatusOK,map[string]any{"devices":devices,"included_devices":includedDeviceCount,"max_devices":maximumDeviceCount,"extra_device_monthly_kopecks":extraDeviceMonthlyKopecks})
+ policy:=DevicePolicy{IncludedDevices:includedDeviceCount,MaxDevices:maximumDeviceCount,ExtraDeviceMonthlyKopecks:extraDeviceMonthlyKopecks}
+ if policyStore,ok:=a.store.(DevicePolicyStore);ok {
+  if accountPolicy,policyErr:=policyStore.GetDevicePolicy(token);policyErr==nil{policy=accountPolicy}
+ }
+ writeJSON(w,http.StatusOK,map[string]any{"devices":devices,"included_devices":policy.IncludedDevices,"max_devices":policy.MaxDevices,"extra_device_monthly_kopecks":policy.ExtraDeviceMonthlyKopecks})
 }
 func(a *API)registerDevice(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
