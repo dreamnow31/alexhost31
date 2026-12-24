@@ -19,6 +19,7 @@ internal sealed partial class MainWindow
     private readonly StackPanel accountSummary = new() { Spacing = 6 };
     private readonly Dictionary<string, string> pendingTariffPurchaseKeys = new(StringComparer.Ordinal);
     private string? accountToken;
+    private long accountSessionGeneration;
 
     private void BuildAccountCabinetPage()
     {
@@ -56,8 +57,18 @@ internal sealed partial class MainWindow
 
     private async Task AccountLoginAsync()
     {
+        // A later login or logout supersedes this request. Never allow a late
+        // response to restore a session after the user has moved on.
+        long loginGeneration = ++accountSessionGeneration;
         using var api = CreateAccountApi();
         string token = await api.LoginAsync(accountUsername.Text, accountPassword.Password);
+        if (!AccountTariffPresentation.IsCurrentSessionGeneration(loginGeneration, accountSessionGeneration))
+        {
+            // The server created a session for a request that is now stale.
+            // Best-effort revoke it rather than leave an orphaned live token.
+            try { await api.LogoutAsync(token); } catch { }
+            return;
+        }
         accountSession.WriteAccessToken(token);
         accountToken = token;
         accountPassword.Password = "";
@@ -67,6 +78,7 @@ internal sealed partial class MainWindow
 
     private async Task AccountLogoutAsync()
     {
+        long logoutGeneration = ++accountSessionGeneration;
         string? token = accountToken;
         // Invalidate the local session before awaiting the network logout so any
         // in-flight refresh or rendered action becomes stale immediately.
@@ -83,6 +95,8 @@ internal sealed partial class MainWindow
                 logoutWarning = "Локальная сессия завершена, но сервер не подтвердил выход: " + error.Message;
             }
         }
+        if (!AccountTariffPresentation.IsCurrentSessionGeneration(logoutGeneration, accountSessionGeneration))
+            return;
         BuildAccountCabinetPage();
         if (logoutWarning is null) ShowSuccess("Вы вышли из личного кабинета.");
         else accountStatus.Text = logoutWarning;

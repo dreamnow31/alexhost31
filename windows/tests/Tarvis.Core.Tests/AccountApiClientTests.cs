@@ -179,6 +179,13 @@ public sealed class AccountApiClientTests
     }
 
     [Theory]
+    [InlineData(1L, 1L, true)]
+    [InlineData(1L, 2L, false)]
+    [InlineData(0L, 1L, false)]
+    public void IsCurrentSessionGeneration_RejectsSupersededRequests(long expected, long current, bool expectedResult) =>
+        Assert.Equal(expectedResult, AccountTariffPresentation.IsCurrentSessionGeneration(expected, current));
+
+    [Theory]
     [InlineData("session-a", "session-a", true)]
     [InlineData("session-a", "session-b", false)]
     [InlineData("session-a", null, false)]
