@@ -25,7 +25,7 @@ func TestPostgresAdminAccountTariffAndAddonIntegration(t *testing.T) {
 	cfg,err:=pgx.ParseConfig(dsn);if err!=nil{t.Fatal(err)}
 	cfg.RuntimeParams["search_path"]=schema+",public"
 	db:=stdlib.OpenDB(*cfg);defer db.Close()
-	for _,migration:=range []string{"001_account_core.sql","003_recurring_billing.sql","004_multiple_tariff_subscriptions.sql","006_admin_roles_addons.sql"}{
+	for _,migration:=range []string{"001_account_core.sql","003_recurring_billing.sql","004_multiple_tariff_subscriptions.sql","006_admin_roles_addons.sql","007_fractional_speed_limits.sql"}{
 		raw,e:=os.ReadFile(filepath.Join("..","migrations","postgres",migration));if e!=nil{t.Fatal(e)}
 		var executable []string
 		for _,line:=range strings.Split(string(raw),"\n"){if !strings.HasPrefix(strings.TrimSpace(line),"--"){executable=append(executable,line)}}
@@ -51,16 +51,16 @@ func TestPostgresAdminAccountTariffAndAddonIntegration(t *testing.T) {
 	if created.Role!="client"||!created.Active{t.Fatalf("created account role/state: %+v",created)}
 	updated,err:=store.UpdateAdminAccount(adminToken,created.ID,AdminAccountUpdate{
 		Username:adminPtrString("client.two.renamed"),TrafficQuotaBytes:adminPtrInt64(2_000_000_000),
-		MaxClientMbps:adminPtrInt(25),MaxActiveDevices:adminPtrInt(12),
+		MaxClientMbps:adminPtrFloat64(0.1),MaxActiveDevices:adminPtrInt(12),
 	})
 	if err!=nil{t.Fatalf("update account: %v",err)}
-	if updated.Username!="client.two.renamed"||updated.MaxActiveDevices!=12||updated.MaxClientMbps==nil||*updated.MaxClientMbps!=25{
+	if updated.Username!="client.two.renamed"||updated.MaxActiveDevices!=12||updated.MaxClientMbps==nil||*updated.MaxClientMbps!=0.1{
 		t.Fatalf("updated account snapshot: %+v",updated)
 	}
 	if err=store.ResetAdminAccountPassword(adminToken,created.ID,"new-long-password-123",true);err!=nil{t.Fatalf("reset account password: %v",err)}
 	if err=store.DeactivateAdminAccount(adminToken,created.ID);err!=nil{t.Fatalf("deactivate account: %v",err)}
 
-	plan,err:=store.CreateAdminPlan(adminToken,AdminPlan{ID:"pro-admin",Name:"Pro Admin",MonthlyPriceKopecks:25000,TrafficQuotaBytes:adminPtrInt64(50_000_000_000),MaxClientMbps:adminPtrInt(100),IsActive:true})
+	plan,err:=store.CreateAdminPlan(adminToken,AdminPlan{ID:"pro-admin",Name:"Pro Admin",MonthlyPriceKopecks:25000,TrafficQuotaBytes:adminPtrInt64(50_000_000_000),MaxClientMbps:adminPtrFloat64(100.5),IsActive:true})
 	if err!=nil{t.Fatalf("create tariff: %v",err)}
 	if plan.IncludedDevices!=5||plan.MaxDevices!=50||plan.ExtraDeviceMonthlyKopecks!=2000{t.Fatalf("commercial device defaults changed: %+v",plan)}
 	sub,err:=store.AssignAdminSubscription(adminToken,clientID,AdminSubscriptionRequest{PlanID:plan.ID,DurationDays:30,AutoRenew:true})
@@ -93,3 +93,4 @@ func TestPostgresAdminAccountTariffAndAddonIntegration(t *testing.T) {
 func adminPtrString(value string) *string { return &value }
 func adminPtrInt64(value int64) *int64 { return &value }
 func adminPtrInt(value int) *int { return &value }
+func adminPtrFloat64(value float64) *float64 { return &value }
