@@ -131,7 +131,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
     }
 
     suspend fun catalog(): List<AccountPlan> = withContext(Dispatchers.IO) {
-        val response = execute(Request.Builder().url("$baseUrl/api/v1/plans").get().build())
+        val response = execute(Request.Builder().url("$baseUrl/api/v1/account/plans").get().build())
         val items = response.optJSONArray("plans") ?: return@withContext emptyList()
         buildList {
             for (index in 0 until items.length()) {
