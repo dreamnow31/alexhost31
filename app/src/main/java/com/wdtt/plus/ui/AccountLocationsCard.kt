@@ -69,7 +69,7 @@ internal fun AccountLocationsCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 catalog.locations.isEmpty() -> Text(
-                    "Для аккаунта пока нет доступных локаций. Проверьте подписку или обратитесь в поддержку.",
+                    "Сервер пока не сообщил доступных локаций. Попробуйте обновить список позже.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
