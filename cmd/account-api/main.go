@@ -77,6 +77,7 @@ func main(){
  var regionMoveWorker *accountapi.RegionMoveRecoveryWorker
  var speedPolicyAgent accountapi.RegionalAccountSpeedPolicyAgent
  if os.Getenv("ALEXHOST31_ACCOUNT_SPEED_POLICY_ENABLED") == "true" {
+  if !adminEnabled { log.Fatal("account speed policy requires ALEXHOST31_ADMIN_API_ENABLED=true") }
   postgres, ok := store.(*accountapi.PostgresStore)
   if !ok { log.Fatal("account speed policy requires ALEXHOST31_DATABASE_URL and PostgreSQL storage") }
   agentResolver, err := accountapi.NewPostgresRegionalAgentResolver(postgres, accountapi.EnvironmentRegionAgentTokenSource{})
