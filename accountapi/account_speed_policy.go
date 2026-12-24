@@ -1,0 +1,248 @@
+package accountapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"math"
+)
+
+var (
+	ErrAccountSpeedPolicyConflict = errors.New("account speed policy idempotency conflict")
+	ErrAccountSpeedPolicyDeviceInvalid = errors.New("account speed policy device is not active")
+	ErrAccountSpeedPolicyRegionUnavailable = errors.New("account speed policy region is unavailable")
+	ErrAccountSpeedPolicySubscriptionRequired = errors.New("active subscription required")
+)
+
+type AccountSpeedPolicyOperation struct {
+	OperationID string
+	AccountID string
+	DeviceID string
+	RegionID string
+	RemoteAccountRef string
+	IdempotencyKey string
+	SpeedMbps float64
+	State string
+	AppliedDevices *int
+}
+
+type AccountSpeedPolicyStore interface {
+	BeginAccountSpeedPolicy(context.Context, string, string, string, float64) (AccountSpeedPolicyOperation, error)
+	CompleteAccountSpeedPolicy(context.Context, string, *int) error
+	RecordAccountSpeedPolicyRetry(context.Context, string, string) error
+}
+
+type RegionalAccountSpeedPolicyAgent interface {
+	SetAccountSpeedLimit(context.Context, string, string, string, string, float64) (RegionalAccountSpeedPolicyResult, error)
+}
+
+type accountSpeedPolicyInput struct {
+	DeviceID string `json:"device_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+	SpeedMbps *float64 `json:"speed_mbps"`
+}
+
+func validateAccountSpeedPolicyInput(in accountSpeedPolicyInput) error {
+	if !clientConfigUUIDPattern.MatchString(strings.ToLower(strings.TrimSpace(in.DeviceID))) {
+		return errors.New("invalid device_id")
+	}
+	if len(strings.TrimSpace(in.IdempotencyKey)) < 16 || len(strings.TrimSpace(in.IdempotencyKey)) > 128 {
+		return errors.New("idempotency_key must contain 16-128 characters")
+	}
+	if in.SpeedMbps == nil || math.IsNaN(*in.SpeedMbps) || math.IsInf(*in.SpeedMbps, 0) {
+		return errors.New("speed_mbps is required and must be finite")
+	}
+	return validateRegionalSpeedMbps(*in.SpeedMbps)
+}
+
+func (a *API) setAccountSpeedPolicy(w http.ResponseWriter, r *http.Request) {
+	if a.speedPolicyAgent == nil {
+		writeError(w, http.StatusServiceUnavailable, "account speed policy is not configured")
+		return
+	}
+	token, ok := bearerToken(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	var in accountSpeedPolicyInput
+	if decodeBody(w, r, &in) != nil || validateAccountSpeedPolicyInput(in) != nil {
+		writeError(w, http.StatusBadRequest, "invalid account speed policy request")
+		return
+	}
+	store, ok := a.store.(AccountSpeedPolicyStore)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "account speed policy requires PostgreSQL storage")
+		return
+	}
+	in.DeviceID = strings.ToLower(strings.TrimSpace(in.DeviceID))
+	in.IdempotencyKey = strings.TrimSpace(in.IdempotencyKey)
+	op, err := store.BeginAccountSpeedPolicy(r.Context(), token, in.DeviceID, in.IdempotencyKey, *in.SpeedMbps)
+	switch {
+	case errors.Is(err, ErrClientConfigSessionInvalid):
+		writeError(w, http.StatusUnauthorized, "session expired or revoked")
+		return
+	case errors.Is(err, ErrAccountSpeedPolicyDeviceInvalid):
+		writeError(w, http.StatusForbidden, "device is not active for this account")
+		return
+	case errors.Is(err, ErrAccountSpeedPolicyRegionUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "account region is unavailable")
+		return
+	case errors.Is(err, ErrAccountSpeedPolicySubscriptionRequired):
+		writeError(w, http.StatusPaymentRequired, "an active subscription or trial is required")
+		return
+	case errors.Is(err, ErrAccountSpeedPolicyConflict):
+		writeError(w, http.StatusConflict, "idempotency_key was already used for a different speed policy")
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "could not create speed policy operation")
+		return
+	}
+	if op.State == "committed" {
+		writeJSON(w, http.StatusOK, accountSpeedPolicyResponseFromOperation(op))
+		return
+	}
+	result, err := a.speedPolicyAgent.SetAccountSpeedLimit(r.Context(), op.RegionID, op.RemoteAccountRef,
+		op.DeviceID, op.OperationID, op.SpeedMbps)
+	if err != nil {
+		_ = store.RecordAccountSpeedPolicyRetry(r.Context(), op.OperationID, "regional_operation_pending")
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"operation_id": op.OperationID, "state": "pending",
+			"message": "speed policy is pending; retry with the same idempotency_key",
+		})
+		return
+	}
+	if result.State != "committed" || result.OperationID != op.OperationID || result.AccountRef != op.RemoteAccountRef ||
+		result.SpeedMbps != op.SpeedMbps {
+		_ = store.RecordAccountSpeedPolicyRetry(r.Context(), op.OperationID, "regional_response_mismatch")
+		writeError(w, http.StatusBadGateway, "regional agent returned an inconsistent speed policy result")
+		return
+	}
+	if err := store.CompleteAccountSpeedPolicy(r.Context(), op.OperationID, result.AppliedDevices); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"operation_id": op.OperationID, "state": "pending",
+			"message": "regional policy committed; central confirmation is pending, retry with the same idempotency_key",
+		})
+		return
+	}
+	op.State = "committed"
+	op.AppliedDevices = result.AppliedDevices
+	writeJSON(w, http.StatusOK, accountSpeedPolicyResponseFromOperation(op))
+}
+
+func accountSpeedPolicyResponseFromOperation(op AccountSpeedPolicyOperation) map[string]any {
+	response := map[string]any{
+		"operation_id": op.OperationID, "state": op.State,
+		"speed_mbps": op.SpeedMbps, "region_id": op.RegionID,
+	}
+	if op.AppliedDevices != nil { response["applied_devices"] = *op.AppliedDevices }
+	return response
+}
+
+func (s *PostgresStore) BeginAccountSpeedPolicy(ctx context.Context, token, deviceID, idempotencyKey string, speedMbps float64) (AccountSpeedPolicyOperation, error) {
+	if s == nil || s.db == nil { return AccountSpeedPolicyOperation{}, errors.New("PostgreSQL store is not configured") }
+	if !clientConfigUUIDPattern.MatchString(deviceID) || len(idempotencyKey) < 16 || len(idempotencyKey) > 128 {
+		return AccountSpeedPolicyOperation{}, errors.New("invalid account speed policy request")
+	}
+	if err := validateRegionalSpeedMbps(speedMbps); err != nil { return AccountSpeedPolicyOperation{}, err }
+	sessionHash := sha256.Sum256([]byte(token))
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("begin account speed policy: %w", err) }
+	defer tx.Rollback()
+
+	var accountID string
+	err = tx.QueryRowContext(ctx, `SELECT a.id::text FROM account_sessions x JOIN accounts a ON a.id=x.account_id
+		WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE
+		FOR UPDATE OF a`, sessionHash[:]).Scan(&accountID)
+	if errors.Is(err, sql.ErrNoRows) { return AccountSpeedPolicyOperation{}, ErrClientConfigSessionInvalid }
+	if err != nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("validate speed policy account session: %w", err) }
+
+	var op AccountSpeedPolicyOperation
+	var applied sql.NullInt64
+	err = tx.QueryRowContext(ctx, `SELECT operation_id::text,account_id::text,device_id::text,region_id,
+		remote_account_ref,idempotency_key,speed_mbps::float8,state,applied_devices
+		FROM account_speed_policy_operations WHERE account_id=$1::uuid AND idempotency_key=$2`,
+		accountID, idempotencyKey).Scan(&op.OperationID,&op.AccountID,&op.DeviceID,&op.RegionID,
+		&op.RemoteAccountRef,&op.IdempotencyKey,&op.SpeedMbps,&op.State,&applied)
+	if err == nil {
+		if op.DeviceID != deviceID || op.SpeedMbps != speedMbps { return AccountSpeedPolicyOperation{}, ErrAccountSpeedPolicyConflict }
+		if applied.Valid { n:=int(applied.Int64); op.AppliedDevices=&n }
+		if err=tx.Commit(); err!=nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("finish idempotent speed policy lookup: %w",err) }
+		return op,nil
+	}
+	if !errors.Is(err,sql.ErrNoRows) { return AccountSpeedPolicyOperation{}, fmt.Errorf("load speed policy idempotency record: %w",err) }
+
+	var deviceActive bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM account_devices
+		WHERE account_id=$1::uuid AND id=$2::uuid AND revoked_at IS NULL
+		AND billing_status='active' AND (billing_period_ends_at IS NULL OR billing_period_ends_at>now()))`,
+		accountID, deviceID).Scan(&deviceActive)
+	if err != nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("validate speed policy device: %w",err) }
+	if !deviceActive { return AccountSpeedPolicyOperation{}, ErrAccountSpeedPolicyDeviceInvalid }
+
+	var subscriptionActive bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM subscriptions
+		WHERE account_id=$1::uuid AND status IN ('trial','active')
+		AND (ends_at IS NULL OR ends_at>now()))`, accountID).Scan(&subscriptionActive)
+	if err != nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("validate speed policy subscription: %w",err) }
+	if !subscriptionActive { return AccountSpeedPolicyOperation{}, ErrAccountSpeedPolicySubscriptionRequired }
+
+	rows, err := tx.QueryContext(ctx, `SELECT v.region_id,v.remote_account_ref
+		FROM vpn_account_bindings v JOIN regions r ON r.id=v.region_id
+		WHERE v.account_id=$1::uuid AND v.status='active' AND r.is_enabled=TRUE
+		AND r.last_heartbeat_at IS NOT NULL AND r.last_heartbeat_at>=now()-interval '2 minutes'
+		ORDER BY v.updated_at DESC FOR UPDATE OF v,r`, accountID)
+	if err != nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("load active speed policy region: %w",err) }
+	count:=0
+	for rows.Next() {
+		count++
+		if count==1 { if err=rows.Scan(&op.RegionID,&op.RemoteAccountRef); err!=nil { rows.Close(); return AccountSpeedPolicyOperation{},err } }
+	}
+	rowsErr:=rows.Err(); _=rows.Close()
+	if rowsErr!=nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("iterate active speed policy region: %w",rowsErr) }
+	if count==0 { return AccountSpeedPolicyOperation{}, ErrAccountSpeedPolicyRegionUnavailable }
+	if count!=1 { return AccountSpeedPolicyOperation{}, errors.New("account has multiple active VPN region bindings; manual reconciliation required") }
+
+	opID, err := newUUID()
+	if err != nil { return AccountSpeedPolicyOperation{},err }
+	op.OperationID,op.AccountID,op.DeviceID,op.IdempotencyKey,op.SpeedMbps,op.State =
+		opID,accountID,deviceID,idempotencyKey,speedMbps,"pending"
+	_, err = tx.ExecContext(ctx, `INSERT INTO account_speed_policy_operations
+		(operation_id,account_id,device_id,region_id,remote_account_ref,idempotency_key,speed_mbps,state)
+		VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7::numeric,'pending')`,
+		op.OperationID,op.AccountID,op.DeviceID,op.RegionID,op.RemoteAccountRef,op.IdempotencyKey,fmt.Sprintf("%.3f",speedMbps))
+	if err != nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("persist speed policy operation: %w",err) }
+	if err=tx.Commit();err!=nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("commit speed policy operation: %w",err) }
+	return op,nil
+}
+
+func (s *PostgresStore) CompleteAccountSpeedPolicy(ctx context.Context, operationID string, appliedDevices *int) error {
+	if s==nil||s.db==nil{return errors.New("PostgreSQL store is not configured")}
+	var applied any
+	if appliedDevices!=nil { if *appliedDevices<0||*appliedDevices>100000{return errors.New("invalid applied device count")}; applied=*appliedDevices }
+	result,err:=s.db.ExecContext(ctx,`UPDATE account_speed_policy_operations SET state='committed',
+		applied_devices=$1,last_error_code=NULL,updated_at=now()
+		WHERE operation_id=$2::uuid AND state='pending'`,applied,operationID)
+	if err!=nil{return fmt.Errorf("complete speed policy operation: %w",err)}
+	n,err:=result.RowsAffected();if err!=nil{return err};if n==1{return nil}
+	var state string
+	err=s.db.QueryRowContext(ctx,`SELECT state FROM account_speed_policy_operations WHERE operation_id=$1::uuid`,operationID).Scan(&state)
+	if errors.Is(err,sql.ErrNoRows){return errors.New("speed policy operation not found")}
+	if err!=nil{return fmt.Errorf("read speed policy operation state: %w",err)}
+	if state=="committed"{return nil}
+	return errors.New("speed policy operation could not be completed")
+}
+
+func (s *PostgresStore) RecordAccountSpeedPolicyRetry(ctx context.Context, operationID, code string) error {
+	if s==nil||s.db==nil{return errors.New("PostgreSQL store is not configured")}
+	if len(code)>96 { code="regional_operation_pending" }
+	_,err:=s.db.ExecContext(ctx,`UPDATE account_speed_policy_operations SET last_error_code=$1,updated_at=now()
+		WHERE operation_id=$2::uuid AND state='pending'`,code,operationID)
+	if err!=nil{return fmt.Errorf("record speed policy retry: %w",err)}
+	return nil
+}
