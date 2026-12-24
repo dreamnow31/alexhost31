@@ -40,6 +40,6 @@ COMMENT ON COLUMN region_agent_operations.device_id IS
 COMMENT ON COLUMN region_agent_operations.region_id IS
     'Region identifier copied from the original request for read-only reconciliation.';
 COMMENT ON COLUMN region_agent_operations.protocol_mode IS
-    'Protocol mode copied from the original request; no credentials or protocol secrets are stored';
+    'Protocol mode copied from the original request, no credentials or protocol secrets are stored.';
 COMMENT ON COLUMN region_agent_operations.metadata IS
     'Allowlisted non-secret request metadata needed to query authoritative external state.';
