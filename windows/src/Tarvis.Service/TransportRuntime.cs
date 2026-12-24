@@ -206,13 +206,13 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             if (await HoldForTrustedAsync(underlay))
             {
                 readySignal?.TrySetResult(false);
-                if (fallbackSessionGeneration is long) CancelFallbackSession();
+                CancelFallbackSession();
                 return;
             }
             if (sleeping || underlay == null)
             {
                 readySignal?.TrySetResult(false);
-                if (fallbackSessionGeneration is long) CancelFallbackSession();
+                CancelFallbackSession();
                 Event(sleeping ? "suspended" : "waiting_network", sleeping ? "Подключение ожидает пробуждения" : UnderlaySelector.WaitingMessage(), code: sleeping ? "" : "network_access");
                 return;
             }
@@ -234,6 +234,8 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
         {
             readySignal?.TrySetResult(false);
             if (ReferenceEquals(fallbackReadySignal, readySignal)) fallbackReadySignal = null;
+            if (fallbackSessionGeneration == null && fallbackSessionId > 0 &&
+                fallbackCoordinator.Snapshot(fallbackSessionId) == null) CancelFallbackSession();
             throw;
         }
         catch
