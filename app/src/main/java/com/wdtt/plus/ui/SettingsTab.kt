@@ -128,7 +128,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.wdtt.plus.AccountApiClient
+import com.wdtt.plus.AccountApiException
 import com.wdtt.plus.AccountSummary
+import com.wdtt.plus.AccountLocationCatalog
 import com.wdtt.plus.AppBranding
 import com.wdtt.plus.BuildConfig
 import com.wdtt.plus.CachedRemoteAction
@@ -501,6 +503,9 @@ fun SettingsTabContent(
     var accountUsername by remember { mutableStateOf<String?>(null) }
     var accountBusy by remember { mutableStateOf(false) }
     var accountError by remember { mutableStateOf<String?>(null) }
+    var accountLocations by remember { mutableStateOf<AccountLocationCatalog?>(null) }
+    var accountLocationsBusy by remember { mutableStateOf(false) }
+    var accountLocationsError by remember { mutableStateOf<String?>(null) }
     var showAccountLoginDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(accountApiClient) {
@@ -509,17 +514,52 @@ fun SettingsTabContent(
             accountUsername = storedUsername
             if (storedUsername == null) {
                 accountSummary = null
+                accountLocations = null
                 accountError = null
+                accountLocationsError = null
             } else {
+                var sessionExpired = false
                 runCatching { accountApiClient.refresh() }
                     .onSuccess { summary ->
                         accountSummary = summary
-                        if (summary == null) accountUsername = null
+                        if (summary == null) {
+                            accountUsername = null
+                            accountLocations = null
+                        }
                         accountError = null
                     }
                     .onFailure { error ->
-                        accountError = error.message ?: "Не удалось обновить данные личного кабинета."
+                        if (error is AccountApiException &&
+                            error.statusCode == java.net.HttpURLConnection.HTTP_UNAUTHORIZED) {
+                            sessionExpired = true
+                            accountSummary = null
+                            accountUsername = null
+                            accountLocations = null
+                            accountError = "Сессия личного кабинета истекла. Войдите снова."
+                        } else {
+                            accountError = error.message ?: "Не удалось обновить данные личного кабинета."
+                        }
                     }
+                accountLocationsBusy = true
+                if (!sessionExpired) {
+                    runCatching { accountApiClient.locations() }
+                        .onSuccess { catalog ->
+                            accountLocations = catalog
+                            accountLocationsError = null
+                        }
+                        .onFailure { error ->
+                            if (error is AccountApiException &&
+                                error.statusCode == java.net.HttpURLConnection.HTTP_UNAUTHORIZED) {
+                                accountSummary = null
+                                accountUsername = null
+                                accountLocations = null
+                                accountLocationsError = "Сессия личного кабинета истекла. Войдите снова."
+                            } else {
+                                accountLocationsError = error.message ?: "Не удалось загрузить список локаций."
+                            }
+                        }
+                }
+                accountLocationsBusy = false
             }
             delay(30_000)
         }
@@ -534,6 +574,24 @@ fun SettingsTabContent(
                     accountSummary = summary
                     accountUsername = username
                     showAccountLoginDialog = false
+                    accountLocationsBusy = true
+                    runCatching { accountApiClient.locations() }
+                        .onSuccess { catalog ->
+                            accountLocations = catalog
+                            accountLocationsError = null
+                        }
+                        .onFailure { error ->
+                            if (error is AccountApiException &&
+                                error.statusCode == java.net.HttpURLConnection.HTTP_UNAUTHORIZED) {
+                                accountSummary = null
+                                accountUsername = null
+                                accountLocations = null
+                                accountError = "Сессия личного кабинета истекла. Войдите снова."
+                            } else {
+                                accountLocationsError = error.message ?: "Не удалось загрузить список локаций."
+                            }
+                        }
+                    accountLocationsBusy = false
                 }
                 .onFailure { error ->
                     accountError = error.message ?: "Не удалось войти в личный кабинет."
@@ -549,6 +607,8 @@ fun SettingsTabContent(
                 .onFailure { error -> accountError = error.message ?: "Не удалось завершить сессию." }
             accountSummary = null
             accountUsername = null
+            accountLocations = null
+            accountLocationsError = null
             accountBusy = false
         }
     }
@@ -1573,6 +1633,26 @@ fun SettingsTabContent(
                 error = accountError,
                 onLogin = { showAccountLoginDialog = true },
                 onLogout = ::logoutFromAccount,
+            )
+            AccountLocationsCard(
+                catalog = accountLocations,
+                username = accountUsername,
+                loading = accountLocationsBusy,
+                error = accountLocationsError,
+                onRefresh = {
+                    scope.launch {
+                        accountLocationsBusy = true
+                        runCatching { accountApiClient.locations() }
+                            .onSuccess { catalog ->
+                                accountLocations = catalog
+                                accountLocationsError = null
+                            }
+                            .onFailure { error ->
+                                accountLocationsError = error.message ?: "Не удалось загрузить список локаций."
+                            }
+                        accountLocationsBusy = false
+                    }
+                },
             )
             TunnelRemoteActionSection(
                 settingsStore = settingsStore,
