@@ -2487,12 +2487,12 @@ class SettingsStore(context: Context) {
         link: String,
         allowOmittedConnection: Boolean = false,
     ): WdttDeepLinkApplyPlan? {
+        val cleanLink = WdttTransferCodec.canonicalizeConnectionLink(link) ?: link.trim()
         WdttDeepLink.parse(
-            link,
+            cleanLink,
             allowMissingHashes = true,
             allowOmittedConnection = allowOmittedConnection,
         ) ?: return null
-        val cleanLink = link.trim()
         return appContext.dataStore.data.map { prefs ->
             val activeProfile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
             val freeProfile = (0 until VPN_PROFILE_COUNT).firstOrNull { profile ->
