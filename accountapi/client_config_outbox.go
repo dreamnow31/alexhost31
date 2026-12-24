@@ -288,14 +288,12 @@ func (s *PostgresStore) CheckClientConfigOperationEntitlement(ctx context.Contex
 	if err != nil {
 		return false, fmt.Errorf("reject unpaid client configuration operation: %w", err)
 	}
-	if op.Type == ClientConfigPrepare {
-		if _, err = tx.ExecContext(ctx, `
-			UPDATE client_configurations
-			SET status='failed',last_error_code='device_payment_required',updated_at=now()
-			WHERE id=$1::uuid AND account_id=$2::uuid AND device_id=$3::uuid
-			  AND status IN ('pending','provisioning')`, configurationID, accountID, deviceID); err != nil {
-			return false, fmt.Errorf("mark unpaid client configuration failed: %w", err)
-		}
+	if _, err = tx.ExecContext(ctx, `
+		UPDATE client_configurations
+		SET status='failed',last_error_code='device_payment_required',updated_at=now()
+		WHERE id=$1::uuid AND account_id=$2::uuid AND device_id=$3::uuid
+		  AND status IN ('pending','provisioning')`, configurationID, accountID, deviceID); err != nil {
+		return false, fmt.Errorf("mark unpaid client configuration failed: %w", err)
 	}
 	if _, err = tx.ExecContext(ctx, `
 		INSERT INTO client_configuration_events
