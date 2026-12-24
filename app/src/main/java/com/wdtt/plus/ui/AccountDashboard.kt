@@ -95,6 +95,8 @@ fun AccountDashboard(
     var tariffs by remember { mutableStateOf<AccountTariffs?>(null) }
     var plans by remember { mutableStateOf<List<AccountPlan>>(emptyList()) }
     var selectedPlan by remember { mutableStateOf<AccountPlan?>(null) }
+    var immediatePurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    var prepaidPurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -346,11 +348,14 @@ fun AccountDashboard(
                         if (token != null) scope.launch {
                             isBusy = true
                             try {
-                                api.purchaseTariff(token, plan.id, UUID.randomUUID().toString(), true)
+                                api.purchaseTariff(token, plan.id, immediatePurchaseKey, true)
                                 summary = api.summary(token); tariffs = api.tariffs(token)
                                 errorMessage = null
-                            } catch (error: Exception) { errorMessage = error.message ?: "Не удалось купить тариф." }
-                            finally { isBusy = false; selectedPlan = null }
+                                immediatePurchaseKey = UUID.randomUUID().toString()
+                                selectedPlan = null
+                            } catch (error: Exception) {
+                                errorMessage = error.message ?: "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом."
+                            } finally { isBusy = false }
                         }
                     }) { Text("Сразу") }
                     Button(enabled = !isBusy, onClick = {
@@ -358,11 +363,14 @@ fun AccountDashboard(
                         if (token != null) scope.launch {
                             isBusy = true
                             try {
-                                api.purchaseTariff(token, plan.id, UUID.randomUUID().toString(), false)
+                                api.purchaseTariff(token, plan.id, prepaidPurchaseKey, false)
                                 summary = api.summary(token); tariffs = api.tariffs(token)
                                 errorMessage = null
-                            } catch (error: Exception) { errorMessage = error.message ?: "Не удалось купить тариф." }
-                            finally { isBusy = false; selectedPlan = null }
+                                prepaidPurchaseKey = UUID.randomUUID().toString()
+                                selectedPlan = null
+                            } catch (error: Exception) {
+                                errorMessage = error.message ?: "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом."
+                            } finally { isBusy = false }
                         }
                     }) { Text("Впрок") }
                 }
