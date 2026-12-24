@@ -38,6 +38,7 @@ type JournalReconciliationClaim struct {
  ConfigurationID string
  Operation string
  ConfigVersion int64
+ Input ClientConfigurationOperation
  ExecutionToken string
  ExecutionGeneration int64
 }
@@ -66,7 +67,7 @@ func(j *PostgresClientConfigurationJournal)healthy()bool{
  if err:=j.pool.Ping(ctx);err!=nil{return false}
  // A live PostgreSQL server is not enough: capabilities must stay hidden until
  // the exact journal schema is installed and queryable.
- if _,err:=j.pool.Exec(ctx,`SELECT operation_id,configuration_id,operation,config_version,request_fingerprint,state,result,execution_token,execution_generation,execution_lease_expires_at,execution_purpose FROM region_agent_operations LIMIT 0`);err!=nil{return false}
+ if _,err:=j.pool.Exec(ctx,`SELECT operation_id,configuration_id,operation,config_version,request_fingerprint,state,result,execution_token,execution_generation,execution_lease_expires_at,execution_purpose,account_id,device_id,region_id,protocol_mode,metadata FROM region_agent_operations LIMIT 0`);err!=nil{return false}
  if _,err:=j.pool.Exec(ctx,`SELECT configuration_id,config_version,config_fingerprint,fencing_generation FROM region_agent_config_versions LIMIT 0`);err!=nil{return false}
  return true
 }
@@ -149,8 +150,9 @@ func(j *PostgresClientConfigurationJournal)Reserve(ctx context.Context,operation
  }
  var executionGeneration int64
  if err:=tx.QueryRow(ctx,`UPDATE region_agent_config_versions SET fencing_generation=fencing_generation+1,updated_at=now() WHERE configuration_id=$1::uuid RETURNING fencing_generation`,in.ConfigurationID).Scan(&executionGeneration);err!=nil{return JournalReservation{},fmt.Errorf("advance regional execution fencing generation: %w",err)}
- tag,err:=tx.Exec(ctx,`INSERT INTO region_agent_operations(operation_id,configuration_id,operation,config_version,request_fingerprint,state,execution_token,execution_generation,execution_lease_expires_at,execution_purpose)
- VALUES($1::uuid,$2::uuid,$3,$4,$5,'pending',$6::uuid,$7,now()+make_interval(secs => $8::double precision),'execute') ON CONFLICT(operation_id) DO NOTHING`,in.OperationID,in.ConfigurationID,operation,in.ConfigVersion,requestHash[:],executionToken,executionGeneration,int64(journalExecutionLease.Seconds()))
+ metadata,err:=canonicalMetadata(in.Metadata);if err!=nil{return JournalReservation{},err}
+ tag,err:=tx.Exec(ctx,`INSERT INTO region_agent_operations(operation_id,configuration_id,operation,config_version,request_fingerprint,state,execution_token,execution_generation,execution_lease_expires_at,execution_purpose,account_id,device_id,region_id,protocol_mode,metadata)
+ VALUES($1::uuid,$2::uuid,$3,$4,$5,'pending',$6::uuid,$7,now()+make_interval(secs => $8::double precision),'execute',$9::uuid,$10::uuid,$11,$12,$13::jsonb) ON CONFLICT(operation_id) DO NOTHING`,in.OperationID,in.ConfigurationID,operation,in.ConfigVersion,requestHash[:],executionToken,executionGeneration,int64(journalExecutionLease.Seconds()),in.AccountID,in.DeviceID,in.RegionID,in.ProtocolMode,metadata)
  if err!=nil{return JournalReservation{},fmt.Errorf("persist regional operation reservation: %w",err)}
  if tag.RowsAffected()==0{
   // Another request reserved this operation ID while this transaction waited on the version row.
@@ -227,12 +229,14 @@ func(j *PostgresClientConfigurationJournal)ClaimExpiredForReconciliation(ctx con
  if err:=tx.QueryRow(ctx,"UPDATE region_agent_config_versions SET fencing_generation=fencing_generation+1,updated_at=now() WHERE configuration_id=$1::uuid RETURNING fencing_generation",configurationID).Scan(&generation);err!=nil{return JournalReconciliationClaim{},fmt.Errorf("advance reconciliation fencing generation: %w",err)}
  var operation string
  var configVersion int64
- query:="UPDATE region_agent_operations SET execution_token=$3::uuid,execution_generation=$4,execution_lease_expires_at=now()+make_interval(secs => $5::double precision),execution_purpose='reconcile',updated_at=now() WHERE operation_id=$1::uuid AND configuration_id=$2::uuid AND state='pending' AND execution_token IS NOT NULL AND execution_lease_expires_at<=now() AND execution_purpose IN ('execute','reconcile') RETURNING operation,config_version"
- err=tx.QueryRow(ctx,query,operationID,configurationID,token,generation,int64(journalExecutionLease.Seconds())).Scan(&operation,&configVersion)
+ var accountID,deviceID,regionID,protocolMode string
+ var metadata []byte
+ query:="UPDATE region_agent_operations SET execution_token=$3::uuid,execution_generation=$4,execution_lease_expires_at=now()+make_interval(secs => $5::double precision),execution_purpose='reconcile',updated_at=now() WHERE operation_id=$1::uuid AND configuration_id=$2::uuid AND state='pending' AND execution_token IS NOT NULL AND execution_lease_expires_at<=now() AND execution_purpose IN ('execute','reconcile') AND account_id IS NOT NULL AND device_id IS NOT NULL AND region_id IS NOT NULL AND protocol_mode IS NOT NULL AND metadata IS NOT NULL RETURNING operation,config_version,account_id::text,device_id::text,region_id,protocol_mode,metadata"
+ err=tx.QueryRow(ctx,query,operationID,configurationID,token,generation,int64(journalExecutionLease.Seconds())).Scan(&operation,&configVersion,&accountID,&deviceID,&regionID,&protocolMode,&metadata)
  if errors.Is(err,pgx.ErrNoRows){return JournalReconciliationClaim{},ErrJournalReconciliationNotEligible}
  if err!=nil{return JournalReconciliationClaim{},fmt.Errorf("claim expired regional operation for read-only reconciliation: %w",err)}
  if err:=tx.Commit(ctx);err!=nil{return JournalReconciliationClaim{},fmt.Errorf("commit regional reconciliation claim: %w",err)}
- return JournalReconciliationClaim{OperationID:operationID,ConfigurationID:configurationID,Operation:operation,ConfigVersion:configVersion,ExecutionToken:token,ExecutionGeneration:generation},nil
+ return JournalReconciliationClaim{OperationID:operationID,ConfigurationID:configurationID,Operation:operation,ConfigVersion:configVersion,Input:ClientConfigurationOperation{OperationID:operationID,ConfigurationID:configurationID,AccountID:accountID,DeviceID:deviceID,RegionID:regionID,ProtocolMode:protocolMode,ConfigVersion:configVersion,Metadata:json.RawMessage(metadata)},ExecutionToken:token,ExecutionGeneration:generation},nil
 }
 
 func equalFingerprint(a,b []byte)bool{
