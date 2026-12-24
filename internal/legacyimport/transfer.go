@@ -148,6 +148,10 @@ func DecryptServerBackup(document, password []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errors.New("TARVIS backup database failed integrity validation")
 	}
+	if err := validateBackupDatabaseCounts(database, backup.PasswordCount, backup.DeviceCount); err != nil {
+		zeroBytes(database)
+		return nil, errors.New("TARVIS backup database counts do not match its manifest")
+	}
 	return database, nil
 }
 
@@ -235,6 +239,50 @@ func decodeBackupFile(encoded, expectedHash string, maxBytes int, required, allo
 		return nil, errors.New("backup file hash does not match")
 	}
 	return data, nil
+}
+
+func validateBackupDatabaseCounts(data []byte, expectedClients, expectedDevices int) error {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(data, &root); err != nil {
+		return errors.New("invalid database JSON")
+	}
+	var passwords map[string]json.RawMessage
+	if err := json.Unmarshal(root["passwords"], &passwords); err != nil || passwords == nil || len(passwords) != expectedClients {
+		return errors.New("client count does not match backup manifest")
+	}
+	deviceIDs := make(map[string]struct{})
+	for _, raw := range passwords {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+			return errors.New("invalid client record")
+		}
+		var currentID string
+		_ = json.Unmarshal(fields["device_id"], &currentID)
+		if id := strings.TrimSpace(currentID); id != "" {
+			deviceIDs[id] = struct{}{}
+		}
+		var history []map[string]json.RawMessage
+		if rawHistory := fields["bind_history"]; len(rawHistory) > 0 && string(rawHistory) != "null" {
+			if err := json.Unmarshal(rawHistory, &history); err != nil {
+				return errors.New("invalid client binding history")
+			}
+			for _, entry := range history {
+				var id, status string
+				var boundAt int64
+				_ = json.Unmarshal(entry["device_id"], &id)
+				_ = json.Unmarshal(entry["status"], &status)
+				_ = json.Unmarshal(entry["bound_at"], &boundAt)
+				id = strings.TrimSpace(id)
+				if id != "" && status != "denied_mismatch" && (boundAt > 0 || status == "active" || status == "unbound") {
+					deviceIDs[id] = struct{}{}
+				}
+			}
+		}
+	}
+	if len(deviceIDs) != expectedDevices {
+		return errors.New("device count does not match backup manifest")
+	}
+	return nil
 }
 
 func validateBackupWGKeys(data []byte) error {
