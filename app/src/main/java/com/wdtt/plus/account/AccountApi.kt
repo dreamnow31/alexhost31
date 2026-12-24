@@ -73,6 +73,35 @@ internal data class AccountTariffs(
     val purchaseHistory: List<TariffPurchase>,
 )
 
+internal data class AccountDevice(
+    val id: String,
+    val displayName: String,
+    val platform: String,
+    val createdAt: String,
+    val lastSeenAt: String?,
+    val billingStatus: String,
+    val billingPeriodEndsAt: String?,
+)
+
+internal data class AccountDevices(
+    val devices: List<AccountDevice>,
+    val includedDevices: Int,
+    val maxDevices: Int,
+    val extraDeviceMonthlyKopecks: Long,
+)
+
+internal data class AccountPaymentIntent(
+    val id: String,
+    val label: String,
+    val amountKopecks: Long,
+    val currency: String,
+    val checkoutUrl: String,
+    val receiver: String,
+    val formType: String,
+    val paymentTypes: List<String>,
+)
+
+
 internal class AccountApi {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -167,6 +196,58 @@ internal class AccountApi {
             ))
         }
 
+    suspend fun devices(accessToken: String): AccountDevices = withContext(Dispatchers.IO) {
+        val response = execute(
+            Request.Builder().url("$baseUrl/api/v1/account/devices")
+                .header("Authorization", "Bearer $accessToken").get().build()
+        )
+        parseAccountDevices(response)
+    }
+
+    suspend fun registerDevice(
+        accessToken: String,
+        deviceKey: String,
+        displayName: String,
+        platform: String = "android",
+    ): AccountDevice = withContext(Dispatchers.IO) {
+        require(deviceKey.length in 16..128) { "Некорректный ключ устройства." }
+        require(displayName.isNotBlank() && displayName.length <= 64) { "Укажите название устройства." }
+        require(platform in setOf("android", "windows", "ios", "other")) { "Неподдерживаемая платформа." }
+        val payload = JSONObject().put("device_key", deviceKey)
+            .put("display_name", displayName).put("platform", platform)
+        val response = execute(
+            Request.Builder().url("$baseUrl/api/v1/account/devices")
+                .header("Authorization", "Bearer $accessToken")
+                .post(payload.toString().toRequestBody(jsonMediaType)).build()
+        )
+        parseAccountDevice(response)
+    }
+
+    suspend fun revokeDevice(accessToken: String, deviceId: String) = withContext(Dispatchers.IO) {
+        require(deviceId.matches(Regex("[0-9a-fA-F-]{36}"))) { "Некорректный идентификатор устройства." }
+        execute(
+            Request.Builder().url("$baseUrl/api/v1/account/devices/$deviceId")
+                .header("Authorization", "Bearer $accessToken").delete().build()
+        )
+        Unit
+    }
+
+    suspend fun createYooMoneyPayment(
+        accessToken: String,
+        amountKopecks: Long,
+        idempotencyKey: String,
+    ): AccountPaymentIntent = withContext(Dispatchers.IO) {
+        require(amountKopecks in 100..100_000_000) { "Сумма пополнения должна быть от 1 до 1 000 000 ₽." }
+        require(idempotencyKey.length in 8..128) { "Некорректный ключ платежа." }
+        val payload = JSONObject().put("amount_kopecks", amountKopecks)
+            .put("idempotency_key", idempotencyKey)
+        parseAccountPaymentIntent(execute(
+            Request.Builder().url("$baseUrl/api/v1/account/payments/yoomoney")
+                .header("Authorization", "Bearer $accessToken")
+                .post(payload.toString().toRequestBody(jsonMediaType)).build()
+        ))
+    }
+
     suspend fun logout(accessToken: String) = withContext(Dispatchers.IO) {
         execute(
             Request.Builder().url("$baseUrl/api/v1/auth/logout")
@@ -201,6 +282,43 @@ internal class AccountApi {
     }
 
     companion object {
+        internal fun parseAccountDevices(json: JSONObject): AccountDevices = AccountDevices(
+            devices = buildList {
+                val items = json.optJSONArray("devices") ?: return@buildList
+                for (index in 0 until items.length()) {
+                    val item = items.optJSONObject(index) ?: continue
+                    add(parseAccountDevice(item))
+                }
+            },
+            includedDevices = json.optInt("included_devices", 5),
+            maxDevices = json.optInt("max_devices", 50),
+            extraDeviceMonthlyKopecks = json.optLong("extra_device_monthly_kopecks", 2000),
+        )
+
+        internal fun parseAccountDevice(json: JSONObject): AccountDevice = AccountDevice(
+            id = json.optString("id"),
+            displayName = json.optString("display_name"),
+            platform = json.optString("platform"),
+            createdAt = json.optString("created_at"),
+            lastSeenAt = json.optString("last_seen_at").takeIf { it.isNotBlank() && it != "null" },
+            billingStatus = json.optString("billing_status"),
+            billingPeriodEndsAt = json.optString("billing_period_ends_at").takeIf { it.isNotBlank() && it != "null" },
+        )
+
+        internal fun parseAccountPaymentIntent(json: JSONObject): AccountPaymentIntent = AccountPaymentIntent(
+            id = json.optString("id"),
+            label = json.optString("label"),
+            amountKopecks = json.optLong("amount_kopecks"),
+            currency = json.optString("currency"),
+            checkoutUrl = json.optString("checkout_url"),
+            receiver = json.optString("receiver"),
+            formType = json.optString("form_type"),
+            paymentTypes = buildList {
+                val items = json.optJSONArray("payment_types") ?: return@buildList
+                for (index in 0 until items.length()) add(items.optString(index))
+            },
+        )
+
         internal fun parseAccountTariffs(json: JSONObject): AccountTariffs {
             val subscriptions = buildList {
                 val items = json.optJSONArray("subscriptions") ?: return@buildList
