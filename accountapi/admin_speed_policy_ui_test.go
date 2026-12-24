@@ -46,9 +46,10 @@ func TestAdminSpeedPolicyUIKeepsSessionAndRetryKeyInMemory(t *testing.T) {
 	if !strings.Contains(body, "if(fingerprint!==lastFingerprint){lastKey=uuid();lastFingerprint=fingerprint}") {
 		t.Fatal("retry must retain the idempotency key while request parameters remain unchanged")
 	}
-	if !strings.Contains(body, "clients.speed.write") {
-		// The server enforces this permission; the page documents the permission
-		// requirement so operators know why a restricted role may be denied.
+	pageReq := httptest.NewRequest(http.MethodGet, "/admin/speed", nil)
+	pageRec := httptest.NewRecorder()
+	handler.ServeHTTP(pageRec, pageReq)
+	if !strings.Contains(pageRec.Body.String(), "clients.speed.write") {
 		t.Fatal("page should explain the required administrator permission")
 	}
 }
