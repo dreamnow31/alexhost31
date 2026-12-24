@@ -27,7 +27,8 @@ internal sealed record TariffPurchase(
 
 internal sealed record AccountTariffs(
     IReadOnlyList<AccountSubscription> Subscriptions,
-    IReadOnlyList<TariffPurchase> PendingActivation);
+    IReadOnlyList<TariffPurchase> PendingActivation,
+    IReadOnlyList<TariffPurchase> PurchaseHistory);
 
 internal sealed record AccountPlan(
     string Id, string Name, string Category, string BillingInterval, long MonthlyPriceKopecks,
@@ -156,7 +157,13 @@ internal sealed class AccountApiClient : IDisposable
             foreach (JsonElement item in queued.EnumerateArray())
                 if (TryReadTariffPurchase(item) is { } purchase) pending.Add(purchase);
         }
-        return new AccountTariffs(subscriptions, pending);
+        var history = new List<TariffPurchase>();
+        if (root.TryGetProperty("purchase_history", out var purchases) && purchases.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in purchases.EnumerateArray())
+                if (TryReadTariffPurchase(item) is { } purchase) history.Add(purchase);
+        }
+        return new AccountTariffs(subscriptions, pending, history);
     }
 
     internal async Task SetSubscriptionAutoRenewAsync(
