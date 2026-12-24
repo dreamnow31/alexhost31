@@ -5,11 +5,8 @@ import (
  "errors"
  "fmt"
  "os"
- "strings"
  "testing"
  "time"
-
- "github.com/jackc/pgx/v5/pgxpool"
 )
 
 type journalTestAdapter struct { calls int }
@@ -35,6 +32,7 @@ func TestPostgresClientConfigurationJournalReplayAndVersionFencing(t *testing.T)
  journal:=openRegionAgentJournalIntegration(t)
  ctx:=context.Background()
  configID:=journalUUID(time.Now().UnixNano()&0xffffff)
+ t.Cleanup(func(){_,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID);_,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)})
  in:=ClientConfigurationOperation{
   OperationID:journalUUID(101),ConfigurationID:configID,
   AccountID:journalUUID(102),DeviceID:journalUUID(103),RegionID:"journal-test",
@@ -46,21 +44,17 @@ func TestPostgresClientConfigurationJournalReplayAndVersionFencing(t *testing.T)
  if err!=nil{t.Fatalf("first operation: %v",err)}
  if first.Status!="prepared"||delegate.calls!=1{t.Fatalf("first result=%+v calls=%d",first,delegate.calls)}
 
- // A completed replay is served from PostgreSQL, not re-executed.
-	replayed,err:=adapter.Execute(ctx,"prepare",in)
+ replayed,err:=adapter.Execute(ctx,"prepare",in)
  if err!=nil{t.Fatalf("completed replay: %v",err)}
  if replayed!=first||delegate.calls!=1{t.Fatalf("replay=%+v first=%+v calls=%d",replayed,first,delegate.calls)}
 
- // Operation IDs are bound to the exact operation and payload.
  if _,err:=adapter.Execute(ctx,"validate",in);!errors.Is(err,ErrJournalOperationConflict){t.Fatalf("changed operation replay error=%v",err)}
 
- // A configuration revision cannot be changed in place.
  changed:=in
  changed.OperationID=journalUUID(104)
  changed.DeviceID=journalUUID(105)
  if _,err:=adapter.Execute(ctx,"prepare",changed);!errors.Is(err,ErrJournalVersionConflict){t.Fatalf("same-version content change error=%v",err)}
 
- // Advancing the revision is allowed; an older revision is rejected afterwards.
  newer:=in
  newer.OperationID=journalUUID(106)
  newer.ConfigVersion=2
@@ -70,14 +64,13 @@ func TestPostgresClientConfigurationJournalReplayAndVersionFencing(t *testing.T)
  if _,err:=adapter.Execute(ctx,"prepare",older);!errors.Is(err,ErrJournalStaleConfigVersion){t.Fatalf("stale config version error=%v",err)}
  if delegate.calls!=2{t.Fatalf("rejected journal operations reached delegate; calls=%d",delegate.calls)}
 
- // Reopen the pool to prove completed results and the high-water mark survive process-like restart.
+ // A completed operation remains replayable even after a later version is current.
  dsn:=os.Getenv("ALEXHOST31_TEST_DATABASE_URL")
  reopened,err:=OpenPostgresClientConfigurationJournal(ctx,dsn);if err!=nil{t.Fatal(err)}
  defer reopened.Close()
  afterRestart:=&journalTestAdapter{}
  restartedAdapter:=&JournaledClientConfigurationAdapter{Journal:reopened,Delegate:afterRestart}
  replayed,err=restartedAdapter.Execute(ctx,"prepare",in)
- if !errors.Is(err,ErrJournalOperationConflict){t.Fatalf("old operation after higher version should remain identity-bound, got %v",err)}
+ if err!=nil||replayed!=first{t.Fatalf("completed replay after restart: result=%+v err=%v",replayed,err)}
  if afterRestart.calls!=0{t.Fatalf("restart replay unexpectedly called delegate %d times",afterRestart.calls)}
- _=strings.TrimSpace
 }
