@@ -326,7 +326,7 @@ func TestPostgresClientConfigurationJournalClaimsExpiredOperationForReadOnlyReco
  if _,err:=journal.pool.Exec(ctx,"UPDATE region_agent_operations SET execution_lease_expires_at=now()-interval '1 second' WHERE operation_id=$1::uuid",in.OperationID);err!=nil{t.Fatal(err)}
  claim,err:=journal.ClaimExpiredForReconciliation(ctx,configID,in.OperationID)
  if err!=nil{t.Fatalf("claim expired operation for reconciliation: %v",err)}
- if claim.OperationID!=in.OperationID||claim.ConfigurationID!=configID||claim.Operation!="prepare"||claim.ConfigVersion!=1||claim.ExecutionToken==""||claim.ExecutionGeneration!=execution.ExecutionGeneration+1{
+ if claim.OperationID!=in.OperationID||claim.ConfigurationID!=configID||claim.Operation!="prepare"||claim.ConfigVersion!=1||claim.ExecutionToken==""||claim.ExecutionGeneration!=execution.ExecutionGeneration+1||claim.Input.OperationID!=in.OperationID||claim.Input.ConfigurationID!=configID||claim.Input.AccountID!=in.AccountID||claim.Input.DeviceID!=in.DeviceID||claim.Input.RegionID!=in.RegionID||claim.Input.ProtocolMode!=in.ProtocolMode||claim.Input.ConfigVersion!=in.ConfigVersion||string(claim.Input.Metadata)!="{}"{
   t.Fatalf("unexpected reconciliation claim: %+v (execution=%+v)",claim,execution)
  }
  result:=ClientConfigurationOperationResult{Status:"prepared",AdapterVersion:"test-1"}
