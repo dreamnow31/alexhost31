@@ -623,6 +623,42 @@ func accessIdentityIsActive(identity accessIdentity) bool {
 	return currentAccessIdentityState(identity) == accessIdentityActive
 }
 
+// serverHealthProbeResponse is deliberately read-only: unlike GETCONF it never
+// binds a device, allocates a WireGuard peer, refreshes LastSeenAt or saves DB.
+func serverHealthProbeResponse(identity accessIdentity, deviceID, password string) string {
+	deviceID = strings.TrimSpace(deviceID)
+	if !identity.valid() || deviceID == "" || len(deviceID) > 128 ||
+		strings.ContainsAny(deviceID, "|\\r\\n") || password == "" || password != identity.password {
+		return "DENIED:wrong_password"
+	}
+
+	dbMutex.Lock()
+	defer dbMutex.Unlock()
+	if db == nil {
+		return "DENIED:wrong_password"
+	}
+	if identity.isMain {
+		if db.MainPassword == password {
+			return "HEALTH_OK"
+		}
+		return "DENIED:wrong_password"
+	}
+	entry, ok := db.Passwords[password]
+	if !ok || entry == nil {
+		return "DENIED:wrong_password"
+	}
+	if isPasswordExpired(entry) {
+		return "DENIED:expired"
+	}
+	if entry.IsDeactivated {
+		return "DENIED:deactivated"
+	}
+	if entry.DeviceID != "" && entry.DeviceID != deviceID {
+		return "DENIED:device_mismatch"
+	}
+	return "HEALTH_OK"
+}
+
 var (
 	handshakeSlots        = make(chan struct{}, defaultMaxHandshakes)
 	handshakeRateLimiter  = newTokenBucket(defaultHandshakeRate, defaultHandshakeRate*2)
