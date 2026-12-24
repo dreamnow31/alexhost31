@@ -260,6 +260,7 @@ func (s *PostgresStore) SetAccountAdmin(username string, enabled bool) error {
 	if errors.Is(err,sql.ErrNoRows) { return ErrAdminAccountNotFound }
 	if err != nil { return err }
 	if !enabled && role=="admin" && active {
+		if _,err=tx.Exec("SELECT pg_advisory_xact_lock(183746864)");err!=nil{return err}
 		var admins int
 		if err=tx.QueryRow("SELECT COUNT(*) FROM accounts WHERE role='admin' AND is_active=TRUE").Scan(&admins);err!=nil{return err}
 		if admins<=1{return ErrLastAdministrator}
@@ -398,6 +399,7 @@ func (s *PostgresStore) UpdateAdminAccount(token, accountID string, update Admin
 	if errors.Is(err,sql.ErrNoRows) { return AdminAccount{},ErrAdminAccountNotFound }
 	if err != nil { return AdminAccount{},err }
 	if update.Active != nil && !*update.Active && beforeRole == "admin" {
+		if _,err=tx.Exec("SELECT pg_advisory_xact_lock(183746864)");err!=nil{return AdminAccount{},err}
 		var admins int
 		if err=tx.QueryRow("SELECT COUNT(*) FROM accounts WHERE role='admin' AND is_active=TRUE").Scan(&admins);err!=nil{return AdminAccount{},err}
 		if admins <= 1 { return AdminAccount{},ErrLastAdministrator }
