@@ -35,6 +35,9 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
     private string teamsUser = "";
     private readonly Dictionary<int, TeamsIssue> teamsIssues = [];
     private StartRequest[] fallbackCandidates = [];
+    private readonly VpnFallbackCoordinator fallbackCoordinator = new();
+    private long fallbackSessionCounter, fallbackSessionId;
+    private CancellationTokenSource? fallbackCancellation;
     internal void SetTeamsUser(string sid) { lock (stateLock) { if (teamsUser.Length > 0 && teamsUser != sid) throw new UnauthorizedAccessException(); teamsUser = sid; } }
     private long startedAt, transportEpoch;
     private string trafficStatus = "";
@@ -133,7 +136,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
         }
         finally { gate.Release(); }
     }
-    private async Task StartAsync(StartRequest start, bool checkHashes, CancellationToken token, RuntimeExpectation? expected = null, bool replaceCurrent = false, bool retryPending = false, IReadOnlyList<StartRequest>? fallbackCandidates = null)
+    private async Task StartAsync(StartRequest start, bool checkHashes, CancellationToken token, RuntimeExpectation? expected = null, bool replaceCurrent = false, bool retryPending = false, IReadOnlyList<StartRequest>? fallbackCandidates = null, long? fallbackSessionGeneration = null)
     {
         if (!checkHashes) PrepareMobileRequest(start);
         StartValidation.Validate(start, checkHashes);
@@ -147,7 +150,23 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             if (expected != null && !(replaceCurrent ? ProfileSwitch.CanReplace(expected, Snapshot(), desired != null)
                 : BackgroundStartGuard.CanStart(expected, Snapshot(), desired != null)))
                 throw new RuntimeChangedException();
-            if (fallbackCandidates != null) this.fallbackCandidates = fallbackCandidates.ToArray();
+            if (fallbackSessionGeneration is long fallbackGeneration)
+            {
+                if (fallbackCoordinator.Snapshot(fallbackGeneration) is not { AutomaticIntent: true, ManualOverride: false })
+                    throw new RuntimeChangedException();
+            }
+            else
+            {
+                if (fallbackSessionId > 0) fallbackCoordinator.End(fallbackSessionId);
+                fallbackCancellation?.Cancel(); fallbackCancellation?.Dispose(); fallbackCancellation = null;
+                fallbackSessionId = 0;
+                this.fallbackCandidates = fallbackCandidates?.ToArray() ?? [];
+                if (!checkHashes && start.Mode == "vpn" && !start.ManagedProfile && fallbackCandidates != null)
+                {
+                    fallbackCancellation = new CancellationTokenSource();
+                    fallbackSessionId = Interlocked.Increment(ref fallbackSessionCounter);
+                }
+            }
             if (checkHashes && desired != null && state is not ("error" or "user_interaction_required"))
                 throw new RuntimeBusyException();
             if (checkHashes && hashCheckAvailableAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds()) throw new HashCheckCooldownException();
