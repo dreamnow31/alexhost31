@@ -321,7 +321,7 @@ func (s *PostgresStore) ListAdminAccounts(token, query string) ([]AdminAccount, 
 	query = strings.TrimSpace(query)
 	rows, err := s.db.Query(`SELECT a.id::text, a.username, a.role, a.is_active, a.created_at,
 		COALESCE((SELECT SUM(l.amount_kopecks) FROM account_ledger l WHERE l.account_id = a.id), 0),
-		sub.id, sub.status, sub.ends_at, sub.auto_renew, sub.plan_id, sub.plan_name, COALESCE(t.bytes_used, 0),
+		sub.id, sub.status, sub.ends_at, COALESCE(sub.auto_renew,FALSE), sub.plan_id, sub.plan_name, COALESCE(t.bytes_used, 0),
 		COALESCE(a.traffic_quota_override_bytes, sub.traffic_quota_bytes),
 		COALESCE(a.max_client_mbps_override, sub.max_client_mbps), (SELECT COUNT(*) FROM account_devices d WHERE d.account_id=a.id AND d.revoked_at IS NULL),
 		a.max_active_devices
