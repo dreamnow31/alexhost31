@@ -3,7 +3,6 @@ package regionagent
 import (
 	"context"
 	"net/http"
-	"strings"
 )
 
 type LocalProvisioningExecutor interface {
@@ -98,4 +97,3 @@ func (h *Handler) setAccountSpeedLimit(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-var _ = strings.TrimSpace
