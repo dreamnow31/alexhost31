@@ -53,6 +53,7 @@ import android.content.Intent
 import android.net.Uri
 import com.wdtt.plus.account.AccountApi
 import com.wdtt.plus.account.AccountDevice
+import com.wdtt.plus.account.AccountDevices
 import com.wdtt.plus.account.AccountSessionStore
 import com.wdtt.plus.account.AccountPlan
 import com.wdtt.plus.account.AccountSummary
@@ -100,6 +101,7 @@ fun AccountDashboard(
     var tariffs by remember { mutableStateOf<AccountTariffs?>(null) }
     var plans by remember { mutableStateOf<List<AccountPlan>>(emptyList()) }
     var devices by remember { mutableStateOf<List<AccountDevice>>(emptyList()) }
+    var devicePolicy by remember { mutableStateOf<AccountDevices?>(null) }
     var topUpAmount by rememberSaveable { mutableStateOf("500") }
     var paymentIdempotencyKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var selectedPlan by remember { mutableStateOf<AccountPlan?>(null) }
@@ -118,7 +120,7 @@ fun AccountDashboard(
             .onSuccess { (accountData, accountDevices) ->
                 val (accountSummary, accountTariffs, planCatalog) = accountData
                 summary = accountSummary; tariffs = accountTariffs; plans = planCatalog
-                devices = accountDevices.devices; errorMessage = null
+                devices = accountDevices.devices; devicePolicy = accountDevices; errorMessage = null
             }
             .onFailure { error ->
                 errorMessage = error.message ?: "Не удалось загрузить данные кабинета."
@@ -185,7 +187,9 @@ fun AccountDashboard(
                                     if (deviceKey != null) {
                                         runCatching { api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" }) }
                                     }
-                                    devices = api.devices(token).devices
+                                    val accountDevices = api.devices(token)
+                                    devices = accountDevices.devices
+                                    devicePolicy = accountDevices
                                 } catch (error: Exception) {
                                     errorMessage = error.message ?: "Не удалось войти в аккаунт."
                                 } finally {
@@ -220,7 +224,14 @@ fun AccountDashboard(
                         scope.launch {
                             isBusy = true
                             errorMessage = null
-                            try { summary = api.summary(accessToken!!); tariffs = api.tariffs(accessToken!!); plans = api.catalog(); devices = api.devices(accessToken!!).devices }
+                            try {
+                                summary = api.summary(accessToken!!)
+                                tariffs = api.tariffs(accessToken!!)
+                                plans = api.catalog()
+                                val accountDevices = api.devices(accessToken!!)
+                                devices = accountDevices.devices
+                                devicePolicy = accountDevices
+                            }
                             catch (error: Exception) { errorMessage = error.message ?: "Ошибка обновления." }
                             finally { isBusy = false }
                         }
@@ -276,7 +287,11 @@ fun AccountDashboard(
             val quota = summary?.trafficQuotaBytes
             SummaryTile("Трафик", if (used != null && quota != null) "${formatBytes(used)} / ${formatBytes(quota)}" else "—", Icons.Filled.Info)
             SummaryTile("Ping", summary?.pingMs?.let { "$it мс" } ?: "—", Icons.Filled.Info)
-            SummaryTile("Устройства", summary?.deviceCount?.let { "$it / 50" } ?: "—", Icons.Filled.Devices)
+            SummaryTile(
+                "Устройства",
+                "${summary?.deviceCount ?: devices.size} / ${devicePolicy?.maxDevices ?: 50}",
+                Icons.Filled.Devices,
+            )
 
             HorizontalDivider()
             Text("Мои устройства", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
@@ -295,7 +310,14 @@ fun AccountDashboard(
                                 val token = accessToken
                                 if (token != null) scope.launch {
                                     isBusy = true
-                                    try { api.revokeDevice(token, device.id); devices = api.devices(token).devices; summary = api.summary(token); errorMessage = null }
+                                    try {
+                                        api.revokeDevice(token, device.id)
+                                        val accountDevices = api.devices(token)
+                                        devices = accountDevices.devices
+                                        devicePolicy = accountDevices
+                                        summary = api.summary(token)
+                                        errorMessage = null
+                                    }
                                     catch (error: Exception) { errorMessage = error.message ?: "Не удалось отключить устройство." }
                                     finally { isBusy = false }
                                 }
@@ -396,7 +418,9 @@ fun AccountDashboard(
             }
 
             Text(
-                "В тариф включено 5 устройств. Каждое дополнительное устройство — 20 ₽ в месяц. Максимум — 50 устройств.",
+                "В тариф включено ${devicePolicy?.includedDevices ?: 5} устройств. " +
+                    "Дополнительное устройство — ${DecimalFormat("#,##0.00").format((devicePolicy?.extraDeviceMonthlyKopecks ?: 2000L) / 100.0)} ₽/мес. " +
+                    "Максимум — ${devicePolicy?.maxDevices ?: 50} устройств.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -412,6 +436,7 @@ fun AccountDashboard(
                         summary = null
                         tariffs = null
                         devices = emptyList()
+                        devicePolicy = null
                         password = ""
                         errorMessage = null
                         isBusy = false
