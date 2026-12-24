@@ -73,3 +73,10 @@ func TestParseQWDTTBackupRejectsMissingPasswordsAndOversizedInput(t *testing.T) 
 	if _, err := ParseQWDTTBackup([]byte(`{"devices":{}}`)); err == nil { t.Fatal("missing passwords map accepted") }
 	if _, err := ParseQWDTTBackup(make([]byte, qwdttBackupMaxBytes+1)); err == nil { t.Fatal("oversized backup accepted") }
 }
+
+func TestParseQWDTTBackupRejectsUnrecognizedClientFields(t *testing.T) {
+ raw := []byte(`{"passwords":{"client":{"max_devices":1,"expires_at":0,"down_bytes":0,"up_bytes":0,"priv_key":"must-not-be-uploaded"}}}`)
+ if _, err := ParseQWDTTBackup(raw); err == nil {
+  t.Fatal("unrecognized client field/private key must be rejected")
+ }
+}
