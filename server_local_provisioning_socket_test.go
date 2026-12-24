@@ -135,7 +135,9 @@ func TestLocalProvisioningCommitRecoveryReplaysCommittingPolicy(t *testing.T) {
 
 func TestLocalProvisioningSocketIsPrivateAndPeerAuthorized(t *testing.T) {
 	if runtime.GOOS != "linux" { t.Skip("Unix peer credentials are Linux-specific") }
-	_, _, dir := limitsTestDB(t)
+	entry, _, dir := limitsTestDB(t)
+	entry.AccountID = "account-123"
+	entry.DeviceID = "device-123"
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if err := startLocalProvisioningSocket(ctx, dir); err != nil { t.Fatal(err) }
