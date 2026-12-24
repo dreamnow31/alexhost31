@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 )
 
 func TestPostgresClientConfigEntitlementChecksBillingAndLeaseForAllOperations(t *testing.T) {
@@ -173,4 +174,51 @@ func TestPostgresClientConfigEntitlementChecksBillingAndLeaseForAllOperations(t 
 	if revokedOutboxStatus != "dead" || revokedError != "device_payment_required" {
 		t.Fatalf("revoked device rejection: outbox=%s/%s", revokedOutboxStatus, revokedError)
 	}
+
+	// Exhausted validate/activate operations must fail the configuration, both
+	// when the current worker records its final retry and when a crashed worker's
+	// final lease expires before another claim.
+	terminalValidate := insertOperation(ClientConfigValidate, "worker-terminal-validate")
+	if _, err := store.db.Exec(`
+		UPDATE client_configuration_outbox SET attempt_count=max_attempts
+		WHERE operation_id=$1::uuid`, terminalValidate.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RetryClientConfigOperation(context.Background(), terminalValidate.OperationID,
+		"worker-terminal-validate", "validation_rejected", 5*time.Second); err != nil {
+		t.Fatalf("persist terminal validation failure: %v", err)
+	}
+	assertTerminalFailure := func(operation ClientConfigOperation, wantCode string) {
+		t.Helper()
+		var status, errorCode, configStatus, configError, eventCode string
+		if err := store.db.QueryRow(`
+			SELECT o.status,o.last_error_code,c.status,c.last_error_code,e.outcome_code
+			FROM client_configuration_outbox o
+			JOIN client_configurations c ON c.id=o.configuration_id
+			JOIN client_configuration_events e ON e.configuration_id=c.id
+			WHERE o.operation_id=$1::uuid AND e.event_type='failed'
+			ORDER BY e.id DESC LIMIT 1`, operation.OperationID).Scan(
+			&status, &errorCode, &configStatus, &configError, &eventCode); err != nil {
+			t.Fatalf("read terminal operation state %s: %v", operation.OperationID, err)
+		}
+		if status != "dead" || errorCode != wantCode || configStatus != "failed" ||
+			configError != wantCode || eventCode != wantCode {
+			t.Fatalf("terminal operation %s: outbox=%s/%s config=%s/%s event=%s",
+				operation.OperationID, status, errorCode, configStatus, configError, eventCode)
+		}
+	}
+	assertTerminalFailure(terminalValidate, "validation_rejected")
+
+	terminalActivate := insertOperation(ClientConfigActivate, "worker-expired-activate")
+	if _, err := store.db.Exec(`
+		UPDATE client_configuration_outbox
+		SET attempt_count=max_attempts,lease_expires_at=now()-interval '1 second'
+		WHERE operation_id=$1::uuid`, terminalActivate.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ClaimClientConfigOperation(context.Background(), "worker-recovery", 45*time.Second); !errors.Is(err, ErrOutboxNotFound) {
+		t.Fatalf("expired exhausted activation should not be claimed: %v", err)
+	}
+	assertTerminalFailure(terminalActivate, "attempts_exhausted")
+
 }
