@@ -44,7 +44,7 @@ func TestPostgresAccountSpeedPolicyIdempotencyAndLatestState(t *testing.T) {
 	}
 	applied := 2
 	if err := store.CompleteAccountSpeedPolicy(context.Background(),first.OperationID,&applied); err != nil { t.Fatal(err) }
-	latest, err = store.LatestAccountSpeedPolicy(context.Background(),token)
+	latest, err = store.LatestAccountSpeedPolicyForAccount(context.Background(),fixture.accountID)
 	if err != nil { t.Fatal(err) }
 	if latest.State!="committed" || latest.AppliedDevices==nil || *latest.AppliedDevices!=2 {
 		t.Fatalf("unexpected committed status: %+v",latest)
