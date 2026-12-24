@@ -68,16 +68,24 @@ internal sealed partial class MainWindow
     private async Task AccountLogoutAsync()
     {
         string? token = accountToken;
+        // Invalidate the local session before awaiting the network logout so any
+        // in-flight refresh or rendered action becomes stale immediately.
+        accountToken = null;
+        accountSession.Clear();
+        pendingTariffPurchaseKeys.Clear();
+        string? logoutWarning = null;
         if (!string.IsNullOrWhiteSpace(token))
         {
             using var api = CreateAccountApi();
             try { await api.LogoutAsync(token); }
-            finally { accountSession.Clear(); accountToken = null; }
+            catch (Exception error)
+            {
+                logoutWarning = "Локальная сессия завершена, но сервер не подтвердил выход: " + error.Message;
+            }
         }
-        else { accountSession.Clear(); accountToken = null; }
-        pendingTariffPurchaseKeys.Clear();
         BuildAccountCabinetPage();
-        ShowSuccess("Вы вышли из личного кабинета.");
+        if (logoutWarning is null) ShowSuccess("Вы вышли из личного кабинета.");
+        else accountStatus.Text = logoutWarning;
     }
 
     private async Task RefreshAccountCabinetAsync()
