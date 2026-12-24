@@ -380,7 +380,7 @@ private fun EditLimitsDialog(account: AdminConsoleAccount,onDismiss:()->Unit,onS
         confirmButton={Button(onClick={
             val q=quota.toLongOrNull();val s=speed.toIntOrNull();val d=devices.toIntOrNull()
             if(q!=null&&q>=0&&s!=null&&s>=0&&d!=null&&d in 1..50) onSave(username,q*1_000_000_000L,s,d)
-        },enabled=quota.toLongOrNull()!=null&&speed.toIntOrNull()!=null&&devices.toIntOrNull() in 1..50){Text("Сохранить")}},
+        },enabled=quota.toLongOrNull()!=null&&speed.toIntOrNull()!=null&&devices.toIntOrNull()?.let { it in 1..50 } == true){Text("Сохранить")}},
         dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}}
     )
 }
@@ -419,7 +419,7 @@ private fun AssignPlanDialog(plans:List<AdminConsolePlan>,onDismiss:()->Unit,onA
         confirmButton={Button(onClick={
             val duration=days.toIntOrNull();val q=quota.takeIf{it.isNotBlank()}?.toLongOrNull()
             if(duration!=null&&duration in 1..3650&&(quota.isBlank()||q!=null&&q>=0))onAssign(selected,duration,autoRenew,q?.times(1_000_000_000L))
-        },enabled=plans.isNotEmpty()&&days.toIntOrNull() in 1..3650){Text("Назначить")}},
+        },enabled=plans.isNotEmpty()&&days.toIntOrNull()?.let { it in 1..3650 } == true){Text("Назначить")}},
         dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}}
     )
 }
@@ -511,8 +511,8 @@ private fun AddonEditorDialog(addon:AdminConsoleAddon?,onDismiss:()->Unit,onSave
         }},
         confirmButton={Button(onClick={
             val p=parseKopecks(price);val period=days.toIntOrNull()
-            if(id.isNotBlank()&&name.isNotBlank()&&p!=null&&p>=0&&period in 1..3650&&runCatching{org.json.JSONObject(config)}.isSuccess)
-                onSave(AdminConsoleAddon(id.trim(),name.trim(),description,p,period!!,config,active))
+            if(id.isNotBlank()&&name.isNotBlank()&&p!=null&&p>=0&&period != null && period in 1..3650&&runCatching{org.json.JSONObject(config)}.isSuccess)
+                onSave(AdminConsoleAddon(id.trim(),name.trim(),description,p,period,config,active))
         },enabled=id.isNotBlank()&&name.isNotBlank()&&parseKopecks(price)!=null&&days.toIntOrNull() in 1..3650){Text("Сохранить")}},
         dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}}
     )
