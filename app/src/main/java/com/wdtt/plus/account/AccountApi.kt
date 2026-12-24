@@ -101,6 +101,21 @@ internal data class AccountPaymentIntent(
     val paymentTypes: List<String>,
 )
 
+internal data class AccountLocation(
+    val id: String,
+    val name: String,
+    val countryCode: String,
+    val city: String,
+    val status: String,
+    val loadPercent: Int?,
+    val maintenance: Boolean,
+)
+
+internal data class AccountLocations(
+    val locations: List<AccountLocation>,
+    val generatedAt: String?,
+)
+
 
 internal class AccountApi(baseUrlOverride: String? = null) {
     private val client = OkHttpClient.Builder()
@@ -212,6 +227,46 @@ internal class AccountApi(baseUrlOverride: String? = null) {
                 .header("Authorization", "Bearer $accessToken").get().build()
         )
         parseAccountDevices(response)
+    }
+
+    /**
+     * Client adapter for the proposed central locations API.
+     * The backend route is not yet implemented; keep this method off the default
+     * connection path until the server contract and profile grant are deployed.
+     */
+    suspend fun locations(accessToken: String): AccountLocations = withContext(Dispatchers.IO) {
+        val response = execute(
+            Request.Builder().url("$baseUrl/api/v1/account/locations")
+                .header("Authorization", "Bearer $accessToken").get().build()
+        )
+        val items = response.optJSONArray("locations")
+        val locations = buildList {
+            if (items != null) {
+                for (index in 0 until items.length()) {
+                    val item = items.optJSONObject(index) ?: continue
+                    val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    val name = item.optString("name").takeIf { it.isNotBlank() } ?: continue
+                    val status = item.optString("status")
+                    if (status !in setOf("available", "busy", "maintenance", "offline")) continue
+                    val rawLoad = if (item.isNull("load_percent")) null else item.optInt("load_percent", -1)
+                    add(
+                        AccountLocation(
+                            id = id,
+                            name = name,
+                            countryCode = item.optString("country_code"),
+                            city = item.optString("city"),
+                            status = status,
+                            loadPercent = rawLoad?.takeIf { it in 0..100 },
+                            maintenance = item.optBoolean("maintenance"),
+                        )
+                    )
+                }
+            }
+        }
+        AccountLocations(
+            locations = locations,
+            generatedAt = response.optString("generated_at").takeIf { it.isNotBlank() },
+        )
     }
 
     suspend fun registerDevice(
