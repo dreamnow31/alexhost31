@@ -37,10 +37,6 @@ type AccountSpeedPolicyStore interface {
 	RecordAccountSpeedPolicyRetry(context.Context, string, string) error
 }
 
-type RegionalAccountSpeedPolicyAgent interface {
-	SetAccountSpeedLimit(context.Context, string, string, string, string, float64) (RegionalAccountSpeedPolicyResult, error)
-}
-
 type accountSpeedPolicyInput struct {
 	DeviceID string `json:"device_id"`
 	IdempotencyKey string `json:"idempotency_key"`
