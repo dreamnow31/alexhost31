@@ -174,7 +174,14 @@ var updateSourceFields=function(){
  el("sourceCredentialLabel").textContent=qwdtt?"Токен admin API qWDTT":"Пароль панели WDTT";
  el("wdttPassword").autocomplete="off";
 };
-el("sourceProvider").addEventListener("change",updateSourceFields);
+el("sourceProvider").addEventListener("change",function(){
+ updateSourceFields();
+ el("wdttPassword").value="";
+ latestPreview=null;
+ el("previewPanel").hidden=true;
+ el("resultPanel").hidden=true;
+ updateCommitButton();
+});
 updateSourceFields();
 el("loginForm").addEventListener("submit",async function(e){
  e.preventDefault();notice("Проверяем учётную запись администратора…");
