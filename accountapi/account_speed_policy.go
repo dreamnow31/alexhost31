@@ -237,6 +237,9 @@ func (s *PostgresStore) beginAccountSpeedPolicyTx(ctx context.Context, tx *sql.T
 	if rowsErr!=nil{return AccountSpeedPolicyOperation{},fmt.Errorf("iterate active speed policy region: %w",rowsErr)}
 	if count==0{return AccountSpeedPolicyOperation{},ErrAccountSpeedPolicyRegionUnavailable}
 	if count!=1{return AccountSpeedPolicyOperation{},errors.New("account has multiple active VPN region bindings; manual reconciliation required")}
+	if !clientConfigUUIDPattern.MatchString(op.RemoteAccountRef) {
+		return AccountSpeedPolicyOperation{},errors.New("active region binding has an invalid remote account reference")
+	}
 
 	opID,err:=newUUID();if err!=nil{return AccountSpeedPolicyOperation{},err}
 	op.OperationID,op.AccountID,op.DeviceID,op.IdempotencyKey,op.SpeedMbps,op.State=opID,accountID,deviceID,idempotencyKey,speedMbps,"pending"
