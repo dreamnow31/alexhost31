@@ -10,7 +10,9 @@ import (
 	"io"
 	"math"
 	"net"
+	"path/filepath"
 	"strings"
+	"unicode"
 	"time"
 )
 
@@ -59,8 +61,8 @@ func (c LocalProvisioningSocketClient) Execute(ctx context.Context, request Loca
 	if ctx == nil {
 		return LocalProvisioningResponse{}, errors.New("provisioning context is required")
 	}
-	if strings.TrimSpace(c.SocketPath) == "" {
-		return LocalProvisioningResponse{}, errors.New("provisioning socket path is required")
+	if strings.TrimSpace(c.SocketPath) == "" || !filepath.IsAbs(c.SocketPath) || filepath.Clean(c.SocketPath) != c.SocketPath || len(c.SocketPath) > 107 {
+		return LocalProvisioningResponse{}, errors.New("provisioning socket path must be a canonical absolute Unix socket path")
 	}
 	if err := validateLocalProvisioningClientRequest(request); err != nil {
 		return LocalProvisioningResponse{}, err
@@ -99,8 +101,16 @@ func (c LocalProvisioningSocketClient) Execute(ctx context.Context, request Loca
 	stopCancellation := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
 	defer stopCancellation()
 
-	if _, err := conn.Write(append(payload, '\n')); err != nil {
-		return LocalProvisioningResponse{}, fmt.Errorf("write local provisioning request: %w", err)
+	frame := append(payload, '\n')
+	for len(frame) > 0 {
+		written, writeErr := conn.Write(frame)
+		if writeErr != nil {
+			return LocalProvisioningResponse{}, fmt.Errorf("write local provisioning request: %w", writeErr)
+		}
+		if written == 0 {
+			return LocalProvisioningResponse{}, io.ErrShortWrite
+		}
+		frame = frame[written:]
 	}
 	responseBytes, err := readLocalProvisioningClientResponse(conn)
 	if err != nil {
@@ -118,6 +128,22 @@ func (c LocalProvisioningSocketClient) Execute(ctx context.Context, request Loca
 	}
 	if response.Version != localProvisioningClientProtocolVersion {
 		return LocalProvisioningResponse{}, errors.New("unsupported local provisioning response version")
+	}
+	switch response.State {
+	case "prepared", "committing", "committed", "aborted", "error":
+	default:
+		return LocalProvisioningResponse{}, errors.New("unsupported local provisioning response state")
+	}
+	if response.AppliedDevices < 0 || response.AppliedDevices > 10000 {
+		return LocalProvisioningResponse{}, errors.New("local provisioning response device count is invalid")
+	}
+	if response.SpeedMbps != nil {
+		if err := validateLocalProvisioningSpeed(*response.SpeedMbps); err != nil {
+			return LocalProvisioningResponse{}, fmt.Errorf("invalid local provisioning response speed: %w", err)
+		}
+		if request.SpeedMbps != nil && *response.SpeedMbps != *request.SpeedMbps {
+			return LocalProvisioningResponse{}, errors.New("local provisioning response speed mismatch")
+		}
 	}
 	if response.State == "error" {
 		message := strings.TrimSpace(response.Message)
@@ -142,13 +168,13 @@ func validateLocalProvisioningClientRequest(request LocalProvisioningRequest) er
 	if request.Version != localProvisioningClientProtocolVersion {
 		return errors.New("unsupported local provisioning request version")
 	}
-	if request.OperationID == "" || len(request.OperationID) > 160 || strings.TrimSpace(request.OperationID) != request.OperationID {
+	if !validLocalProvisioningClientIdentifier(request.OperationID, 160) {
 		return errors.New("invalid local provisioning operation ID")
 	}
-	if request.AccountID == "" || len(request.AccountID) > 128 || strings.TrimSpace(request.AccountID) != request.AccountID {
+	if !validLocalProvisioningClientIdentifier(request.AccountID, 128) {
 		return errors.New("invalid local provisioning account ID")
 	}
-	if request.DeviceID == "" || len(request.DeviceID) > 128 || strings.TrimSpace(request.DeviceID) != request.DeviceID {
+	if !validLocalProvisioningClientIdentifier(request.DeviceID, 128) {
 		return errors.New("invalid local provisioning device ID")
 	}
 	switch request.Action {
@@ -161,14 +187,32 @@ func validateLocalProvisioningClientRequest(request LocalProvisioningRequest) er
 		return errors.New("unsupported local provisioning action")
 	}
 	if request.SpeedMbps != nil {
-		speed := *request.SpeedMbps
-		if math.IsNaN(speed) || math.IsInf(speed, 0) || speed < 0 || speed > 10000 {
-			return errors.New("local provisioning speed must be between 0 and 10000 Mbps")
+		if err := validateLocalProvisioningSpeed(*request.SpeedMbps); err != nil {
+			return err
 		}
-		scaled := speed * 1000
-		if math.Abs(scaled-math.Round(scaled)) > 1e-7 {
-			return errors.New("local provisioning speed supports at most three decimal places")
+	}
+	return nil
+}
+
+func validLocalProvisioningClientIdentifier(value string, maxLength int) bool {
+	if value == "" || len(value) > maxLength || strings.TrimSpace(value) != value {
+		return false
+	}
+	for _, r := range value {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return false
 		}
+	}
+	return true
+}
+
+func validateLocalProvisioningSpeed(speed float64) error {
+	if math.IsNaN(speed) || math.IsInf(speed, 0) || speed < 0 || speed > 10000 {
+		return errors.New("local provisioning speed must be between 0 and 10000 Mbps")
+	}
+	scaled := speed * 1000
+	if math.Abs(scaled-math.Round(scaled)) > 1e-7 {
+		return errors.New("local provisioning speed supports at most three decimal places")
 	}
 	return nil
 }
