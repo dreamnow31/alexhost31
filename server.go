@@ -833,26 +833,64 @@ func getNextIP() string {
 	return ""
 }
 
+// removePeerFromWGChecked applies a peer removal and returns backend errors.
+// Provisioning must use this checked variant before recording a phase as complete.
+func removePeerFromWGChecked(wgDev wgDevice, dev *ClientDevice) error {
+	if wgDev == nil {
+		return fmt.Errorf("WireGuard backend is not initialized")
+	}
+	if dev == nil || dev.PubKey == "" {
+		return fmt.Errorf("WireGuard peer has no public key")
+	}
+	pubHex, err := b64ToHex(dev.PubKey)
+	if err != nil {
+		return fmt.Errorf("invalid WireGuard peer public key: %w", err)
+	}
+	if err := wgDev.IpcSet(fmt.Sprintf("public_key=%s\nremove=true\n", pubHex)); err != nil {
+		return fmt.Errorf("remove WireGuard peer: %w", err)
+	}
+	return nil
+}
+
+// upsertPeerInWGChecked applies a peer update and returns backend errors.
+func upsertPeerInWGChecked(wgDev wgDevice, dev *ClientDevice) error {
+	if wgDev == nil {
+		return fmt.Errorf("WireGuard backend is not initialized")
+	}
+	if dev == nil || dev.PubKey == "" {
+		return fmt.Errorf("WireGuard peer has no public key")
+	}
+	if net.ParseIP(dev.IP) == nil || net.ParseIP(dev.IP).To4() == nil {
+		return fmt.Errorf("invalid WireGuard peer IPv4 address %q", dev.IP)
+	}
+	pubHex, err := b64ToHex(dev.PubKey)
+	if err != nil {
+		return fmt.Errorf("invalid WireGuard peer public key: %w", err)
+	}
+	if err := wgDev.IpcSet(fmt.Sprintf("public_key=%s\nallowed_ip=%s/32\n", pubHex, dev.IP)); err != nil {
+		return fmt.Errorf("update WireGuard peer: %w", err)
+	}
+	return nil
+}
+
+// Legacy lifecycle callers retain their no-return API; provisioning must call
+// the checked variants and only advance its journal after a nil error.
 func removePeerFromWG(wgDev wgDevice, dev *ClientDevice) {
 	if wgDev == nil || dev == nil || dev.PubKey == "" {
 		return
 	}
-	pubHex, err := b64ToHex(dev.PubKey)
-	if err != nil {
-		return
+	if err := removePeerFromWGChecked(wgDev, dev); err != nil {
+		log.Printf("[WG] не удалось удалить peer: %v", err)
 	}
-	wgDev.IpcSet(fmt.Sprintf("public_key=%s\nremove=true\n", pubHex))
 }
 
 func upsertPeerInWG(wgDev wgDevice, dev *ClientDevice) {
 	if wgDev == nil || dev == nil || dev.PubKey == "" || dev.IP == "" {
 		return
 	}
-	pubHex, err := b64ToHex(dev.PubKey)
-	if err != nil {
-		return
+	if err := upsertPeerInWGChecked(wgDev, dev); err != nil {
+		log.Printf("[WG] не удалось обновить peer: %v", err)
 	}
-	wgDev.IpcSet(fmt.Sprintf("public_key=%s\nallowed_ip=%s/32\n", pubHex, dev.IP))
 }
 
 func cleanupExpiredPasswordsLocked(wgDev wgDevice) int {
