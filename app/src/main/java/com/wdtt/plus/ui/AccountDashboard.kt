@@ -486,12 +486,7 @@ fun AccountDashboard(
                                     // The server has confirmed the refund. Reflect that immediately so a
                                     // later dashboard refresh failure cannot make the user retry a refund.
                                     tariffs = tariffs?.let { current ->
-                                        current.copy(
-                                            pendingActivation = current.pendingActivation.filterNot { it.id == cancelled.id },
-                                            purchaseHistory = current.purchaseHistory.map {
-                                                if (it.id == cancelled.id) cancelled else it
-                                            },
-                                        )
+                                        AccountApi.withCancelledPurchase(current, cancelled)
                                     }
                                     selectedCancellation = null
                                     try {
