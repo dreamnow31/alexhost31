@@ -91,7 +91,7 @@ func TestClientConfigurationOperationStatusContract(t *testing.T){
   {"deactivate","deactivated",true},{"deactivate","already_deactivated",true},
   {"revoke","revoked",true},{"revoke","already_revoked",true},
   {"status","expired",true},{"status","failed",true},{"status","pending",true},
-  {"status","already_active",false},{"unknown","pending",true},
+  {"status","already_active",false},{"unknown","pending",false},
  }
  for _,tc:=range cases{
   if got:=validClientConfigurationOperationStatus(tc.operation,tc.status);got!=tc.want{
