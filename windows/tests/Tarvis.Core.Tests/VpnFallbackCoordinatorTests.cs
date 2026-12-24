@@ -64,6 +64,24 @@ public sealed class VpnFallbackCoordinatorTests
     }
 
     [Fact]
+    public async Task FailedPreferredRecoveryHonorsRetryCooldown()
+    {
+        var store = CreateStore();
+        var coordinator = new VpnFallbackCoordinator();
+        Assert.True(coordinator.Begin(14, RuntimeSettings.CreateStart(store, 2), [RuntimeSettings.CreateStart(store, 0)]));
+        Task<bool> Start(StartRequest _, CancellationToken _) => Task.FromResult(true);
+        Assert.True(await coordinator.TryFailoverAsync(14, VpnFallbackFailure.TransportLost, 100, Start, default));
+        int attempts = 0;
+        Task<bool> Fail(StartRequest _, CancellationToken _) { attempts++; return Task.FromResult(false); }
+        Assert.False(await coordinator.TryRecoverPreferredAsync(14, true, 1_000, 61_000, Fail, default));
+        Assert.False(await coordinator.TryRecoverPreferredAsync(14, true, 1_000, 70_000, Fail, default));
+        Assert.Equal(1, attempts);
+        Task<bool> Recover(StartRequest _, CancellationToken _) { attempts++; return Task.FromResult(true); }
+        Assert.True(await coordinator.TryRecoverPreferredAsync(14, true, 1_000, 91_000, Recover, default));
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
     public async Task PreferredProfileIsRecoveredOnlyAfterStabilityWindow()
     {
         var store = CreateStore();
