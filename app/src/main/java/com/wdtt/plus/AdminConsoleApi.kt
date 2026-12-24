@@ -59,6 +59,16 @@ data class AdminConsoleSubscription(
     val priceKopecks: Long,
 )
 
+data class AdminConsoleAccountAddon(
+    val id: String,
+    val addonId: String,
+    val name: String,
+    val status: String,
+    val startsAt: String,
+    val endsAt: String?,
+    val priceKopecks: Long,
+)
+
 class AdminConsoleApi(context: Context) {
     private val appContext = context.applicationContext
     private val baseUrl = BuildConfig.ALEXHOST31_ACCOUNT_API_URL.trimEnd('/')
@@ -174,6 +184,19 @@ class AdminConsoleApi(context: Context) {
 
     suspend fun deactivateAddon(addonId: String) = withContext(Dispatchers.IO) {
         request("DELETE", "/api/v1/admin/addons/$addonId")
+    }
+
+    suspend fun listAccountAddons(accountId: String) = withContext(Dispatchers.IO) {
+        val array = request("GET", "/api/v1/admin/accounts/$accountId/addons").optJSONArray("addons") ?: JSONArray()
+        buildList { for (i in 0 until array.length()) {
+            val item = array.getJSONObject(i)
+            add(AdminConsoleAccountAddon(
+                id=item.getString("id"), addonId=item.getString("addon_id"), name=item.getString("name"),
+                status=item.getString("status"), startsAt=item.getString("starts_at"),
+                endsAt=item.optString("ends_at").takeIf { it.isNotBlank() && it!="null" },
+                priceKopecks=item.optLong("price_kopecks")
+            ))
+        } }
     }
 
     suspend fun assignAddon(accountId: String, addonId: String, idempotencyKey: String, chargeBalance: Boolean) =
