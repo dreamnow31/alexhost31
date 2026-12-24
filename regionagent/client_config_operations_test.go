@@ -79,6 +79,10 @@ func TestClientConfigOperationNormalizesOmittedMetadata(t *testing.T) {
 	in := validAgentOperation()
 	in.Metadata = nil
 	body, _ := json.Marshal(in)
+	var requestBody map[string]any
+	if err := json.Unmarshal(body, &requestBody); err != nil { t.Fatal(err) }
+	delete(requestBody, "metadata")
+	body, _ = json.Marshal(requestBody)
 	req := httptest.NewRequest(http.MethodPost, "/v1/configurations/"+in.ConfigurationID+"/prepare", strings.NewReader(string(body)))
 	req.Header.Set("Authorization", "Bearer "+token)
 	res := httptest.NewRecorder()
