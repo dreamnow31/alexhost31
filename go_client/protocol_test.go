@@ -76,6 +76,66 @@ func TestRequestConfigIncludesTransportSessionCompatibly(t *testing.T) {
 	}
 }
 
+func TestRequestServerHealthUsesReadOnlyAuthenticatedRequest(t *testing.T) {
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+	payload := make(chan string, 1)
+	go func() {
+		buffer := make([]byte, 256)
+		n, err := server.Read(buffer)
+		if err != nil {
+			payload <- "read-error"
+			return
+		}
+		payload <- string(buffer[:n])
+		_, _ = server.Write([]byte("HEALTH_OK"))
+	}()
+	if err := RequestServerHealth(context.Background(), client, "device-a", "secret"); err != nil {
+		t.Fatalf("health probe failed: %v", err)
+	}
+	if got := <-payload; got != "HEALTH:device-a|secret" {
+		t.Fatalf("unexpected health probe payload %q", got)
+	}
+}
+
+func TestRequestServerHealthMapsAccessDenials(t *testing.T) {
+	tests := []struct {
+		response string
+		contains string
+	}{
+		{"DENIED:expired", "истёк"},
+		{"DENIED:deactivated", "деактивирован"},
+		{"DENIED:device_mismatch", "другому устройству"},
+		{"DENIED:wrong_password", "неверный пароль"},
+	}
+	for _, test := range tests {
+		t.Run(test.response, func(t *testing.T) {
+			client, server := net.Pipe()
+			defer client.Close()
+			defer server.Close()
+			go func() {
+				buffer := make([]byte, 256)
+				_, _ = server.Read(buffer)
+				_, _ = server.Write([]byte(test.response))
+			}()
+			err := RequestServerHealth(context.Background(), client, "device-a", "secret")
+			if err == nil || !strings.Contains(err.Error(), test.contains) {
+				t.Fatalf("expected %q denial, got %v", test.contains, err)
+			}
+		})
+	}
+}
+
+func TestRequestServerHealthRejectsMalformedIdentityBeforeWriting(t *testing.T) {
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+	if err := RequestServerHealth(context.Background(), client, "device|other", "secret"); err == nil {
+		t.Fatal("health probe accepted a device ID containing a delimiter")
+	}
+}
+
 func TestRequestConfigStopsWaitingWhenTransportIsCancelled(t *testing.T) {
 	client, server := net.Pipe()
 	defer client.Close()
