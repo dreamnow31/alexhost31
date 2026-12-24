@@ -77,6 +77,15 @@ class AccountApiTest {
                         .put("price_kopecks", 19900)
                         .put("purchased_at", "2026-12-20T10:00:00Z")
                 ))
+                .put("purchase_history", org.json.JSONArray().put(
+                    JSONObject()
+                        .put("id", "33333333-3333-4333-8333-333333333333")
+                        .put("plan_id", "pro")
+                        .put("plan_name", "Профессиональный")
+                        .put("status", "pending_activation")
+                        .put("price_kopecks", 19900)
+                        .put("purchased_at", "2026-12-20T10:00:00Z")
+                ))
         )
 
         assertEquals(2, tariffs.subscriptions.size)
@@ -87,6 +96,8 @@ class AccountApiTest {
         assertEquals(1, tariffs.pendingActivation.size)
         assertEquals("pending_activation", tariffs.pendingActivation[0].status)
         assertNull(tariffs.pendingActivation[0].subscriptionId)
+        assertEquals(1, tariffs.purchaseHistory.size)
+        assertEquals("pending_activation", tariffs.purchaseHistory[0].status)
     }
 
     @Test
