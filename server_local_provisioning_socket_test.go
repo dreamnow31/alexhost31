@@ -106,7 +106,9 @@ func TestLocalProvisioningCommitRecoveryReplaysCommittingPolicy(t *testing.T) {
 	dbMutex.Unlock()
 
 	if err := recoverLocalProvisioningOperations(); err != nil { t.Fatal(err) }
+	dbMutex.Lock()
 	operation, ok := provisioningOperationStatusLocked(request.OperationID)
+	dbMutex.Unlock()
 	if !ok || operation.State != ProvisioningOperationCommitted {
 		t.Fatalf("recovered operation = %+v, found=%v", operation, ok)
 	}
