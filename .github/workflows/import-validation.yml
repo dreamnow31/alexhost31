@@ -4,8 +4,10 @@ on:
   push:
     branches:
       - "ci/**"
+      - "import/**"
   pull_request:
     branches:
+      - main
       - "import/wdtt-plus-v23-alexhost31"
 
 permissions:
