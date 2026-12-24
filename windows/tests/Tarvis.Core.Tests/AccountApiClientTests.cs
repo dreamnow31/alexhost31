@@ -83,4 +83,59 @@ public sealed class AccountApiClientTests
             HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(respond(request));
     }
+
+    [Fact]
+    public async Task GetBillingHistoryAsync_ParsesFinancialEventsAndUsesAuthenticatedEndpoint()
+    {
+        HttpRequestMessage? captured = null;
+        var handler = new StubHandler(request =>
+        {
+            captured = request;
+            return Json(HttpStatusCode.OK, """
+                {
+                  "items": [
+                    {
+                      "id": "ledger-1",
+                      "kind": "top_up",
+                      "status": "completed",
+                      "amount_kopecks": 15000,
+                      "currency": "RUB",
+                      "description": "YooMoney top-up",
+                      "reference_type": "payment",
+                      "reference_id": "payment-1",
+                      "provider": "",
+                      "created_at": "2026-12-24T10:00:00Z"
+                    },
+                    {
+                      "id": "payment-2",
+                      "kind": "payment",
+                      "status": "pending",
+                      "amount_kopecks": 5000,
+                      "currency": "RUB",
+                      "description": "",
+                      "reference_type": "payment",
+                      "reference_id": "payment-2",
+                      "provider": "yoomoney",
+                      "created_at": "2026-12-24T11:00:00Z"
+                    }
+                  ]
+                }
+                """);
+        });
+        using var api = new AccountApiClient("https://account.test", handler);
+
+        var result = await api.GetBillingHistoryAsync("session-token");
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal("top_up", result[0].Kind);
+        Assert.Equal(15000, result[0].AmountKopecks);
+        Assert.Equal("pending", result[1].Status);
+        Assert.Equal("yoomoney", result[1].Provider);
+        Assert.NotNull(captured);
+        Assert.Equal(HttpMethod.Get, captured!.Method);
+        Assert.Equal("/api/v1/account/billing-history", captured.RequestUri!.AbsolutePath);
+        Assert.Equal("Bearer", captured.Headers.Authorization?.Scheme);
+        Assert.Equal("session-token", captured.Headers.Authorization?.Parameter);
+    }
+
 }
