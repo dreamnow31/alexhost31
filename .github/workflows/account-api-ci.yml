@@ -184,3 +184,22 @@ jobs:
         run: |
           go test ./accountapi -run '^TestPostgres(Registration|RegionMove|AdminSpeedPolicy|Community|DeviceRegistration|DeviceBilling|ClientConfigEntitlement|AccountSpeedPolicy|YooMoney|ConcurrentBillingAndYooMoney)' -count=1 -v
           go test ./regionagent -run '^TestPostgresClientConfigurationJournal' -count=1 -v
+
+  installer-tests:
+    name: Server installer syntax and safety regression tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.12"
+          cache: true
+      - name: Build server-operation helper for installer tests
+        run: |
+          mkdir -p app/src/main/assets
+          go build -buildvcs=false -trimpath -ldflags "-s -w" -o app/src/main/assets/server-operation ./server-update
+      - name: Validate installer scripts
+        run: |
+          bash -n server-installer/install.sh
+          bash -n server-installer/tests/install_test.sh
+          bash server-installer/tests/install_test.sh
