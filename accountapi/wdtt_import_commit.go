@@ -67,8 +67,20 @@ func validateWDTTImportCommit(in WDTTImportCommitRequest)error{
 func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,idempotencyKey string,actor AdminIdentity,requestID string,users []wdttimport.PreviewUser)(WDTTImportCommitResult,error){
  if strings.TrimSpace(namespace)==""||len(namespace)>512||!planIDPattern.MatchString(planID)||!wdttIdempotencyPattern.MatchString(idempotencyKey)||len(users)==0||len(users)>20||actor.ID==""{return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid}
  now:=time.Now().UTC()
+ sourceSystem:=strings.TrimSpace(users[0].SourceSystem)
+ if sourceSystem=="" {sourceSystem="wdtt"}
+ sourceVersion:=strings.TrimSpace(users[0].SourceVersion)
+ if sourceVersion=="" {sourceVersion="1.5.76"}
+ if (sourceSystem!="wdtt"&&sourceSystem!="qwdtt")||len(sourceVersion)==0||len(sourceVersion)>32 {
+  return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid
+ }
  seen:=map[string]bool{}
  for _,u:=range users{
+  userSource:=strings.TrimSpace(u.SourceSystem)
+  if userSource=="" {userSource="wdtt"}
+  userVersion:=strings.TrimSpace(u.SourceVersion)
+  if userVersion=="" {userVersion="1.5.76"}
+  if userSource!=sourceSystem||userVersion!=sourceVersion {return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid}
   if seen[u.SourceKey]{return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid};seen[u.SourceKey]=true
   if !wdttFingerprintPattern.MatchString(u.SourceKey)||!usernamePattern.MatchString(u.Username)||!u.Importable||!u.ActiveKnown||u.ExpiryNeedsReview||
    u.TargetDeviceLimit<1||u.TargetDeviceLimit>wdttimport.WDTTMaxDevices||u.BoundDevices<0||u.BoundDevices>u.TargetDeviceLimit||u.QuotaBytes<0||u.TrafficUsedBytes<0{return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid}
@@ -90,7 +102,7 @@ func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,id
   if duplicate{return WDTTImportCommitResult{},ErrWDTTImportSourceAlreadyImported}
  }
  batchID,err:=newUUID();if err!=nil{return WDTTImportCommitResult{},err}
- if _,err=tx.ExecContext(ctx,`INSERT INTO wdtt_import_batches(id,source_namespace,idempotency_key,source_version,plan_id,actor_admin_id,imported_count) VALUES($1::uuid,$2,$3,'1.5.76',$4,$5::uuid,$6)`,batchID,namespace,idempotencyKey,planID,actor.ID,len(users));err!=nil{return WDTTImportCommitResult{},fmt.Errorf("create WDTT import batch: %w",err)}
+ if _,err=tx.ExecContext(ctx,`INSERT INTO wdtt_import_batches(id,source_namespace,idempotency_key,source_version,plan_id,actor_admin_id,imported_count) VALUES($1::uuid,$2,$3,$4,$5,$6::uuid,$7)`,batchID,namespace,idempotencyKey,sourceVersion,planID,actor.ID,len(users));err!=nil{return WDTTImportCommitResult{},fmt.Errorf("create WDTT import batch: %w",err)}
  dummyPassword,err:=randomToken(32);if err!=nil{return WDTTImportCommitResult{},err}
  dummyHash,err:=bcrypt.GenerateFromPassword([]byte(dummyPassword),12);if err!=nil{return WDTTImportCommitResult{},fmt.Errorf("prepare imported account password state: %w",err)}
  result:=WDTTImportCommitResult{BatchID:batchID,Imported:len(users),Accounts:make([]WDTTImportAccountResult,0,len(users))}
@@ -108,16 +120,16 @@ func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,id
   if u.ExpiresAt!=nil{expiry:=u.ExpiresAt.UTC();endsAt=expiry;if !expiry.After(now){status="expired";startsAt=expiry}else if u.Active{status="active"}}else if u.Active{status="active"}
   var quota any;if u.QuotaBytes>0{quota=u.QuotaBytes}
   if _,err=tx.ExecContext(ctx,`INSERT INTO subscriptions(id,account_id,plan_id,status,starts_at,ends_at,traffic_quota_bytes,auto_renew,device_limit_snapshot) VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,FALSE,$8)`,subID,accountID,planID,status,startsAt,endsAt,quota,u.TargetDeviceLimit);err!=nil{return WDTTImportCommitResult{},fmt.Errorf("create imported subscription: %w",err)}
-  metadata:=map[string]any{"display_name":u.DisplayName,"device_ids":u.DeviceIDs,"bound_devices":u.BoundDevices,"source_device_limit":u.SourceDeviceLimit,"max_down_mbps":u.MaxDownMbps,"max_up_mbps":u.MaxUpMbps,"traffic_used_bytes":u.TrafficUsedBytes,"traffic_used_known":u.TrafficUsedKnown,"quota_bytes":u.QuotaBytes,"requires_device_reenrollment":true}
+  metadata:=map[string]any{"source_system":sourceSystem,"display_name":u.DisplayName,"device_ids":u.DeviceIDs,"bound_devices":u.BoundDevices,"source_device_limit":u.SourceDeviceLimit,"source_active_devices":u.SourceActiveDevices,"source_vk_hash":u.SourceVkHash,"source_ports":u.SourcePorts,"max_down_mbps":u.MaxDownMbps,"max_up_mbps":u.MaxUpMbps,"traffic_used_bytes":u.TrafficUsedBytes,"traffic_used_known":u.TrafficUsedKnown,"quota_bytes":u.QuotaBytes,"requires_device_reenrollment":true}
   raw,err:=json.Marshal(metadata);if err!=nil{return WDTTImportCommitResult{},fmt.Errorf("encode WDTT import metadata: %w",err)}
-  if _,err=tx.ExecContext(ctx,`INSERT INTO wdtt_import_records(source_namespace,source_fingerprint,batch_id,account_id,source_version,source_active,source_expires_at,metadata) VALUES($1,$2,$3::uuid,$4::uuid,'1.5.76',$5,$6,$7::jsonb)`,namespace,u.SourceKey,batchID,accountID,u.Active,endsAt,string(raw));err!=nil{return WDTTImportCommitResult{},fmt.Errorf("record WDTT source mapping: %w",err)}
-  auditData:=map[string]any{"source":"wdtt","source_version":"1.5.76","source_fingerprint":u.SourceKey,"batch_id":batchID,"plan_id":planID,"subscription_status":status,"device_limit":u.TargetDeviceLimit}
+  if _,err=tx.ExecContext(ctx,`INSERT INTO wdtt_import_records(source_namespace,source_fingerprint,batch_id,account_id,source_version,source_active,source_expires_at,metadata) VALUES($1,$2,$3::uuid,$4::uuid,$5,$6,$7,$8::jsonb)`,namespace,u.SourceKey,batchID,accountID,sourceVersion,u.Active,endsAt,string(raw));err!=nil{return WDTTImportCommitResult{},fmt.Errorf("record WDTT source mapping: %w",err)}
+  auditData:=map[string]any{"source":sourceSystem,"source_version":sourceVersion,"source_fingerprint":u.SourceKey,"batch_id":batchID,"plan_id":planID,"subscription_status":status,"device_limit":u.TargetDeviceLimit}
   auditJSON,err:=json.Marshal(auditData);if err!=nil{return WDTTImportCommitResult{},err}
   auditID,err:=newUUID();if err!=nil{return WDTTImportCommitResult{},err}
   if _,err=tx.ExecContext(ctx,`INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data) VALUES($1::uuid,$2::uuid,'admin',$3,'account.imported.wdtt',$4::jsonb)`,auditID,accountID,actor.Email,string(auditJSON));err!=nil{return WDTTImportCommitResult{},fmt.Errorf("record imported account audit event: %w",err)}
   result.Accounts=append(result.Accounts,WDTTImportAccountResult{Username:u.Username,SetupToken:setupToken,SetupTokenExpiresAt:setupExpires,SourceFingerprint:u.SourceKey,RequiresDeviceReenrollment:true})
  }
- if err=insertAdminAudit(tx,actor,requestID,"wdtt_import.completed","wdtt_import_batch",batchID,map[string]any{"source_namespace":namespace,"source_version":"1.5.76","plan_id":planID,"imported_count":len(users)});err!=nil{return WDTTImportCommitResult{},fmt.Errorf("record WDTT batch audit event: %w",err)}
+ if err=insertAdminAudit(tx,actor,requestID,sourceSystem+"_import.completed","wdtt_import_batch",batchID,map[string]any{"source_namespace":namespace,"source_version":sourceVersion,"plan_id":planID,"imported_count":len(users)});err!=nil{return WDTTImportCommitResult{},fmt.Errorf("record WDTT batch audit event: %w",err)}
  if err=tx.Commit();err!=nil{return WDTTImportCommitResult{},fmt.Errorf("commit WDTT import batch: %w",err)}
  return result,nil
 }
