@@ -78,6 +78,7 @@ var (
 	ErrCommunityNotFound = errors.New("community conversation not found")
 	ErrCommunityForbidden = errors.New("community conversation access denied")
 	ErrCommunityClosed = errors.New("support ticket is closed")
+	ErrCommunityDisabled = errors.New("global chat is disabled by administrator")
 	ErrCommunityInvalid = errors.New("community request is invalid")
 )
 
@@ -211,6 +212,15 @@ func (s *PostgresStore) SendCommunityMessage(ctx context.Context,token string,ad
 	if admin==nil {accountID,err=s.communityAccountID(ctx,token);if err!=nil{return CommunityMessage{},err}}
 	tx,err:=s.db.BeginTx(ctx,nil);if err!=nil{return CommunityMessage{},err};defer tx.Rollback()
 	kind,err:=s.authorizeCommunityConversation(ctx,tx,conversationID,accountID,admin);if err!=nil{return CommunityMessage{},err}
+	// The settings row is locked until this transaction commits so an
+	// administrator disabling the chat cannot race with a customer send.
+	// Admin announcements remain available while customer posting is disabled.
+	if kind=="global" && admin==nil {
+		var enabled bool
+		err=tx.QueryRowContext(ctx,`SELECT enabled FROM support_chat_settings WHERE singleton=TRUE FOR SHARE`).Scan(&enabled)
+		if errors.Is(err,sql.ErrNoRows) { enabled=true } else if err!=nil { return CommunityMessage{},fmt.Errorf("read global chat setting: %w",err) }
+		if !enabled { return CommunityMessage{},ErrCommunityDisabled }
+	}
 	var status string
 	if kind=="ticket" {if err=tx.QueryRowContext(ctx,`SELECT status FROM support_conversations WHERE id=$1::uuid FOR UPDATE`,conversationID).Scan(&status);err!=nil{return CommunityMessage{},err};if status=="closed"{return CommunityMessage{},ErrCommunityClosed}}
 	senderType:="customer";adminID:=""
@@ -486,6 +496,7 @@ func writeCommunityError(w http.ResponseWriter,err error){
 	case errors.Is(err,ErrCommunityNotFound):writeError(w,http.StatusNotFound,"conversation or attachment not found")
 	case errors.Is(err,ErrCommunityForbidden):writeError(w,http.StatusForbidden,"conversation access denied")
 	case errors.Is(err,ErrCommunityClosed):writeError(w,http.StatusConflict,"support ticket is closed")
+	case errors.Is(err,ErrCommunityDisabled):writeError(w,http.StatusConflict,"global chat is disabled by administrator")
 	case errors.Is(err,ErrCommunityInvalid):writeError(w,http.StatusBadRequest,"invalid message, attachment or status")
 	default:writeError(w,http.StatusInternalServerError,"community service is temporarily unavailable")
 	}
