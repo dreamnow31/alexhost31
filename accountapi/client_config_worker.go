@@ -12,6 +12,7 @@ type ClientConfigOperationStore interface {
 	ClaimClientConfigOperation(context.Context, string, time.Duration) (ClientConfigOperation, error)
 	CompleteClientConfigOperation(context.Context, string, string) error
 	RetryClientConfigOperation(context.Context, string, string, string, time.Duration) error
+	CheckClientConfigOperationEntitlement(context.Context, ClientConfigOperation, string) (bool, error)
 }
 
 // ClientConfigOperationExecutor performs one idempotent regional operation.
@@ -32,6 +33,7 @@ type ClientConfigWorker struct {
 var (
 	ErrClientConfigWorkerNotConfigured = errors.New("client configuration worker is not configured")
 	ErrClientConfigOperationFailed = errors.New("client configuration operation failed")
+	ErrClientConfigOperationNotEntitled = errors.New("client configuration operation blocked by device billing")
 )
 
 // RunOne claims and processes at most one operation. It returns processed=false
@@ -46,6 +48,14 @@ func (w ClientConfigWorker) RunOne(ctx context.Context) (processed bool, err err
 	op, err := w.Store.ClaimClientConfigOperation(ctx, w.WorkerID, lease)
 	if errors.Is(err, ErrOutboxNotFound) { return false, nil }
 	if err != nil { return false, err }
+
+	entitled, entitlementErr := w.Store.CheckClientConfigOperationEntitlement(ctx, op, w.WorkerID)
+	if entitlementErr != nil {
+		return true, entitlementErr
+	}
+	if !entitled {
+		return true, ErrClientConfigOperationNotEntitled
+	}
 
 	errorCode, executeErr := w.Executor.ExecuteClientConfigOperation(ctx, op)
 	if executeErr != nil {
