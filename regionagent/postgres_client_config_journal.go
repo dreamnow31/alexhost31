@@ -146,6 +146,9 @@ func(a *JournaledClientConfigurationAdapter)Execute(ctx context.Context,operatio
  if reservation.Completed{return reservation.Result,nil}
  if reservation.Pending{return ClientConfigurationOperationResult{},ErrJournalOperationPending}
  result,err:=a.Delegate.Execute(ctx,operation,in);if err!=nil{return ClientConfigurationOperationResult{},err}
+ // Never persist an incomplete response as a completed replay result. Keep the
+ // reservation pending so a later request cannot mistake malformed output for success.
+ if strings.TrimSpace(result.Status)==""||strings.TrimSpace(result.AdapterVersion)==""{return ClientConfigurationOperationResult{},errors.New("regional delegate returned incomplete operation metadata")}
  if err:=a.Journal.Complete(ctx,in.OperationID,result);err!=nil{return ClientConfigurationOperationResult{},err}
  return result,nil
 }
