@@ -139,3 +139,73 @@ func TestJournalReconcilerLeavesOperationPendingOnQueryError(t *testing.T) {
 		t.Fatalf("query failure changed journal state to %q", state)
 	}
 }
+
+
+func TestJournalReconcilerKeepsMalformedOrInvalidAppliedResultsPending(t *testing.T) {
+	tests := []struct {
+		name    string
+		outcome ReconciliationOutcome
+		result  ClientConfigurationOperationResult
+	}{
+		{
+			name:    "applied without status",
+			outcome: ReconciliationApplied,
+			result:  ClientConfigurationOperationResult{AdapterVersion: "reconcile-test-1"},
+		},
+		{
+			name:    "applied without adapter version",
+			outcome: ReconciliationApplied,
+			result:  ClientConfigurationOperationResult{Status: "active"},
+		},
+		{
+			name:    "applied with unverified adapter version",
+			outcome: ReconciliationApplied,
+			result:  ClientConfigurationOperationResult{Status: "active", AdapterVersion: "unverified-version"},
+		},
+		{
+			name:    "invalid outcome",
+			outcome: ReconciliationOutcome("maybe"),
+			result:  ClientConfigurationOperationResult{Status: "active", AdapterVersion: "reconcile-test-1"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			journal := openRegionAgentJournalIntegration(t)
+			ctx := context.Background()
+			configID := journalUniqueUUID(t)
+			in := ClientConfigurationOperation{
+				OperationID: journalUniqueUUID(t), ConfigurationID: configID,
+				AccountID: journalUniqueUUID(t), DeviceID: journalUniqueUUID(t),
+				RegionID: "journal-reconciler-malformed-test", ProtocolMode: "srtp-wrap-a", ConfigVersion: 1,
+			}
+			t.Cleanup(func() {
+				_, _ = journal.pool.Exec(context.Background(), "DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid", configID)
+				_, _ = journal.pool.Exec(context.Background(), "DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid", configID)
+			})
+			if _, err := journal.Reserve(ctx, "prepare", in); err != nil {
+				t.Fatalf("reserve operation: %v", err)
+			}
+			if _, err := journal.pool.Exec(ctx, "UPDATE region_agent_operations SET execution_lease_expires_at=now()-interval '1 second' WHERE operation_id=$1::uuid", in.OperationID); err != nil {
+				t.Fatal(err)
+			}
+
+			adapter := &testReadOnlyReconciliationAdapter{outcome: tt.outcome, result: tt.result}
+			reconciler := &JournalReconciler{Journal: journal, Adapter: adapter}
+			if err := reconciler.ReconcileExpired(ctx, configID, in.OperationID); err == nil {
+				t.Fatal("malformed reconciliation result unexpectedly succeeded")
+			}
+			if adapter.calls != 1 {
+				t.Fatalf("read-only query calls=%d, want 1", adapter.calls)
+			}
+
+			var state string
+			if err := journal.pool.QueryRow(ctx, "SELECT state FROM region_agent_operations WHERE operation_id=$1::uuid", in.OperationID).Scan(&state); err != nil {
+				t.Fatal(err)
+			}
+			if state != "pending" {
+				t.Fatalf("malformed reconciliation result changed journal state to %q", state)
+			}
+		})
+	}
+}
