@@ -21,4 +21,34 @@ class AccountLocationsCardTest {
         assertEquals("Нагрузка: 42%", accountLocationLoadLabel(42))
         assertEquals("Нагрузка неизвестна", accountLocationLoadLabel(null))
     }
+
+    @Test
+    fun `current location stays first and other locations are ordered by usability`() {
+        val locations = listOf(
+            AccountLocation("offline", "Offline", "US", "offline", 0),
+            AccountLocation("busy", "Busy", "DE", "busy", 80),
+            AccountLocation("available-high", "Available high", "DE", "available", 70),
+            AccountLocation("available-unknown", "Available unknown", "DE", "available", null),
+            AccountLocation("available-low", "Available low", "DE", "available", 20),
+            AccountLocation("current", "Current", "DE", "offline", 0),
+        )
+
+        assertEquals(
+            listOf("current", "available-low", "available-high", "available-unknown", "busy", "offline"),
+            sortAccountLocations(locations, currentRegionId = "current").map { it.id },
+        )
+    }
+
+    @Test
+    fun `unknown current region does not change deterministic ordering`() {
+        val locations = listOf(
+            AccountLocation("zeta", "Zeta", "DE", "available", null),
+            AccountLocation("beta", "Beta", "DE", "available", null),
+        )
+
+        assertEquals(
+            listOf("beta", "zeta"),
+            sortAccountLocations(locations, currentRegionId = null).map { it.id },
+        )
+    }
 }
