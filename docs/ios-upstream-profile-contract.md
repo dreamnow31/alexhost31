@@ -4,14 +4,14 @@
 
 This note records the externally visible profile fields and transport distinctions in the upstream iOS client. It is an interoperability reference for future AlexHost31 adapters; it is **not** a server-adapter implementation, a claim of Android/Windows compatibility, or authorization to enable a transport.
 
-Reviewed upstream sources (branch `main`, inspected 2026-12-25):
-- `anton48/vk-turn-proxy-ios/docs/setup.md`: https://github.com/anton48/vk-turn-proxy-ios/blob/main/docs/setup.md
-- `VKTurnProxy/VKTurnProxy/ServerProfile.swift`: https://github.com/anton48/vk-turn-proxy-ios/blob/main/VKTurnProxy/VKTurnProxy/ServerProfile.swift
-- `VKTurnProxy/VKTurnProxy/ConfigValidation.swift`: https://github.com/anton48/vk-turn-proxy-ios/blob/main/VKTurnProxy/VKTurnProxy/ConfigValidation.swift
-- `VKTurnProxy/VKTurnProxy/TunnelManager.swift`: https://github.com/anton48/vk-turn-proxy-ios/blob/main/VKTurnProxy/VKTurnProxy/TunnelManager.swift
-- `VKTurnProxy/VKTurnProxy/ConnectionLinkImport.swift`: https://github.com/anton48/vk-turn-proxy-ios/blob/main/VKTurnProxy/VKTurnProxy/ConnectionLinkImport.swift
-- `anton48/vk-turn-proxy-ios/pkg/proxy/getconf.go`: https://github.com/anton48/vk-turn-proxy-ios/blob/main/pkg/proxy/getconf.go
-- `anton48/vk-turn-proxy-ios/pkg/proxy/wrapa.go`: https://github.com/anton48/vk-turn-proxy-ios/blob/main/pkg/proxy/wrapa.go
+Reviewed upstream sources at pinned commit `5ece87a39c485f336cbf3e7e64c980b69f265d4a` (committed 2026-12-24; inspected 2026-12-25):
+- `anton48/vk-turn-proxy-ios/docs/setup.md`: https://github.com/anton48/vk-turn-proxy-ios/blob/5ece87a39c485f336cbf3e7e64c980b69f265d4a/docs/setup.md
+- `VKTurnProxy/VKTurnProxy/ServerProfile.swift`: https://github.com/anton48/vk-turn-proxy-ios/blob/5ece87a39c485f336cbf3e7e64c980b69f265d4a/VKTurnProxy/VKTurnProxy/ServerProfile.swift
+- `VKTurnProxy/VKTurnProxy/ConfigValidation.swift`: https://github.com/anton48/vk-turn-proxy-ios/blob/5ece87a39c485f336cbf3e7e64c980b69f265d4a/VKTurnProxy/VKTurnProxy/ConfigValidation.swift
+- `VKTurnProxy/VKTurnProxy/TunnelManager.swift`: https://github.com/anton48/vk-turn-proxy-ios/blob/5ece87a39c485f336cbf3e7e64c980b69f265d4a/VKTurnProxy/VKTurnProxy/TunnelManager.swift
+- `VKTurnProxy/VKTurnProxy/ConnectionLinkImport.swift`: https://github.com/anton48/vk-turn-proxy-ios/blob/5ece87a39c485f336cbf3e7e64c980b69f265d4a/VKTurnProxy/VKTurnProxy/ConnectionLinkImport.swift
+- `anton48/vk-turn-proxy-ios/pkg/proxy/getconf.go`: https://github.com/anton48/vk-turn-proxy-ios/blob/5ece87a39c485f336cbf3e7e64c980b69f265d4a/pkg/proxy/getconf.go
+- `anton48/vk-turn-proxy-ios/pkg/proxy/wrapa.go`: https://github.com/anton48/vk-turn-proxy-ios/blob/5ece87a39c485f336cbf3e7e64c980b69f265d4a/pkg/proxy/wrapa.go
 
 Upstream is actively developed. Pin a commit SHA and re-run compatibility tests before treating any observation here as a permanent wire contract.
 
