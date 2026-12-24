@@ -46,10 +46,11 @@ func TestAuthorizedAdminSocketPeerChecksEffectiveUID(t *testing.T) {
 
 func TestPrepareAdminSocketPathRemovesOnlyOwnedSocket(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "admin.sock")
-	listener, err := net.Listen("unix", path)
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	listener.SetUnlinkOnClose(false)
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
