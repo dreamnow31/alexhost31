@@ -58,7 +58,7 @@ func operationFingerprints(operation string,in ClientConfigurationOperation)([32
   ProtocolMode string `json:"protocol_mode"`
   ConfigVersion int64 `json:"config_version"`
   Metadata json.RawMessage `json:"metadata"`
- }{operation,in.OperationID,in.ConfigurationID,in.AccountID,in.DeviceID,in.RegionID,in.ProtocolMode,in.ConfigVersion,metadata}
+ }{operation,strings.ToLower(in.OperationID),strings.ToLower(in.ConfigurationID),strings.ToLower(in.AccountID),strings.ToLower(in.DeviceID),in.RegionID,in.ProtocolMode,in.ConfigVersion,metadata}
  requestBytes,err:=json.Marshal(request);if err!=nil{return [32]byte{},[32]byte{},err}
  config:=struct{
   ConfigurationID string `json:"configuration_id"`
@@ -67,7 +67,7 @@ func operationFingerprints(operation string,in ClientConfigurationOperation)([32
   RegionID string `json:"region_id"`
   ProtocolMode string `json:"protocol_mode"`
   Metadata json.RawMessage `json:"metadata"`
- }{in.ConfigurationID,in.AccountID,in.DeviceID,in.RegionID,in.ProtocolMode,metadata}
+ }{strings.ToLower(in.ConfigurationID),strings.ToLower(in.AccountID),strings.ToLower(in.DeviceID),in.RegionID,in.ProtocolMode,metadata}
  configBytes,err:=json.Marshal(config);if err!=nil{return [32]byte{},[32]byte{},err}
  return sha256.Sum256(requestBytes),sha256.Sum256(configBytes),nil
 }
