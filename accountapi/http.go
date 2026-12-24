@@ -77,7 +77,7 @@ func(a *API)listLocations(w http.ResponseWriter,r *http.Request){
  store,ok:=a.store.(LocationStore);if !ok{writeError(w,http.StatusNotImplemented,"location discovery requires PostgreSQL storage");return}
  result,e:=store.ListLocations(token)
  if e!=nil{
-  if strings.Contains(e.Error(),"session"){writeError(w,http.StatusUnauthorized,"session expired or revoked");return}
+  if errors.Is(e, ErrInvalidAccountSession){writeError(w,http.StatusUnauthorized,"session expired or revoked");return}
   writeError(w,http.StatusInternalServerError,"could not list account locations");return
  }
  writeJSON(w,http.StatusOK,result)
