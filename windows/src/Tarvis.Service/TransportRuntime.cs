@@ -242,6 +242,8 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
         {
             readySignal?.TrySetResult(false);
             if (ReferenceEquals(fallbackReadySignal, readySignal)) fallbackReadySignal = null;
+            if (fallbackSessionGeneration == null && fallbackSessionId > 0 &&
+                fallbackCoordinator.Snapshot(fallbackSessionId) == null) CancelFallbackSession();
             // A failed fallback candidate must not destroy the owning fallback session;
             // the coordinator records the failed slot and advances after its cooldown.
             if (changingConnection && fallbackSessionGeneration is long)
@@ -407,6 +409,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
         cancellation?.Dispose();
         fallbackReadySignal?.TrySetResult(false);
         fallbackReadySignal = null;
+        fallbackCandidates = [];
     }
 
     private void CancelDesired()
@@ -618,8 +621,23 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             ready.TrySetResult(false);
             return false;
         }
+        catch (TimeoutException)
+        {
+            ready.TrySetResult(false);
+            await gate.WaitAsync(CancellationToken.None);
+            try
+            {
+                if (fallbackSessionId == sessionGeneration && desired?.Slot == candidate.Slot && process != null)
+                {
+                    Event(null, "Резервный VPN-профиль не подтвердил готовность вовремя.", "warning", "vpn_fallback_ready_timeout");
+                    await StopChildAsync();
+                }
+            }
+            finally { gate.Release(); }
+            return false;
+        }
         catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException or
-            ArgumentException or System.ComponentModel.Win32Exception or CryptographicException or TimeoutException)
+            ArgumentException or System.ComponentModel.Win32Exception or CryptographicException)
         {
             ready.TrySetResult(false);
             if (error is RemoteManagementException or OtherVpnActiveException or RuntimeChangedException)
