@@ -467,6 +467,35 @@ fun SettingsTab(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val currentDensity = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(currentDensity.density, fontScale = 1f)
+    ) {
+        SettingsTabContent(
+            context = context,
+            scope = scope,
+            settingsStore = settingsStore,
+            scrollPosition = scrollPosition,
+            onVkHashesSaved = onVkHashesSaved,
+            onOpenProjectSupport = onOpenProjectSupport,
+            onProfileHeaderBounds = onProfileHeaderBounds,
+            onProfileHeaderBoundary = onProfileHeaderBoundary,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+fun SettingsTabContent(
+    context: android.content.Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+    settingsStore: SettingsStore,
+    scrollPosition: MutableIntState,
+    onVkHashesSaved: (Int, List<String>) -> Unit,
+    onOpenProjectSupport: () -> Unit,
+    onProfileHeaderBounds: (Rect) -> Unit,
+    onProfileHeaderBoundary: (Float) -> Unit,
+) {
     val accountApiClient = remember(context, settingsStore) { AccountApiClient(context, settingsStore) }
     var accountSummary by remember { mutableStateOf<AccountSummary?>(null) }
     var accountUsername by remember { mutableStateOf<String?>(null) }
@@ -524,35 +553,6 @@ fun SettingsTab(
         }
     }
 
-    val currentDensity = LocalDensity.current
-    CompositionLocalProvider(
-        LocalDensity provides Density(currentDensity.density, fontScale = 1f)
-    ) {
-        SettingsTabContent(
-            context = context,
-            scope = scope,
-            settingsStore = settingsStore,
-            scrollPosition = scrollPosition,
-            onVkHashesSaved = onVkHashesSaved,
-            onOpenProjectSupport = onOpenProjectSupport,
-            onProfileHeaderBounds = onProfileHeaderBounds,
-            onProfileHeaderBoundary = onProfileHeaderBoundary,
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
-@Composable
-fun SettingsTabContent(
-    context: android.content.Context,
-    scope: kotlinx.coroutines.CoroutineScope,
-    settingsStore: SettingsStore,
-    scrollPosition: MutableIntState,
-    onVkHashesSaved: (Int, List<String>) -> Unit,
-    onOpenProjectSupport: () -> Unit,
-    onProfileHeaderBounds: (Rect) -> Unit,
-    onProfileHeaderBoundary: (Float) -> Unit,
-) {
     val profileSnapshotState by
         settingsStore.activeTunnelProfileContentUiSnapshot.collectAsStateWithLifecycle()
     val profileSnapshot = profileSnapshotState ?: return
