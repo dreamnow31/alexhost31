@@ -38,6 +38,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
     private readonly VpnFallbackCoordinator fallbackCoordinator = new();
     private long fallbackSessionCounter, fallbackSessionId;
     private CancellationTokenSource? fallbackCancellation;
+    private TaskCompletionSource<bool>? fallbackReadySignal;
     internal void SetTeamsUser(string sid) { lock (stateLock) { if (teamsUser.Length > 0 && teamsUser != sid) throw new UnauthorizedAccessException(); teamsUser = sid; } }
     private long startedAt, transportEpoch;
     private string trafficStatus = "";
@@ -136,7 +137,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
         }
         finally { gate.Release(); }
     }
-    private async Task StartAsync(StartRequest start, bool checkHashes, CancellationToken token, RuntimeExpectation? expected = null, bool replaceCurrent = false, bool retryPending = false, IReadOnlyList<StartRequest>? fallbackCandidates = null, long? fallbackSessionGeneration = null)
+    private async Task StartAsync(StartRequest start, bool checkHashes, CancellationToken token, RuntimeExpectation? expected = null, bool replaceCurrent = false, bool retryPending = false, IReadOnlyList<StartRequest>? fallbackCandidates = null, long? fallbackSessionGeneration = null, TaskCompletionSource<bool>? readySignal = null)
     {
         if (!checkHashes) PrepareMobileRequest(start);
         StartValidation.Validate(start, checkHashes);
@@ -157,9 +158,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             }
             else
             {
-                if (fallbackSessionId > 0) fallbackCoordinator.End(fallbackSessionId);
-                fallbackCancellation?.Cancel(); fallbackCancellation?.Dispose(); fallbackCancellation = null;
-                fallbackSessionId = 0;
+                CancelFallbackSession();
                 this.fallbackCandidates = fallbackCandidates?.ToArray() ?? [];
                 if (!checkHashes && start.Mode == "vpn" && !start.ManagedProfile && fallbackCandidates != null)
                 {
@@ -209,6 +208,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             // Сеть могла перестать быть доверенной, пока завершался прежний процесс.
             if (!checkHashes && start.Mode == "vpn" && !start.ConfirmRemoteDisconnect && remoteManagementActive())
             { CancelDesired(); Event("disconnected", "Запуск VPN остановлен: требуется подтверждение удалённого доступа"); throw new RemoteManagementException(); }
+            if (readySignal != null) fallbackReadySignal = readySignal;
             await LaunchAsync(start, underlay, token, retryPending: retryPending);
         }
         catch (ProxyNetworkUnavailableException) when (changingConnection && desired != null)
@@ -222,6 +222,8 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
         catch (Exception error) when (error is RuntimeBusyException or RemoteManagementException or RuntimeChangedException or OtherVpnActiveException) { throw; }
         catch
         {
+            readySignal?.TrySetResult(false);
+            if (ReferenceEquals(fallbackReadySignal, readySignal)) fallbackReadySignal = null;
             // A failed validation/preflight must leave the existing operation
             // untouched. Only clean up after replacement actually began.
             if (changingConnection) { CancelDesired(); Event("error", teamsIssues.Count > 0 ? TeamsDiagnostics.Message(teamsIssues.Values.Last()) : "Не удалось запустить транспорт", "error"); await StopChildAsync(); }
@@ -364,8 +366,24 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
         finally { gate.Release(); }
     }
 
+    private void CancelFallbackSession()
+    {
+        long session = fallbackSessionId;
+        fallbackSessionId = 0;
+        if (session > 0) fallbackCoordinator.End(session);
+        var cancellation = fallbackCancellation;
+        fallbackCancellation = null;
+        try { cancellation?.Cancel(); } catch (ObjectDisposedException) { }
+        cancellation?.Dispose();
+        fallbackReadySignal?.TrySetResult(false);
+        fallbackReadySignal = null;
+    }
+
     private void CancelDesired()
-    { lock (stateLock) { desired = null; trusted.Reset(); } }
+    {
+        CancelFallbackSession();
+        lock (stateLock) { desired = null; trusted.Reset(); }
+    }
 
     private bool IsTrusted(StartRequest start, Underlay? current) => !sleeping && current?.Type == "Wireless80211" &&
         start.Mode == "vpn" && start.TrustedNetworks.Enabled && TrustedNetworks.Matches(start.TrustedNetworks, readSsid(current));
@@ -715,6 +733,8 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
     }
     private async Task StopChildAsync(bool preserveWindowsSharing = false)
     {
+        fallbackReadySignal?.TrySetResult(false);
+        fallbackReadySignal = null;
         // Pause before destroying the tunnel. Persistent filters also cover
         // abrupt child/service termination; this must never skip child cleanup.
         try { await mobileSharing.StopAsync(); if (!preserveWindowsSharing) await sharing.PauseAsync(); }
