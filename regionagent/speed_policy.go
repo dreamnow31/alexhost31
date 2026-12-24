@@ -63,6 +63,11 @@ func (h *Handler) setAccountSpeedLimit(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if prepared.OperationID != in.OperationID || prepared.SpeedMbps == nil ||
+		*prepared.SpeedMbps != *in.SpeedMbps || prepared.AppliedDevices < 0 || prepared.AppliedDevices > 10000 {
+		writeError(w, http.StatusBadGateway, "regional speed policy prepare returned an inconsistent result")
+		return
+	}
 	switch prepared.State {
 	case "committed":
 		writeJSON(w, http.StatusOK, accountSpeedPolicyResponse{
