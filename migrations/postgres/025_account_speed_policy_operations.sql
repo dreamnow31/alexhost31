@@ -25,4 +25,4 @@ CREATE INDEX IF NOT EXISTS account_speed_policy_pending_idx
     WHERE state = 'pending';
 
 COMMENT ON TABLE account_speed_policy_operations IS
-    'Central idempotency journal for account-wide speed changes; pending rows can be retried using the same regional operation UUID.';
+    'Central idempotency journal for account-wide speed changes and pending rows can be retried using the same regional operation UUID.';
