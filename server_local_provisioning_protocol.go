@@ -32,14 +32,17 @@ type localProvisioningRequest struct {
 	OperationID string                  `json:"operation_id"`
 	AccountID   string                  `json:"account_id"`
 	DeviceID    string                  `json:"device_id"`
+	SpeedMbps   *float64                `json:"speed_mbps,omitempty"`
 	Action      localProvisioningAction `json:"action"`
 }
 
 type localProvisioningResponse struct {
-	Version     int    `json:"version"`
-	OperationID string `json:"operation_id,omitempty"`
-	State       string `json:"state,omitempty"`
-	Code        string `json:"code,omitempty"`
+	Version        int      `json:"version"`
+	OperationID    string   `json:"operation_id,omitempty"`
+	State          string   `json:"state,omitempty"`
+	Code           string   `json:"code,omitempty"`
+	SpeedMbps      *float64 `json:"speed_mbps,omitempty"`
+	AppliedDevices int      `json:"applied_devices,omitempty"`
 }
 
 // decodeLocalProvisioningRequest strictly decodes one bounded JSON envelope
@@ -70,7 +73,13 @@ func decodeLocalProvisioningRequest(reader io.Reader) (localProvisioningRequest,
 	if err := validateLocalProvisioningRequest(request); err != nil {
 		return localProvisioningRequest{}, "", err
 	}
-	canonical, err := json.Marshal(request)
+	canonical, err := json.Marshal(struct {
+		Version int `json:"version"`
+		OperationID string `json:"operation_id"`
+		AccountID string `json:"account_id"`
+		DeviceID string `json:"device_id"`
+		SpeedMbps *float64 `json:"speed_mbps,omitempty"`
+	}{request.Version, request.OperationID, request.AccountID, request.DeviceID, request.SpeedMbps})
 	if err != nil {
 		return localProvisioningRequest{}, "", fmt.Errorf("canonicalize provisioning request: %w", err)
 	}
@@ -91,8 +100,14 @@ func validateLocalProvisioningRequest(request localProvisioningRequest) error {
 	if request.DeviceID == "" || len(request.DeviceID) > 128 || strings.TrimSpace(request.DeviceID) != request.DeviceID {
 		return errors.New("invalid provisioning device ID")
 	}
+	if request.SpeedMbps != nil {
+		if _, err := clientSpeedMbpsToKbps(*request.SpeedMbps); err != nil { return fmt.Errorf("invalid provisioning speed limit: %w", err) }
+	}
 	switch request.Action {
-	case localProvisioningPrepare, localProvisioningCommit, localProvisioningAbort, localProvisioningStatus:
+	case localProvisioningPrepare, localProvisioningCommit:
+		if request.SpeedMbps == nil { return errors.New("speed_mbps is required for prepare and commit") }
+		return nil
+	case localProvisioningAbort, localProvisioningStatus:
 		return nil
 	default:
 		return errors.New("unsupported provisioning action")
