@@ -135,6 +135,22 @@ internal object SupportConnectionHistory {
             }
             append("Активные каналы и ответ сервера не доказывают работоспособность пользовательского трафика. Ошибка отдельного канала не является итогом всей попытки. Незавершённая запись после перезапуска означает только отсутствие сохранённого окончания; время и причина завершения неизвестны.")
         }
+        val peerSnapshot = if (TunnelManager.running.value && TunnelManager.activeMode.value == TUNNEL_MODE_VPN) {
+            withTimeoutOrNull(1_500L) {
+                runCatching { WireGuardHelper(context.applicationContext).peerHealthSnapshot() }.getOrNull()
+            }
+        } else null
+        val peerPresentation = presentWireGuardPeerHealth(peerSnapshot, System.currentTimeMillis())
+        val peerHealthItem = DeviceCheckItem(
+            "Нативная статистика WireGuard",
+            if (TunnelManager.running.value && TunnelManager.activeMode.value == TUNNEL_MODE_VPN) peerPresentation.status else "VPN WireGuard не активен",
+            if (TunnelManager.running.value && TunnelManager.activeMode.value == TUNNEL_MODE_VPN) {
+                peerPresentation.details + " Handshake — диагностический показатель, а не самостоятельный критерий отключения или переключения профиля."
+            } else {
+                "Снимок peer не запрашивался, поскольку WireGuard-туннель сейчас не активен."
+            },
+            severity = DeviceCheckSeverity.Info,
+        )
         val problem = snapshot.problem
         return listOf(
             DeviceCheckItem("Сохранённый снимок при обнаружении проблемы", problem?.let { time(it.time) } ?: "нет записи",
@@ -157,6 +173,7 @@ internal object SupportConnectionHistory {
                 }.ifEmpty { "События ещё не записаны." } +
                     "\nПорядок — порядок наблюдения приложением. Часы устройства могут меняться. Событие приостановки сети не подтверждает мобильный звонок; история звонков не читается.",
                 severity = DeviceCheckSeverity.Info),
+            peerHealthItem,
         )
     }
 }
