@@ -85,6 +85,33 @@ type AdminStore interface {
 	UpdateAdminSubscription(token, subscriptionID string, update AdminSubscriptionUpdate) (AccountSubscription, error)
 }
 
+
+func (s *PostgresStore) SetAccountAdmin(username string, enabled bool) error {
+	username = normalizeUsername(username)
+	if !usernamePattern.MatchString(username) { return errors.New("invalid username") }
+	tx, err := s.db.Begin()
+	if err != nil { return err }
+	defer tx.Rollback()
+	var accountID, role string
+	var active bool
+	err = tx.QueryRow("SELECT id::text,role,is_active FROM accounts WHERE username_normalized=$1 FOR UPDATE",username).Scan(&accountID,&role,&active)
+	if errors.Is(err,sql.ErrNoRows) { return ErrAdminAccountNotFound }
+	if err != nil { return err }
+	if !enabled && role=="admin" && active {
+		var admins int
+		if err=tx.QueryRow("SELECT COUNT(*) FROM accounts WHERE role='admin' AND is_active=TRUE").Scan(&admins);err!=nil{return err}
+		if admins<=1{return ErrLastAdministrator}
+	}
+	nextRole:="client";if enabled{nextRole="admin"}
+	if _,err=tx.Exec("UPDATE accounts SET role=$2,updated_at=now() WHERE id=$1::uuid",accountID,nextRole);err!=nil{return err}
+	event:="admin.role_revoked";if enabled{event="admin.role_granted"}
+	data,_:=json.Marshal(map[string]any{"role":nextRole,"active":active})
+	auditID,err:=newUUID();if err!=nil{return err}
+	if _,err=tx.Exec(`INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data)
+		VALUES($1::uuid,$2::uuid,'system','account-admin CLI',$3,$4::jsonb)`,auditID,accountID,event,string(data));err!=nil{return err}
+	return tx.Commit()
+}
+
 func (s *PostgresStore) IsAdminSession(token string) (bool, error) {
 	hash := sha256.Sum256([]byte(token))
 	var allowed bool
