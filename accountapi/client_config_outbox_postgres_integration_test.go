@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func TestPostgresClientConfigOutboxIntegrationDefersIneligiblePrepare(t *testing.T) {
+func TestPostgresClientConfigIntegrationOutboxDefersIneligiblePrepare(t *testing.T) {
 	store := openRegistrationIntegrationStore(t)
 	accountID, err := newUUID()
 	if err != nil { t.Fatal(err) }
