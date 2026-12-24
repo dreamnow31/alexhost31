@@ -16,6 +16,7 @@ type AdminSpeedPolicyAccount struct {
 	PlanName string `json:"plan_name,omitempty"`
 	ActiveDevices int `json:"active_devices"`
 	RegionName string `json:"region_name,omitempty"`
+	RegionAvailable bool `json:"region_available"`
 }
 
 type AdminSpeedPolicyDevice struct {
@@ -39,7 +40,7 @@ func (s *PostgresStore) SearchAdminSpeedPolicyAccounts(ctx context.Context, quer
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT a.id::text,a.username,
 			COALESCE(sub.status,'none'),COALESCE(p.name,''),
-			COALESCE(dev.active_count,0)::int,COALESCE(reg.display_name,'')
+			COALESCE(dev.active_count,0)::int,COALESCE(reg.display_name,''),COALESCE(reg.is_available,FALSE)
 		FROM accounts a
 		LEFT JOIN LATERAL (
 			SELECT s.status,s.plan_id FROM subscriptions s
@@ -59,7 +60,8 @@ func (s *PostgresStore) SearchAdminSpeedPolicyAccounts(ctx context.Context, quer
 		LEFT JOIN LATERAL (
 			SELECT CASE WHEN COUNT(*)=1 THEN MAX(r.display_name)
 				WHEN COUNT(*)>1 THEN 'Несколько активных привязок'
-				ELSE '' END AS display_name
+				ELSE '' END AS display_name,
+				(COUNT(*)=1 AND BOOL_AND(r.is_enabled AND COALESCE(r.last_heartbeat_at>=now()-interval '2 minutes',FALSE))) AS is_available
 			FROM vpn_account_bindings b
 			JOIN regions r ON r.id=b.region_id
 			WHERE b.account_id=a.id AND b.status='active'
@@ -74,7 +76,7 @@ func (s *PostgresStore) SearchAdminSpeedPolicyAccounts(ctx context.Context, quer
 	result := make([]AdminSpeedPolicyAccount, 0)
 	for rows.Next() {
 		var item AdminSpeedPolicyAccount
-		if err := rows.Scan(&item.ID,&item.Username,&item.SubscriptionStatus,&item.PlanName,&item.ActiveDevices,&item.RegionName); err != nil { return nil, err }
+		if err := rows.Scan(&item.ID,&item.Username,&item.SubscriptionStatus,&item.PlanName,&item.ActiveDevices,&item.RegionName,&item.RegionAvailable); err != nil { return nil, err }
 		result = append(result,item)
 	}
 	if err := rows.Err(); err != nil { return nil, err }
