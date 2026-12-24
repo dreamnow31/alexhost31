@@ -130,6 +130,24 @@ public sealed class VpnFallbackCoordinatorTests
     }
 
     [Fact]
+    public async Task EndingAnOlderGenerationCannotClearNewSessionCandidates()
+    {
+        var store = CreateStore();
+        var coordinator = new VpnFallbackCoordinator();
+        Assert.True(coordinator.Begin(20, RuntimeSettings.CreateStart(store, 2),
+            [RuntimeSettings.CreateStart(store, 0)]));
+        Assert.True(coordinator.Begin(21, RuntimeSettings.CreateStart(store, 2),
+            [RuntimeSettings.CreateStart(store, 1)]));
+
+        Assert.False(coordinator.End(20));
+        StartRequest? started = null;
+        Task<bool> Start(StartRequest value, CancellationToken _) { started = value; return Task.FromResult(true); }
+
+        Assert.True(await coordinator.TryFailoverAsync(21, VpnFallbackFailure.TransportLost, 100, Start, default));
+        Assert.Equal(1, started!.Slot);
+    }
+
+    [Fact]
     public async Task PreferredProfileIsRecoveredOnlyAfterStabilityWindow()
     {
         var store = CreateStore();
