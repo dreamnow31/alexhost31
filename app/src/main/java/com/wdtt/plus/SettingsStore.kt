@@ -696,6 +696,8 @@ class SettingsStore(context: Context) {
         private val CONNECT_DEVICE_ID = stringPreferencesKey("connect_device_id")
         private val LOCAL_CONTINUATION_ID = stringPreferencesKey("local_continuation_id")
         private val TUNNEL_DEVICE_ID = stringPreferencesKey("tunnel_device_id")
+        private val ACCOUNT_SESSION_TOKEN_ENCRYPTED = stringPreferencesKey("account_session_token_encrypted")
+        private val ACCOUNT_SESSION_USERNAME = stringPreferencesKey("account_session_username")
 
         private val PEER = stringPreferencesKey("peer")
         private val VK_HASHES = stringPreferencesKey("vk_hashes")
@@ -5054,6 +5056,34 @@ class SettingsStore(context: Context) {
             )
         } else {
             RemoteProfileExchange.Unavailable
+        }
+    }
+
+    internal suspend fun saveAccountSession(username: String, accessToken: String) {
+        val cleanUsername = username.trim()
+        require(cleanUsername.isNotEmpty() && cleanUsername.length <= 64)
+        require(accessToken.isNotBlank() && accessToken.length <= 256)
+        dataStore.edit { prefs ->
+            prefs[ACCOUNT_SESSION_USERNAME] = cleanUsername
+            prefs[ACCOUNT_SESSION_TOKEN_ENCRYPTED] = secureStore.encrypt(accessToken)
+        }
+    }
+
+    internal suspend fun loadAccountSession(): StoredAccountSession? {
+        val prefs = dataStore.data.first()
+        val username = prefs[ACCOUNT_SESSION_USERNAME].orEmpty()
+        val token = secureStore.decrypt(prefs[ACCOUNT_SESSION_TOKEN_ENCRYPTED]).orEmpty()
+        return if (username.isNotBlank() && token.isNotBlank()) {
+            StoredAccountSession(username, token)
+        } else {
+            null
+        }
+    }
+
+    internal suspend fun clearAccountSession() {
+        dataStore.edit { prefs ->
+            prefs.remove(ACCOUNT_SESSION_USERNAME)
+            prefs.remove(ACCOUNT_SESSION_TOKEN_ENCRYPTED)
         }
     }
 
