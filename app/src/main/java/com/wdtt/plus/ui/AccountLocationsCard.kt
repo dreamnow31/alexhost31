@@ -125,7 +125,7 @@ internal fun AccountLocationsCard(
                 Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
             Text(
-                "Список доступности обновляется автоматически. Выбор и перенос аккаунта будут доступны после проверки выдачи конфигурации для выбранной локации.",
+                "Статус региона определяется по последнему сигналу сервера. Выбор и перенос аккаунта появятся после внедрения и проверки выдачи VPN-конфигурации.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
