@@ -81,7 +81,7 @@ func TestListLocationsMapsExpiredSessionToUnauthorized(t *testing.T) {
 	_, store := testAPI(t)
 	handler := NewHTTPHandler(locationTestStore{
 		AccountStore: store,
-		err:          errors.New("invalid or expired session"),
+		err:          ErrInvalidAccountSession,
 	})
 	token, err := store.Authenticate("test.user", "correct-horse-battery-42")
 	if err != nil {
@@ -93,5 +93,24 @@ func TestListLocationsMapsExpiredSessionToUnauthorized(t *testing.T) {
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401", response.Code)
+	}
+}
+
+func TestListLocationsMapsStorageFailureToInternalServerError(t *testing.T) {
+	_, store := testAPI(t)
+	token, err := store.Authenticate("test.user", "correct-horse-battery-42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHTTPHandler(locationTestStore{
+		AccountStore: store,
+		err:          errors.New("database connection lost"),
+	})
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/account/locations", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", response.Code)
 	}
 }
