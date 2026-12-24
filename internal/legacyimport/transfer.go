@@ -159,7 +159,7 @@ func validateServerBackup(backup *serverBackupDocument) error {
 	if backup.Format != "wdtt-server-backup" || backup.Version < 2 || backup.Version > 4 ||
 		backup.PasswordCount < 0 || backup.PasswordCount > 500 ||
 		backup.DeviceCount < 0 || backup.DeviceCount > 2048 ||
-		backup.OwnerProfileSource != "server" {
+		backup.OwnerProfileSource != "" && backup.OwnerProfileSource != "server" {
 		return errors.New("unsupported TARVIS server-backup payload")
 	}
 	if _, err := time.Parse(time.RFC3339, backup.CreatedAt); err != nil {
@@ -223,6 +223,9 @@ func decodeBackupFile(encoded, expectedHash string, maxBytes int, required, allo
 	if err != nil || len(data) == 0 || len(data) > maxBytes || base64.StdEncoding.EncodeToString(data) != encoded {
 		zeroBytes(data)
 		return nil, errors.New("backup file encoding is invalid")
+	}
+	if expectedHash == "" && allowMissingHash {
+		return data, nil
 	}
 	if len(expectedHash) != 64 {
 		zeroBytes(data)
