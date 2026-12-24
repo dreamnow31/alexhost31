@@ -1,0 +1,57 @@
+package accountapi
+
+import (
+	"context"
+	"testing"
+)
+
+func TestPostgresAdminSpeedPolicyAccountAndDeviceDirectory(t *testing.T) {
+	store := openRegistrationIntegrationStore(t)
+	fixture := createRegionMoveIntegrationFixture(t, store, false)
+	username := "rm" + compactUUIDForTest(fixture.accountID)[:20]
+	activeID, err := newUUID()
+	if err != nil { t.Fatal(err) }
+	expiredID, err := newUUID()
+	if err != nil { t.Fatal(err) }
+	revokedID, err := newUUID()
+	if err != nil { t.Fatal(err) }
+	for _, item := range []struct{id,name string; period any; revoked bool}{
+		{activeID,"Active Android",nil,false},
+		{expiredID,"Expired Windows","2000-01-01T00:00:00Z",false},
+		{revokedID,"Revoked iOS",nil,true},
+	} {
+		var revoked any
+		if item.revoked { revoked = "2026-01-01T00:00:00Z" }
+		if _,err:=store.db.Exec(`INSERT INTO account_devices
+			(id,account_id,device_key_hash,display_name,platform,billing_status,billing_period_ends_at,revoked_at)
+			VALUES($1::uuid,$2::uuid,$3,$4,
+				CASE WHEN $4='Active Android' THEN 'android' WHEN $4='Expired Windows' THEN 'windows' ELSE 'ios' END,
+				'active',$5::timestamptz,$6::timestamptz)`,
+			item.id,fixture.accountID,[]byte(item.id),item.name,item.period,revoked);err!=nil{t.Fatal(err)}
+	}
+	accounts,err:=store.SearchAdminSpeedPolicyAccounts(context.Background(),username,20)
+	if err!=nil{t.Fatal(err)}
+	if len(accounts)!=1 || accounts[0].ID!=fixture.accountID || accounts[0].Username!=username {
+		t.Fatalf("unexpected account search result: %+v",accounts)
+	}
+	if accounts[0].ActiveDevices!=1 || accounts[0].SubscriptionStatus!="active" {
+		t.Fatalf("search result should count only active paid devices and active subscription: %+v",accounts[0])
+	}
+	devices,err:=store.ListAdminSpeedPolicyDevices(context.Background(),fixture.accountID)
+	if err!=nil{t.Fatal(err)}
+	if len(devices)!=1 || devices[0].ID!=activeID || devices[0].DisplayName!="Active Android" {
+		t.Fatalf("device picker returned revoked or expired device: %+v",devices)
+	}
+	if _,err:=store.SearchAdminSpeedPolicyAccounts(context.Background(),"x",20);err==nil {
+		t.Fatal("one-character search query should be rejected")
+	}
+	if _,err:=store.ListAdminSpeedPolicyDevices(context.Background(),"not-a-uuid");err==nil {
+		t.Fatal("invalid account UUID should be rejected")
+	}
+}
+
+func compactUUIDForTest(value string) string {
+	out := make([]byte,0,len(value))
+	for i:=0;i<len(value);i++ { if value[i]!='-' { out=append(out,value[i]) } }
+	return string(out)
+}
