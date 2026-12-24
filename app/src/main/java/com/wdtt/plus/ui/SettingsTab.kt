@@ -495,6 +495,10 @@ fun SettingsTabContent(
     onProfileHeaderBounds: (Rect) -> Unit,
     onProfileHeaderBoundary: (Float) -> Unit,
 ) {
+    var clientAnnouncement by remember { mutableStateOf<com.wdtt.plus.RemoteDocumentGateway.ClientAnnouncement?>(null) }
+    LaunchedEffect(Unit) {
+        clientAnnouncement = com.wdtt.plus.RemoteDocumentGateway.currentAnnouncement()
+    }
     val profileSnapshotState by
         settingsStore.activeTunnelProfileContentUiSnapshot.collectAsStateWithLifecycle()
     val profileSnapshot = profileSnapshotState ?: return
@@ -1498,6 +1502,37 @@ fun SettingsTabContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        clientAnnouncement?.let { announcement ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "Объявление",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        announcement.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        announcement.body,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TunnelRemoteActionSection(
                 settingsStore = settingsStore,

@@ -18,8 +18,6 @@ internal sealed partial class MainWindow
         tray = TrayIcon.TryCreate(this, () => WindowAttention.Show(this),
             action => _ = RunTrayActionAsync(() => ExecuteTrayConnectionAsync(action), canCancel: action.Intent != TrayConnectionIntent.Connect),
             slot => _ = RunTrayActionAsync(() => RunAsync(() => SelectSlotAsync(slot, reconnectIfActive: true), "Переключить профиль")), () => _ = ExitAsync(),
-            placement => { WindowAttention.Show(this); _ = RunAsync(() => OpenOptionalActionAsync(placement), "Открыть действие сервиса"); },
-            placement => IconGlyph(placement == "tunnel" ? "Импорт и экспорт" : "Дополнительное действие"),
             () => _ = RunTrayActionAsync(async () => { await RevealForInteractionAsync(); await RunAsync(OpenCaptchaAsync, "Открыть CAPTCHA"); }));
     }
     private bool notifyTrayProblems;
@@ -86,7 +84,7 @@ internal sealed partial class MainWindow
     {
         var clients = hotspotClientLease == ActiveHotspotClientLease() ? hotspotClientSample : null;
         return TrayPresentation.Create(profiles, snapshot, uiServiceAvailable,
-            vaultAvailable, busy || exitPending, connectionRequestInFlight, stoppingConnection || exitPending, optionalActions,
+            vaultAvailable, busy || exitPending, connectionRequestInFlight, stoppingConnection || exitPending,
             activeDialog != null, serviceAccessCode, clients?.Count, clients?.Maximum);
     }
     internal void StartInBackground()

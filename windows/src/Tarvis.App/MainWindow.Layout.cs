@@ -217,7 +217,6 @@ internal sealed partial class MainWindow
     private void ShowSection(string section)
     {
         long scrollRequest = ++navigationScrollRequest;
-        StopOptionalAttention();
         CloseHelpTips();
         section = section switch { "Туннель" => "Подключение", "Сервер" => "Клиенты сервера", "Маршрутизация" => "Правила VPN", "Логи" => "Журнал", "Настройки / Информация" => "Настройки", "Действия сервиса" => "Доступ и хеши", _ => section };
         section = VisibleSection(section);
@@ -239,7 +238,6 @@ internal sealed partial class MainWindow
         if (section is "Подключение" or "Доступ и хеши") RequestProfileStatus();
         ApplyContextHelp(page);
         RefreshUiState();
-        if (section is "Подключение" or "Параметры профиля" or "Настройки") _ = LoadOptionalActionsAsync();
         DispatcherQueue.TryEnqueue(() =>
         {
             if (scrollRequest != navigationScrollRequest || closing) return;

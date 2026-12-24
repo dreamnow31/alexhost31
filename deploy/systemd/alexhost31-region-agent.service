@@ -1,0 +1,31 @@
+[Unit]
+Description=AlexHost31 regional VPN account agent
+After=network-online.target wdtt.service
+Wants=network-online.target
+Requires=wdtt.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+EnvironmentFile=/etc/alexhost31/region-agent.env
+ExecStart=/usr/local/bin/alexhost31-region-agent
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+ReadOnlyPaths=/etc/wdtt
+ReadOnlyPaths=/usr/local/bin/wdtt-server
+
+[Install]
+WantedBy=multi-user.target

@@ -15,8 +15,6 @@ internal sealed class TrayIcon : IDisposable
     private readonly Action open, exit, captcha;
     private readonly Action<TrayConnectionAction> connection;
     private readonly Action<int> select;
-    private readonly Action<string> optionalAction;
-    private readonly Func<string, string> optionalGlyph;
     private bool added;
     private bool disposed;
     private TrayPresentation? presentation;
@@ -24,10 +22,9 @@ internal sealed class TrayIcon : IDisposable
     private string tooltip = "TARVIS";
     private static readonly uint TaskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private const uint Message = 0x8001;
-    private TrayIcon(Window owner, Action open, Action<TrayConnectionAction> connection, Action<int> select, Action exit, Action<string> optionalAction, Func<string, string> optionalGlyph, Action captcha)
+    private TrayIcon(Window owner, Action open, Action<TrayConnectionAction> connection, Action<int> select, Action exit, Action captcha)
     {
         this.open = open; this.connection = connection; this.select = select; this.exit = exit; this.captcha = captcha;
-        this.optionalAction = optionalAction; this.optionalGlyph = optionalGlyph;
         window = WinRT.Interop.WindowNative.GetWindowHandle(owner); callback = Handle;
         icon = LoadImage(0, Path.Combine(AppContext.BaseDirectory, "Tarvis.ico"), 1, GetSystemMetrics(49), GetSystemMetrics(50), 0x10);
         if (icon == 0) throw new InvalidOperationException();
@@ -37,9 +34,9 @@ internal sealed class TrayIcon : IDisposable
         added = ShellNotifyIcon(0, ref data);
         if (!added) { RemoveWindowSubclass(window, callback, 1); DestroyIcon(icon); throw new InvalidOperationException(); }
     }
-    public static TrayIcon? TryCreate(Window window, Action open, Action<TrayConnectionAction> connection, Action<int> select, Action exit, Action<string> optionalAction, Func<string, string> optionalGlyph, Action captcha)
+    public static TrayIcon? TryCreate(Window window, Action open, Action<TrayConnectionAction> connection, Action<int> select, Action exit, Action captcha)
     {
-        try { return new(window, open, connection, select, exit, optionalAction, optionalGlyph, captcha); } catch { return null; }
+        try { return new(window, open, connection, select, exit, captcha); } catch { return null; }
     }
     private NotifyData Data(string text) => new()
     {
@@ -138,17 +135,6 @@ internal sealed class TrayIcon : IDisposable
                     AppendMenu(menu, flags, (uint)(10 + profile.Slot), MenuText(label));
                 }
                 AppendMenu(menu, 0x800, 0, "");
-                var optional = current?.OptionalActions.Take(2).ToArray() ?? [];
-                for (int index = 0; index < optional.Length; index++)
-                {
-                    uint actionId = (uint)(20 + index);
-                    AppendMenu(menu, current?.CanOpenActions == true ? 0u : 1u, actionId, MenuText(optional[index].Label));
-                    MenuIcon(actionId, TrayStatusIcon.MenuFontGlyph(optionalGlyph(optional[index].Placement), imageSize: Math.Max(16, GetSystemMetrics(49)), current?.CanOpenActions == true));
-                }
-                // The preceding separator already ends the last regular group.
-                // An empty catalog adds neither a placeholder nor a separator,
-                // including when the initial presentation is not available yet.
-                if (optional.Length > 0) AppendMenu(menu, 0x800, 0, "");
                 AppendMenu(menu, 0, 4, "Выход из приложения");
                 int imageSize = Math.Max(16, GetSystemMetrics(49));
                 MenuIcon(1, TrayStatusIcon.MenuGlyph(TrayMenuSymbol.Open, imageSize));
@@ -169,10 +155,6 @@ internal sealed class TrayIcon : IDisposable
                     case 3 when presentation?.CanOpenCaptcha == true: captcha(); break;
                     case 4: exit(); break;
                     case >= 10 and <= 12 when presentation?.CanSelect == true: select((int)command - 10); break;
-                    case >= 20 and <= 21 when presentation?.CanOpenActions == true:
-                        int index = (int)command - 20;
-                        if (index < optional.Length) optionalAction(optional[index].Placement);
-                        break;
                 }
             }
             finally { menuTooltip?.Dispose(); menuTooltip = null; DestroyMenu(menu); foreach (nint image in images) TrayStatusIcon.ReleaseBitmap(image); }

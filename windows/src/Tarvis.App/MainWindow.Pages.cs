@@ -25,6 +25,10 @@ internal sealed partial class MainWindow
 
     private void BuildDashboard()
     {
+        announcementCard = Card("Объявление", "", announcementTitle, announcementBody);
+        announcementCard.Visibility = Visibility.Collapsed;
+        body.Children.Add(announcementCard);
+        _ = RefreshClientAnnouncementAsync();
         gettingStarted = Card("С чего начать", "Выберите способ добавления подключения.", StartChoices());
         body.Children.Add(gettingStarted);
         serverContinue = Card("Сервер добавлен", "Получите настройки подключения с вашего сервера или откройте мастер установки TARVIS.",
@@ -51,8 +55,6 @@ internal sealed partial class MainWindow
         body.Children.Add(connectionSummary);
         addConnectionAction = Button("Добавить другое подключение", AddConnectionAsync);
         body.Children.Add(addConnectionAction);
-        body.Children.Add(OptionalActions("tunnel"));
-        body.Children.Add(OptionalActions("about"));
     }
     private FrameworkElement? profileHashSettings;
     private readonly TextBlock captchaExplanation = Paragraph("Автоматическая CAPTCHA имеет ручной резерв. Параметры ВК относятся только к выбранному профилю.");
@@ -64,7 +66,7 @@ internal sealed partial class MainWindow
         Help(hashAccountButton, "Открыть аккаунт этого профиля: применить сохранённые ВК-хеши или получить новые после подтверждения.");
         var fields = new StackPanel { Spacing = 10 }; fields.Children.Add(TwoColumns(name, host)); fields.Children.Add(password); manualConnectionFields = fields;
         AddCard("Данные подключения", "", profileKind, managedConnectionSummary, manualConnectionFields,
-            profileHashSettings = Details("ВК-хеши подключения", manualHashFields, hashAccountButton, ProfileActionControls(), OptionalActions("profile"),
+            profileHashSettings = Details("ВК-хеши подключения", manualHashFields, hashAccountButton, ProfileActionControls(),
                 Details("Проверка сохранённых хешей", HashCheckControls())));
         profileConnectionAction = Primary("Открыть подключение", async () =>
         {
@@ -124,13 +126,11 @@ internal sealed partial class MainWindow
             Details("Другие действия",
                 ActionRow("Страница релизов", "Открыть опубликованные версии в браузере.", "Открыть", OpenReleasesPageAsync),
                 ActionRow("Скачанное обновление", "Удалить пакет для повторного скачивания; профили сохраняются.", "Удалить пакет", DiscardUpdateAsync)));
-        applicationInformationCard = Card("О приложении", "TARVIS для Windows", Paragraph("Автор: Ivan4537"), Paragraph($"Версия {ApplicationVersion} · {ApplicationReleaseDate}"),
+        var applicationInformationCard = Card("О приложении", "TARVIS для Windows", Paragraph("Автор: Ivan4537"), Paragraph($"Версия {ApplicationVersion} · {ApplicationReleaseDate}"),
             Paragraph("Целевые системы: Windows 10 (1809 и новее) и Windows 11, x64."),
             new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Informational,
                 Title = "TARVIS и WDTT Plus", Message = SharedServerInformation });
         body.Children.Add(applicationInformationCard);
-        body.Children.Add(OptionalActions("tunnel")); body.Children.Add(OptionalActions("about"));
-        body.Children.Add(Button("Обновить возможности сервиса", RefreshOptionalActionsAsync));
     }
     private void BuildBackupsPage()
     {
@@ -281,7 +281,6 @@ internal sealed partial class MainWindow
         RefreshProfileStatusNotice();
         RefreshApplicationUpdateNotice();
         RefreshDiagnosticsPresentation();
-        foreach (var (placement, panel) in optionalPanels.Where(x => x.Placement is "profile" or "tunnel")) panel.Visibility = !p.Managed && optionalActions?.Any(a => a.Placement == placement) == true ? Visibility.Visible : Visibility.Collapsed;
         if (captchaButton != null) { captchaButton.Visibility = snapshot?.PendingCaptchas > 0 ? Visibility.Visible : Visibility.Collapsed; captchaButton.Content = $"Открыть CAPTCHA · {snapshot?.PendingCaptchas}"; }
         serverEmpty.Text = serverReply == null ? "Список ещё не загружен. Настройте SSH-доступ и нажмите «Обновить список»." : serverReply.Clients.Count == 0 ? "На сервере пока нет клиентов. Создайте первого клиента." : "";
         if (selectedClientActions != null) selectedClientActions.IsEnabled = !busy && serverClients.SelectedIndex >= 0;

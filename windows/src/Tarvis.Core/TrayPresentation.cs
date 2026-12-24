@@ -15,16 +15,13 @@ public sealed record TrayConnectionAction(TrayConnectionIntent Intent, string La
 }
 
 public sealed record TrayProfile(int Slot, string Label, bool Selected, bool Active);
-public sealed record TrayOptionalAction(string Placement, string Label);
 public sealed record TrayPresentation(string State, string Tooltip, TrayConnectionAction Connection,
     bool CanSelect, IReadOnlyList<TrayProfile> Profiles)
 {
     public TrayIndicator Indicator { get; init; }
-    public IReadOnlyList<TrayOptionalAction> OptionalActions { get; init; } = [];
-    public bool CanOpenActions { get; init; }
     public bool CanOpenCaptcha { get; init; }
     public static TrayPresentation Create(ProfileStore store, ServiceSnapshot? snapshot, bool serviceAvailable,
-        bool vaultAvailable, bool busy, bool requestPending, bool stopping, IReadOnlyList<RemoteOptionalAction>? actions = null, bool modal = false,
+        bool vaultAvailable, bool busy, bool requestPending, bool stopping, bool modal = false,
         string? serviceAccessCode = null, uint? hotspotClientCount = null, uint? hotspotClientMaximum = null)
     {
         store.Validate();
@@ -53,9 +50,6 @@ public sealed record TrayPresentation(string State, string Tooltip, TrayConnecti
         return new(state, $"TARVIS · {state}{devices} · {current}", connection,
             !busy && vaultAvailable && !requestPending && !stopInProgress && !modal, profiles)
         {
-            OptionalActions = new[] { "tunnel", "about" }.Select(placement => actions?.FirstOrDefault(action => action.Placement == placement && action.ButtonVisible))
-                .OfType<RemoteOptionalAction>().Select(action => new TrayOptionalAction(action.Placement, action.Label)).ToArray(),
-            CanOpenActions = !busy && !requestPending && !stopping && !modal,
             CanOpenCaptcha = serviceAvailable && snapshot?.PendingCaptchas > 0 && !busy && !stopInProgress && !modal,
             Indicator = !serviceAvailable ? TrayIndicator.Error : stopping ? TrayIndicator.Connecting :
                 trafficBlocked || sharingNeedsAttention ? TrayIndicator.Attention :

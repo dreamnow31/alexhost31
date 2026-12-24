@@ -13,6 +13,28 @@ internal sealed partial class MainWindow
     private Button? connectionDetails;
     private Button? addConnectionAction;
     private FrameworkElement? startServerChoice;
+    private FrameworkElement? announcementCard;
+    private readonly TextBlock announcementTitle = Paragraph("");
+    private readonly TextBlock announcementBody = Paragraph("");
+
+    private async Task RefreshClientAnnouncementAsync()
+    {
+        if (closing || announcementCard == null) return;
+        try
+        {
+            var announcement = await remoteGateway.AnnouncementAsync();
+            if (closing || announcementCard == null) return;
+            announcementCard.Visibility = announcement == null ? Visibility.Collapsed : Visibility.Visible;
+            announcementTitle.Text = announcement?.Title ?? "";
+            announcementBody.Text = announcement?.Body ?? "";
+        }
+        catch
+        {
+            // A temporary API outage must not affect VPN connection or startup.
+            if (announcementCard != null && announcementTitle.Text.Length == 0)
+                announcementCard.Visibility = Visibility.Collapsed;
+        }
+    }
 
     private FrameworkElement StartChoices()
     {
