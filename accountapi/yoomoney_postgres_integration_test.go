@@ -28,6 +28,7 @@ func insertYooMoneyIntegrationPayment(t *testing.T, store *PostgresStore, accoun
 }
 
 func yooMoneyIntegrationNotification(paymentID, operationID, payload string, amount int64) YooMoneyNotification {
+	payloadHash := sha256.Sum256([]byte(payload))
 	return YooMoneyNotification{
 		NotificationType: "card-incoming",
 		OperationID: operationID,
@@ -35,7 +36,7 @@ func yooMoneyIntegrationNotification(paymentID, operationID, payload string, amo
 		WithdrawAmountKopecks: amount,
 		Currency: "643",
 		Label: "AH31" + strings.ReplaceAll(paymentID, "-", ""),
-		PayloadSHA256: sha256.Sum256([]byte(payload))[:],
+		PayloadSHA256: payloadHash[:],
 	}
 }
 
