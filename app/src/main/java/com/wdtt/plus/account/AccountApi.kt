@@ -56,6 +56,7 @@ internal data class TariffPurchase(
 internal data class AccountTariffs(
     val subscriptions: List<AccountSubscription>,
     val pendingActivation: List<TariffPurchase>,
+    val purchaseHistory: List<TariffPurchase>,
 )
 
 internal class AccountApi {
@@ -193,7 +194,14 @@ internal class AccountApi {
                     add(parseTariffPurchase(item))
                 }
             }
-            return AccountTariffs(subscriptions, pending)
+            val history = buildList {
+                val items = json.optJSONArray("purchase_history") ?: return@buildList
+                for (index in 0 until items.length()) {
+                    val item = items.optJSONObject(index) ?: continue
+                    add(parseTariffPurchase(item))
+                }
+            }
+            return AccountTariffs(subscriptions, pending, history)
         }
 
         internal fun parseTariffPurchase(json: JSONObject): TariffPurchase = TariffPurchase(
