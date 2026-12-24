@@ -91,6 +91,9 @@ func TestAccountSpeedPolicyRetryDoesNotCommitAlreadyCommittedOperation(t *testin
 	if response.Code != http.StatusOK || len(client.requests) != 1 || client.requests[0].Action != LocalProvisioningPrepare {
 		t.Fatalf("idempotent retry status=%d calls=%+v body=%s", response.Code, client.requests, response.Body.String())
 	}
+	if !strings.Contains(response.Body.String(), `"applied_devices":2`) {
+		t.Fatalf("idempotent retry omitted applied device count: %s", response.Body.String())
+	}
 }
 
 func TestAccountSpeedPolicyRejectsInconsistentPrepareResponse(t *testing.T) {
