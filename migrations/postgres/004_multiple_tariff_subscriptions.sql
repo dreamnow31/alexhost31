@@ -42,3 +42,7 @@ SET billing_price_kopecks = p.monthly_price_kopecks,
 FROM plans p
 WHERE p.id = s.plan_id
   AND (s.billing_price_kopecks IS NULL OR s.plan_name_snapshot IS NULL);
+
+-- Keep the original activation intent bound to the idempotency key.
+ALTER TABLE tariff_purchases
+    ADD COLUMN IF NOT EXISTS activate_immediately BOOLEAN NOT NULL DEFAULT FALSE;
