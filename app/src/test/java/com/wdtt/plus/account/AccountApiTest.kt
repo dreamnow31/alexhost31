@@ -280,6 +280,29 @@ class AccountApiTest {
     }
 
 
+
+    @Test
+    fun unauthorizedAccountResponseExposesHttpStatusForSessionRecovery() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"message":"session expired"}""")
+        )
+        server.start()
+        try {
+            val api = AccountApi(server.url("/").toString())
+            val error = runCatching { api.summary("expired-token") }.exceptionOrNull()
+            assertEquals(true, error is AccountApiException)
+            assertEquals(401, (error as AccountApiException).httpStatusCode)
+            val request = server.takeRequest()
+            assertEquals("Bearer expired-token", request.getHeader("Authorization"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
     @Test
     fun cancellationUsesAuthenticatedPostAndParsesServerConfirmation() = runBlocking {
         val server = MockWebServer()
