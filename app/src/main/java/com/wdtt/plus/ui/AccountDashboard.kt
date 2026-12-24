@@ -63,7 +63,9 @@ import com.wdtt.plus.account.AccountSummary
 import com.wdtt.plus.account.AccountTariffs
 import com.wdtt.plus.account.AccountSubscription
 import com.wdtt.plus.account.TariffPurchase
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DecimalFormat
 import java.util.Locale
 import java.util.UUID
@@ -99,7 +101,8 @@ fun AccountDashboard(
     val context = LocalContext.current
     val api = remember { AccountApi() }
     val sessionStore = remember { AccountSessionStore(context) }
-    var accessToken by remember { mutableStateOf(sessionStore.readAccessToken()) }
+    var accessToken by remember { mutableStateOf<String?>(null) }
+    var isSessionLoading by remember { mutableStateOf(true) }
     var summary by remember { mutableStateOf<AccountSummary?>(null) }
     var tariffs by remember { mutableStateOf<AccountTariffs?>(null) }
     var plans by remember { mutableStateOf<List<AccountPlan>>(emptyList()) }
@@ -122,10 +125,10 @@ fun AccountDashboard(
     var isBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    fun handleAccountError(error: Throwable, fallback: String) {
+    suspend fun handleAccountError(error: Throwable, fallback: String) {
         errorMessage = error.message ?: fallback
         if (error is AccountApiException && error.httpStatusCode == 401) {
-            sessionStore.clear()
+            withContext(Dispatchers.IO) { sessionStore.clear() }
             accessToken = null
             summary = null
             tariffs = null
@@ -167,25 +170,36 @@ fun AccountDashboard(
         }
     }
 
+    LaunchedEffect(sessionStore) {
+        accessToken = withContext(Dispatchers.IO) { sessionStore.readAccessToken() }
+        isSessionLoading = false
+    }
+
     LaunchedEffect(accessToken) {
         val token = accessToken ?: return@LaunchedEffect
-        if (sessionStore.readDeviceId() == null) {
+        if (withContext(Dispatchers.IO) { sessionStore.readDeviceId() } == null) {
             val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
                 ?.takeIf { it.length >= 16 }
             if (deviceKey != null) {
-                runCatching { api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" }) }
-                    .onSuccess { sessionStore.writeDeviceId(it.id) }
+                val registered = runCatching {
+                    api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" })
+                }.getOrNull()
+                if (registered != null) {
+                    withContext(Dispatchers.IO) { sessionStore.writeDeviceId(registered.id) }
+                }
             }
         }
-        runCatching { Triple(api.summary(token), api.tariffs(token), api.catalog()) to api.devices(token) }
-            .onSuccess { (accountData, accountDevices) ->
-                val (accountSummary, accountTariffs, planCatalog) = accountData
-                summary = accountSummary; tariffs = accountTariffs; plans = planCatalog
-                devices = accountDevices.devices; devicePolicy = accountDevices; errorMessage = null
-                refreshLocations(token)
-                refreshBillingHistory(token)
-            }
-            .onFailure { error -> handleAccountError(error, "Не удалось загрузить данные кабинета.") }
+        try {
+            val accountData = Triple(api.summary(token), api.tariffs(token), api.catalog())
+            val accountDevices = api.devices(token)
+            val (accountSummary, accountTariffs, planCatalog) = accountData
+            summary = accountSummary; tariffs = accountTariffs; plans = planCatalog
+            devices = accountDevices.devices; devicePolicy = accountDevices; errorMessage = null
+            refreshLocations(token)
+            refreshBillingHistory(token)
+        } catch (error: Exception) {
+            handleAccountError(error, "Не удалось загрузить данные кабинета.")
+        }
     }
 
     Column(
@@ -203,7 +217,11 @@ fun AccountDashboard(
             )
         }
 
-        if (accessToken == null) {
+        if (isSessionLoading) {
+            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (accessToken == null) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -233,12 +251,16 @@ fun AccountDashboard(
                                 errorMessage = null
                                 try {
                                     val token = api.login(username, password)
-                                    sessionStore.writeAccessToken(token)
+                                    withContext(Dispatchers.IO) { sessionStore.writeAccessToken(token) }
                                     val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
                                         ?.takeIf { it.length >= 16 }
                                     if (deviceKey != null) {
-                                        runCatching { api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" }) }
-                                            .onSuccess { sessionStore.writeDeviceId(it.id) }
+                                        val registered = runCatching {
+                                            api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" })
+                                        }.getOrNull()
+                                        if (registered != null) {
+                                            withContext(Dispatchers.IO) { sessionStore.writeDeviceId(registered.id) }
+                                        }
                                     }
                                     password = ""
                                     // The accessToken change triggers the single canonical dashboard load below.
@@ -581,7 +603,7 @@ fun AccountDashboard(
                     scope.launch {
                         isBusy = true
                         runCatching { if (token != null) api.logout(token) }
-                        sessionStore.clear()
+                        withContext(Dispatchers.IO) { sessionStore.clear() }
                         accessToken = null
                         summary = null
                         tariffs = null
@@ -717,7 +739,10 @@ fun AccountDashboard(
                                 errorMessage = null
                                 try {
                                     api.revokeDevice(token, device.id)
-                                    if (sessionStore.readDeviceId() == device.id) sessionStore.clearDeviceId()
+                                    val currentDeviceId = withContext(Dispatchers.IO) { sessionStore.readDeviceId() }
+                                    if (currentDeviceId == device.id) {
+                                        withContext(Dispatchers.IO) { sessionStore.clearDeviceId() }
+                                    }
                                     selectedDeviceToRevoke = null
                                     try {
                                         val accountDevices = api.devices(token)
