@@ -32,6 +32,7 @@ type ImportPolicy struct {
 type Preview struct {
  SourceVersion string `json:"source_version"`
  SourceNamespace string `json:"source_namespace"`
+ SnapshotToken string `json:"snapshot_token,omitempty"`
  Total int `json:"total"`
  Importable int `json:"importable"`
  Duplicates int `json:"duplicates"`
