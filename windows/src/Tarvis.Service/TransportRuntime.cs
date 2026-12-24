@@ -160,7 +160,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             {
                 CancelFallbackSession();
                 this.fallbackCandidates = fallbackCandidates?.ToArray() ?? [];
-                if (!checkHashes && start.Mode == "vpn" && !start.ManagedProfile && fallbackCandidates != null)
+                if (!checkHashes && start.Mode == "vpn" && !start.ManagedProfile && fallbackCandidates is { Count: > 0 })
                 {
                     fallbackCancellation = new CancellationTokenSource();
                     fallbackSessionId = Interlocked.Increment(ref fallbackSessionCounter);
@@ -640,15 +640,33 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             ArgumentException or System.ComponentModel.Win32Exception or CryptographicException)
         {
             ready.TrySetResult(false);
-            if (error is RemoteManagementException or OtherVpnActiveException or RuntimeChangedException)
+            if (error is RemoteManagementException)
+            {
                 CancelFallbackSession();
+                Event("error", "Автоматическое переключение остановлено: обнаружено активное удалённое управление RDP/WinRM.", "warning", "remote_management_active");
+            }
+            else if (error is OtherVpnActiveException)
+            {
+                CancelFallbackSession();
+                Event("vpn_conflict", VpnCoexistence.Message, "warning");
+            }
+            else if (error is RuntimeChangedException) CancelFallbackSession();
             return false;
         }
         catch (Exception error)
         {
             ready.TrySetResult(false);
-            if (error is RemoteManagementException or OtherVpnActiveException or RuntimeChangedException)
+            if (error is RemoteManagementException)
+            {
                 CancelFallbackSession();
+                Event("error", "Автоматическое переключение остановлено: обнаружено активное удалённое управление RDP/WinRM.", "warning", "remote_management_active");
+            }
+            else if (error is OtherVpnActiveException)
+            {
+                CancelFallbackSession();
+                Event("vpn_conflict", VpnCoexistence.Message, "warning");
+            }
+            else if (error is RuntimeChangedException) CancelFallbackSession();
             return false;
         }
     }
