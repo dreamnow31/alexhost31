@@ -45,6 +45,33 @@ class VpnFallbackPolicyTest {
             nextVpnFallback(session.copy(lastAttemptElapsedMs = null), VpnFallbackFailure.START_FAILED, setOf(0, 1, 2), nowElapsedMs = 50_000))
     }
 
+    @Test fun missingActiveProfileAndInvalidSessionDataFailClosed() {
+        val session = VpnFallbackSession(4, 2, 2, automaticIntent = true)
+        assertEquals(VpnFallbackDecision.NoAction,
+            nextVpnFallback(session.copy(activeSlot = null), VpnFallbackFailure.TRANSPORT_LOST, setOf(0, 1, 2), nowElapsedMs = 90_000))
+        assertEquals(VpnFallbackDecision.NoAction,
+            nextVpnFallback(session.copy(generation = -1), VpnFallbackFailure.TRANSPORT_LOST, setOf(0, 1, 2), nowElapsedMs = 90_000))
+        assertEquals(VpnFallbackDecision.NoAction,
+            nextVpnFallback(session, VpnFallbackFailure.TRANSPORT_LOST, setOf(0, 1, 2), nowElapsedMs = -1))
+        assertEquals(VpnFallbackDecision.NoAction,
+            nextVpnFallback(session, VpnFallbackFailure.TRANSPORT_LOST, setOf(0, 1, 2), profileCount = 0, nowElapsedMs = 90_000))
+        assertEquals(VpnFallbackDecision.NoAction,
+            nextVpnFallback(session.copy(lastAttemptElapsedMs = -1), VpnFallbackFailure.START_FAILED, setOf(0, 1, 2), nowElapsedMs = 90_000))
+    }
+
+    @Test fun cooldownAdditionSaturatesInsteadOfOverflowing() {
+        val session = VpnFallbackSession(4, 2, 2, automaticIntent = true,
+            lastAttemptElapsedMs = Long.MAX_VALUE - 5, retryDelayMs = 30)
+        assertEquals(VpnFallbackDecision.DeferUntil(Long.MAX_VALUE),
+            nextVpnFallback(session, VpnFallbackFailure.START_FAILED, setOf(0, 1, 2), nowElapsedMs = Long.MAX_VALUE - 1))
+    }
+
+    @Test fun negativePreferredAvailabilityTimestampFailsClosed() {
+        val session = VpnFallbackSession(4, 2, 0, automaticIntent = true)
+        assertEquals(VpnFallbackDecision.NoAction,
+            recoverPreferredVpnProfile(session, setOf(0, 2), true, -1, 70_000))
+    }
+
     @Test fun preferredRecoveryRequiresStableAvailabilityAndAutomaticIntent() {
         val session = VpnFallbackSession(4, 2, 0, automaticIntent = true)
         assertEquals(VpnFallbackDecision.NoAction,
