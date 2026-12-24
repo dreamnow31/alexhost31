@@ -29,6 +29,13 @@ func TestPostgresDeviceBillingRecoversAfterTopUpAndDoesNotDoubleCharge(t *testin
 	); err != nil {
 		t.Fatalf("expire paid device period: %v", err)
 	}
+	// PostgreSQL stores timestamptz at microsecond precision; compare against
+	// the persisted value rather than the original nanosecond Go timestamp.
+	if err := store.db.QueryRow(
+		"SELECT billing_period_ends_at FROM account_devices WHERE id=$1::uuid", paid.ID,
+	).Scan(&dueAt); err != nil {
+		t.Fatalf("read persisted expired period: %v", err)
+	}
 
 	now := time.Now().UTC()
 	first, err := store.ProcessDueBilling(context.Background(), now)
