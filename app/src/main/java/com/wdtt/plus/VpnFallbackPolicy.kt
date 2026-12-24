@@ -94,3 +94,28 @@ internal fun recoverPreferredVpnProfile(
     ) return VpnFallbackDecision.NoAction
     return VpnFallbackDecision.RecoverPreferred(preferred)
 }
+
+/** Runtime gate: only a confirmed VPN session with a transport-loss reason may fail over. */
+internal fun shouldAttemptVpnFallback(
+    activeProfile: Int?,
+    mode: String,
+    stopReason: TunnelStopReason?,
+    sessionConfirmed: Boolean,
+    networkAvailable: Boolean,
+    stopRequested: Boolean,
+    paused: Boolean,
+    trustedWifiWaiting: Boolean,
+    captchaActive: Boolean,
+    vpnSlotYieldRequested: Boolean,
+): Boolean =
+    activeProfile != null &&
+        activeProfile in 1 until VPN_PROFILE_COUNT &&
+        normalizeTunnelMode(mode) == TUNNEL_MODE_VPN &&
+        stopReason == TunnelStopReason.TransportLost &&
+        sessionConfirmed &&
+        networkAvailable &&
+        !stopRequested &&
+        !paused &&
+        !trustedWifiWaiting &&
+        !captchaActive &&
+        !vpnSlotYieldRequested
