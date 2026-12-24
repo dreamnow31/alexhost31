@@ -6,6 +6,8 @@ import (
  "fmt"
  "strings"
  "testing"
+ "time"
+ "wg-turn-client/wdttimport"
 )
 
 func TestValidateWDTTImportCommit(t *testing.T) {
@@ -50,4 +52,47 @@ func TestWDTTSetupTokenReissueIsSuperAdminOnly(t *testing.T) {
  req.Header.Set("Authorization","Bearer admin-token")
  rec:=httptest.NewRecorder();handler.ServeHTTP(rec,req)
  if rec.Code!=http.StatusForbidden{t.Fatalf("read-only administrator status=%d body=%s",rec.Code,rec.Body.String())}
+}
+
+func qwdttPreviewFixture(t *testing.T) []wdttimport.PreviewUser {
+ t.Helper()
+ raw:=[]byte(`{"passwords":{"legacy-secret":{"label":"Synthetic","device_ids":["d1","d2"],"max_devices":7,"expires_at":2000000000,"down_bytes":123,"up_bytes":456}}}`)
+ users,err:=wdttimport.ParseQWDTTBackup(raw)
+ if err!=nil{t.Fatal(err)}
+ preview,err:=wdttimport.BuildPreview(users,wdttimport.ImportPolicy{
+  Now:time.Unix(1900000000,0).UTC(),
+  SourceNamespace:"qwdtt+https://synthetic.invalid",
+  SourceSystem:"qwdtt",
+  SourceVersion:"qwdtt-passwords-json",
+  FingerprintKey:[]byte(strings.Repeat("k",32)),
+ })
+ if err!=nil{t.Fatal(err)}
+ if preview.Importable!=1||len(preview.Users)!=1{t.Fatalf("fixture did not produce one importable record: %+v",preview)}
+ return preview.Users
+}
+
+func TestQWDTTPreviewPassesTransactionalCommitValidation(t *testing.T) {
+ users:=qwdttPreviewFixture(t)
+ source,version,maxDevices,err:=validateWDTTImportPreviewUsers(users)
+ if err!=nil{t.Fatalf("valid synthetic qWDTT record rejected: %v",err)}
+ if source!="qwdtt"||version!="qwdtt-passwords-json"||maxDevices!=wdttimport.QWDTTMaxDevices{
+  t.Fatalf("unexpected validated source metadata: %q %q %d",source,version,maxDevices)
+ }
+}
+
+func TestQWDTTCommitValidationRejectsTamperedOrMixedPreview(t *testing.T) {
+ cases:=[]struct{name string;mutate func([]wdttimport.PreviewUser) []wdttimport.PreviewUser}{
+  {"missing source device limit",func(v []wdttimport.PreviewUser) []wdttimport.PreviewUser{v[0].SourceDeviceLimit=0;return v}},
+  {"target exceeds source limit",func(v []wdttimport.PreviewUser) []wdttimport.PreviewUser{v[0].TargetDeviceLimit=v[0].SourceDeviceLimit+1;return v}},
+  {"bound devices exceed target",func(v []wdttimport.PreviewUser) []wdttimport.PreviewUser{v[0].BoundDevices=v[0].TargetDeviceLimit+1;return v}},
+  {"active state unknown",func(v []wdttimport.PreviewUser) []wdttimport.PreviewUser{v[0].ActiveKnown=false;return v}},
+  {"source record not importable",func(v []wdttimport.PreviewUser) []wdttimport.PreviewUser{v[0].Importable=false;return v}},
+  {"source systems mixed",func(v []wdttimport.PreviewUser) []wdttimport.PreviewUser{second:=v[0];second.SourceKey=strings.Repeat("b",64);second.SourceSystem="wdtt";return append(v,second)}},
+  {"duplicate source fingerprint",func(v []wdttimport.PreviewUser) []wdttimport.PreviewUser{return append(v,v[0])}},
+ }
+ for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){
+  users:=qwdttPreviewFixture(t)
+  users=tc.mutate(users)
+  if _,_,_,err:=validateWDTTImportPreviewUsers(users);err==nil{t.Fatal("unsafe or inconsistent preview accepted")}
+ })}
 }
