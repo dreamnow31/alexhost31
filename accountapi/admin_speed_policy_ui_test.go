@@ -34,17 +34,17 @@ func TestAdminSpeedPolicyUIRoutes(t *testing.T) {
 	}
 }
 
-func TestAdminSpeedPolicyUIKeepsSessionAndRetryKeyInMemory(t *testing.T) {
+func TestAdminSpeedPolicyUIKeepsBearerTokenInMemoryAndRetryKeyInSession(t *testing.T) {
 	_, handler := newRegionAdminTestHandler("super_admin", nil)
 	req := httptest.NewRequest(http.MethodGet, "/admin/speed/app.js", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	body := rec.Body.String()
-	if strings.Contains(body, "localStorage") || strings.Contains(body, "sessionStorage") {
+	if strings.Contains(body, "localStorage") || strings.Contains(body, `sessionStorage.setItem("access_token"`) || strings.Contains(body, `sessionStorage.setItem("token"`) {
 		t.Fatal("administrator bearer token must not be persisted in browser storage")
 	}
-	if !strings.Contains(body, "if(fingerprint!==lastFingerprint){lastKey=uuid();lastFingerprint=fingerprint}") {
-		t.Fatal("retry must retain the idempotency key while request parameters remain unchanged")
+	if !strings.Contains(body, `sessionStorage.setItem("alexhost31.speed-policy."`) || !strings.Contains(body, "var keyFor=function(fingerprint)") {
+		t.Fatal("pending idempotency keys must survive a page refresh within the browser tab")
 	}
 	if !strings.Contains(body, "/api/v1/admin/accounts/search?q=") || !strings.Contains(body, "/devices") {
 		t.Fatal("UI must search accounts and load active devices from the administrator API")
