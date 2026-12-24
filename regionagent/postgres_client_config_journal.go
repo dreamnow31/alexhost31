@@ -146,9 +146,19 @@ func(a *JournaledClientConfigurationAdapter)Execute(ctx context.Context,operatio
  if reservation.Completed{return reservation.Result,nil}
  if reservation.Pending{return ClientConfigurationOperationResult{},ErrJournalOperationPending}
  result,err:=a.Delegate.Execute(ctx,operation,in);if err!=nil{return ClientConfigurationOperationResult{},err}
- // Never persist an incomplete response as a completed replay result. Keep the
- // reservation pending so a later request cannot mistake malformed output for success.
+ // The result must match the exact verified capability advertised for this mode.
+ // Otherwise the HTTP handler would reject it after the journal had cached it.
+ verifiedVersion:=""
+ for _,capability:=range a.Delegate.Capabilities(){
+  if capability.Mode==in.ProtocolMode&&capability.Verified&&strings.TrimSpace(capability.AdapterVersion)!=""{
+   verifiedVersion=capability.AdapterVersion
+   break
+  }
+ }
+ if verifiedVersion==""{return ClientConfigurationOperationResult{},errors.New("regional delegate has no verified capability for requested mode")}
+ // Never persist an incomplete or mismatched response as a completed replay result.
  if strings.TrimSpace(result.Status)==""||strings.TrimSpace(result.AdapterVersion)==""{return ClientConfigurationOperationResult{},errors.New("regional delegate returned incomplete operation metadata")}
+ if result.AdapterVersion!=verifiedVersion{return ClientConfigurationOperationResult{},errors.New("regional delegate result version does not match verified capability")}
  if err:=a.Journal.Complete(ctx,in.OperationID,result);err!=nil{return ClientConfigurationOperationResult{},err}
  return result,nil
 }
