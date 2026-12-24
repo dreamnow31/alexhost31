@@ -154,4 +154,28 @@ public sealed class AccountApiClientTests
     public void BillingStatus_IsLocalized(string status, string expected) =>
         Assert.Equal(expected, AccountTariffPresentation.BillingStatus(status));
 
+    [Fact]
+    public async Task GetBillingHistoryAsync_SkipsMalformedItemsAndKeepsValidEntries()
+    {
+        var handler = new StubHandler(_ => Json(HttpStatusCode.OK, """
+            {
+              "items": [
+                null,
+                { "id": "missing-fields", "kind": "payment", "status": "completed" },
+                { "id": "bad-date", "kind": "payment", "status": "completed", "created_at": "not-a-date" },
+                { "id": "valid", "kind": "refund", "status": "completed", "created_at": "2026-12-24T12:00:00Z" }
+              ]
+            }
+            """));
+        using var api = new AccountApiClient("https://account.test", handler);
+
+        var result = await api.GetBillingHistoryAsync("session-token");
+
+        var item = Assert.Single(result);
+        Assert.Equal("valid", item.Id);
+        Assert.Equal("refund", item.Kind);
+        Assert.Equal(0, item.AmountKopecks);
+        Assert.Equal("RUB", item.Currency);
+    }
+
 }
