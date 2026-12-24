@@ -24,6 +24,13 @@ internal static class AccountTariffPresentation
     internal static bool CanChangeAutoRenew(string? status) =>
         status is "active" or "trial" or "past_due";
 
+    internal static string Overview(int subscriptionCount, int pendingActivationCount)
+    {
+        int subscriptions = Math.Max(0, subscriptionCount);
+        int pending = Math.Max(0, pendingActivationCount);
+        return $"Подписок в аккаунте: {subscriptions} · Ожидают активации: {pending}";
+    }
+
     internal static string BillingInterval(string? interval) => interval switch
     {
         "day" => "день",
