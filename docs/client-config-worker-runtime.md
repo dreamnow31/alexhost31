@@ -10,10 +10,12 @@ separately supplied executor. It processes at most one operation per
   configuration to `provisioning` and writes the `provisioning_started`
   audit event in the same PostgreSQL statement as the lease claim.
 - Retries retain the same configuration state and operation UUID.
-- When a `prepare` operation exhausts its attempts, the outbox row becomes
-  `dead`, the configuration becomes `failed`, and a metadata-only
-  `failed` event is written atomically. This also applies when the final
-  worker lease expires before the next claim.
+- When a provisioning operation (`prepare`, `validate`, or `activate`) exhausts
+  its attempts, the outbox row becomes `dead`, the configuration becomes
+  `failed`, and a metadata-only `failed` event is written atomically. This also
+  applies when the final worker lease expires before the next claim. Cleanup
+  and status operations remain separate so uncertain remote state can still be
+  reconciled.
 - A successful `prepare` acknowledgement deliberately does **not** mark a
   configuration active. Payload validation, envelope encryption, and the
   explicit activation operation are still required; no credentials are

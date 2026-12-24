@@ -3,6 +3,7 @@ package accountapi
 import (
  "crypto/hmac"
  "crypto/sha256"
+ "bytes"
  "database/sql"
  "encoding/hex"
  "errors"
@@ -98,15 +99,48 @@ func (s *PostgresStore) ConfirmYooMoneyPayment(n YooMoneyNotification)error{
  e=tx.QueryRow(`SELECT id::text,account_id::text,amount_kopecks,status FROM payments WHERE id=$1::uuid AND provider='yoomoney' FOR UPDATE`,id).Scan(&pid,&aid,&expected,&status)
  if errors.Is(e,sql.ErrNoRows){return ErrPaymentNotFound}; if e!=nil{return fmt.Errorf("load payment: %w",e)}
  if expected!=n.WithdrawAmountKopecks||n.AmountKopecks<=0||n.AmountKopecks>n.WithdrawAmountKopecks{return ErrPaymentMismatch}
- if status!="pending"{if status=="confirmed"{var op string; if tx.QueryRow(`SELECT COALESCE(provider_payment_id,'') FROM payments WHERE id=$1::uuid`,id).Scan(&op)==nil&&op==n.OperationID{return nil}};return ErrPaymentAlreadyProcessed}
+ if status!="pending"{
+  if status=="confirmed"{
+   var op string
+   var previousPayload []byte
+   duplicateErr:=tx.QueryRow(`SELECT COALESCE(p.provider_payment_id,''),e.payload_sha256
+    FROM payments p JOIN payment_webhook_events e
+      ON e.provider='yoomoney' AND e.provider_event_id=p.provider_payment_id
+    WHERE p.id=$1::uuid`,id).Scan(&op,&previousPayload)
+   if duplicateErr==nil&&op==n.OperationID{
+    if !bytes.Equal(previousPayload,n.PayloadSHA256){return ErrPaymentMismatch}
+    return nil
+   }
+  }
+  return ErrPaymentAlreadyProcessed
+ }
+
+ // Serialize the balance credit with ProcessDueBilling and RegisterDevice.
+ // Those paths lock the account before reading or appending the account ledger.
+ // No account-locked path takes a payment-row lock, so payment -> account here
+ // does not introduce a reverse lock-order cycle.
+ var lockedAccountID string
+ if e=tx.QueryRow(`SELECT id::text FROM accounts WHERE id=$1::uuid FOR UPDATE`,aid).Scan(&lockedAccountID);e!=nil{
+  return fmt.Errorf("lock account before YooMoney credit: %w",e)
+ }
+
  eventID,e:=newUUID(); if e!=nil{return e}
  res,e:=tx.Exec(`INSERT INTO payment_webhook_events(id,provider,provider_event_id,payload_sha256,processing_status) VALUES($1::uuid,'yoomoney',$2,$3,'received') ON CONFLICT(provider,provider_event_id) DO NOTHING`,eventID,n.OperationID,n.PayloadSHA256)
- if e!=nil{return fmt.Errorf("record webhook: %w",e)}; count,e:=res.RowsAffected(); if e!=nil{return e}; if count==0{return nil}
+ if e!=nil{return fmt.Errorf("record webhook: %w",e)}; count,e:=res.RowsAffected(); if e!=nil{return e}
+ if count==0 {
+  // A repeated provider operation is idempotent only when the signed payload
+  // is byte-for-byte equivalent. Reusing an operation ID with another payload
+  // must not silently acknowledge a different payment.
+  var previousPayload []byte
+  if e=tx.QueryRow(`SELECT payload_sha256 FROM payment_webhook_events WHERE provider='yoomoney' AND provider_event_id=$1`,n.OperationID).Scan(&previousPayload);e!=nil{return fmt.Errorf("load duplicate webhook: %w",e)}
+  if !bytes.Equal(previousPayload,n.PayloadSHA256){return ErrPaymentMismatch}
+  return nil
+ }
  _,e=tx.Exec(`UPDATE payments SET status='confirmed',provider_payment_id=$1,operation_reference=$1,confirmed_at=now() WHERE id=$2::uuid AND status='pending'`,n.OperationID,pid); if e!=nil{return fmt.Errorf("confirm payment: %w",e)}
  ledgerID,e:=newUUID(); if e!=nil{return e}
  _,e=tx.Exec(`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description) VALUES($1::uuid,$2::uuid,'top_up',$3,'RUB','payment',$4,'YooMoney top-up')`,ledgerID,aid,n.AmountKopecks,pid); if e!=nil{return fmt.Errorf("credit balance: %w",e)}
  _,e=tx.Exec(`UPDATE payment_webhook_events SET processing_status='processed',processed_at=now() WHERE provider='yoomoney' AND provider_event_id=$1`,n.OperationID); if e!=nil{return fmt.Errorf("finish webhook: %w",e)}
  auditID,e:=newUUID(); if e!=nil{return e}
- _,e=tx.Exec(`INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data) VALUES($1::uuid,$2::uuid,'payment_provider','yoomoney','payment.confirmed',jsonb_build_object('payment_id',$3,'operation_id',$4,'credited_kopecks',$5))`,auditID,aid,pid,n.OperationID,n.AmountKopecks); if e!=nil{return fmt.Errorf("audit payment: %w",e)}
+ _,e=tx.Exec(`INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data) VALUES($1::uuid,$2::uuid,'payment_provider','yoomoney','payment.confirmed',jsonb_build_object('payment_id',$3::text,'operation_id',$4::text,'credited_kopecks',$5::bigint))`,auditID,aid,pid,n.OperationID,n.AmountKopecks); if e!=nil{return fmt.Errorf("audit payment: %w",e)}
  return tx.Commit()
 }

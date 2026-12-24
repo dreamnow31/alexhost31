@@ -40,7 +40,9 @@ func(h *Handler)clientConfigurationOperation(w http.ResponseWriter,r *http.Reque
  operation:=r.PathValue("operation")
  if !configOperationNames[operation]{writeError(w,http.StatusNotFound,"unknown configuration operation");return}
  var in ClientConfigurationOperation
- if decodeJSON(w,r,&in)!=nil||!validClientConfigurationOperation(in,h.cfg.RegionID,r.PathValue("configurationID")){
+ if decodeJSON(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid client configuration operation");return}
+ if len(in.Metadata)==0{in.Metadata=json.RawMessage("{}")}
+ if !validClientConfigurationOperation(in,h.cfg.RegionID,r.PathValue("configurationID")){
   writeError(w,http.StatusBadRequest,"invalid client configuration operation");return
  }
  capabilities:=h.configAdapter.Capabilities()

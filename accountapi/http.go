@@ -223,6 +223,8 @@ func(a *API)requestClientConfiguration(w http.ResponseWriter,r *http.Request){
   writeError(w,http.StatusUnauthorized,"session expired or revoked");return
  case errors.Is(err,ErrClientConfigDeviceInvalid):
   writeError(w,http.StatusForbidden,"device is not active for this account");return
+ case errors.Is(err,ErrClientConfigDevicePaymentRequired):
+  writeError(w,http.StatusPaymentRequired,"additional device billing period is unpaid or expired");return
  case errors.Is(err,ErrClientConfigSubscriptionRequired):
   writeError(w,http.StatusPaymentRequired,"an active subscription or trial is required");return
  case errors.Is(err,ErrDeviceLimitReached):

@@ -1,6 +1,10 @@
 package accountapi
 
-import "testing"
+import (
+	"database/sql"
+	"testing"
+	"time"
+)
 
 func TestDevicePolicyBoundaries(t *testing.T) {
  if includedDeviceCount != 5 { t.Fatalf("included devices = %d, want 5", includedDeviceCount) }
@@ -15,4 +19,29 @@ func TestDevicePolicyBoundaries(t *testing.T) {
    t.Errorf("extraDeviceFee(%d) = %d, want %d", tc.devices, got, tc.want)
   }
  }
+}
+
+
+func TestDeviceBillingEntitlement(t *testing.T) {
+	future := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	past := future.Add(-time.Second)
+	cases := []struct {
+		name string
+		status string
+		period sql.NullTime
+		want bool
+	}{
+		{name: "included device has no billing period", status: "active", want: true},
+		{name: "paid device with future paid period", status: "active", period: sql.NullTime{Time: future.Add(time.Hour), Valid: true}, want: true},
+		{name: "paid device period expired", status: "active", period: sql.NullTime{Time: past, Valid: true}, want: false},
+		{name: "paid device past due", status: "past_due", period: sql.NullTime{Time: future, Valid: true}, want: false},
+		{name: "revoked or unknown state", status: "revoked", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := deviceBillingEntitled(tc.status, tc.period, future); got != tc.want {
+				t.Fatalf("deviceBillingEntitled()=%v, want %v", got, tc.want)
+			}
+		})
+	}
 }

@@ -15,6 +15,7 @@ import (
 var (
 	ErrClientConfigSessionInvalid = errors.New("invalid or expired account session")
 	ErrClientConfigDeviceInvalid = errors.New("device is not active for this account")
+	ErrClientConfigDevicePaymentRequired = errors.New("additional device billing period is unpaid or expired")
 	ErrClientConfigSubscriptionRequired = errors.New("an active subscription or trial is required")
 	ErrClientConfigRegionUnavailable = errors.New("selected region is unavailable")
 	ErrClientConfigModeUnavailable = errors.New("protocol mode is not verified for selected region")
@@ -61,11 +62,18 @@ func (s *PostgresStore) RequestClientConfiguration(ctx context.Context, token st
 	if errors.Is(err, sql.ErrNoRows) { return ClientConfigRequestResult{}, ErrClientConfigSessionInvalid }
 	if err != nil { return ClientConfigRequestResult{}, fmt.Errorf("authorize client configuration request: %w", err) }
 
-	var deviceActive bool
-	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM account_devices
-		WHERE id=$1::uuid AND account_id=$2::uuid AND revoked_at IS NULL)`, in.DeviceID, accountID).Scan(&deviceActive)
+	var deviceBillingStatus string
+	var devicePeriodEnd sql.NullTime
+	var databaseNow time.Time
+	err = tx.QueryRow(`SELECT billing_status,billing_period_ends_at,now()
+		FROM account_devices
+		WHERE id=$1::uuid AND account_id=$2::uuid AND revoked_at IS NULL
+		FOR UPDATE`, in.DeviceID, accountID).Scan(&deviceBillingStatus,&devicePeriodEnd,&databaseNow)
+	if errors.Is(err, sql.ErrNoRows) { return ClientConfigRequestResult{}, ErrClientConfigDeviceInvalid }
 	if err != nil { return ClientConfigRequestResult{}, fmt.Errorf("verify configuration device: %w", err) }
-	if !deviceActive { return ClientConfigRequestResult{}, ErrClientConfigDeviceInvalid }
+	if !deviceBillingEntitled(deviceBillingStatus, devicePeriodEnd, databaseNow) {
+		return ClientConfigRequestResult{}, ErrClientConfigDevicePaymentRequired
+	}
 
 	var deviceCount, deviceLimit int
 	err = tx.QueryRow(`SELECT COUNT(*)::int, COALESCE((SELECT COALESCE(sub.device_limit_snapshot,p.max_devices,100)
@@ -149,6 +157,12 @@ func (s *PostgresStore) RequestClientConfiguration(ctx context.Context, token st
 	}
 	if err = tx.Commit(); err != nil { return ClientConfigRequestResult{}, fmt.Errorf("commit client configuration request: %w", err) }
 	return result, nil
+}
+
+// deviceBillingEntitled keeps the included devices (no billing period) usable,
+ // while requiring every billed device to be active and within its paid period.
+func deviceBillingEntitled(status string, periodEnd sql.NullTime, now time.Time) bool {
+	return status == "active" && (!periodEnd.Valid || periodEnd.Time.After(now))
 }
 
 func validProtocolMode(mode string) bool {

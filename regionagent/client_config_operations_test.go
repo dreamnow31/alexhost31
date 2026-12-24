@@ -9,10 +9,11 @@ import (
  "testing"
 )
 
-type fakeClientConfigAdapter struct{ calls int; fail bool; responseVersion string }
+type fakeClientConfigAdapter struct{ calls int; fail bool; responseVersion string; receivedMetadata json.RawMessage }
 func(f *fakeClientConfigAdapter)Capabilities()[]AdapterCapability{return []AdapterCapability{{Mode:"srtp-wrap-a",AdapterVersion:"test-1",Verified:true}}}
 func(f *fakeClientConfigAdapter)Execute(_ context.Context,operation string,in ClientConfigurationOperation)(ClientConfigurationOperationResult,error){
  f.calls++
+ f.receivedMetadata=append(json.RawMessage(nil),in.Metadata...)
  if f.fail{return ClientConfigurationOperationResult{},context.DeadlineExceeded}
  version:=f.responseVersion;if version==""{version="test-1"}
  return ClientConfigurationOperationResult{Status:operation+"d",AdapterVersion:version},nil
@@ -70,4 +71,26 @@ func TestCapabilitiesAdvertiseOnlyInjectedAdapter(t *testing.T){
  res:=httptest.NewRecorder();h.ServeHTTP(res,req)
  var got CapabilityResponse;if err:=json.Unmarshal(res.Body.Bytes(),&got);err!=nil{t.Fatal(err)}
  if len(got.Protocols)!=1||!got.Protocols[0].Verified||got.Protocols[0].Mode!="srtp-wrap-a"{t.Fatalf("unexpected capabilities: %+v",got.Protocols)}
+}
+
+func TestClientConfigOperationNormalizesOmittedMetadata(t *testing.T) {
+	adapter := &fakeClientConfigAdapter{}
+	h, token := configAgent(t, adapter)
+	in := validAgentOperation()
+	in.Metadata = nil
+	body, _ := json.Marshal(in)
+	var requestBody map[string]any
+	if err := json.Unmarshal(body, &requestBody); err != nil { t.Fatal(err) }
+	delete(requestBody, "metadata")
+	body, _ = json.Marshal(requestBody)
+	req := httptest.NewRequest(http.MethodPost, "/v1/configurations/"+in.ConfigurationID+"/prepare", strings.NewReader(string(body)))
+	req.Header.Set("Authorization", "Bearer "+token)
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, req)
+	if res.Code != http.StatusOK || adapter.calls != 1 {
+		t.Fatalf("unexpected result status=%d calls=%d body=%s", res.Code, adapter.calls, res.Body.String())
+	}
+	if string(adapter.receivedMetadata) != "{}" {
+		t.Fatalf("adapter must receive normalized empty JSON object, got %q", adapter.receivedMetadata)
+	}
 }

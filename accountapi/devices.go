@@ -75,12 +75,15 @@ func(s *PostgresStore)RegisterDevice(token,deviceKey,displayName,platform string
  if e!=nil{return Device{},errors.New("invalid or expired session")}
 
  var d Device;var lastSeen,revokedAt,periodEnd sql.NullTime
- e=tx.QueryRow(`SELECT id::text,display_name,platform,created_at,last_seen_at,revoked_at,billing_period_ends_at,billing_status
+ var billingPeriodExpired bool
+ e=tx.QueryRow(`SELECT id::text,display_name,platform,created_at,last_seen_at,revoked_at,billing_period_ends_at,billing_status,
+ (billing_period_ends_at IS NOT NULL AND billing_period_ends_at<=now())
  FROM account_devices WHERE account_id=$1::uuid AND device_key_hash=$2`,accountID,deviceHash[:]).Scan(
- &d.ID,&d.DisplayName,&d.Platform,&d.CreatedAt,&lastSeen,&revokedAt,&periodEnd,&d.BillingStatus)
+ &d.ID,&d.DisplayName,&d.Platform,&d.CreatedAt,&lastSeen,&revokedAt,&periodEnd,&d.BillingStatus,&billingPeriodExpired)
  found:=e==nil
  if e!=nil&&!errors.Is(e,sql.ErrNoRows){return Device{},fmt.Errorf("find existing device: %w",e)}
  if found&&!revokedAt.Valid{
+  if d.BillingStatus!="active" || billingPeriodExpired { return Device{},ErrDevicePaymentRequired }
   e=tx.QueryRow(`UPDATE account_devices SET display_name=$1,platform=$2,last_seen_at=now()
    WHERE id=$3::uuid RETURNING last_seen_at,billing_status,billing_period_ends_at`,
    strings.TrimSpace(displayName),platform,d.ID).Scan(&lastSeen,&d.BillingStatus,&periodEnd)
