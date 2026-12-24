@@ -4,7 +4,6 @@ import (
  "context"
  "crypto/rand"
  "errors"
- "fmt"
  "os"
  "sync"
  "sync/atomic"
@@ -29,7 +28,6 @@ func openRegionAgentJournalIntegration(t *testing.T)*PostgresClientConfiguration
  return journal
 }
 
-func journalUUID(n int)string{return fmt.Sprintf("123e4567-e89b-12d3-a456-%012x",n)}
 
 func journalUniqueUUID(t *testing.T) string {
  t.Helper()
@@ -45,7 +43,7 @@ func journalUniqueUUID(t *testing.T) string {
 func TestPostgresClientConfigurationJournalReplayAndVersionFencing(t *testing.T){
  journal:=openRegionAgentJournalIntegration(t)
  ctx:=context.Background()
- configID:=journalUUID(int(time.Now().UnixNano()&0xffffff))
+ configID:=journalUniqueUUID(t)
  t.Cleanup(func(){_,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID);_,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)})
  in:=ClientConfigurationOperation{
   OperationID:journalUniqueUUID(t),ConfigurationID:configID,
@@ -146,7 +144,7 @@ func(a *concurrentJournalTestAdapter)Execute(_ context.Context,operation string,
 func TestPostgresClientConfigurationJournalConcurrentSameOperationExecutesDelegateOnce(t *testing.T) {
  journal:=openRegionAgentJournalIntegration(t)
  ctx:=context.Background()
- configID:=journalUUID(int(time.Now().UnixNano()&0xffffff))
+ configID:=journalUniqueUUID(t)
  t.Cleanup(func(){
   _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
   _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
@@ -199,7 +197,7 @@ func(a *incompleteJournalTestAdapter)Execute(context.Context,string,ClientConfig
 func TestPostgresClientConfigurationJournalDoesNotCompleteIncompleteResult(t *testing.T) {
  journal:=openRegionAgentJournalIntegration(t)
  ctx:=context.Background()
- configID:=journalUUID(int(time.Now().UnixNano()&0xffffff))
+ configID:=journalUniqueUUID(t)
  t.Cleanup(func(){
   _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
   _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
