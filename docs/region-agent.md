@@ -40,7 +40,7 @@ The agent performs `prepare` followed by `commit` using the caller's stable oper
 
 ## Capability handshake
 
-`GET /v1/capabilities` requires the region Bearer token and returns the configured `ALEXHOST31_REGION_ID`, agent version, contract version and installed/verified protocol adapters. The current implementation uses contract version 2 for the explicit perpetual-expiry value and deliberately returns an empty `protocols` array: the legacy WDTT account/password implementation is not a VK TURN Proxy per-device adapter, so it must not be advertised as one. A mode may be listed only after its adapter is implemented and its upstream and non-production regional integration tests pass.
+`GET /v1/capabilities` requires the region Bearer token and returns the configured `ALEXHOST31_REGION_ID`, agent version, contract version and installed/verified protocol adapters. The current implementation uses contract version 2 for the explicit perpetual-expiry value, returns an empty `protocols` array until a per-device configuration adapter is verified, and includes `speed_policy: true` only when the opt-in local speed-policy socket is configured: the legacy WDTT account/password implementation is not a VK TURN Proxy per-device adapter, so it must not be advertised as one. A mode may be listed only after its adapter is implemented and its upstream and non-production regional integration tests pass.
 
 ## Heartbeats
 
