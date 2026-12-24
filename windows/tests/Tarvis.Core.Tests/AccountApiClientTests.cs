@@ -79,7 +79,7 @@ public sealed class AccountApiClientTests
     [Theory]
     [InlineData(0.1, "0,1 Мбит/с")]
     [InlineData(100.5, "100,5 Мбит/с")]
-    [InlineData(0.0, "без ограничений")]
+    [InlineData(0.0, "без индивидуального лимита")]
     [InlineData(null, "Неизвестно")]
     public void SpeedLimitFormattingIsExplicit(double? value, string expected) =>
         Assert.Equal(expected, AccountApiClient.FormatSpeedLimit(value));
