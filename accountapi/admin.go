@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -35,7 +36,7 @@ type AdminAccount struct {
 	PlanName *string `json:"plan_name,omitempty"`
 	TrafficUsedBytes int64 `json:"traffic_used_bytes"`
 	TrafficQuotaBytes *int64 `json:"traffic_quota_bytes,omitempty"`
-	MaxClientMbps *int `json:"max_client_mbps,omitempty"`
+	MaxClientMbps *float64 `json:"max_client_mbps,omitempty"`
 	ActiveDevices int `json:"active_devices"`
 	MaxActiveDevices int `json:"max_active_devices"`
 }
@@ -45,7 +46,7 @@ type AdminPlan struct {
 	Name string `json:"name"`
 	MonthlyPriceKopecks int64 `json:"monthly_price_kopecks"`
 	TrafficQuotaBytes *int64 `json:"traffic_quota_bytes,omitempty"`
-	MaxClientMbps *int `json:"max_client_mbps,omitempty"`
+	MaxClientMbps *float64 `json:"max_client_mbps,omitempty"`
 	IsActive bool `json:"is_active"`
 	IncludedDevices int `json:"included_devices"`
 	MaxDevices int `json:"max_devices"`
@@ -70,7 +71,7 @@ type AdminAccountUpdate struct {
 	Username *string `json:"username"`
 	Active *bool `json:"active"`
 	TrafficQuotaBytes *int64 `json:"traffic_quota_bytes"`
-	MaxClientMbps *int `json:"max_client_mbps"`
+	MaxClientMbps *float64 `json:"max_client_mbps"`
 	MaxActiveDevices *int `json:"max_active_devices"`
 	ClearTrafficQuota bool `json:"clear_traffic_quota"`
 	ClearSpeedLimit bool `json:"clear_speed_limit"`
@@ -341,7 +342,7 @@ func (s *PostgresStore) ListAdminAccounts(token, query string) ([]AdminAccount, 
 		var subscriptionID, status, planID, planName sql.NullString
 		var subscriptionEndsAt sql.NullTime
 		var quota sql.NullInt64
-		var speed sql.NullInt64
+		var speed sql.NullFloat64
 		if err := rows.Scan(&item.ID,&item.Username,&item.Role,&item.Active,&item.CreatedAt,
 			&item.BalanceKopecks,&subscriptionID,&status,&subscriptionEndsAt,&item.AutoRenew,&planID,&planName,&item.TrafficUsedBytes,&quota,
 			&speed,&item.ActiveDevices,&item.MaxActiveDevices); err != nil {
@@ -353,7 +354,7 @@ func (s *PostgresStore) ListAdminAccounts(token, query string) ([]AdminAccount, 
 		if planID.Valid { item.PlanID = &planID.String }
 		if planName.Valid { item.PlanName = &planName.String }
 		if quota.Valid { value := quota.Int64; item.TrafficQuotaBytes = &value }
-		if speed.Valid { value := int(speed.Int64); item.MaxClientMbps = &value }
+		if speed.Valid { value := speed.Float64; item.MaxClientMbps = &value }
 		result = append(result,item)
 	}
 	if err := rows.Err(); err != nil { return nil, fmt.Errorf("iterate administrator accounts: %w", err) }
@@ -389,7 +390,7 @@ func (s *PostgresStore) UpdateAdminAccount(token, accountID string, update Admin
 		update.Username = &value
 	}
 	if update.TrafficQuotaBytes != nil && *update.TrafficQuotaBytes < 0 { return AdminAccount{}, errors.New("traffic quota cannot be negative") }
-	if update.MaxClientMbps != nil && *update.MaxClientMbps < 0 { return AdminAccount{}, errors.New("speed limit cannot be negative") }
+	if update.MaxClientMbps != nil && !isValidSpeedLimit(*update.MaxClientMbps) { return AdminAccount{}, errors.New("speed limit cannot be negative") }
 	if update.MaxActiveDevices != nil && (*update.MaxActiveDevices < 1 || *update.MaxActiveDevices > maximumDeviceCount) { return AdminAccount{}, errors.New("device limit must be between 1 and 50") }
 	tx, err := s.db.Begin()
 	if err != nil { return AdminAccount{}, err }
@@ -412,8 +413,8 @@ func (s *PostgresStore) UpdateAdminAccount(token, accountID string, update Admin
 	if update.Active != nil { active.Bool=*update.Active; active.Valid=true }
 	var quota sql.NullInt64
 	if update.TrafficQuotaBytes != nil { quota.Int64=*update.TrafficQuotaBytes; quota.Valid=true }
-	var speed sql.NullInt64
-	if update.MaxClientMbps != nil { speed.Int64=int64(*update.MaxClientMbps); speed.Valid=true }
+	var speed sql.NullFloat64
+	if update.MaxClientMbps != nil { speed.Float64=*update.MaxClientMbps; speed.Valid=true }
 	var deviceLimit sql.NullInt64
 	if update.MaxActiveDevices != nil { deviceLimit.Int64=int64(*update.MaxActiveDevices); deviceLimit.Valid=true }
 	_,err=tx.Exec(`UPDATE accounts SET username=COALESCE($2,username), username_normalized=COALESCE($2,username_normalized),
@@ -421,7 +422,7 @@ func (s *PostgresStore) UpdateAdminAccount(token, accountID string, update Admin
 		traffic_quota_override_bytes=CASE WHEN $7 THEN NULL ELSE COALESCE($4,traffic_quota_override_bytes) END,
 		max_client_mbps_override=CASE WHEN $8 THEN NULL ELSE COALESCE($5,max_client_mbps_override) END,
 		max_active_devices=COALESCE($6,max_active_devices), updated_at=now() WHERE id=$1::uuid`,
-		accountID,nullableString(username),nullableBool(active),nullableInt64(quota),nullableInt64(speed),nullableInt64(deviceLimit),update.ClearTrafficQuota,update.ClearSpeedLimit)
+		accountID,nullableString(username),nullableBool(active),nullableInt64(quota),nullableFloat64(speed),nullableInt64(deviceLimit),update.ClearTrafficQuota,update.ClearSpeedLimit)
 	if err != nil { return AdminAccount{},fmt.Errorf("update account: %w",err) }
 	if update.Active != nil && !*update.Active {
 		if _,err=tx.Exec("UPDATE account_sessions SET revoked_at=now() WHERE account_id=$1::uuid AND revoked_at IS NULL",accountID);err!=nil{return AdminAccount{},err}
@@ -434,7 +435,8 @@ func (s *PostgresStore) UpdateAdminAccount(token, accountID string, update Admin
 	});err!=nil{return AdminAccount{},err}
 	if err=tx.Commit();err!=nil{return AdminAccount{},err}
 	var result AdminAccount
-	var storedQuota, storedSpeed sql.NullInt64
+	var storedQuota sql.NullInt64
+	var storedSpeed sql.NullFloat64
 	err=s.db.QueryRow(`SELECT id::text,username,role,is_active,created_at,max_active_devices,
 		traffic_quota_override_bytes,max_client_mbps_override FROM accounts WHERE id=$1::uuid`,accountID).
 		Scan(&result.ID,&result.Username,&result.Role,&result.Active,&result.CreatedAt,&result.MaxActiveDevices,&storedQuota,&storedSpeed)
@@ -447,7 +449,7 @@ func (s *PostgresStore) UpdateAdminAccount(token, accountID string, update Admin
 		return result,nil
 	}
 	if storedQuota.Valid { value:=storedQuota.Int64; result.TrafficQuotaBytes=&value }
-	if storedSpeed.Valid { value:=int(storedSpeed.Int64); result.MaxClientMbps=&value }
+	if storedSpeed.Valid { value:=storedSpeed.Float64; result.MaxClientMbps=&value }
 	return result,nil
 }
 
@@ -475,9 +477,9 @@ func (s *PostgresStore) ListAdminPlans(token string) ([]AdminPlan,error) {
 		included_devices,max_devices,extra_device_monthly_kopecks FROM plans ORDER BY is_active DESC,name,id`)
 	if err!=nil{return nil,err};defer rows.Close()
 	result:=make([]AdminPlan,0)
-	for rows.Next(){var p AdminPlan;var quota,speed sql.NullInt64
+	for rows.Next(){var p AdminPlan;var quota sql.NullInt64;var speed sql.NullFloat64
 		if err=rows.Scan(&p.ID,&p.Name,&p.MonthlyPriceKopecks,&quota,&speed,&p.IsActive,&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks);err!=nil{return nil,err}
-		if quota.Valid{v:=quota.Int64;p.TrafficQuotaBytes=&v};if speed.Valid{v:=int(speed.Int64);p.MaxClientMbps=&v};result=append(result,p)
+		if quota.Valid{v:=quota.Int64;p.TrafficQuotaBytes=&v};if speed.Valid{v:=speed.Float64;p.MaxClientMbps=&v};result=append(result,p)
 	}
 	return result,rows.Err()
 }
@@ -489,7 +491,7 @@ func validateAdminPlan(plan AdminPlan) error {
 	if plan.Name==""||len(plan.Name)>120{return errors.New("tariff name must contain 1-120 characters")}
 	if plan.MonthlyPriceKopecks<0{return errors.New("tariff price cannot be negative")}
 	if plan.TrafficQuotaBytes!=nil&&*plan.TrafficQuotaBytes<0{return errors.New("traffic quota cannot be negative")}
-	if plan.MaxClientMbps!=nil&&*plan.MaxClientMbps<0{return errors.New("speed limit cannot be negative")}
+	if plan.MaxClientMbps!=nil&&!isValidSpeedLimit(*plan.MaxClientMbps){return errors.New("speed limit cannot be negative")}
 	return nil
 }
 
@@ -498,7 +500,7 @@ func (s *PostgresStore) CreateAdminPlan(token string, plan AdminPlan) (AdminPlan
 	tx,err:=s.db.Begin();if err!=nil{return AdminPlan{},err};defer tx.Rollback()
 	actor,err:=adminActorID(tx,token);if err!=nil{return AdminPlan{},err}
 	_,err=tx.Exec(`INSERT INTO plans(id,name,monthly_price_kopecks,traffic_quota_bytes,max_client_mbps,is_active)
-		VALUES($1,$2,$3,$4,$5,$6)`,plan.ID,plan.Name,plan.MonthlyPriceKopecks,nullablePointerInt64(plan.TrafficQuotaBytes),nullablePointerInt(plan.MaxClientMbps),plan.IsActive)
+		VALUES($1,$2,$3,$4,$5,$6)`,plan.ID,plan.Name,plan.MonthlyPriceKopecks,nullablePointerInt64(plan.TrafficQuotaBytes),nullablePointerFloat64(plan.MaxClientMbps),plan.IsActive)
 	if err!=nil{return AdminPlan{},fmt.Errorf("create tariff: %w",err)}
 	if err=writeAdminAudit(tx,actor,"","plan.created",map[string]any{"plan_id":plan.ID,"name":plan.Name,"monthly_price_kopecks":plan.MonthlyPriceKopecks});err!=nil{return AdminPlan{},err}
 	if err=tx.Commit();err!=nil{return AdminPlan{},err}
@@ -512,7 +514,7 @@ func (s *PostgresStore) UpdateAdminPlan(token, planID string, plan AdminPlan) (A
 	actor,err:=adminActorID(tx,token);if err!=nil{return AdminPlan{},err}
 	result,err:=tx.Exec(`UPDATE plans SET name=$2,monthly_price_kopecks=$3,traffic_quota_bytes=$4,
 		max_client_mbps=$5,is_active=$6 WHERE id=$1`,planID,plan.Name,plan.MonthlyPriceKopecks,
-		nullablePointerInt64(plan.TrafficQuotaBytes),nullablePointerInt(plan.MaxClientMbps),plan.IsActive)
+		nullablePointerInt64(plan.TrafficQuotaBytes),nullablePointerFloat64(plan.MaxClientMbps),plan.IsActive)
 	if err!=nil{return AdminPlan{},err};count,err:=result.RowsAffected();if err!=nil{return AdminPlan{},err};if count!=1{return AdminPlan{},ErrAdminPlanNotFound}
 	if err=writeAdminAudit(tx,actor,"","plan.updated",map[string]any{"plan_id":planID,"name":plan.Name,"monthly_price_kopecks":plan.MonthlyPriceKopecks,"is_active":plan.IsActive});err!=nil{return AdminPlan{},err}
 	if err=tx.Commit();err!=nil{return AdminPlan{},err}
@@ -529,12 +531,12 @@ func (s *PostgresStore) DeactivateAdminPlan(token, planID string) error {
 }
 
 func (s *PostgresStore) getAdminPlan(planID string) (AdminPlan,error) {
-	var p AdminPlan;var quota,speed sql.NullInt64
+	var p AdminPlan;var quota sql.NullInt64;var speed sql.NullFloat64
 	err:=s.db.QueryRow(`SELECT id,name,monthly_price_kopecks,traffic_quota_bytes,max_client_mbps,is_active,
 		included_devices,max_devices,extra_device_monthly_kopecks FROM plans WHERE id=$1`,planID).
 		Scan(&p.ID,&p.Name,&p.MonthlyPriceKopecks,&quota,&speed,&p.IsActive,&p.IncludedDevices,&p.MaxDevices,&p.ExtraDeviceMonthlyKopecks)
 	if errors.Is(err,sql.ErrNoRows){return AdminPlan{},ErrAdminPlanNotFound};if err!=nil{return AdminPlan{},err}
-	if quota.Valid{v:=quota.Int64;p.TrafficQuotaBytes=&v};if speed.Valid{v:=int(speed.Int64);p.MaxClientMbps=&v}
+	if quota.Valid{v:=quota.Int64;p.TrafficQuotaBytes=&v};if speed.Valid{v:=speed.Float64;p.MaxClientMbps=&v}
 	return p,nil
 }
 
@@ -596,4 +598,7 @@ func nullableBool(v sql.NullBool) any { if v.Valid{return v.Bool};return nil }
 func nullableInt64(v sql.NullInt64) any { if v.Valid{return v.Int64};return nil }
 func nullablePointerInt64(v *int64) any { if v==nil{return nil};return *v }
 func nullablePointerInt(v *int) any { if v==nil{return nil};return *v }
+func nullablePointerFloat64(v *float64) any { if v==nil{return nil};return *v }
+func nullableFloat64(v sql.NullFloat64) any { if !v.Valid{return nil};return v.Float64 }
+func isValidSpeedLimit(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 && v <= 1_000_000 }
 func ptrBool(v bool) *bool { return &v }
