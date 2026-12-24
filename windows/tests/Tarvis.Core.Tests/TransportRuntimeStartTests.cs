@@ -15,7 +15,7 @@ namespace Tarvis.Core.Tests
             var call = Assert.IsType<TransportRuntime.StartCall>(runtime.LastStart);
             Assert.Same(start, call.Start); Assert.Same(expected, call.Expected);
             Assert.True(call.ReplaceCurrent); Assert.True(call.RetryPending);
-            Assert.False(call.CheckHashes); Assert.Equal(cancellation.Token, call.Token);
+            Assert.False(call.CheckHashes); Assert.Equal(cancellation.Token, call.Token); Assert.Null(call.Fallbacks);
         }
 
         [Fact] public async Task DirectManualConnectAlsoAcknowledgesTeamsRetry()
@@ -61,12 +61,12 @@ namespace Tarvis.Service
     internal sealed partial class TransportRuntime
     {
         internal sealed record StartCall(StartRequest Start, bool CheckHashes, CancellationToken Token,
-            RuntimeExpectation? Expected, bool ReplaceCurrent, bool RetryPending);
+            RuntimeExpectation? Expected, bool ReplaceCurrent, bool RetryPending, IReadOnlyList<StartRequest>? Fallbacks);
         internal StartCall? LastStart { get; private set; }
         private Task StartAsync(StartRequest start, bool checkHashes, CancellationToken token,
-            RuntimeExpectation? expected = null, bool replaceCurrent = false, bool retryPending = false)
+            RuntimeExpectation? expected = null, bool replaceCurrent = false, bool retryPending = false, IReadOnlyList<StartRequest>? fallbackCandidates = null)
         {
-            LastStart = new(start, checkHashes, token, expected, replaceCurrent, retryPending);
+            LastStart = new(start, checkHashes, token, expected, replaceCurrent, retryPending, fallbackCandidates);
             return Task.CompletedTask;
         }
     }
