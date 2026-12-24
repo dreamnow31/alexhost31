@@ -35,8 +35,9 @@ object QwdttImportCodec {
             } else null
         }
 
-        if (trimmed.startsWith("qwdtt://", ignoreCase = true)) {
-            return runCatching { parseLink(trimmed) }
+        val qwdttLink = extractQwdttLink(trimmed)
+        if (qwdttLink != null) {
+            return runCatching { parseLink(qwdttLink) }
                 .getOrElse { QwdttImportResult(true, error = it.message ?: "Ссылка qWDTT повреждена.") }
         }
 
@@ -64,6 +65,15 @@ object QwdttImportCodec {
         }.getOrElse {
             QwdttImportResult(true, error = it.message ?: "Не удалось прочитать профиль qWDTT.")
         }
+    }
+
+    private fun extractQwdttLink(value: String): String? {
+        val start = value.indexOf("qwdtt://", ignoreCase = true)
+        if (start < 0) return null
+        return value.substring(start)
+            .substringBeforeAny(charArrayOf('\\n', '\\r', '\\t', ' '))
+            .trimEnd('.', ',', ';', ')', ']', '}', '»', '"', '\\'')
+            .takeIf { it.isNotBlank() }
     }
 
     private fun parseLink(value: String): QwdttImportResult {
@@ -183,4 +193,9 @@ object QwdttImportCodec {
     }
 
     private fun decode(value: String): String = URLDecoder.decode(value, StandardCharsets.UTF_8.name())
+
+    private fun String.substringBeforeAny(delimiters: CharArray): String {
+        val index = indexOfFirst { it in delimiters }
+        return if (index < 0) this else substring(0, index)
+    }
 }
