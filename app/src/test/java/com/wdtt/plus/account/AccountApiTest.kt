@@ -641,4 +641,54 @@ class AccountApiTest {
         }
     }
 
+    @Test
+    fun deviceRegistrationPreservesPaymentRequiredStatus() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(402)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"code":"insufficient_balance","message":"top up required","monthly_price_kopecks":2000}""")
+        )
+        server.start()
+        try {
+            val error = try {
+                AccountApi(server.url("/").toString()).registerDevice(
+                    "session-token", "android-device-key-123", "Pixel", "android",
+                )
+                throw AssertionError("Expected AccountApiException")
+            } catch (expected: AccountApiException) {
+                expected
+            }
+            assertEquals(402, error.httpStatusCode)
+            val request = server.takeRequest()
+            assertEquals("/api/v1/account/devices", request.path)
+            assertEquals("POST", request.method)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun deviceListPreservesUnauthorizedStatusForSessionRecovery() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(401)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"message":"session expired"}""")
+        )
+        server.start()
+        try {
+            val error = try {
+                AccountApi(server.url("/").toString()).devices("expired-token")
+                throw AssertionError("Expected AccountApiException")
+            } catch (expected: AccountApiException) {
+                expected
+            }
+            assertEquals(401, error.httpStatusCode)
+            assertEquals("Bearer expired-token", server.takeRequest().getHeader("Authorization"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
 }
