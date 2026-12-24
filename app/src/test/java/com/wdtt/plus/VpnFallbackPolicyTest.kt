@@ -36,6 +36,24 @@ class VpnFallbackPolicyTest {
             nextVpnFallback(session.copy(attemptedSlots = setOf(2)), VpnFallbackFailure.SERVER_UNAVAILABLE, setOf(0, 1, 2), nowElapsedMs = 90_000))
     }
 
+    @Test fun failedVpn1SkipsAlreadyFailedPreferredProfileAndContinuesInOrder() {
+        val session = VpnFallbackSession(
+            generation = 9,
+            preferredSlot = 2,
+            activeSlot = 0,
+            attemptedSlots = setOf(2, 0),
+            automaticIntent = true,
+        )
+        assertEquals(VpnFallbackDecision.Start(1),
+            nextVpnFallback(session, VpnFallbackFailure.START_FAILED, setOf(0, 1, 2, 3), nowElapsedMs = 90_000))
+        assertEquals(VpnFallbackDecision.Start(3),
+            nextVpnFallback(session.copy(activeSlot = 1, attemptedSlots = setOf(0, 1, 2)),
+                VpnFallbackFailure.START_FAILED, setOf(0, 1, 2, 3), nowElapsedMs = 90_000))
+        assertEquals(VpnFallbackDecision.NoAction,
+            nextVpnFallback(session.copy(activeSlot = 3, attemptedSlots = setOf(0, 1, 2, 3)),
+                VpnFallbackFailure.START_FAILED, setOf(0, 1, 2, 3), nowElapsedMs = 90_000))
+    }
+
     @Test fun exhaustedCandidatesDoNotLoopAndCooldownIsHonoured() {
         val session = VpnFallbackSession(4, 2, 2, attemptedSlots = setOf(0, 1),
             automaticIntent = true, lastAttemptElapsedMs = 10_000, retryDelayMs = 30_000)
@@ -103,6 +121,8 @@ class VpnFallbackRuntimeGateTest {
         assertEquals(true, allowed())
         assertEquals(false, allowed(reason = TunnelStopReason.User))
         assertEquals(false, allowed(reason = TunnelStopReason.CriticalError))
+        assertEquals(true, allowed(reason = TunnelStopReason.StartFailed))
+        assertEquals(false, allowed(reason = TunnelStopReason.StartFailed, confirmed = false))
         assertEquals(false, allowed(confirmed = false))
         assertEquals(false, allowed(mode = TUNNEL_MODE_SOCKS5))
         assertEquals(true, allowed(activeProfile = 0))
