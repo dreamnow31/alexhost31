@@ -61,13 +61,16 @@ func (a *API) setAccountSpeedPolicy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "account speed policy is not configured")
 		return
 	}
+	if !a.rateCheck(w, r, a.limiter, "account-speed-policy") { return }
 	token, ok := bearerToken(r)
 	if !ok {
+		if !a.rateFail(w, r, a.limiter, "account-speed-policy") { return }
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
 	var in accountSpeedPolicyInput
 	if decodeBody(w, r, &in) != nil || validateAccountSpeedPolicyInput(in) != nil {
+		if !a.rateFail(w, r, a.limiter, "account-speed-policy") { return }
 		writeError(w, http.StatusBadRequest, "invalid account speed policy request")
 		return
 	}
@@ -81,6 +84,7 @@ func (a *API) setAccountSpeedPolicy(w http.ResponseWriter, r *http.Request) {
 	op, err := store.BeginAccountSpeedPolicy(r.Context(), token, in.DeviceID, in.IdempotencyKey, *in.SpeedMbps)
 	switch {
 	case errors.Is(err, ErrClientConfigSessionInvalid):
+		if !a.rateFail(w, r, a.limiter, "account-speed-policy") { return }
 		writeError(w, http.StatusUnauthorized, "session expired or revoked")
 		return
 	case errors.Is(err, ErrAccountSpeedPolicyDeviceInvalid):
@@ -99,6 +103,7 @@ func (a *API) setAccountSpeedPolicy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not create speed policy operation")
 		return
 	}
+	if !a.rateSuccess(w, r, a.limiter, "account-speed-policy") { return }
 	if op.State == "committed" {
 		writeJSON(w, http.StatusOK, accountSpeedPolicyResponseFromOperation(op))
 		return
@@ -260,6 +265,8 @@ func NewHTTPHandlerWithAccountSpeedPolicy(store AccountStore, cfg YooMoneyConfig
 		base = NewHTTPHandlerWithAdminAndWDTTImport(store, cfg, adminEnabled, fingerprintKey)
 	}
 	api := &API{store: store, speedPolicyAgent: agent, limiter: newLoginLimiter()}
+	if _, ok := store.(*PostgresStore); ok { api.requireSharedRateLimiter = true }
+	if limiter != nil { api.sharedLimiter = limiter }
 	mux := http.NewServeMux()
 	if agent != nil {
 		mux.HandleFunc("POST /api/v1/account/speed-limit", api.setAccountSpeedPolicy)
