@@ -1,12 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 func lockServerManagementFile(path string) (func(), error) {
@@ -90,6 +92,14 @@ func prepareAdminSocketPath(path string) error {
 	entryStat, ok := entry.Sys().(*syscall.Stat_t)
 	if !ok || entryStat.Uid != uint32(os.Geteuid()) {
 		return fmt.Errorf("existing admin socket has unexpected owner")
+	}
+	conn, dialErr := net.DialTimeout("unix", path, 150*time.Millisecond)
+	if dialErr == nil {
+		_ = conn.Close()
+		return fmt.Errorf("admin socket is already accepting connections")
+	}
+	if !errors.Is(dialErr, syscall.ECONNREFUSED) {
+		return fmt.Errorf("cannot safely determine whether admin socket is stale: %w", dialErr)
 	}
 	return os.Remove(path)
 }
