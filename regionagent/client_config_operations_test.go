@@ -86,7 +86,7 @@ func TestClientConfigOperationRejectsStatusForDifferentOperation(t *testing.T){
 func TestClientConfigurationOperationStatusContract(t *testing.T){
  cases:=[]struct{operation,status string;want bool}{
   {"prepare","prepared",true},{"prepare","already_prepared",true},{"prepare","pending",false},
-  {"prepare","active",false},{"validate","validated",true},{"validate","already_validated",true},
+  {"prepare","active",false},{"validate","validated",true},{"validate","already_validated",true},{"validate","pending",false},
   {"activate","active",true},{"activate","already_active",true},{"activate","pending",false},
   {"deactivate","deactivated",true},{"deactivate","already_deactivated",true},{"deactivate","pending",false},
   {"revoke","revoked",true},{"revoke","already_revoked",true},{"revoke","pending",false},
