@@ -235,35 +235,37 @@ func (s *PostgresStore) ClaimClientConfigOperation(ctx context.Context, worker s
 // unpaid device can still be deactivated or revoked. Account then device locks
 // match ProcessDueBilling's lock order and serialize against period renewal.
 func (s *PostgresStore) CheckClientConfigOperationEntitlement(ctx context.Context, op ClientConfigOperation, worker string) (bool, error) {
-	if op.Type != ClientConfigPrepare && op.Type != ClientConfigValidate && op.Type != ClientConfigActivate {
-		return true, nil
-	}
+	requiresEntitlement := op.Type == ClientConfigPrepare || op.Type == ClientConfigValidate || op.Type == ClientConfigActivate
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, fmt.Errorf("begin client configuration entitlement check: %w", err)
 	}
 	defer tx.Rollback()
 
-	var accountActive bool
-	err = tx.QueryRowContext(ctx, `SELECT is_active FROM accounts WHERE id=$1::uuid FOR UPDATE`, op.AccountID).Scan(&accountActive)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return false, fmt.Errorf("lock client configuration account: %w", err)
-	}
-	entitled := false
-	if err == nil && accountActive {
-		var status string
-		var periodEnd sql.NullTime
-		var databaseNow time.Time
-		err = tx.QueryRowContext(ctx, `
-			SELECT billing_status,billing_period_ends_at,now()
-			FROM account_devices
-			WHERE id=$1::uuid AND account_id=$2::uuid AND revoked_at IS NULL
-			FOR UPDATE`, op.DeviceID, op.AccountID).Scan(&status, &periodEnd, &databaseNow)
+	// Cleanup/status operations do not require a paid device, but they must
+	// still prove that this worker owns a live lease before contacting a region.
+	entitled := !requiresEntitlement
+	if requiresEntitlement {
+		var accountActive bool
+		err = tx.QueryRowContext(ctx, `SELECT is_active FROM accounts WHERE id=$1::uuid FOR UPDATE`, op.AccountID).Scan(&accountActive)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return false, fmt.Errorf("lock client configuration device: %w", err)
+			return false, fmt.Errorf("lock client configuration account: %w", err)
 		}
-		if err == nil {
-			entitled = deviceBillingEntitled(status, periodEnd, databaseNow)
+		if err == nil && accountActive {
+			var status string
+			var periodEnd sql.NullTime
+			var databaseNow time.Time
+			err = tx.QueryRowContext(ctx, `
+				SELECT billing_status,billing_period_ends_at,now()
+				FROM account_devices
+				WHERE id=$1::uuid AND account_id=$2::uuid AND revoked_at IS NULL
+				FOR UPDATE`, op.DeviceID, op.AccountID).Scan(&status, &periodEnd, &databaseNow)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return false, fmt.Errorf("lock client configuration device: %w", err)
+			}
+			if err == nil {
+				entitled = deviceBillingEntitled(status, periodEnd, databaseNow)
+			}
 		}
 	}
 	if entitled {
