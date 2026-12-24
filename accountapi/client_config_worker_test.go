@@ -14,8 +14,18 @@ type fakeClientConfigQueue struct {
 	retried bool
 	retryCode string
 	retryDelay time.Duration
+	entitled bool
+	entitlementErr error
+	entitlementChecked bool
+	entitlementOp ClientConfigOperation
+	rejected bool
 }
 
+func (f *fakeClientConfigQueue) CheckClientConfigOperationEntitlement(_ context.Context, op ClientConfigOperation, _ string) (bool,error) {
+	f.entitlementChecked=true; f.entitlementOp=op
+	if !f.entitled { f.rejected=true }
+	return f.entitled,f.entitlementErr
+}
 func (f *fakeClientConfigQueue) ClaimClientConfigOperation(_ context.Context, _ string, _ time.Duration) (ClientConfigOperation,error) {
 	return f.op,f.claimErr
 }
@@ -35,7 +45,7 @@ func (f *fakeClientConfigExecutor) ExecuteClientConfigOperation(_ context.Contex
 }
 
 func TestClientConfigWorkerCompletesSuccessfulOperation(t *testing.T) {
-	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-1",RegionID:"eu1",ProtocolMode:"srtp-wrap-a",Type:ClientConfigPrepare,ConfigVersion:1}}
+	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-1",RegionID:"eu1",ProtocolMode:"srtp-wrap-a",Type:ClientConfigPrepare,ConfigVersion:1},entitled:true}
 	x:=&fakeClientConfigExecutor{}
 	w:=ClientConfigWorker{Store:q,Executor:x,WorkerID:"worker-a"}
 	processed,err:=w.RunOne(context.Background())
@@ -45,7 +55,7 @@ func TestClientConfigWorkerCompletesSuccessfulOperation(t *testing.T) {
 }
 
 func TestClientConfigWorkerSchedulesSanitizedRetry(t *testing.T) {
-	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-2",RegionID:"eu1",ProtocolMode:"srtp-wrap-a",Type:ClientConfigPrepare,ConfigVersion:1,AttemptCount:2}}
+	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-2",RegionID:"eu1",ProtocolMode:"srtp-wrap-a",Type:ClientConfigPrepare,ConfigVersion:1,AttemptCount:2},entitled:true}
 	x:=&fakeClientConfigExecutor{code:"remote_timeout",err:errors.New("remote response included private credential")}
 	w:=ClientConfigWorker{Store:q,Executor:x,WorkerID:"worker-a"}
 	processed,err:=w.RunOne(context.Background())
@@ -79,11 +89,32 @@ func TestClientConfigRetryDelayIsCapped(t *testing.T) {
 }
 
 func TestClientConfigWorkerSanitizesInvalidErrorCode(t *testing.T) {
-	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-3",RegionID:"eu1",ProtocolMode:"srtp-wrap-a",Type:ClientConfigPrepare,ConfigVersion:1,AttemptCount:1}}
+	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-3",RegionID:"eu1",ProtocolMode:"srtp-wrap-a",Type:ClientConfigPrepare,ConfigVersion:1,AttemptCount:1},entitled:true}
 	x:=&fakeClientConfigExecutor{code:"private credential: abc",err:errors.New("sensitive remote error")}
 	w:=ClientConfigWorker{Store:q,Executor:x,WorkerID:"worker-a"}
 	processed,err:=w.RunOne(context.Background())
 	if !processed||!errors.Is(err,ErrClientConfigOperationFailed)||q.retryCode!="regional_operation_failed" {
 		t.Fatalf("unsafe error code was not replaced: processed=%v err=%v code=%q",processed,err,q.retryCode)
+	}
+}
+
+func TestClientConfigWorkerBlocksUnpaidDeviceBeforeRemoteCall(t *testing.T) {
+	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-unpaid",RegionID:"eu1",ProtocolMode:"srtp-wrap-a",Type:ClientConfigPrepare,ConfigVersion:1}}
+	x:=&fakeClientConfigExecutor{}
+	w:=ClientConfigWorker{Store:q,Executor:x,WorkerID:"worker-a"}
+	processed,err:=w.RunOne(context.Background())
+	if !processed || !errors.Is(err,ErrClientConfigOperationNotEntitled) || x.called || !q.entitlementChecked || !q.rejected {
+		t.Fatalf("unpaid provisioning was not blocked: processed=%v err=%v executor=%v queue=%+v",processed,err,x.called,q)
+	}
+	if q.retried || q.completed { t.Fatalf("billing rejection must be terminal, not retried/completed: %+v",q) }
+}
+
+func TestClientConfigWorkerAllowsCleanupWithoutDeviceBilling(t *testing.T) {
+	q:=&fakeClientConfigQueue{op:ClientConfigOperation{OperationID:"op-revoke",RegionID:"eu1",ProtocolMode:"srtp-wrap-a",Type:ClientConfigRevoke,ConfigVersion:1},entitled:true}
+	x:=&fakeClientConfigExecutor{}
+	w:=ClientConfigWorker{Store:q,Executor:x,WorkerID:"worker-a"}
+	processed,err:=w.RunOne(context.Background())
+	if err!=nil || !processed || !x.called || !q.completed {
+		t.Fatalf("cleanup operation was blocked: processed=%v err=%v executor=%v queue=%+v",processed,err,x.called,q)
 	}
 }
