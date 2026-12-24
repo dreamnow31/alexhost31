@@ -112,6 +112,8 @@ internal sealed partial class MainWindow
             {
                 accountPending.Children.Add(new TextBlock { Text = $"{purchase.PlanName} · {purchase.PriceKopecks / 100m:N2} ₽ · {purchase.PurchasedAt.ToLocalTime():g}" });
                 accountPending.Children.Add(Button("Активировать", () => ActivateAccountPurchaseAsync(purchase), "Активировать следующий тариф в очереди."));
+                accountPending.Children.Add(Button("Отменить и вернуть деньги", () => CancelAccountPurchaseAsync(purchase),
+                    "Отменить ожидающий тариф и вернуть списанную сумму на баланс."));
             }
             accountHistory.Children.Clear();
             if (tariffs.PurchaseHistory.Count == 0) accountHistory.Children.Add(new TextBlock { Text = "Покупок пока нет." });
@@ -154,6 +156,29 @@ internal sealed partial class MainWindow
         await api.ActivateTariffPurchaseAsync(accountToken!, purchase.Id);
         await RefreshAccountCabinetAsync();
         ShowSuccess("Тариф активирован.");
+    }
+
+    private async Task CancelAccountPurchaseAsync(TariffPurchase purchase)
+    {
+        if (!await ConfirmAsync(
+                "Отменить покупку тарифа?",
+                $"Тариф «{purchase.PlanName}». На баланс будет возвращено {purchase.PriceKopecks / 100m:N2} ₽. " +
+                "Отменить можно только тариф, который ещё не активирован.",
+                "Отменить и вернуть деньги"))
+            return;
+
+        try
+        {
+            using var api = CreateAccountApi();
+            var cancelled = await api.CancelPendingTariffPurchaseAsync(accountToken!, purchase.Id);
+            await RefreshAccountCabinetAsync();
+            ShowSuccess($"Покупка отменена. Возвращено {cancelled.PriceKopecks / 100m:N2} ₽ на баланс.");
+        }
+        catch (AccountApiException error) when (error.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            accountStatus.Text = "Этот тариф уже активирован или его статус изменился. Обновите данные кабинета.";
+            await RefreshAccountCabinetAsync();
+        }
     }
 
     private static string FormatTraffic(long? bytes) => bytes is null ? "—" : bytes.Value >= 1_000_000_000
