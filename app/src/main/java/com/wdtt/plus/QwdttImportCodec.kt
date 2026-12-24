@@ -71,8 +71,8 @@ object QwdttImportCodec {
         val start = value.indexOf("qwdtt://", ignoreCase = true)
         if (start < 0) return null
         return value.substring(start)
-            .substringBeforeAny(charArrayOf('\\n', '\\r', '\\t', ' '))
-            .trimEnd('.', ',', ';', ')', ']', '}', '»', '"', '\\'')
+            .substringBeforeAny(charArrayOf('\n', '\r', '\t', ' '))
+            .trimEnd('.', ',', ';', ')', ']', '}', '»', '"', '\'')
             .takeIf { it.isNotBlank() }
     }
 
