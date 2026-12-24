@@ -53,6 +53,8 @@ func (s *PostgresStore) SearchAdminSpeedPolicyAccounts(ctx context.Context, quer
 			WHERE d.account_id=a.id AND d.revoked_at IS NULL
 				AND d.billing_status='active'
 				AND (d.billing_period_ends_at IS NULL OR d.billing_period_ends_at>now())
+				AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id=a.id
+					AND s.status IN ('trial','active') AND (s.ends_at IS NULL OR s.ends_at>now()))
 		) dev ON TRUE
 		LEFT JOIN LATERAL (
 			SELECT CASE WHEN COUNT(*)=1 THEN MAX(r.display_name)
@@ -91,6 +93,8 @@ func (s *PostgresStore) ListAdminSpeedPolicyDevices(ctx context.Context, account
 		FROM account_devices
 		WHERE account_id=$1::uuid AND revoked_at IS NULL AND billing_status='active'
 			AND (billing_period_ends_at IS NULL OR billing_period_ends_at>now())
+			AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.account_id=account_devices.account_id
+				AND s.status IN ('trial','active') AND (s.ends_at IS NULL OR s.ends_at>now()))
 		ORDER BY last_seen_at DESC NULLS LAST,created_at DESC`,accountID)
 	if err != nil { return nil,err }
 	defer rows.Close()
