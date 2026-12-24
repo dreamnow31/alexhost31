@@ -21,7 +21,7 @@ class AccountSpeedLimitTest {
     }
 
     @Test fun `invalid speed values are rejected`() {
-        for (value in listOf("-0.1")) {
+        for (value in listOf("-0.1", "0.001", "0.099", "0.1001", "10000.001", "10001")) {
             assertThrows(AccountApiException::class.java) {
                 parseAccountSummary(JSONObject("""{"max_client_mbps":$value}"""))
             }
