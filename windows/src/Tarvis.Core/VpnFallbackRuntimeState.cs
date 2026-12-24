@@ -18,11 +18,13 @@ public sealed class VpnFallbackRuntimeState
         ArgumentNullException.ThrowIfNull(value);
         ArgumentNullException.ThrowIfNull(slots);
         var configured = slots.ToHashSet();
-        if (value.Generation <= 0 || count <= 0 || value.PreferredSlot < 0 ||
-            value.PreferredSlot >= count || value.ActiveSlot is not int active ||
-            active < 0 || active >= count || !configured.Contains(value.PreferredSlot) ||
-            !configured.Contains(active) || value.AttemptedSlots is null ||
-            value.AttemptedSlots.Any(slot => slot < 0 || slot >= count) ||
+        if (value.Generation <= 0 || count <= 0 || configured.Count == 0 ||
+            configured.Any(slot => slot < 0 || slot >= count) ||
+            value.PreferredSlot < 0 || value.PreferredSlot >= count ||
+            value.ActiveSlot is not int active || active < 0 || active >= count ||
+            !configured.Contains(value.PreferredSlot) || !configured.Contains(active) ||
+            value.AttemptedSlots is null ||
+            value.AttemptedSlots.Any(slot => slot < 0 || slot >= count || !configured.Contains(slot)) ||
             value.LastAttemptElapsedMs is < 0 || value.RetryDelayMs < 0)
             return false;
 
