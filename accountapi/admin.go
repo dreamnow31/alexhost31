@@ -224,7 +224,7 @@ func (s *PostgresStore) AssignAdminAddon(token, accountID, addonID, idempotencyK
 	id,err:=newUUID();if err!=nil{return AccountAddon{},err}
 	var createdEnds sql.NullTime
 	err=tx.QueryRow(`INSERT INTO account_addons(id,account_id,addon_id,status,starts_at,ends_at,price_kopecks,product_name_snapshot,config_snapshot,idempotency_key)
-		VALUES($1::uuid,$2::uuid,$3,'active',now(),now()+($4::text||' days')::interval,$5,$6,$7::jsonb,$8)
+		VALUES($1::uuid,$2::uuid,$3,'active',now(),now()+($4::int * interval '1 day'),$5,$6,$7::jsonb,$8)
 		RETURNING id::text,addon_id,product_name_snapshot,status,starts_at,ends_at,price_kopecks`,
 		id,accountID,addonID,days,price,name,string(config),idempotencyKey).
 		Scan(&existing.ID,&existing.AddonID,&existing.Name,&existing.Status,&existing.StartsAt,&createdEnds,&existing.PriceKopecks)
@@ -554,7 +554,7 @@ func (s *PostgresStore) AssignAdminSubscription(token, accountID string, request
 	id,err:=newUUID();if err!=nil{return AccountSubscription{},err}
 	var subscription AccountSubscription
 	err=tx.QueryRow(`INSERT INTO subscriptions(id,account_id,plan_id,status,starts_at,ends_at,traffic_quota_bytes,auto_renew,billing_price_kopecks,plan_name_snapshot)
-		VALUES($1::uuid,$2::uuid,$3,'active',now(),now()+($4::text||' days')::interval,$5,$6,$7,$8)
+		VALUES($1::uuid,$2::uuid,$3,'active',now(),now()+($4::int * interval '1 day'),$5,$6,$7,$8)
 		RETURNING id::text,plan_id,plan_name_snapshot,status,starts_at,ends_at,auto_renew,billing_price_kopecks`,
 		id,accountID,request.PlanID,request.DurationDays,nullablePointerInt64(quotaValue),request.AutoRenew,price,name).
 		Scan(&subscription.ID,&subscription.PlanID,&subscription.PlanName,&subscription.Status,&subscription.StartsAt,&subscription.EndsAt,&subscription.AutoRenew,&subscription.PriceKopecks)
