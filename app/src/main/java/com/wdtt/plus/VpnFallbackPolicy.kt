@@ -83,14 +83,17 @@ internal fun recoverPreferredVpnProfile(
     nowElapsedMs: Long,
     stableForMs: Long = 60_000L,
 ): VpnFallbackDecision {
-    if (nowElapsedMs < 0L || session.generation < 0L ||
-        !session.automaticIntent || session.manualOverride
+    if (nowElapsedMs < 0L || session.generation <= 0L ||
+        !session.automaticIntent || session.manualOverride || stableForMs <= 0L
     ) return VpnFallbackDecision.NoAction
     val preferred = session.preferredSlot
+    val active = session.activeSlot ?: return VpnFallbackDecision.NoAction
     val stableSince = preferredStableSinceElapsedMs ?: return VpnFallbackDecision.NoAction
-    if (preferred !in configuredSlots || session.activeSlot == preferred || !preferredReady ||
+    if (preferred !in 0 until VPN_PROFILE_COUNT || active !in 0 until VPN_PROFILE_COUNT ||
+        preferred !in configuredSlots || active !in configuredSlots ||
+        active == preferred || !preferredReady ||
         stableSince < 0L || stableSince > nowElapsedMs ||
-        nowElapsedMs - stableSince < stableForMs.coerceAtLeast(0L)
+        nowElapsedMs - stableSince < stableForMs
     ) return VpnFallbackDecision.NoAction
     return VpnFallbackDecision.RecoverPreferred(preferred)
 }

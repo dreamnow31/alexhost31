@@ -99,6 +99,30 @@ class VpnFallbackPolicyTest {
         assertEquals(VpnFallbackDecision.NoAction,
             recoverPreferredVpnProfile(session.copy(manualOverride = true), setOf(0, 2), true, 10_000, 70_000))
     }
+
+    @Test fun preferredRecoveryRejectsInvalidOrIncompleteSessionProfiles() {
+        val session = VpnFallbackSession(4, 2, 0, automaticIntent = true)
+        assertEquals(VpnFallbackDecision.NoAction,
+            recoverPreferredVpnProfile(session.copy(generation = 0), setOf(0, 2), true, 10_000, 70_000))
+        assertEquals(VpnFallbackDecision.NoAction,
+            recoverPreferredVpnProfile(session.copy(preferredSlot = 3), setOf(0, 2, 3), true, 10_000, 70_000))
+        assertEquals(VpnFallbackDecision.NoAction,
+            recoverPreferredVpnProfile(session.copy(activeSlot = null), setOf(0, 2), true, 10_000, 70_000))
+        assertEquals(VpnFallbackDecision.NoAction,
+            recoverPreferredVpnProfile(session.copy(activeSlot = 3), setOf(0, 2, 3), true, 10_000, 70_000))
+        assertEquals(VpnFallbackDecision.NoAction,
+            recoverPreferredVpnProfile(session, setOf(2), true, 10_000, 70_000))
+    }
+
+    @Test fun preferredRecoveryRequiresPositiveStabilityWindowAndDistinctActiveProfile() {
+        val session = VpnFallbackSession(4, 2, 0, automaticIntent = true)
+        assertEquals(VpnFallbackDecision.NoAction,
+            recoverPreferredVpnProfile(session, setOf(0, 2), true, 10_000, 70_000, stableForMs = 0))
+        assertEquals(VpnFallbackDecision.NoAction,
+            recoverPreferredVpnProfile(session, setOf(0, 2), true, 10_000, 70_000, stableForMs = -1))
+        assertEquals(VpnFallbackDecision.NoAction,
+            recoverPreferredVpnProfile(session.copy(activeSlot = 2), setOf(0, 2), true, 10_000, 70_000))
+    }
 }
 
 class VpnFallbackRuntimeGateTest {
