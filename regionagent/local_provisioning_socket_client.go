@@ -65,10 +65,10 @@ func (c LocalProvisioningSocketClient) Execute(ctx context.Context, request Loca
 	if strings.TrimSpace(c.SocketPath) == "" || !filepath.IsAbs(c.SocketPath) || filepath.Clean(c.SocketPath) != c.SocketPath || len(c.SocketPath) > 107 {
 		return LocalProvisioningResponse{}, errors.New("provisioning socket path must be a canonical absolute Unix socket path")
 	}
-	if err := verifyLocalProvisioningSocketPath(c.SocketPath); err != nil {
+	if err := validateLocalProvisioningClientRequest(request); err != nil {
 		return LocalProvisioningResponse{}, err
 	}
-	if err := validateLocalProvisioningClientRequest(request); err != nil {
+	if err := verifyLocalProvisioningSocketPath(c.SocketPath); err != nil {
 		return LocalProvisioningResponse{}, err
 	}
 
