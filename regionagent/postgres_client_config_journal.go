@@ -142,10 +142,19 @@ func(j *PostgresClientConfigurationJournal)Reserve(ctx context.Context,operation
  return JournalReservation{ExecutionToken:executionToken,ExecutionGeneration:1},nil
 }
 
-func(j *PostgresClientConfigurationJournal)Complete(ctx context.Context,operationID string,result ClientConfigurationOperationResult)error{
+func(j *PostgresClientConfigurationJournal)RenewExecutionLease(ctx context.Context,operationID,token string,generation int64,lease time.Duration)error{
+ if j==nil||j.pool==nil{return errors.New("regional operation journal is unavailable")}
+ if strings.TrimSpace(token)==""||generation<1||lease<10*time.Second||lease>5*time.Minute{return errors.New("invalid regional execution lease renewal")}
+ tag,err:=j.pool.Exec(ctx,`UPDATE region_agent_operations SET execution_lease_expires_at=now()+($4 * interval '1 second'),updated_at=now() WHERE operation_id=$1::uuid AND state='pending' AND execution_token=$2::uuid AND execution_generation=$3 AND execution_purpose='execute' AND execution_lease_expires_at>now()`,operationID,token,generation,lease.Seconds())
+ if err!=nil{return fmt.Errorf("renew regional execution lease: %w",err)}
+ if tag.RowsAffected()!=1{return ErrJournalLeaseLost}
+ return nil
+}
+
+func(j *PostgresClientConfigurationJournal)Complete(ctx context.Context,operationID,token string,generation int64,result ClientConfigurationOperationResult)error{
  if j==nil||j.pool==nil{return errors.New("regional operation journal is unavailable")}
  encoded,err:=json.Marshal(result);if err!=nil{return err}
- tag,err:=j.pool.Exec(ctx,`UPDATE region_agent_operations SET state='completed',result=$2::jsonb,updated_at=now() WHERE operation_id=$1::uuid AND state='pending'`,operationID,encoded)
+ tag,err:=j.pool.Exec(ctx,`UPDATE region_agent_operations SET state='completed',result=$4::jsonb,execution_token=NULL,execution_lease_expires_at=NULL,execution_purpose=NULL,updated_at=now() WHERE operation_id=$1::uuid AND state='pending' AND execution_token=$2::uuid AND execution_generation=$3 AND execution_purpose='execute' AND execution_lease_expires_at>now()`,operationID,token,generation,encoded)
  if err!=nil{return fmt.Errorf("complete regional operation journal: %w",err)}
  if tag.RowsAffected()!=1{return errors.New("regional operation journal completion lost its pending record")}
  return nil
