@@ -696,4 +696,61 @@ class AccountApiTest {
         }
     }
 
+    @Test
+    fun locationListUsesAuthenticatedRouteAndParsesOnlySafePublicFields() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setHeader("Cache-Control", "no-store")
+                .setBody(
+                    """{"generated_at":"2026-12-24T12:00:00Z","locations":[
+                        {"id":"de-fra-1","name":"Germany — Frankfurt","country_code":"DE","city":"Frankfurt","status":"available","load_percent":42,"maintenance":false},
+                        {"id":"nl-ams-1","name":"Netherlands — Amsterdam","country_code":"NL","city":"Amsterdam","status":"busy","load_percent":120,"maintenance":false},
+                        {"id":"bad-status","name":"Unknown","status":"unknown","load_percent":20},
+                        {"id":"missing-name","status":"offline"}
+                    ]}""".trimIndent()
+                )
+        )
+        server.start()
+        try {
+            val result = AccountApi(server.url("/").toString()).locations("session-token")
+            assertEquals(2, result.locations.size)
+            assertEquals("de-fra-1", result.locations[0].id)
+            assertEquals("DE", result.locations[0].countryCode)
+            assertEquals(42, result.locations[0].loadPercent)
+            assertEquals("available", result.locations[0].status)
+            assertEquals(null, result.locations[1].loadPercent)
+            assertEquals("2026-12-24T12:00:00Z", result.generatedAt)
+            val request = server.takeRequest()
+            assertEquals("/api/v1/account/locations", request.path)
+            assertEquals("GET", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun locationListPreservesUnauthorizedStatus() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(401)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"message":"session expired"}""")
+        )
+        server.start()
+        try {
+            val error = try {
+                AccountApi(server.url("/").toString()).locations("expired-token")
+                throw AssertionError("Expected AccountApiException")
+            } catch (expected: AccountApiException) {
+                expected
+            }
+            assertEquals(401, error.httpStatusCode)
+        } finally {
+            server.shutdown()
+        }
+    }
+
 }
