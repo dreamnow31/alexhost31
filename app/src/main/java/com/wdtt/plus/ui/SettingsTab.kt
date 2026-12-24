@@ -496,6 +496,15 @@ fun SettingsTabContent(
     onProfileHeaderBoundary: (Float) -> Unit,
 ) {
     var clientAnnouncements by remember { mutableStateOf<List<com.wdtt.plus.RemoteDocumentGateway.ClientAnnouncement>>(emptyList()) }
+    var dismissedAnnouncementIds by remember(context) {
+        mutableStateOf(
+            context.getSharedPreferences("managed-announcements", android.content.Context.MODE_PRIVATE)
+                .getStringSet("dismissed_ids", emptySet())
+                ?.mapNotNull { it.toLongOrNull() }
+                ?.toSet()
+                .orEmpty()
+        )
+    }
     LaunchedEffect(Unit) {
         while (true) {
             clientAnnouncements = com.wdtt.plus.RemoteDocumentGateway.currentAnnouncements()
@@ -1505,7 +1514,7 @@ fun SettingsTabContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        clientAnnouncements.forEach { announcement ->
+        clientAnnouncements.filter { it.mandatory || it.id !in dismissedAnnouncementIds }.forEach { announcement ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -1543,16 +1552,30 @@ fun SettingsTabContent(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
-                    announcement.actionUrl?.let { actionUrl ->
-                        TextButton(onClick = {
-                            runCatching {
-                                context.startActivity(android.content.Intent(
-                                    android.content.Intent.ACTION_VIEW,
-                                    android.net.Uri.parse(actionUrl),
-                                ))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        announcement.actionUrl?.let { actionUrl ->
+                            TextButton(onClick = {
+                                runCatching {
+                                    context.startActivity(android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(actionUrl),
+                                    ))
+                                }
+                            }) {
+                                Text("Подробнее")
                             }
-                        }) {
-                            Text("Подробнее")
+                        }
+                        if (!announcement.mandatory && announcement.id > 0L) {
+                            TextButton(onClick = {
+                                val nextDismissed = dismissedAnnouncementIds + announcement.id
+                                dismissedAnnouncementIds = nextDismissed
+                                context.getSharedPreferences("managed-announcements", android.content.Context.MODE_PRIVATE)
+                                    .edit()
+                                    .putStringSet("dismissed_ids", nextDismissed.mapTo(mutableSetOf()) { it.toString() })
+                                    .apply()
+                            }) {
+                                Text("Скрыть")
+                            }
                         }
                     }
                 }
