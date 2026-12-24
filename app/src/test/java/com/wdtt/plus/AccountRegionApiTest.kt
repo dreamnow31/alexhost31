@@ -8,66 +8,53 @@ import org.junit.Test
 
 class AccountRegionApiTest {
     @Test
-    fun `region catalog parses availability load and current location`() {
-        val catalog = parseAccountRegionCatalog(JSONObject(
-            """{"regions":[{"id":"de-frankfurt","display_name":"Frankfurt","country_code":"DE","status":"online","available":true,"load_percent":21,"active_clients":10,"capacity_clients":100}],"current_region":{"region_id":"de-frankfurt","display_name":"Frankfurt","country_code":"DE","status":"active"},"heartbeat_ttl_seconds":120}"""
+    fun `account location list parses load and maintenance state`() {
+        val catalog = parseAccountLocationCatalog(JSONObject(
+            """{"locations":[{"id":"de-fra-1","name":"Germany — Frankfurt","country_code":"DE","city":"Frankfurt","status":"available","load_percent":42,"maintenance":false}],"generated_at":"2026-12-24T12:00:00Z"}"""
         ))
 
-        assertEquals(1, catalog.regions.size)
-        assertEquals("de-frankfurt", catalog.regions.single().id)
-        assertEquals(21, catalog.regions.single().loadPercent)
-        assertEquals(true, catalog.regions.single().available)
-        assertEquals("de-frankfurt", catalog.currentRegion?.regionId)
-        assertEquals(120L, catalog.heartbeatTtlSeconds)
+        assertEquals(1, catalog.locations.size)
+        assertEquals("de-fra-1", catalog.locations.single().id)
+        assertEquals("Germany — Frankfurt", catalog.locations.single().name)
+        assertEquals(42, catalog.locations.single().loadPercent)
+        assertEquals(false, catalog.locations.single().maintenance)
+        assertEquals("2026-12-24T12:00:00Z", catalog.generatedAt)
     }
 
     @Test
-    fun `region catalog supports account without active location`() {
-        val catalog = parseAccountRegionCatalog(JSONObject(
-            """{"regions":[],"current_region":null,"heartbeat_ttl_seconds":120}"""
+    fun `account location list supports unknown load and empty catalog`() {
+        val catalog = parseAccountLocationCatalog(JSONObject(
+            """{"locations":[{"id":"nl-ams","name":"Netherlands — Amsterdam","country_code":"NL","city":"Amsterdam","status":"available","load_percent":null,"maintenance":false}]}"""
         ))
-        assertEquals(0, catalog.regions.size)
-        assertNull(catalog.currentRegion)
+        assertNull(catalog.locations.single().loadPercent)
+        assertNull(catalog.generatedAt)
+
+        val empty = parseAccountLocationCatalog(JSONObject("""{"locations":[]}"""))
+        assertEquals(0, empty.locations.size)
     }
 
     @Test
-    fun `region catalog rejects malformed or unsafe server data`() {
+    fun `account location list rejects malformed or unsafe server data`() {
         val invalid = listOf(
-            """{"regions":[{"id":"../admin","display_name":"Bad","country_code":"DE","status":"online","available":true,"load_percent":0,"active_clients":0,"capacity_clients":0}],"current_region":null,"heartbeat_ttl_seconds":120}""",
-            """{"regions":[{"id":"de-frankfurt","display_name":"Frankfurt","country_code":"DE","status":"online","available":true,"load_percent":101,"active_clients":0,"capacity_clients":0}],"current_region":null,"heartbeat_ttl_seconds":120}""",
-            """{"regions":[{"id":"de-frankfurt","display_name":"Frankfurt","country_code":"DE","status":"unknown","available":true,"load_percent":0,"active_clients":0,"capacity_clients":0}],"current_region":null,"heartbeat_ttl_seconds":120}""",
-            """{"regions":[],"current_region":null,"heartbeat_ttl_seconds":0}"""
+            """{"locations":[{"id":"../admin","name":"Bad","country_code":"DE","city":"Frankfurt","status":"available","load_percent":0,"maintenance":false}]}""",
+            """{"locations":[{"id":"de-fra-1","name":"Frankfurt","country_code":"DE","city":"Frankfurt","status":"available","load_percent":101,"maintenance":false}]}""",
+            """{"locations":[{"id":"de-fra-1","name":"Frankfurt","country_code":"DE","city":"Frankfurt","status":"unknown","load_percent":0,"maintenance":false}]}""",
+            """{"locations":[{"id":"de-fra-1","name":"Frankfurt","country_code":"Germany","city":"Frankfurt","status":"available","load_percent":0,"maintenance":false}]}"""
         )
         invalid.forEach { raw ->
             assertThrows(AccountApiException::class.java) {
-                parseAccountRegionCatalog(JSONObject(raw))
+                parseAccountLocationCatalog(JSONObject(raw))
             }
         }
     }
 
     @Test
-    fun `region move parser accepts queued and completed operations`() {
-        val queued = parseAccountRegionMove(JSONObject(
-            """{"queued":true,"operation":{"operation_id":"move-123","source_region_id":"de-frankfurt","target_region_id":"nl-amsterdam","status":"requested","expires_at":"2027-01-01T00:00:00Z"}}"""
-        ))
-        assertEquals("requested", queued.status)
-        assertEquals("nl-amsterdam", queued.targetRegionId)
-
-        val completed = parseAccountRegionMove(JSONObject(
-            """{"operation":{"operation_id":"move-123","source_region_id":"de-frankfurt","target_region_id":"nl-amsterdam","status":"completed"}}"""
-        ))
-        assertEquals("completed", completed.status)
-    }
-
-    @Test
-    fun `region move parser rejects unknown status and invalid target`() {
-        for (raw in listOf(
-            """{"operation":{"operation_id":"move-123","target_region_id":"nl-amsterdam","status":"unknown"}}""",
-            """{"operation":{"operation_id":"move-123","target_region_id":"../bad","status":"requested"}}"""
-        )) {
-            assertThrows(AccountApiException::class.java) {
-                parseAccountRegionMove(JSONObject(raw))
-            }
+    fun `account location list enforces response size limit`() {
+        val locations = (0..128).joinToString(",") { index ->
+            """{"id":"de-fra-$index","name":"Frankfurt $index","country_code":"DE","city":"Frankfurt","status":"available","load_percent":null,"maintenance":false}"""
+        }
+        assertThrows(AccountApiException::class.java) {
+            parseAccountLocationCatalog(JSONObject("""{"locations":[$locations]}"""))
         }
     }
 }
