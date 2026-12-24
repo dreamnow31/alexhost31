@@ -255,6 +255,7 @@ type ClientDevice struct {
 type PasswordEntry struct {
 	Limits         ClientLimits               `json:"limits"`
 	ExtraFields    map[string]json.RawMessage `json:"-"`                     // Preserve compatible fields written by another server/client version.
+	AccountID      string                     `json:"account_id,omitempty"` // central account identity for region policy sync
 	DeviceID       string                     `json:"device_id"`             // пусто = ещё не привязан
 	ExpiresAt      int64                      `json:"expires_at"`            // unix timestamp
 	PurgeAfter     int64                      `json:"purge_after,omitempty"` // 0 = retain until explicit deletion
