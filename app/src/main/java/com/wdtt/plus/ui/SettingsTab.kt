@@ -127,6 +127,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.wdtt.plus.AccountApiClient
+import com.wdtt.plus.AccountSummary
 import com.wdtt.plus.AppBranding
 import com.wdtt.plus.BuildConfig
 import com.wdtt.plus.CachedRemoteAction
@@ -465,6 +467,62 @@ fun SettingsTab(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val accountApiClient = remember(context, settingsStore) { AccountApiClient(context, settingsStore) }
+    var accountSummary by remember { mutableStateOf<AccountSummary?>(null) }
+    var accountUsername by remember { mutableStateOf<String?>(null) }
+    var accountBusy by remember { mutableStateOf(false) }
+    var accountError by remember { mutableStateOf<String?>(null) }
+    var showAccountLoginDialog by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(accountApiClient) {
+        while (isActive) {
+            val storedUsername = runCatching { accountApiClient.currentUsername() }.getOrNull()
+            accountUsername = storedUsername
+            if (storedUsername == null) {
+                accountSummary = null
+                accountError = null
+            } else {
+                runCatching { accountApiClient.refresh() }
+                    .onSuccess { summary ->
+                        accountSummary = summary
+                        if (summary == null) accountUsername = null
+                        accountError = null
+                    }
+                    .onFailure { error ->
+                        accountError = error.message ?: "Не удалось обновить данные личного кабинета."
+                    }
+            }
+            delay(30_000)
+        }
+    }
+
+    fun loginToAccount(username: String, password: String) {
+        scope.launch {
+            accountBusy = true
+            accountError = null
+            runCatching { accountApiClient.login(username, password) }
+                .onSuccess { summary ->
+                    accountSummary = summary
+                    accountUsername = username
+                    showAccountLoginDialog = false
+                }
+                .onFailure { error ->
+                    accountError = error.message ?: "Не удалось войти в личный кабинет."
+                }
+            accountBusy = false
+        }
+    }
+
+    fun logoutFromAccount() {
+        scope.launch {
+            accountBusy = true
+            runCatching { accountApiClient.logout() }
+                .onFailure { error -> accountError = error.message ?: "Не удалось завершить сессию." }
+            accountSummary = null
+            accountUsername = null
+            accountBusy = false
+        }
+    }
 
     val currentDensity = LocalDensity.current
     CompositionLocalProvider(
@@ -1131,6 +1189,15 @@ fun SettingsTabContent(
     }
 
     // ═══ Dialogs ═══
+    if (showAccountLoginDialog) {
+        AccountLoginDialog(
+            busy = accountBusy,
+            error = accountError,
+            onDismiss = { if (!accountBusy) showAccountLoginDialog = false },
+            onLogin = ::loginToAccount,
+        )
+    }
+
     if (userConnectionEditor == "link" || userConnectionEditor == "remote-update") {
         UserWdttLinkDialog(
             linkText = userLinkInput,
@@ -1499,6 +1566,14 @@ fun SettingsTabContent(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            AccountSpeedLimitCard(
+                summary = accountSummary,
+                username = accountUsername,
+                loading = accountBusy,
+                error = accountError,
+                onLogin = { showAccountLoginDialog = true },
+                onLogout = ::logoutFromAccount,
+            )
             TunnelRemoteActionSection(
                 settingsStore = settingsStore,
                 activeProfile = activeProfile,
