@@ -72,6 +72,8 @@ type AdminAccountUpdate struct {
 	TrafficQuotaBytes *int64 `json:"traffic_quota_bytes"`
 	MaxClientMbps *int `json:"max_client_mbps"`
 	MaxActiveDevices *int `json:"max_active_devices"`
+	ClearTrafficQuota bool `json:"clear_traffic_quota"`
+	ClearSpeedLimit bool `json:"clear_speed_limit"`
 }
 
 type AdminStore interface {
@@ -415,9 +417,11 @@ func (s *PostgresStore) UpdateAdminAccount(token, accountID string, update Admin
 	var deviceLimit sql.NullInt64
 	if update.MaxActiveDevices != nil { deviceLimit.Int64=int64(*update.MaxActiveDevices); deviceLimit.Valid=true }
 	_,err=tx.Exec(`UPDATE accounts SET username=COALESCE($2,username), username_normalized=COALESCE($2,username_normalized),
-		is_active=COALESCE($3,is_active), traffic_quota_override_bytes=COALESCE($4,traffic_quota_override_bytes),
-		max_client_mbps_override=COALESCE($5,max_client_mbps_override), max_active_devices=COALESCE($6,max_active_devices),
-		updated_at=now() WHERE id=$1::uuid`,accountID,nullableString(username),nullableBool(active),nullableInt64(quota),nullableInt64(speed),nullableInt64(deviceLimit))
+		is_active=COALESCE($3,is_active),
+		traffic_quota_override_bytes=CASE WHEN $7 THEN NULL ELSE COALESCE($4,traffic_quota_override_bytes) END,
+		max_client_mbps_override=CASE WHEN $8 THEN NULL ELSE COALESCE($5,max_client_mbps_override) END,
+		max_active_devices=COALESCE($6,max_active_devices), updated_at=now() WHERE id=$1::uuid`,
+		accountID,nullableString(username),nullableBool(active),nullableInt64(quota),nullableInt64(speed),nullableInt64(deviceLimit),update.ClearTrafficQuota,update.ClearSpeedLimit)
 	if err != nil { return AdminAccount{},fmt.Errorf("update account: %w",err) }
 	if update.Active != nil && !*update.Active {
 		if _,err=tx.Exec("UPDATE account_sessions SET revoked_at=now() WHERE account_id=$1::uuid AND revoked_at IS NULL",accountID);err!=nil{return AdminAccount{},err}
@@ -426,6 +430,7 @@ func (s *PostgresStore) UpdateAdminAccount(token, accountID string, update Admin
 		"username_changed":update.Username!=nil,"active_changed":update.Active!=nil,
 		"traffic_quota_changed":update.TrafficQuotaBytes!=nil,"speed_limit_changed":update.MaxClientMbps!=nil,
 		"device_limit_changed":update.MaxActiveDevices!=nil,
+		"traffic_quota_cleared":update.ClearTrafficQuota,"speed_limit_cleared":update.ClearSpeedLimit,
 	});err!=nil{return AdminAccount{},err}
 	if err=tx.Commit();err!=nil{return AdminAccount{},err}
 	var result AdminAccount
