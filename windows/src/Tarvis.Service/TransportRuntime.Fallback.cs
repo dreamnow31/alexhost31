@@ -14,6 +14,14 @@ internal sealed partial class TransportRuntime
 
     private readonly ConditionalWeakTable<StartRequest, FallbackCandidateSet> fallbackCandidateSets = new();
 
+    private bool FallbackHasVpnConflict(StartRequest candidate)
+    {
+        if (!VpnCoexistence.RequiresExclusiveRouting(candidate.Routing)) return false;
+        try { return otherVpnActive(vpnInterfaceIndex); }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidDataException)
+        { return true; } // An unknown routing state must not trigger an automatic switch.
+    }
+
     internal void AttachFallbackCandidates(StartRequest active, IReadOnlyList<StartRequest> candidates)
     {
         ArgumentNullException.ThrowIfNull(active);
@@ -41,7 +49,7 @@ internal sealed partial class TransportRuntime
         Underlay? network = selectUnderlay();
         if (network == null || IsTrusted(active, network) || remoteManagementActive())
             return false;
-        if (VpnCoexistence.RequiresExclusiveRouting(active.Routing) && otherVpnActive(vpnInterfaceIndex))
+        if (FallbackHasVpnConflict(active))
             return false;
 
         foreach (var candidate in set.Candidates)
@@ -56,8 +64,7 @@ internal sealed partial class TransportRuntime
                 StartValidation.Validate(candidate);
                 network = selectUnderlay();
                 if (network == null || sleeping || IsTrusted(candidate, network) ||
-                    remoteManagementActive() ||
-                    VpnCoexistence.RequiresExclusiveRouting(candidate.Routing) && otherVpnActive(vpnInterfaceIndex))
+                    remoteManagementActive() || FallbackHasVpnConflict(candidate))
                     return false;
 
                 sharing.Preflight(candidate, network);
