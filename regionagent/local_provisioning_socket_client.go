@@ -158,8 +158,23 @@ func (c LocalProvisioningSocketClient) Execute(ctx context.Context, request Loca
 	if response.OperationID != request.OperationID {
 		return LocalProvisioningResponse{}, errors.New("local provisioning response operation ID mismatch")
 	}
-	if response.State == "" {
-		return LocalProvisioningResponse{}, errors.New("local provisioning response omitted operation state")
+	if response.SpeedMbps == nil {
+		return LocalProvisioningResponse{}, errors.New("local provisioning response omitted speed policy")
+	}
+	switch request.Action {
+	case LocalProvisioningPrepare:
+		if response.State != "prepared" && response.State != "committing" && response.State != "committed" && response.State != "aborted" {
+			return LocalProvisioningResponse{}, errors.New("unexpected state returned for prepare")
+		}
+	case LocalProvisioningCommit:
+		if response.State != "committed" {
+			return LocalProvisioningResponse{}, errors.New("commit did not reach committed state")
+		}
+	case LocalProvisioningAbort:
+		if response.State != "aborted" {
+			return LocalProvisioningResponse{}, errors.New("abort did not reach aborted state")
+		}
+	case LocalProvisioningStatus:
 	}
 	return response, nil
 }
