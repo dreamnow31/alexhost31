@@ -17,10 +17,11 @@ var (
  ErrJournalOperationConflict = errors.New("regional operation ID was reused with different input")
  ErrJournalStaleConfigVersion = errors.New("regional configuration version is stale")
  ErrJournalVersionConflict = errors.New("regional configuration version has different content")
+ ErrJournalOperationPending = errors.New("regional operation is already pending and requires reconciliation")
 )
 
 type PostgresClientConfigurationJournal struct { pool *pgxpool.Pool }
-type JournalReservation struct { Completed bool; Result ClientConfigurationOperationResult }
+type JournalReservation struct { Completed bool; Pending bool; Result ClientConfigurationOperationResult }
 
 func OpenPostgresClientConfigurationJournal(ctx context.Context, dsn string) (*PostgresClientConfigurationJournal,error) {
  if strings.TrimSpace(dsn)=="" { return nil,errors.New("regional operation journal database URL is required") }
@@ -78,7 +79,8 @@ func operationFingerprints(operation string,in ClientConfigurationOperation)([32
 }
 
 // Reserve atomically commits the version high-water mark and pending operation.
-// A pending replay may call the delegate again, which must durably deduplicate operation_id.
+// Existing pending operations fail closed; only the request that created the row may execute it.
+// Recovery requires an explicit adapter reconciliation path, never an implicit side-effect replay.
 func(j *PostgresClientConfigurationJournal)Reserve(ctx context.Context,operation string,in ClientConfigurationOperation)(JournalReservation,error){
  if j==nil||j.pool==nil{return JournalReservation{},errors.New("regional operation journal is unavailable")}
  requestHash,configHash,err:=operationFingerprints(operation,in);if err!=nil{return JournalReservation{},err}
@@ -92,7 +94,7 @@ func(j *PostgresClientConfigurationJournal)Reserve(ctx context.Context,operation
   if err!=nil{return JournalReservation{},false,err}
   if !equalFingerprint(oldHash,requestHash[:]){return JournalReservation{},true,ErrJournalOperationConflict}
   if state=="completed"{var result ClientConfigurationOperationResult;if err:=json.Unmarshal(oldResult,&result);err!=nil{return JournalReservation{},true,fmt.Errorf("decode stored regional operation result: %w",err)};return JournalReservation{Completed:true,Result:result},true,nil}
-  return JournalReservation{},true,nil
+  return JournalReservation{Pending:true},true,nil
  }
  if reservation,found,err:=readExisting();found||err!=nil{
   if err!=nil{return JournalReservation{},err};if err:=tx.Commit(ctx);err!=nil{return JournalReservation{},err};return reservation,nil
@@ -142,6 +144,7 @@ func(a *JournaledClientConfigurationAdapter)Execute(ctx context.Context,operatio
  if a==nil||a.Journal==nil||a.Delegate==nil{return ClientConfigurationOperationResult{},errors.New("journaled regional adapter is not configured")}
  reservation,err:=a.Journal.Reserve(ctx,operation,in);if err!=nil{return ClientConfigurationOperationResult{},err}
  if reservation.Completed{return reservation.Result,nil}
+ if reservation.Pending{return ClientConfigurationOperationResult{},ErrJournalOperationPending}
  result,err:=a.Delegate.Execute(ctx,operation,in);if err!=nil{return ClientConfigurationOperationResult{},err}
  if err:=a.Journal.Complete(ctx,in.OperationID,result);err!=nil{return ClientConfigurationOperationResult{},err}
  return result,nil
