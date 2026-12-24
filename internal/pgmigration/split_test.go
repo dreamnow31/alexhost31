@@ -32,7 +32,7 @@ func TestSplitHandlesQuotedTextIdentifiersAndComments(t *testing.T) {
 	source := `CREATE TABLE "semi;colon" (value TEXT DEFAULT 'can''t;split');
 /* comment; with semicolon */
 INSERT INTO "semi;colon"(value) VALUES (E'escaped\\;still one value'); -- trailing; comment
-SELECT $not a function; just a literal$;
+SELECT $tag$not a function; just a literal$tag$;
 SELECT E'it\'s; still one string';
 `
 	statements, err := Split(source)
