@@ -9,13 +9,14 @@ import (
  "testing"
 )
 
-type fakeClientConfigAdapter struct{ calls int; fail bool; responseVersion string }
+type fakeClientConfigAdapter struct{ calls int; fail bool; responseVersion string; responseStatus string }
 func(f *fakeClientConfigAdapter)Capabilities()[]AdapterCapability{return []AdapterCapability{{Mode:"srtp-wrap-a",AdapterVersion:"test-1",Verified:true}}}
 func(f *fakeClientConfigAdapter)Execute(_ context.Context,operation string,in ClientConfigurationOperation)(ClientConfigurationOperationResult,error){
  f.calls++
  if f.fail{return ClientConfigurationOperationResult{},context.DeadlineExceeded}
  version:=f.responseVersion;if version==""{version="test-1"}
- return ClientConfigurationOperationResult{Status:operation+"d",AdapterVersion:version},nil
+ status:=f.responseStatus;if status==""{status=operation+"d"}
+ return ClientConfigurationOperationResult{Status:status,AdapterVersion:version},nil
 }
 func configAgent(t *testing.T,adapter ClientConfigurationAdapter)(http.Handler,string){
  t.Helper();token:=strings.Repeat("t",32)
@@ -70,4 +71,31 @@ func TestCapabilitiesAdvertiseOnlyInjectedAdapter(t *testing.T){
  res:=httptest.NewRecorder();h.ServeHTTP(res,req)
  var got CapabilityResponse;if err:=json.Unmarshal(res.Body.Bytes(),&got);err!=nil{t.Fatal(err)}
  if len(got.Protocols)!=1||!got.Protocols[0].Verified||got.Protocols[0].Mode!="srtp-wrap-a"{t.Fatalf("unexpected capabilities: %+v",got.Protocols)}
+}
+
+func TestClientConfigOperationRejectsStatusForDifferentOperation(t *testing.T){
+ adapter:=&fakeClientConfigAdapter{responseStatus:"active"}
+ h,token:=configAgent(t,adapter);in:=validAgentOperation();body,_:=json.Marshal(in)
+ req:=httptest.NewRequest(http.MethodPost,"/v1/configurations/"+in.ConfigurationID+"/prepare",strings.NewReader(string(body)))
+ req.Header.Set("Authorization","Bearer "+token);res:=httptest.NewRecorder();h.ServeHTTP(res,req)
+ if res.Code!=http.StatusBadGateway||adapter.calls!=1{
+  t.Fatalf("operation-incompatible status accepted: status=%d calls=%d body=%s",res.Code,adapter.calls,res.Body.String())
+ }
+}
+
+func TestClientConfigurationOperationStatusContract(t *testing.T){
+ cases:=[]struct{operation,status string;want bool}{
+  {"prepare","prepared",true},{"prepare","already_prepared",true},{"prepare","pending",true},
+  {"prepare","active",false},{"validate","validated",true},{"validate","already_validated",true},
+  {"activate","active",true},{"activate","already_active",true},
+  {"deactivate","deactivated",true},{"deactivate","already_deactivated",true},
+  {"revoke","revoked",true},{"revoke","already_revoked",true},
+  {"status","expired",true},{"status","failed",true},{"status","pending",true},
+  {"status","already_active",false},{"unknown","pending",true},
+ }
+ for _,tc:=range cases{
+  if got:=validClientConfigurationOperationStatus(tc.operation,tc.status);got!=tc.want{
+   t.Errorf("status contract (%s,%s)=%v want %v",tc.operation,tc.status,got,tc.want)
+  }
+ }
 }
