@@ -8,6 +8,7 @@ import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
 import com.wireguard.config.Interface
 import com.wireguard.config.Peer
+import com.wireguard.crypto.Key
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -36,6 +37,7 @@ class WireGuardHelper(context: Context) {
         var sharedTunnel: WgTunnel? = null
         var sharedConfigFingerprint: String? = null
         var sharedRoutingPackageUids: Map<String, Int> = emptyMap()
+        var sharedPeerPublicKey: Key? = null
     }
 
     class WgTunnel(
@@ -52,6 +54,7 @@ class WireGuardHelper(context: Context) {
                 sharedTunnel = null
                 sharedConfigFingerprint = null
                 sharedRoutingPackageUids = emptyMap()
+                sharedPeerPublicKey = null
                 TunnelManager.noteVpnInterfaceState(false)
             }
             if (isCurrentTunnel && !suppressDownCallback) {
@@ -276,6 +279,7 @@ class WireGuardHelper(context: Context) {
             val previousTunnel = sharedTunnel
             val previousFingerprint = sharedConfigFingerprint
             val previousPackageUids = sharedRoutingPackageUids
+            val previousPeerPublicKey = sharedPeerPublicKey
             previousTunnel?.suppressDownCallback = true
             val nextTunnel = WgTunnel {
                 notifyWireGuardInterfaceDropped()
@@ -291,12 +295,14 @@ class WireGuardHelper(context: Context) {
                     sharedTunnel = previousTunnel
                     sharedConfigFingerprint = previousFingerprint
                     sharedRoutingPackageUids = previousPackageUids
+                    sharedPeerPublicKey = previousPeerPublicKey
                 }
                 throw error
             }
             sharedTunnel = nextTunnel
             sharedConfigFingerprint = wireGuardConfigFingerprint(finalConfig)
             sharedRoutingPackageUids = routingPackageUids
+            sharedPeerPublicKey = firstPeer.publicKey
             TunnelManager.noteVpnInterfaceState(true)
             TunnelManager.noteVpnInterfaceLifecycle(
                 "established",
@@ -414,6 +420,26 @@ class WireGuardHelper(context: Context) {
         }
     }
 
+    /** Reads native WireGuard peer counters and handshake time for the active tunnel only. */
+    suspend fun peerHealthSnapshot(): WireGuardPeerStatsSnapshot? = wgMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val current = sharedTunnel ?: return@withContext null
+            val peerKey = sharedPeerPublicKey ?: return@withContext null
+            try {
+                if (backend.getState(current) != Tunnel.State.UP) return@withContext null
+                val peerStats = backend.getStatistics(current).peer(peerKey) ?: return@withContext null
+                WireGuardPeerStatsSnapshot(
+                    rxBytes = peerStats.rxBytes(),
+                    txBytes = peerStats.txBytes(),
+                    latestHandshakeEpochMillis = peerStats.latestHandshakeEpochMillis(),
+                )
+            } catch (error: Exception) {
+                Log.d("WG", "Peer statistics are temporarily unavailable: ${error.readableMessage()}")
+                null
+            }
+        }
+    }
+
     suspend fun stopTunnel() = wgMutex.withLock {
         withContext(Dispatchers.IO) {
             try {
@@ -423,6 +449,7 @@ class WireGuardHelper(context: Context) {
                     sharedTunnel = null
                     sharedConfigFingerprint = null
                     sharedRoutingPackageUids = emptyMap()
+                    sharedPeerPublicKey = null
                     Log.d("WG", "WireGuard tunnel stopped")
                 }
                 TunnelManager.noteVpnInterfaceState(false)
