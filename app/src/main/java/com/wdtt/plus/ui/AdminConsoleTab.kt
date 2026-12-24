@@ -454,7 +454,7 @@ private fun EditLimitsDialog(account: AdminConsoleAccount,onDismiss:()->Unit,onS
             OutlinedTextField(username,{username=it},label={Text("Логин")},singleLine=true)
             OutlinedTextField(quota,{quota=it},label={Text("Квота трафика, GB")},singleLine=true,enabled=!clearQuota)
             Row(verticalAlignment=Alignment.CenterVertically){Checkbox(clearQuota,{clearQuota=it});Text("Снять индивидуальную квоту")}
-            OutlinedTextField(speed,{speed=it},label={Text("Скорость, Мбит/с (минимум 0,1)")},singleLine=true,enabled=!clearSpeed)
+            OutlinedTextField(speed,{speed=it},label={Text("Скорость, Мбит/с (0,1–1000)")},singleLine=true,enabled=!clearSpeed)
             Row(verticalAlignment=Alignment.CenterVertically){Checkbox(clearSpeed,{clearSpeed=it});Text("Снять индивидуальное ограничение скорости")}
             OutlinedTextField(devices,{devices=it},label={Text("Максимум устройств (1–50)")},singleLine=true)
         }},
@@ -462,7 +462,7 @@ private fun EditLimitsDialog(account: AdminConsoleAccount,onDismiss:()->Unit,onS
             val q=quota.takeIf { it.isNotBlank() }?.toLongOrNull()
             val s=speed.takeIf { it.isNotBlank() }?.replace(',', '.')?.toDoubleOrNull()
             val d=devices.toIntOrNull()
-            if((clearQuota||q!=null&&q>=0)&&(clearSpeed||s!=null&&s>=0.1)&&d!=null&&d in 1..50)
+            if((clearQuota||q!=null&&q>=0)&&(clearSpeed||s!=null&&s>=0.1&&s<=1000.0)&&d!=null&&d in 1..50)
                 onSave(username,q?.times(1_000_000_000L),s,d,clearQuota,clearSpeed)
         },enabled=(clearQuota||quota.isBlank()||quota.toLongOrNull()?.let{it>=0}==true)&&
             (clearSpeed||speed.isBlank()||speed.replace(',', '.').toDoubleOrNull()?.let{it>=0.1}==true)&&devices.toIntOrNull()?.let { it in 1..50 } == true){Text("Сохранить")}},
@@ -589,12 +589,12 @@ private fun PlanEditorDialog(plan:AdminConsolePlan?,onDismiss:()->Unit,onSave:(A
             OutlinedTextField(name,{name=it},label={Text("Название")},singleLine=true)
             OutlinedTextField(price,{price=it},label={Text("Цена в рублях за месяц")},singleLine=true)
             OutlinedTextField(quota,{quota=it},label={Text("Квота GB (пусто — без лимита)")},singleLine=true)
-            OutlinedTextField(speed,{speed=it},label={Text("Скорость Мбит/с (от 0,1; пусто — по умолчанию)")},singleLine=true)
+            OutlinedTextField(speed,{speed=it},label={Text("Скорость Мбит/с (0,1–1000; пусто — по умолчанию)")},singleLine=true)
             Row(verticalAlignment=Alignment.CenterVertically){Checkbox(active,{active=it});Text("Активен")}
         }},
         confirmButton={Button(onClick={
             val p=parseKopecks(price);val q=quota.takeIf{it.isNotBlank()}?.toLongOrNull();val sp=speed.takeIf{it.isNotBlank()}?.replace(',', '.')?.toDoubleOrNull()
-            if(id.isNotBlank()&&name.isNotBlank()&&p!=null&&p>=0&&(quota.isBlank()||q!=null&&q>=0)&&(speed.isBlank()||sp!=null&&sp>=0.1))
+            if(id.isNotBlank()&&name.isNotBlank()&&p!=null&&p>=0&&(quota.isBlank()||q!=null&&q>=0)&&(speed.isBlank()||sp!=null&&sp>=0.1&&sp<=1000.0))
                 onSave(AdminConsolePlan(id.trim(),name.trim(),p,q?.times(1_000_000_000L),sp,active,plan?.includedDevices?:5,plan?.maxDevices?:50,plan?.extraDeviceMonthlyKopecks?:2000))
         },enabled=id.isNotBlank()&&name.isNotBlank()&&parseKopecks(price)!=null&&(quota.isBlank()||quota.toLongOrNull()?.let{it>=0}==true)&&(speed.isBlank()||speed.replace(',', '.').toDoubleOrNull()?.let{it>=0.1}==true)){Text("Сохранить")}},
         dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}}
