@@ -126,7 +126,7 @@ func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,id
   auditData:=map[string]any{"source":sourceSystem,"source_version":sourceVersion,"source_fingerprint":u.SourceKey,"batch_id":batchID,"plan_id":planID,"subscription_status":status,"device_limit":u.TargetDeviceLimit}
   auditJSON,err:=json.Marshal(auditData);if err!=nil{return WDTTImportCommitResult{},err}
   auditID,err:=newUUID();if err!=nil{return WDTTImportCommitResult{},err}
-  if _,err=tx.ExecContext(ctx,`INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data) VALUES($1::uuid,$2::uuid,'admin',$3,'account.imported.wdtt',$4::jsonb)`,auditID,accountID,actor.Email,string(auditJSON));err!=nil{return WDTTImportCommitResult{},fmt.Errorf("record imported account audit event: %w",err)}
+  if _,err=tx.ExecContext(ctx,`INSERT INTO account_audit_events(id,account_id,actor_type,actor_id,event_type,event_data) VALUES($1::uuid,$2::uuid,'admin',$3,$4,$5::jsonb)`,auditID,accountID,actor.Email,"account.imported."+sourceSystem,string(auditJSON));err!=nil{return WDTTImportCommitResult{},fmt.Errorf("record imported account audit event: %w",err)}
   result.Accounts=append(result.Accounts,WDTTImportAccountResult{Username:u.Username,SetupToken:setupToken,SetupTokenExpiresAt:setupExpires,SourceFingerprint:u.SourceKey,RequiresDeviceReenrollment:true})
  }
  if err=insertAdminAudit(tx,actor,requestID,sourceSystem+"_import.completed","wdtt_import_batch",batchID,map[string]any{"source_namespace":namespace,"source_version":sourceVersion,"plan_id":planID,"imported_count":len(users)});err!=nil{return WDTTImportCommitResult{},fmt.Errorf("record WDTT batch audit event: %w",err)}
