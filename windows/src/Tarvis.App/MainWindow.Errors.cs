@@ -56,7 +56,7 @@ internal sealed partial class MainWindow
         IEnumerable<UIElement> children = node switch
         {
             Panel p => p.Children, Border { Child: { } child } => new UIElement[] { child },
-            ContentControl { Content: UIElement content } => [content], _ => Array.Empty<UIElement>()
+            ContentControl { Content: UIElement content } => new UIElement[] { content }, _ => Array.Empty<UIElement>()
         };
         bool found = children.Any(child => RevealField(child, field));
         if (found && node is Expander expander) expander.IsExpanded = true;
