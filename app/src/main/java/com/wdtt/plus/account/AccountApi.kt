@@ -274,7 +274,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
             val payload = runCatching { JSONObject(raw) }.getOrNull()
             if (!response.isSuccessful) {
                 val serverMessage = payload?.optString("message").orEmpty()
-                val errorCode = payload?.optString("code")?.takeIf { it.isNotBlank() }
+                val errorCode = (payload?.opt("code") as? String)?.takeIf { it.isNotBlank() }
                 val message = when (response.code) {
                     401 -> "Неверный логин или пароль либо истекла сессия."
                     402 -> "Для выполнения операции недостаточно средств. Пополните баланс или проверьте стоимость услуги."
