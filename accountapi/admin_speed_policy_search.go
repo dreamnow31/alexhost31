@@ -55,10 +55,12 @@ func (s *PostgresStore) SearchAdminSpeedPolicyAccounts(ctx context.Context, quer
 				AND (d.billing_period_ends_at IS NULL OR d.billing_period_ends_at>now())
 		) dev ON TRUE
 		LEFT JOIN LATERAL (
-			SELECT r.display_name FROM vpn_account_bindings b
+			SELECT CASE WHEN COUNT(*)=1 THEN MAX(r.display_name)
+				WHEN COUNT(*)>1 THEN 'Несколько активных привязок'
+				ELSE '' END AS display_name
+			FROM vpn_account_bindings b
 			JOIN regions r ON r.id=b.region_id
 			WHERE b.account_id=a.id AND b.status='active'
-			ORDER BY b.updated_at DESC LIMIT 1
 		) reg ON TRUE
 		WHERE a.is_active=TRUE
 			AND (lower(a.id::text)=$1 OR position($1 in lower(a.username))>0)
