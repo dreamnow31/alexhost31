@@ -58,7 +58,7 @@ public sealed class VpnFallbackCoordinatorTests
         Assert.True(coordinator.Begin(12, RuntimeSettings.CreateStart(store, 2), [RuntimeSettings.CreateStart(store, 0)]));
         Assert.True(coordinator.SetManualOverride(12));
         bool called = false;
-        Task<bool> Start(StartRequest _, CancellationToken _) { called = true; return Task.FromResult(true); }
+        Task<bool> Start(StartRequest ignored, CancellationToken cancellationToken) { called = true; return Task.FromResult(true); }
         Assert.False(await coordinator.TryFailoverAsync(12, VpnFallbackFailure.TransportLost, 1, Start, default));
         Assert.False(called);
     }
@@ -69,14 +69,14 @@ public sealed class VpnFallbackCoordinatorTests
         var store = CreateStore();
         var coordinator = new VpnFallbackCoordinator();
         Assert.True(coordinator.Begin(14, RuntimeSettings.CreateStart(store, 2), [RuntimeSettings.CreateStart(store, 0)]));
-        Task<bool> Start(StartRequest _, CancellationToken _) => Task.FromResult(true);
+        Task<bool> Start(StartRequest ignored, CancellationToken cancellationToken) => Task.FromResult(true);
         Assert.True(await coordinator.TryFailoverAsync(14, VpnFallbackFailure.TransportLost, 100, Start, default));
         int attempts = 0;
-        Task<bool> Fail(StartRequest _, CancellationToken _) { attempts++; return Task.FromResult(false); }
+        Task<bool> Fail(StartRequest ignored, CancellationToken cancellationToken) { attempts++; return Task.FromResult(false); }
         Assert.False(await coordinator.TryRecoverPreferredAsync(14, true, 1_000, 61_000, Fail, default));
         Assert.False(await coordinator.TryRecoverPreferredAsync(14, true, 1_000, 70_000, Fail, default));
         Assert.Equal(1, attempts);
-        Task<bool> Recover(StartRequest _, CancellationToken _) { attempts++; return Task.FromResult(true); }
+        Task<bool> Recover(StartRequest ignored, CancellationToken cancellationToken) { attempts++; return Task.FromResult(true); }
         Assert.True(await coordinator.TryRecoverPreferredAsync(14, true, 1_000, 91_000, Recover, default));
         Assert.Equal(2, attempts);
     }
@@ -87,7 +87,7 @@ public sealed class VpnFallbackCoordinatorTests
         var store = CreateStore();
         var coordinator = new VpnFallbackCoordinator();
         Assert.True(coordinator.Begin(13, RuntimeSettings.CreateStart(store, 2), [RuntimeSettings.CreateStart(store, 0)]));
-        Task<bool> Start(StartRequest _, CancellationToken _) => Task.FromResult(true);
+        Task<bool> Start(StartRequest ignored, CancellationToken cancellationToken) => Task.FromResult(true);
         Assert.True(await coordinator.TryFailoverAsync(13, VpnFallbackFailure.TransportLost, 100, Start, default));
         StartRequest? recovered = null;
         Task<bool> Recover(StartRequest value, CancellationToken _) { recovered = value; return Task.FromResult(true); }
