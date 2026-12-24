@@ -26,12 +26,13 @@ const wdttImportAdminHTML = `<!doctype html>
 </section>
 <section id="importPanel" hidden>
 <section class="panel">
-<div class="panel-heading"><div><h2>1. Подключение к источнику</h2><p>Только чтение. Старая панель и VPN-сервер не изменяются.</p></div><span class="step">01</span></div>
+<div class="panel-heading"><div><h2>1. Подключение к источнику</h2><p>Для qWDTT выберите локальный passwords.json: файл обрабатывается в браузере, карта устройств и приватные ключи не отправляются. Старый сервер не изменяется.</p></div><span class="step">01</span></div>
 <form id="previewForm" class="form-grid three">
-<label>Источник клиентов<select id="sourceProvider"><option value="wdtt">WDTT — логин и пароль панели</option><option value="qwdtt">qWDTT — Bearer admin API</option></select></label>
-<label>URL панели<input id="panelURL" type="url" placeholder="https://vpn.example.com" required></label>
+<label>Источник клиентов<select id="sourceProvider"><option value="wdtt">WDTT — логин и пароль панели</option><option value="qwdtt">qWDTT — файл passwords.json</option></select></label>
+<label>URL панели / исходного сервера<input id="panelURL" type="url" placeholder="https://vpn.example.com" required></label>
 <label id="wdttUsernameField">Логин панели WDTT<input id="wdttUsername" type="text" autocomplete="off" required></label>
-<label><span id="sourceCredentialLabel">Пароль панели WDTT</span><input id="wdttPassword" type="password" autocomplete="off" required></label>
+<label id="sourceCredentialField"><span id="sourceCredentialLabel">Пароль панели WDTT</span><input id="wdttPassword" type="password" autocomplete="off" required></label>
+<label id="qwdttBackupField" hidden>Резервная копия qWDTT<input id="qwdttBackupFile" type="file" accept=".json,application/json"></label>
 <div class="form-actions"><button class="primary" type="submit">Проверить и загрузить клиентов</button></div>
 </form>
 </section>
@@ -171,12 +172,39 @@ var updateSourceFields=function(){
  el("wdttUsernameField").hidden=qwdtt;
  el("wdttUsername").required=!qwdtt;
  el("wdttUsername").disabled=qwdtt;
- el("sourceCredentialLabel").textContent=qwdtt?"Токен admin API qWDTT":"Пароль панели WDTT";
+ el("sourceCredentialField").hidden=qwdtt;
+ el("wdttPassword").required=!qwdtt;
+ el("wdttPassword").disabled=qwdtt;
+ el("qwdttBackupField").hidden=!qwdtt;
+ el("qwdttBackupFile").required=qwdtt;
  el("wdttPassword").autocomplete="off";
+};
+var readQWDTTBackupPayload=async function(){
+ var file=el("qwdttBackupFile").files&&el("qwdttBackupFile").files[0];
+ if(!file)throw new Error("Выберите файл passwords.json из qWDTT.");
+ if(file.size>32*1024*1024)throw new Error("Файл qWDTT слишком большой (максимум 32 МБ).");
+ var root;
+ try{root=JSON.parse(await file.text())}catch(e){throw new Error("Файл qWDTT не является корректным JSON.")}
+ if(!root||!root.passwords||typeof root.passwords!=="object"||Array.isArray(root.passwords))throw new Error("В файле отсутствует объект passwords.");
+ var passwords={};
+ Object.keys(root.passwords).forEach(function(key){
+  var entry=root.passwords[key];
+  if(!entry||typeof entry!=="object"||Array.isArray(entry)){passwords[key]=entry;return}
+  var clean={};
+  ["label","device_id","device_ids","max_devices","expires_at","down_bytes","up_bytes","vk_hash","ports","is_deactivated"].forEach(function(field){
+   if(Object.prototype.hasOwnProperty.call(entry,field))clean[field]=entry[field];
+  });
+  passwords[key]=clean;
+ });
+ if(!Object.keys(passwords).length)throw new Error("В файле qWDTT нет клиентов для импорта.");
+ var payload={source_url:el("panelURL").value,passwords:passwords};
+ if(new Blob([JSON.stringify(payload)]).size>8*1024*1024)throw new Error("Раздел passwords превышает лимит 8 МБ.");
+ return payload;
 };
 el("sourceProvider").addEventListener("change",function(){
  updateSourceFields();
  el("wdttPassword").value="";
+ el("qwdttBackupFile").value="";
  latestPreview=null;
  el("previewPanel").hidden=true;
  el("resultPanel").hidden=true;
@@ -194,9 +222,9 @@ el("previewForm").addEventListener("submit",async function(e){
  try{
   var provider=el("sourceProvider").value;
   var credentials=provider==="qwdtt"
-   ? {panel_url:el("panelURL").value,admin_token:el("wdttPassword").value}
+   ? await readQWDTTBackupPayload()
    : {panel_url:el("panelURL").value,username:el("wdttUsername").value,password:el("wdttPassword").value};
-  var data=await post("/api/v1/admin/import/"+provider+"/preview",credentials);
+  var data=await post(provider==="qwdtt"?"/api/v1/admin/import/qwdtt/preview":"/api/v1/admin/import/wdtt/preview",credentials);
   renderPreview(data);notice("Предпросмотр готов. Ничего не импортировано и старая панель не изменена.","success")
  }
  catch(err){notice(err.message,"error")}
@@ -212,11 +240,12 @@ el("commitButton").addEventListener("click",async function(){
   var provider=el("sourceProvider").value;
   var idempotency=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(provider+"-"+Date.now()+"-"+Math.random().toString(36).slice(2,18));
   var credentials=provider==="qwdtt"
-   ? {panel_url:el("panelURL").value,admin_token:el("wdttPassword").value}
+   ? await readQWDTTBackupPayload()
    : {panel_url:el("panelURL").value,username:el("wdttUsername").value,password:el("wdttPassword").value};
   credentials.plan_id=el("planSelect").value;credentials.idempotency_key=idempotency;credentials.selected_source_keys=keys;
-  var result=await post("/api/v1/admin/import/"+provider+"/commit",credentials);
-  el("wdttPassword").value="";showAccounts(result);notice("Импорт завершён. Сохраните и безопасно передайте токены установки пароля.","success");
+  if(provider==="qwdtt")credentials.snapshot_token=latestPreview.snapshot_token;
+  var result=await post(provider==="qwdtt"?"/api/v1/admin/import/qwdtt/commit":"/api/v1/admin/import/wdtt/commit",credentials);
+  el("wdttPassword").value="";el("qwdttBackupFile").value="";showAccounts(result);notice("Импорт завершён. Сохраните и безопасно передайте токены установки пароля.","success");
  }catch(err){notice(err.message,"error");updateCommitButton()}
 });
 el("reissueForm").addEventListener("submit",async function(e){
