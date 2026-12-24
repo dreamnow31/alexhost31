@@ -40,9 +40,12 @@ The PostgreSQL journal wrapper returns the stored result for a completed
 operation. Reusing an operation ID with different request data is rejected.
 An operation that already has a `pending` journal row is rejected with
 `ErrJournalOperationPending`; the wrapper does not invoke the delegate again.
-This fail-closed rule prevents a concurrent retry or process restart from
-blindly repeating an external provisioning side effect whose outcome is
-unknown.
+A different operation for the same configuration is also blocked while any
+operation remains pending, even if it requests a newer configuration version.
+The configuration-version row lock serializes this check with new reservations,
+so later operations cannot overtake an unresolved side effect. This fail-closed
+rule prevents a concurrent retry or process restart from blindly repeating an
+external provisioning side effect whose outcome is unknown.
 
 A pending row requires an explicit reconciliation procedure before it can be
 completed or safely retried. The journal wrapper does not infer whether an
