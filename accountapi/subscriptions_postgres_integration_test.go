@@ -40,7 +40,14 @@ func TestPostgresTariffPurchaseAndActivationIntegration(t *testing.T) {
 	} {
 		raw, err := os.ReadFile(filepath.Join("..", "migrations", "postgres", migration))
 		if err != nil { t.Fatalf("read %s: %v", migration, err) }
-		for _, statement := range strings.Split(string(raw), ";") {
+		// Remove full-line SQL comments before splitting. A comment may
+		// contain semicolons, so splitting the raw migration first is unsafe.
+		var executableLines []string
+		for _, line := range strings.Split(string(raw), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "--") { continue }
+			executableLines = append(executableLines, line)
+		}
+		for _, statement := range strings.Split(strings.Join(executableLines, "\n"), ";") {
 			statement = strings.TrimSpace(statement)
 			if statement == "" { continue }
 			if _, err := db.Exec(statement); err != nil {
