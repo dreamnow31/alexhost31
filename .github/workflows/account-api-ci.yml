@@ -182,5 +182,5 @@ jobs:
         env:
           ALEXHOST31_TEST_DATABASE_URL: postgres://alexhost31:ci-only-password@localhost:5432/alexhost31_ci?sslmode=disable
         run: |
-          go test ./accountapi -run '^TestPostgres(Registration|RegionMove|Community|DeviceRegistration|DeviceBilling|ClientConfigEntitlement|YooMoney|ConcurrentBillingAndYooMoney)' -count=1 -v
+          go test ./accountapi -run '^TestPostgres(Registration|RegionMove|Community|DeviceRegistration|DeviceBilling|ClientConfigEntitlement|AccountSpeedPolicy|YooMoney|ConcurrentBillingAndYooMoney)' -count=1 -v
           go test ./regionagent -run '^TestPostgresClientConfigurationJournal' -count=1 -v
