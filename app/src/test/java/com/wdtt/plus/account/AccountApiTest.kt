@@ -145,6 +145,56 @@ class AccountApiTest {
     }
 
     @Test
+    fun confirmedCancellationIsInsertedIntoHistoryAndRemovedFromPending() {
+        val pending = TariffPurchase(
+            id = "33333333-3333-4333-8333-333333333333",
+            planId = "pro",
+            planName = "Профессиональный",
+            status = "pending_activation",
+            priceKopecks = 19900,
+            purchasedAt = "2026-12-20T10:00:00Z",
+            activatedAt = null,
+            subscriptionId = null,
+        )
+        val cancelled = pending.copy(status = "cancelled")
+        val current = AccountTariffs(
+            subscriptions = emptyList(),
+            pendingActivation = listOf(pending),
+            purchaseHistory = emptyList(),
+        )
+
+        val updated = AccountApi.withCancelledPurchase(current, cancelled)
+
+        assertEquals(0, updated.pendingActivation.size)
+        assertEquals(1, updated.purchaseHistory.size)
+        assertEquals("cancelled", updated.purchaseHistory.single().status)
+        assertEquals(19900L, updated.purchaseHistory.single().priceKopecks)
+    }
+
+    @Test
+    fun confirmedCancellationReplacesExistingHistoryEntryWithoutDuplicates() {
+        val pending = TariffPurchase(
+            id = "33333333-3333-4333-8333-333333333333",
+            planId = "pro",
+            planName = "Профессиональный",
+            status = "pending_activation",
+            priceKopecks = 19900,
+            purchasedAt = "2026-12-20T10:00:00Z",
+            activatedAt = null,
+            subscriptionId = null,
+        )
+        val existing = pending.copy(status = "pending_activation")
+        val cancelled = pending.copy(status = "cancelled")
+        val current = AccountTariffs(emptyList(), listOf(pending), listOf(existing))
+
+        val updated = AccountApi.withCancelledPurchase(current, cancelled)
+
+        assertEquals(0, updated.pendingActivation.size)
+        assertEquals(1, updated.purchaseHistory.size)
+        assertEquals("cancelled", updated.purchaseHistory.single().status)
+    }
+
+    @Test
     fun parsesActivatedPurchaseReplay() {
         val purchase = AccountApi.parseTariffPurchase(
             JSONObject()
