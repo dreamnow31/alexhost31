@@ -20,7 +20,7 @@ type accountSpeedPolicyResponse struct {
 	OperationID   string  `json:"operation_id"`
 	State         string  `json:"state"`
 	SpeedMbps     float64 `json:"speed_mbps"`
-	AppliedDevices int    `json:"applied_devices"`
+	AppliedDevices *int   `json:"applied_devices,omitempty"`
 }
 
 func (h *Handler) setAccountSpeedLimit(w http.ResponseWriter, r *http.Request) {
@@ -93,7 +93,9 @@ func (h *Handler) setAccountSpeedLimit(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, accountSpeedPolicyResponse{
 		AccountRef: accountRef, OperationID: in.OperationID, State: committed.State,
-		SpeedMbps: *in.SpeedMbps, AppliedDevices: committed.AppliedDevices,
+		SpeedMbps: *in.SpeedMbps, AppliedDevices: intPointer(committed.AppliedDevices),
 	})
 }
 
+
+func intPointer(value int) *int { return &value }
