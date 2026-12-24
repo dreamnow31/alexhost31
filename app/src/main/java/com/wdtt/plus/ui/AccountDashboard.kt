@@ -260,7 +260,6 @@ fun AccountDashboard(
                                     .appendQueryParameter("paymentType", paymentType)
                                     .build()
                                 context.startActivity(Intent(Intent.ACTION_VIEW, checkout))
-                                paymentIdempotencyKey = UUID.randomUUID().toString()
                             } catch (error: Exception) {
                                 errorMessage = error.message ?: "Не удалось создать платёж."
                             } finally { isBusy = false }
