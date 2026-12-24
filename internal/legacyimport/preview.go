@@ -136,15 +136,35 @@ func BuildPreview(data []byte, options Options) (Preview, error) {
 			return Preview{}, fmt.Errorf("legacy database is missing required field %s", required)
 		}
 	}
+	var mainPassword string
+	if err := json.Unmarshal(top["main_password"], &mainPassword); err != nil {
+		return Preview{}, errors.New("legacy main_password field must be a string")
+	}
 	var source sourceDatabase
 	if err := json.Unmarshal(data, &source); err != nil { return Preview{}, fmt.Errorf("decode legacy database fields: %w", err) }
 	if source.Passwords == nil || source.Devices == nil {
 		return Preview{}, errors.New("legacy passwords and devices fields must be JSON objects")
 	}
 
+	for deviceID, raw := range source.Devices {
+		if strings.TrimSpace(deviceID) == "" || len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return Preview{}, errors.New("legacy database contains an invalid device record")
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+			return Preview{}, errors.New("legacy database contains a malformed device record")
+		}
+	}
 	passwords := make([]string, 0, len(source.Passwords))
-	for password := range source.Passwords {
+	for password, raw := range source.Passwords {
 		if password == "" { return Preview{}, errors.New("legacy database contains an empty client key") }
+		if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return Preview{}, errors.New("legacy database contains an empty client record")
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+			return Preview{}, errors.New("legacy database contains a malformed client record")
+		}
 		passwords = append(passwords, password)
 	}
 	sort.Strings(passwords)
