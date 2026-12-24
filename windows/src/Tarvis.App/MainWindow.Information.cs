@@ -95,7 +95,7 @@ internal sealed partial class MainWindow
     }
     private static FrameworkElement ServerSettingsInformation(AdminServerSettings settings, ServerAccess target)
     {
-        var clean = new Redactor([target.Password, target.MainPassword, target.PrivateKey, target.Passphrase]);
+        var clean = new Redactor(new[] { target.Password, target.MainPassword, target.PrivateKey, target.Passphrase });
         var panel = new StackPanel { Spacing = 16 };
         panel.Children.Add(InformationRows(("DNS", clean.Clean(settings.Dns)),
             ("Порты новых ссылок", settings.Ports.Replace(",", " / ")),
