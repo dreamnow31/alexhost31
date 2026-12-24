@@ -21,6 +21,20 @@ internal data class AccountSummary(
     val remainingDays: Long?,
 )
 
+internal data class AccountLocation(
+    val id: String,
+    val name: String,
+    val countryCode: String,
+    val status: String,
+    val loadPercent: Int?,
+)
+
+internal data class AccountLocationCatalog(
+    val locations: List<AccountLocation>,
+    val currentRegionId: String?,
+    val heartbeatTtlSeconds: Int,
+)
+
 internal class AccountApiException(
     val statusCode: Int,
     message: String,
@@ -83,6 +97,21 @@ internal class AccountApiClient(
 
     suspend fun currentUsername(): String? = withContext(Dispatchers.IO) {
         settingsStore.loadAccountSession()?.username
+    }
+
+    suspend fun locations(): AccountLocationCatalog = withContext(Dispatchers.IO) {
+        val session = settingsStore.loadAccountSession()
+            ?: throw AccountApiException(HttpURLConnection.HTTP_UNAUTHORIZED, "Войдите в личный кабинет.")
+        try {
+            parseAccountLocationCatalog(request(
+                path = "/api/v1/account/regions",
+                method = "GET",
+                token = session.accessToken,
+            ))
+        } catch (error: AccountApiException) {
+            if (error.statusCode == HttpURLConnection.HTTP_UNAUTHORIZED) settingsStore.clearAccountSession()
+            throw error
+        }
     }
 
     private fun fetchSummary(token: String): AccountSummary {
@@ -153,6 +182,49 @@ internal class AccountApiClient(
     }
 }
 
+
+
+internal fun parseAccountLocationCatalog(json: JSONObject): AccountLocationCatalog {
+    val source = json.optJSONArray("regions")
+        ?: throw AccountApiException(502, "Сервер вернул некорректный список локаций.")
+    if (source.length() > 128) throw AccountApiException(502, "Список локаций слишком большой.")
+    val locations = (0 until source.length()).map { index ->
+        val item = source.optJSONObject(index)
+            ?: throw AccountApiException(502, "Сервер вернул некорректную локацию.")
+        val id = item.optString("id")
+        val name = item.optString("display_name")
+        val country = item.optString("country_code")
+        val regionStatus = item.optString("status")
+        val available = item.optBoolean("available")
+        val load = if (item.isNull("load_percent")) null else item.optInt("load_percent", -1)
+        if (!Regex("^[a-z0-9][a-z0-9-]{1,63}$").matches(id) ||
+            name.isBlank() || name.length > 120 || !Regex("^[A-Z]{2}$").matches(country) ||
+            regionStatus !in setOf("online", "offline") ||
+            (load != null && load !in 0..100) ||
+            (available && regionStatus != "online")) {
+            throw AccountApiException(502, "Сервер вернул некорректные данные локации.")
+        }
+        AccountLocation(
+            id = id,
+            name = name,
+            countryCode = country,
+            status = when {
+                available -> "available"
+                regionStatus == "online" -> "busy"
+                else -> "offline"
+            },
+            loadPercent = load,
+        )
+    }
+    val current = json.optJSONObject("current_region")
+    val currentRegionId = current?.optString("region_id")
+        ?.takeIf { it.isNotBlank() && it != "null" }
+    val heartbeatTtl = json.optInt("heartbeat_ttl_seconds", 120)
+    if (heartbeatTtl !in 30..600) {
+        throw AccountApiException(502, "Сервер вернул некорректный интервал проверки локаций.")
+    }
+    return AccountLocationCatalog(locations, currentRegionId, heartbeatTtl)
+}
 
 internal fun isValidAccountSpeedLimit(value: Double): Boolean {
     if (!value.isFinite() || value < 0.0 || value > 10_000.0 || (value > 0.0 && value < 0.1)) return false
