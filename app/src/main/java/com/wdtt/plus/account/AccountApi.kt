@@ -543,10 +543,16 @@ internal class AccountSessionStore(context: Context) {
         writeEncrypted(DEVICE_ID_KEY, deviceId)
     }
 
-    fun clearDeviceId() { preferences.edit().remove(DEVICE_ID_KEY).apply() }
+    fun clearDeviceId() {
+        check(preferences.edit().remove(DEVICE_ID_KEY).commit()) {
+            "Не удалось сохранить состояние отключённого устройства."
+        }
+    }
 
     fun clear() {
-        preferences.edit().remove(TOKEN_KEY).remove(DEVICE_ID_KEY).apply()
+        check(preferences.edit().remove(TOKEN_KEY).remove(DEVICE_ID_KEY).commit()) {
+            "Не удалось очистить сохранённую сессию аккаунта."
+        }
     }
 
     private fun readEncrypted(key: String): String? = runCatching {
@@ -567,10 +573,14 @@ internal class AccountSessionStore(context: Context) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        preferences.edit().putString(
-            key,
-            Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
-        ).apply()
+        check(
+            preferences.edit().putString(
+                key,
+                Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
+            ).commit()
+        ) {
+            "Не удалось надёжно сохранить сессию аккаунта."
+        }
     }
 
     private fun secretKey(): SecretKey {
