@@ -56,6 +56,8 @@ func TestBuildPreviewRejectsInvalidOrIncompleteDatabase(t *testing.T) {
 		{"missing main password",[]byte("{\"passwords\":{},\"devices\":{}}")},
 		{"null passwords",[]byte("{\"main_password\":\"x\",\"passwords\":null,\"devices\":{}}")},
 		{"null devices",[]byte("{\"main_password\":\"x\",\"passwords\":{},\"devices\":null}")},
+		{"null client record",[]byte("{\"main_password\":\"x\",\"passwords\":{\"secret\":null},\"devices\":{}}")},
+		{"null device record",[]byte("{\"main_password\":\"x\",\"passwords\":{},\"devices\":{\"device\":null}}")},
 		{"trailing document",append(append([]byte(nil),valid...),[]byte("{}")...)},
 		{"invalid expiry",[]byte("{\"main_password\":\"x\",\"passwords\":{\"secret\":{\"expires_at\":-1}},\"devices\":{}}")},
 		{"invalid limits",[]byte("{\"main_password\":\"x\",\"passwords\":{\"secret\":{\"limits\":{\"used_bytes\":5,\"download_used_bytes\":6}}},\"devices\":{}}")},
