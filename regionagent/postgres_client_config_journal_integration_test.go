@@ -5,6 +5,8 @@ import (
  "errors"
  "fmt"
  "os"
+ "sync"
+ "sync/atomic"
  "testing"
  "time"
 )
@@ -104,5 +106,60 @@ func TestPostgresClientConfigurationJournalPendingReplayFailsClosed(t *testing.T
  }
  if delegate.calls != 0 {
   t.Fatalf("pending replay invoked delegate %d times", delegate.calls)
+ }
+}
+
+
+type concurrentJournalTestAdapter struct { calls atomic.Int32 }
+
+func(a *concurrentJournalTestAdapter)Capabilities()[]AdapterCapability {
+ return []AdapterCapability{{Mode:"srtp-wrap-a",AdapterVersion:"test-1",Verified:true}}
+}
+func(a *concurrentJournalTestAdapter)Execute(_ context.Context,operation string,_ ClientConfigurationOperation)(ClientConfigurationOperationResult,error) {
+ a.calls.Add(1)
+ // Keep the first execution open briefly so a competing request observes pending.
+ time.Sleep(25*time.Millisecond)
+ return ClientConfigurationOperationResult{Status:operation+"d",AdapterVersion:"test-1"},nil
+}
+
+func TestPostgresClientConfigurationJournalConcurrentSameOperationExecutesDelegateOnce(t *testing.T) {
+ journal:=openRegionAgentJournalIntegration(t)
+ ctx:=context.Background()
+ configID:=journalUUID(int(time.Now().UnixNano()&0xffffff))
+ t.Cleanup(func(){
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
+ })
+ in:=ClientConfigurationOperation{
+  OperationID:journalUUID(301),ConfigurationID:configID,
+  AccountID:journalUUID(302),DeviceID:journalUUID(303),
+  RegionID:"journal-concurrency-test",ProtocolMode:"srtp-wrap-a",ConfigVersion:1,
+ }
+ delegate:=&concurrentJournalTestAdapter{}
+ adapter:=&JournaledClientConfigurationAdapter{Journal:journal,Delegate:delegate}
+
+ const callers=8
+ start:=make(chan struct{})
+ var wg sync.WaitGroup
+ errs:=make(chan error,callers)
+ for i:=0;i<callers;i++ {
+  wg.Add(1)
+  go func(){
+   defer wg.Done()
+   <-start
+   _,err:=adapter.Execute(ctx,"prepare",in)
+   errs<-err
+  }()
+ }
+ close(start)
+ wg.Wait()
+ close(errs)
+ for err:=range errs {
+  if err!=nil&&!errors.Is(err,ErrJournalOperationPending) {
+   t.Fatalf("concurrent operation returned unexpected error: %v",err)
+  }
+ }
+ if got:=delegate.calls.Load();got!=1 {
+  t.Fatalf("concurrent identical operation invoked delegate %d times, want exactly once",got)
  }
 }
