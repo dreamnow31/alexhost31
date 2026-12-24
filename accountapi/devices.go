@@ -17,7 +17,7 @@ var (
 
 const (
  includedDeviceCount = 5
- maximumDeviceCount = 100
+ maximumDeviceCount = 50
  extraDeviceMonthlyKopecks int64 = 2000
 )
 
@@ -146,7 +146,7 @@ func(s *PostgresStore)RevokeDevice(token,deviceID string)error{
 
 func deviceLimitForAccount(tx *sql.Tx,accountID string)(int,error){
  var limit int
- err:=tx.QueryRow(`SELECT COALESCE(s.device_limit_snapshot,p.max_devices,100)::int FROM subscriptions s LEFT JOIN plans p ON p.id=s.plan_id WHERE s.account_id=$1::uuid AND s.status IN ('trial','active','past_due') ORDER BY s.starts_at DESC LIMIT 1`,accountID).Scan(&limit)
+ err:=tx.QueryRow(`SELECT COALESCE(s.device_limit_snapshot,p.max_devices,50)::int FROM subscriptions s LEFT JOIN plans p ON p.id=s.plan_id WHERE s.account_id=$1::uuid AND s.status IN ('trial','active','past_due') ORDER BY s.starts_at DESC LIMIT 1`,accountID).Scan(&limit)
  if errors.Is(err,sql.ErrNoRows){return maximumDeviceCount,nil}
  if err!=nil{return 0,err}
  if limit<1||limit>maximumDeviceCount{return 0,errors.New("stored subscription device limit outside supported range")}
