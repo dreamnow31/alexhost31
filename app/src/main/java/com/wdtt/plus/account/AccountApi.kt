@@ -196,6 +196,16 @@ internal class AccountApi {
             ))
         }
 
+    suspend fun cancelTariffPurchase(accessToken: String, purchaseId: String): TariffPurchase =
+        withContext(Dispatchers.IO) {
+            require(purchaseId.matches(Regex("[0-9a-fA-F-]{36}"))) { "Некорректный идентификатор покупки." }
+            parseTariffPurchase(execute(
+                Request.Builder().url("$baseUrl/api/v1/account/tariff-purchases/$purchaseId/cancel")
+                    .header("Authorization", "Bearer $accessToken")
+                    .post("{}".toRequestBody(jsonMediaType)).build()
+            ))
+        }
+
     suspend fun devices(accessToken: String): AccountDevices = withContext(Dispatchers.IO) {
         val response = execute(
             Request.Builder().url("$baseUrl/api/v1/account/devices")
