@@ -44,14 +44,14 @@ func TestPostgresAdminAccountTariffAndAddonIntegration(t *testing.T) {
 	store:=&PostgresStore{db:db}
 	if allowed,e:=store.IsAdminSession(adminToken);e!=nil||!allowed{t.Fatalf("admin session allowed=%v err=%v",allowed,e)}
 	if allowed,e:=store.IsAdminSession("not-an-admin-token");e!=nil||allowed{t.Fatalf("client/invalid session allowed=%v err=%v",allowed,e)}
-	if _,e:=store.DeactivateAdminAccount(adminToken,adminID);e!=ErrLastAdministrator{t.Fatalf("deactivate last admin error=%v, want ErrLastAdministrator",e)}
+	if e:=store.DeactivateAdminAccount(adminToken,adminID);e!=ErrLastAdministrator{t.Fatalf("deactivate last admin error=%v, want ErrLastAdministrator",e)}
 
 	created,err:=store.CreateAdminAccount(adminToken,"client.two","correct-horse-battery-42")
 	if err!=nil{t.Fatalf("create account: %v",err)}
 	if created.Role!="client"||!created.Active{t.Fatalf("created account role/state: %+v",created)}
 	updated,err:=store.UpdateAdminAccount(adminToken,created.ID,AdminAccountUpdate{
 		Username:adminPtrString("client.two.renamed"),TrafficQuotaBytes:adminPtrInt64(2_000_000_000),
-		MaxClientMbps:adminPtrInt(25),MaxActiveDevices:ptrInt(12),
+		MaxClientMbps:adminPtrInt(25),MaxActiveDevices:adminPtrInt(12),
 	})
 	if err!=nil{t.Fatalf("update account: %v",err)}
 	if updated.Username!="client.two.renamed"||updated.MaxActiveDevices!=12||updated.MaxClientMbps==nil||*updated.MaxClientMbps!=25{
@@ -60,14 +60,14 @@ func TestPostgresAdminAccountTariffAndAddonIntegration(t *testing.T) {
 	if err=store.ResetAdminAccountPassword(adminToken,created.ID,"new-long-password-123",true);err!=nil{t.Fatalf("reset account password: %v",err)}
 	if err=store.DeactivateAdminAccount(adminToken,created.ID);err!=nil{t.Fatalf("deactivate account: %v",err)}
 
-	plan,err:=store.CreateAdminPlan(adminToken,AdminPlan{ID:"pro-admin",Name:"Pro Admin",MonthlyPriceKopecks:25000,TrafficQuotaBytes:ptrInt64(50_000_000_000),MaxClientMbps:ptrInt(100),IsActive:true})
+	plan,err:=store.CreateAdminPlan(adminToken,AdminPlan{ID:"pro-admin",Name:"Pro Admin",MonthlyPriceKopecks:25000,TrafficQuotaBytes:adminPtrInt64(50_000_000_000),MaxClientMbps:adminPtrInt(100),IsActive:true})
 	if err!=nil{t.Fatalf("create tariff: %v",err)}
 	if plan.IncludedDevices!=5||plan.MaxDevices!=50||plan.ExtraDeviceMonthlyKopecks!=2000{t.Fatalf("commercial device defaults changed: %+v",plan)}
 	sub,err:=store.AssignAdminSubscription(adminToken,clientID,AdminSubscriptionRequest{PlanID:plan.ID,DurationDays:30,AutoRenew:true})
 	if err!=nil{t.Fatalf("assign tariff: %v",err)}
 	if sub.PlanID!=plan.ID||sub.Status!="active"||!sub.AutoRenew{t.Fatalf("assigned subscription: %+v",sub)}
 	end:=time.Now().UTC().Add(45*24*time.Hour)
-	changed,err:=store.UpdateAdminSubscription(adminToken,sub.ID,AdminSubscriptionUpdate{Status:"active",EndsAt:&end,TrafficQuotaBytes:ptrInt64(75_000_000_000),AutoRenew:false})
+	changed,err:=store.UpdateAdminSubscription(adminToken,sub.ID,AdminSubscriptionUpdate{Status:"active",EndsAt:&end,TrafficQuotaBytes:adminPtrInt64(75_000_000_000),AutoRenew:false})
 	if err!=nil{t.Fatalf("edit assigned tariff: %v",err)}
 	if changed.AutoRenew||changed.EndsAt==nil||changed.PriceKopecks!=25000{t.Fatalf("updated subscription: %+v",changed)}
 	plans,err:=store.ListAdminPlans(adminToken);if err!=nil||len(plans)!=1{t.Fatalf("list tariffs: count=%d err=%v",len(plans),err)}
@@ -90,6 +90,6 @@ func TestPostgresAdminAccountTariffAndAddonIntegration(t *testing.T) {
 	if auditCount<8{t.Fatalf("admin audit event count=%d, want at least 8",auditCount)}
 }
 
-func ptrString(value string)*string{return &value}
-func ptrInt64(value int64)*int64{return &value}
-func ptrInt(value int)*int{return &value}
+func adminPtrString(value string) *string { return &value }
+func adminPtrInt64(value int64) *int64 { return &value }
+func adminPtrInt(value int) *int { return &value }
