@@ -187,7 +187,7 @@ var readQWDTTBackupPayload=async function(){
  var root;
  try{root=JSON.parse(await file.text())}catch(e){throw new Error("Файл qWDTT не является корректным JSON.")}
  if(!root||!root.passwords||typeof root.passwords!=="object"||Array.isArray(root.passwords))throw new Error("В файле отсутствует объект passwords.");
- var passwords={};
+ var passwords=Object.create(null);
  Object.keys(root.passwords).forEach(function(key){
   var entry=root.passwords[key];
   if(!entry||typeof entry!=="object"||Array.isArray(entry)){passwords[key]=entry;return}
