@@ -34,13 +34,8 @@ type AccountSpeedPolicyOperation struct {
 }
 
 type AccountSpeedPolicyStore interface {
-	BeginAccountSpeedPolicy(context.Context, string, string, string, float64) (AccountSpeedPolicyOperation, error)
 	CompleteAccountSpeedPolicy(context.Context, string, *int) error
 	RecordAccountSpeedPolicyRetry(context.Context, string, string) error
-}
-
-type AccountSpeedPolicyReader interface {
-	LatestAccountSpeedPolicy(context.Context, string) (AccountSpeedPolicyOperation, error)
 }
 
 type accountSpeedPolicyInput struct {
@@ -60,64 +55,6 @@ func validateAccountSpeedPolicyInput(in accountSpeedPolicyInput) error {
 		return errors.New("speed_mbps is required and must be finite")
 	}
 	return validateRegionalSpeedMbps(*in.SpeedMbps)
-}
-
-func (a *API) setAccountSpeedPolicy(w http.ResponseWriter, r *http.Request) {
-	if a.speedPolicyAgent == nil {
-		writeError(w, http.StatusServiceUnavailable, "account speed policy is not configured")
-		return
-	}
-	if !a.rateCheck(w, r, a.limiter, "account-speed-policy") { return }
-	token, ok := bearerToken(r)
-	if !ok {
-		if !a.rateFail(w, r, a.limiter, "account-speed-policy") { return }
-		writeError(w, http.StatusUnauthorized, "authentication required")
-		return
-	}
-	var in accountSpeedPolicyInput
-	if decodeBody(w, r, &in) != nil || validateAccountSpeedPolicyInput(in) != nil {
-		if !a.rateFail(w, r, a.limiter, "account-speed-policy") { return }
-		writeError(w, http.StatusBadRequest, "invalid account speed policy request")
-		return
-	}
-	store, ok := a.store.(AccountSpeedPolicyStore)
-	if !ok {
-		writeError(w, http.StatusNotImplemented, "account speed policy requires PostgreSQL storage")
-		return
-	}
-	in.DeviceID = strings.ToLower(strings.TrimSpace(in.DeviceID))
-	in.IdempotencyKey = strings.TrimSpace(in.IdempotencyKey)
-	op, err := store.BeginAccountSpeedPolicy(r.Context(), token, in.DeviceID, in.IdempotencyKey, *in.SpeedMbps)
-	switch {
-	case errors.Is(err, ErrClientConfigSessionInvalid):
-		if !a.rateFail(w, r, a.limiter, "account-speed-policy") { return }
-		writeError(w, http.StatusUnauthorized, "session expired or revoked")
-		return
-	case errors.Is(err, ErrAccountSpeedPolicyDeviceInvalid):
-		writeError(w, http.StatusForbidden, "device is not active for this account")
-		return
-	case errors.Is(err, ErrAccountSpeedPolicyRegionUnavailable):
-		writeError(w, http.StatusServiceUnavailable, "account region is unavailable")
-		return
-	case errors.Is(err, ErrAccountSpeedPolicySubscriptionRequired):
-		writeError(w, http.StatusPaymentRequired, "an active subscription or trial is required")
-		return
-	case errors.Is(err, ErrAccountSpeedPolicyConflict):
-		writeError(w, http.StatusConflict, "idempotency_key was already used for a different speed policy")
-		return
-	case errors.Is(err, ErrAccountSpeedPolicyRegionMoving):
-		writeError(w, http.StatusConflict, "account location is being changed; retry after migration completes")
-		return
-	case err != nil:
-		writeError(w, http.StatusInternalServerError, "could not create speed policy operation")
-		return
-	}
-	if !a.rateSuccess(w, r, a.limiter, "account-speed-policy") { return }
-	if op.State == "committed" {
-		writeJSON(w, http.StatusOK, accountSpeedPolicyResponseFromOperation(op))
-		return
-	}
-	a.applyAccountSpeedPolicy(w,r,op,store)
 }
 
 func (a *API) getAdminAccountSpeedPolicy(w http.ResponseWriter,r *http.Request) {
@@ -218,59 +155,6 @@ func accountSpeedPolicyResponseFromOperation(op AccountSpeedPolicyOperation) map
 	}
 	if op.AppliedDevices != nil { response["applied_devices"] = *op.AppliedDevices }
 	return response
-}
-
-func (a *API) getAccountSpeedPolicy(w http.ResponseWriter, r *http.Request) {
-	if a.speedPolicyAgent == nil {
-		writeError(w, http.StatusServiceUnavailable, "account speed policy is not configured")
-		return
-	}
-	token, ok := bearerToken(r)
-	if !ok {
-		writeError(w, http.StatusUnauthorized, "authentication required")
-		return
-	}
-	reader, ok := a.store.(AccountSpeedPolicyReader)
-	if !ok {
-		writeError(w, http.StatusNotImplemented, "account speed policy requires PostgreSQL storage")
-		return
-	}
-	op, err := reader.LatestAccountSpeedPolicy(r.Context(), token)
-	if errors.Is(err, ErrClientConfigSessionInvalid) {
-		writeError(w, http.StatusUnauthorized, "session expired or revoked")
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "could not load account speed policy")
-		return
-	}
-	response := accountSpeedPolicyResponseFromOperation(op)
-	if op.IdempotencyKey != "" { response["idempotency_key"] = op.IdempotencyKey }
-	writeJSON(w, http.StatusOK, response)
-}
-
-type AdminAccountSpeedPolicyStore interface {
-	BeginAccountSpeedPolicyForAdmin(context.Context, string, string, string, float64, string) (AccountSpeedPolicyOperation, error)
-}
-
-type AdminAccountSpeedPolicyReader interface {
-	LatestAccountSpeedPolicyForAccount(context.Context, string) (AccountSpeedPolicyOperation, error)
-}
-
-func (s *PostgresStore) BeginAccountSpeedPolicy(ctx context.Context, token, deviceID, idempotencyKey string, speedMbps float64) (AccountSpeedPolicyOperation, error) {
-	if s == nil || s.db == nil { return AccountSpeedPolicyOperation{}, errors.New("PostgreSQL store is not configured") }
-	if err := validateStoredSpeedPolicyInput(deviceID,idempotencyKey,speedMbps); err != nil { return AccountSpeedPolicyOperation{},err }
-	sessionHash := sha256.Sum256([]byte(token))
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
-	if err != nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("begin account speed policy: %w", err) }
-	defer tx.Rollback()
-	var accountID string
-	err = tx.QueryRowContext(ctx, `SELECT a.id::text FROM account_sessions x JOIN accounts a ON a.id=x.account_id
-		WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE
-		FOR UPDATE OF a`, sessionHash[:]).Scan(&accountID)
-	if errors.Is(err, sql.ErrNoRows) { return AccountSpeedPolicyOperation{}, ErrClientConfigSessionInvalid }
-	if err != nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("validate speed policy account session: %w", err) }
-	return s.beginAccountSpeedPolicyTx(ctx,tx,accountID,deviceID,idempotencyKey,speedMbps,"account","")
 }
 
 func (s *PostgresStore) BeginAccountSpeedPolicyForAdmin(ctx context.Context, accountID, deviceID, idempotencyKey string, speedMbps float64, adminID string) (AccountSpeedPolicyOperation, error) {
@@ -383,30 +267,6 @@ func (s *PostgresStore) LatestAccountSpeedPolicyForAccount(ctx context.Context, 
 	if errors.Is(err,sql.ErrNoRows){return AccountSpeedPolicyOperation{AccountID:accountID,State:"default",SpeedMbps:0},nil}
 	if err!=nil{return AccountSpeedPolicyOperation{},fmt.Errorf("load latest speed policy: %w",err)}
 	if applied.Valid{n:=int(applied.Int64);op.AppliedDevices=&n}
-	return op,nil
-}
-
-func (s *PostgresStore) LatestAccountSpeedPolicy(ctx context.Context, token string) (AccountSpeedPolicyOperation, error) {
-	if s == nil || s.db == nil { return AccountSpeedPolicyOperation{}, errors.New("PostgreSQL store is not configured") }
-	sessionHash := sha256.Sum256([]byte(token))
-	var accountID string
-	err := s.db.QueryRowContext(ctx, `SELECT a.id::text FROM account_sessions x JOIN accounts a ON a.id=x.account_id
-		WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`, sessionHash[:]).Scan(&accountID)
-	if errors.Is(err, sql.ErrNoRows) { return AccountSpeedPolicyOperation{}, ErrClientConfigSessionInvalid }
-	if err != nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("validate speed policy session: %w", err) }
-	var op AccountSpeedPolicyOperation
-	var applied sql.NullInt64
-	err = s.db.QueryRowContext(ctx, `SELECT operation_id::text,account_id::text,device_id::text,region_id,
-		remote_account_ref,idempotency_key,speed_mbps::float8,state,applied_devices
-		FROM account_speed_policy_operations WHERE account_id=$1::uuid
-		ORDER BY updated_at DESC,created_at DESC LIMIT 1`, accountID).Scan(
-		&op.OperationID,&op.AccountID,&op.DeviceID,&op.RegionID,&op.RemoteAccountRef,
-		&op.IdempotencyKey,&op.SpeedMbps,&op.State,&applied)
-	if errors.Is(err, sql.ErrNoRows) {
-		return AccountSpeedPolicyOperation{AccountID:accountID,State:"default",SpeedMbps:0}, nil
-	}
-	if err != nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("load latest speed policy: %w",err) }
-	if applied.Valid { n:=int(applied.Int64); op.AppliedDevices=&n }
 	return op,nil
 }
 
