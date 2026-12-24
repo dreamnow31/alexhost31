@@ -105,3 +105,26 @@ acquisition requires every descriptor field to be present. Rows created before
 this migration, or rows whose descriptor is incomplete, remain pending and
 ineligible for automatic reconciliation; they must not be guessed from current
 account state or reconstructed from a fingerprint.
+
+
+## Read-only reconciliation adapter boundary
+
+The code now defines a separate `ClientConfigurationReconciliationAdapter`
+interface. It exposes a `Query` method that receives the fenced claim and
+persisted request descriptor; its contract is strictly authoritative and
+read-only. It is not interchangeable with the side-effecting
+`ClientConfigurationAdapter`.
+
+`JournalReconciler` provides one explicit reconciliation attempt: claim an
+expired operation, verify the adapter capability for the stored protocol mode,
+run the query with lease heartbeats, and resolve the outcome. An Applied result
+must include a non-empty status and the exact verified adapter version.
+NotApplied, Unknown, query errors, invalid outcomes, and incomplete or
+mismatched Applied results never complete the journal row and never trigger a
+provisioning retry.
+
+This is an isolated library boundary and integration-test surface only. It is
+not constructed by production startup, has no HTTP endpoint, and is not
+scheduled or automatically invoked. The interface contract cannot by itself
+prove that a third-party implementation is read-only; any concrete adapter
+requires independent protocol review and conformance testing before use.
