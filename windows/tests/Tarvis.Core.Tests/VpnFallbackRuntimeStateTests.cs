@@ -17,6 +17,22 @@ public sealed class VpnFallbackRuntimeStateTests
     }
 
     [Fact]
+    public void BeginRejectsConfiguredAndAttemptedSlotsOutsideTheProfileSet()
+    {
+        var state = new VpnFallbackRuntimeState();
+        Assert.False(state.Begin(Session(), [-1, 0, 1, 2]));
+        Assert.False(state.Begin(Session(), [0, 1, 2, 3]));
+        Assert.False(state.Begin(Session() with { AttemptedSlots = new HashSet<int> { 1 } }, [0, 2]));
+    }
+
+    [Fact]
+    public void BeginRejectsEmptyConfiguredProfileSet()
+    {
+        var state = new VpnFallbackRuntimeState();
+        Assert.False(state.Begin(Session(), []));
+    }
+
+    [Fact]
     public void FallbackAttemptIsReservedUntilSerializedOperationCompletes()
     {
         var state = new VpnFallbackRuntimeState();
