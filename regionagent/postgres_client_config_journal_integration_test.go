@@ -280,6 +280,11 @@ func TestPostgresClientConfigurationJournalExecutionClaimFencesRenewalAndComplet
  if err:=journal.Complete(ctx,in.OperationID,claim.ExecutionToken,claim.ExecutionGeneration,result);err!=nil{t.Fatalf("complete current claim: %v",err)}
  replay,err:=journal.Reserve(ctx,"prepare",in)
  if err!=nil||!replay.Completed||replay.Result!=result{t.Fatalf("completed replay=%+v err=%v",replay,err)}
+ next:=in
+ next.OperationID=journalUniqueUUID(t)
+ nextClaim,err:=journal.Reserve(ctx,"activate",next)
+ if err!=nil{t.Fatalf("reserve next lifecycle operation: %v",err)}
+ if nextClaim.ExecutionGeneration!=2||nextClaim.ExecutionToken==""{t.Fatalf("configuration fencing generation did not advance: %+v",nextClaim)}
 
  // A later operation for the same configuration must receive a strictly newer
  // fencing generation, even though its config_version is unchanged.
