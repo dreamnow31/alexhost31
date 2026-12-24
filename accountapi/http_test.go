@@ -326,14 +326,12 @@ func TestBillingHistoryRouteRequiresAuthenticationAndReturnsUnifiedItems(t *test
 }
 
 func TestBillingHistoryRouteReportsUnsupportedStore(t *testing.T) {
-	handler, _ := testAPI(t)
-	token, err := func() (string, error) {
-		store, openErr := OpenStore(privateTempPath(t, "second.json"))
-		if openErr != nil { return "", openErr }
-		if createErr := store.CreateUser("history.user", "correct-horse-battery-42"); createErr != nil { return "", createErr }
-		return store.Authenticate("history.user", "correct-horse-battery-42")
-	}()
+	store, err := OpenStore(privateTempPath(t, "second.json"))
 	if err != nil { t.Fatal(err) }
+	if err := store.CreateUser("history.user", "correct-horse-battery-42"); err != nil { t.Fatal(err) }
+	token, err := store.Authenticate("history.user", "correct-horse-battery-42")
+	if err != nil { t.Fatal(err) }
+	handler := NewHTTPHandler(store)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/account/billing-history", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
