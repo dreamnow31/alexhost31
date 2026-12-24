@@ -59,7 +59,8 @@ public sealed class VpnFallbackCoordinator
         bool connected;
         try { connected = await start(candidate, token).ConfigureAwait(false); }
         catch { state.CompleteAttempt(generation, slot, connected: false); throw; }
-        return state.CompleteAttempt(generation, slot, connected);
+        bool completed = state.CompleteAttempt(generation, slot, connected);
+        return connected && completed;
     }
 
     public bool SetManualOverride(long generation) => state.SetManualOverride(generation);
