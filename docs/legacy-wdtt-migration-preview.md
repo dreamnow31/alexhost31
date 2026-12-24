@@ -1,0 +1,38 @@
+# WDTT-Plus / TARVIS: safe legacy-client preview
+
+This stage creates a local, sanitized preview from a backed-up WDTT-Plus/TARVIS server JSON database. It does not connect to a VPS, write to PostgreSQL, create accounts, or change VPN access.
+
+## Fields read
+
+The importer uses an allowlist only:
+
+- the old client key is converted into a stable HMAC-SHA256 identifier;
+- expires_at is preserved as the exact end time; zero means non-expiring access in the legacy server;
+- access status is evaluated at preview-generation time;
+- download/upload counters, traffic limits, speed limits, and daily traffic history;
+- device binding is converted into an HMAC identifier; only the device name and model are read.
+
+Secrets are not copied to the result: main_password, bot_token, old client passwords, vk_hash, private/public WireGuard keys, IP addresses, and unknown fields. Client labels may contain personal data, so keep the preview private and do not attach it to public issues or logs.
+
+## Run
+
+1. Make a separate backup of the JSON database on each old VPS first. Do not use the live file while the server is writing to it.
+2. Generate a persistent random secret of at least 32 bytes and pass it through ALEXHOST31_LEGACY_IDENTITY_KEY. Reuse the same secret when regenerating a preview for the same source so pseudonymous IDs remain stable. Never commit this secret, put it in command-line arguments, or store it in the JSON file.
+3. Run from the repository root:
+
+   ALEXHOST31_LEGACY_IDENTITY_KEY="..." go run ./cmd/legacy-import --input /secure/backup/database.json --source-id region-a --output /secure/reports/region-a-preview.json
+
+   The default output is - (stdout). A report file is created with mode 0600; an existing file is never overwritten.
+4. For repeatable expiry checks, pass --as-of 2026-12-24T12:00:00Z.
+
+Tests:
+
+   go test ./internal/legacyimport ./cmd/legacy-import
+
+## Not imported yet
+
+This preview does not move payments, balance, payment history, old passwords, VPN keys, or active sessions. The legacy server JSON database alone does not prove payment history. Those values may only be imported from a verified billing source.
+
+The next stage must link legacy_client_id to a verified AlexHost31 account using a one-time proof of control of the old access, then create a legacy entitlement with the exact expires_at. A future importer must enforce a unique key (source_id, legacy_client_id) and maintain a migration journal. Old access must remain unchanged until the new connection is verified. Existing customers should retain their already-paid device allowance until the paid term ends.
+
+Do not perform a bulk import or disable old servers based on this preview.
