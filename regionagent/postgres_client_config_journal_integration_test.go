@@ -396,3 +396,22 @@ func TestPostgresClientConfigurationJournalNonAppliedReconciliationOutcomesStayP
   t.Fatalf("active reconciliation lease unexpectedly re-claimed: %v",err)
  }
 }
+
+
+func TestPostgresClientConfigurationJournalDoesNotAdoptPendingWithoutReconciliationContext(t *testing.T) {
+ journal:=openRegionAgentJournalIntegration(t)
+ ctx:=context.Background()
+ configID:=journalUniqueUUID(t)
+ t.Cleanup(func(){
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
+ })
+ in:=ClientConfigurationOperation{OperationID:journalUniqueUUID(t),ConfigurationID:configID,AccountID:journalUniqueUUID(t),DeviceID:journalUniqueUUID(t),RegionID:"journal-missing-context-test",ProtocolMode:"srtp-wrap-a",ConfigVersion:1}
+ if _,err:=journal.Reserve(ctx,"prepare",in);err!=nil{t.Fatalf("reserve operation: %v",err)}
+ // Simulate a pre-migration pending row: the original request descriptor was
+ // never persisted, so an authoritative read-only query cannot be constructed.
+ if _,err:=journal.pool.Exec(ctx,"UPDATE region_agent_operations SET account_id=NULL,device_id=NULL,region_id=NULL,protocol_mode=NULL,metadata=NULL,execution_lease_expires_at=now()-interval '1 second' WHERE operation_id=$1::uuid",in.OperationID);err!=nil{t.Fatal(err)}
+ if _,err:=journal.ClaimExpiredForReconciliation(ctx,configID,in.OperationID);!errors.Is(err,ErrJournalReconciliationNotEligible){
+  t.Fatalf("pending operation without persisted request context was adopted: %v",err)
+ }
+}
