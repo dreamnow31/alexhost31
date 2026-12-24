@@ -55,8 +55,8 @@ internal sealed partial class MainWindow
         if (ReferenceEquals(node, field)) return true;
         IEnumerable<UIElement> children = node switch
         {
-            Panel p => p.Children, Border { Child: { } child } => [child],
-            ContentControl { Content: UIElement content } => [content], _ => []
+            Panel p => p.Children, Border { Child: { } child } => new[] { child },
+            ContentControl { Content: UIElement content } => new[] { content }, _ => Array.Empty<UIElement>()
         };
         bool found = children.Any(child => RevealField(child, field));
         if (found && node is Expander expander) expander.IsExpanded = true;
