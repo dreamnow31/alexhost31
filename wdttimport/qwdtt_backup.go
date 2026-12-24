@@ -1,6 +1,7 @@
 package wdttimport
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,13 +87,13 @@ func ParseQWDTTBackup(raw []byte) ([]User, error) {
 			users = append(users, user)
 			continue
 		}
-		if value, ok := fields["max_devices"]; ok && json.Unmarshal(value, &entry.MaxDevices) == nil {
+		if value, ok := fields["max_devices"]; ok && !isJSONNull(value) && json.Unmarshal(value, &entry.MaxDevices) == nil {
 			user.MaxDevices = entry.MaxDevices
 			if user.MaxDevices == 0 {
 				user.MaxDevices = 1 // qWDTT legacy semantics: zero means one device.
 			}
 		}
-		if value, ok := fields["expires_at"]; ok {
+		if value, ok := fields["expires_at"]; ok && !isJSONNull(value) {
 			if json.Unmarshal(value, &entry.ExpiresAt) == nil && entry.ExpiresAt >= 0 {
 				user.ExpiresAt = entry.ExpiresAt
 				if entry.ExpiresAt == 0 {
@@ -100,19 +101,20 @@ func ParseQWDTTBackup(raw []byte) ([]User, error) {
 				}
 			}
 		}
-		if value, ok := fields["down_bytes"]; ok {
+		if value, ok := fields["down_bytes"]; ok && !isJSONNull(value) {
 			if json.Unmarshal(value, &entry.DownBytes) == nil && entry.DownBytes >= 0 {
 				user.DownBytes = entry.DownBytes
 			}
 		}
-		if value, ok := fields["up_bytes"]; ok {
+		if value, ok := fields["up_bytes"]; ok && !isJSONNull(value) {
 			if json.Unmarshal(value, &entry.UpBytes) == nil && entry.UpBytes >= 0 {
 				user.UpBytes = entry.UpBytes
 			}
 		}
+		activeKnown := true // qWDTT omits is_deactivated when the value is false.
 		if value, ok := fields["is_deactivated"]; ok {
-			if json.Unmarshal(value, &entry.IsDeactivated) != nil {
-				user.MaxDevices = -1
+			if isJSONNull(value) || json.Unmarshal(value, &entry.IsDeactivated) != nil {
+				activeKnown = false
 			}
 		}
 		if value, ok := fields["device_ids"]; ok && string(value) != "null" {
@@ -128,11 +130,17 @@ func ParseQWDTTBackup(raw []byte) ([]User, error) {
 			user.DeviceIDs = []string{entry.DeviceID}
 		}
 		user.DevicesBound = len(user.DeviceIDs)
-		active := !entry.IsDeactivated
-		user.Active = &active
+		if activeKnown {
+			active := !entry.IsDeactivated
+			user.Active = &active
+		}
 		user.SourceVkHash = entry.VkHash
 		user.SourcePorts = entry.Ports
 		users = append(users, user)
 	}
 	return users, nil
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
 }
