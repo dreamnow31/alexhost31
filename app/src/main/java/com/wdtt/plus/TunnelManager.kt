@@ -716,6 +716,7 @@ enum class TunnelStopReason(val displayText: String) {
     WakeRecoveryFailed("VPN не восстановился после пробуждения"),
     CriticalError("критическая ошибка подключения"),
     TransportLost("потеряно транспортное соединение"),
+    StartFailed("не удалось запустить резервный профиль"),
     CaptchaCancelled("проверка отменена пользователем"),
     TrustedWifi("подключена доверенная сеть Wi-Fi"),
     RestoreFailed("не удалось восстановить соединение"),
@@ -2330,6 +2331,7 @@ object TunnelManager {
                 } else {
                     running.value = false
                     currentParams = null
+                    lastStopReason.value = TunnelStopReason.StartFailed
                 }
                 clearTransition()
             } finally {
