@@ -105,16 +105,19 @@ func (s *PostgresStore) ListAdminSpeedPolicyDevices(ctx context.Context, account
 }
 
 func (a *API) adminSearchSpeedPolicyAccounts(w http.ResponseWriter,r *http.Request) {
+	if !a.rateCheck(w,r,a.adminLimiter,"admin-account-directory") { return }
 	query:=strings.TrimSpace(r.URL.Query().Get("q"))
-	if len(query)<2 || len(query)>80 { writeError(w,http.StatusBadRequest,"q must contain 2-80 characters");return }
+	if len(query)<2 || len(query)>80 { if !a.rateFail(w,r,a.adminLimiter,"admin-account-directory"){return};writeError(w,http.StatusBadRequest,"q must contain 2-80 characters");return }
 	store,ok:=a.store.(AdminSpeedPolicyDirectory)
 	if !ok { writeError(w,http.StatusServiceUnavailable,"account search requires PostgreSQL storage");return }
 	items,err:=store.SearchAdminSpeedPolicyAccounts(r.Context(),query,20)
 	if err!=nil { writeError(w,http.StatusInternalServerError,"could not search accounts");return }
+	if !a.rateSuccess(w,r,a.adminLimiter,"admin-account-directory") { return }
 	writeJSON(w,http.StatusOK,map[string]any{"accounts":items})
 }
 
 func (a *API) adminListSpeedPolicyDevices(w http.ResponseWriter,r *http.Request) {
+	if !a.rateCheck(w,r,a.adminLimiter,"admin-account-directory") { return }
 	accountID:=strings.ToLower(strings.TrimSpace(r.PathValue("accountID")))
 	if !clientConfigUUIDPattern.MatchString(accountID) { writeError(w,http.StatusBadRequest,"invalid account ID");return }
 	store,ok:=a.store.(AdminSpeedPolicyDirectory)
@@ -122,5 +125,6 @@ func (a *API) adminListSpeedPolicyDevices(w http.ResponseWriter,r *http.Request)
 	items,err:=store.ListAdminSpeedPolicyDevices(r.Context(),accountID)
 	if errors.Is(err,ErrAccountSpeedPolicyAccountInvalid) { writeError(w,http.StatusNotFound,"account not found or inactive");return }
 	if err!=nil { writeError(w,http.StatusInternalServerError,"could not load active devices");return }
+	if !a.rateSuccess(w,r,a.adminLimiter,"admin-account-directory") { return }
 	writeJSON(w,http.StatusOK,map[string]any{"devices":items})
 }
