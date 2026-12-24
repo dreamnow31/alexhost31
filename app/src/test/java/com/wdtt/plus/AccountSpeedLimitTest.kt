@@ -31,7 +31,7 @@ class AccountSpeedLimitTest {
     @Test fun `display preserves fractional values and unlimited state`() {
         assertEquals("0,1 Мбит/с", formatAccountSpeedLimit(0.1))
         assertEquals("100,5 Мбит/с", formatAccountSpeedLimit(100.5))
-        assertEquals("без ограничений", formatAccountSpeedLimit(0.0))
+        assertEquals("без индивидуального лимита", formatAccountSpeedLimit(0.0))
         assertEquals("Неизвестно", formatAccountSpeedLimit(null))
     }
 }
