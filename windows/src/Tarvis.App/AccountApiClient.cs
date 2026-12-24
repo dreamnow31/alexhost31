@@ -35,6 +35,11 @@ internal sealed record AccountPlan(
     bool PriceOnRequest, int IncludedDevices, int MaxDevices, long ExtraDeviceMonthlyKopecks,
     int MaxMembers, int Version);
 
+internal sealed record BillingHistoryItem(
+    string Id, string Kind, string Status, long AmountKopecks, string Currency,
+    string Description, string ReferenceType, string ReferenceId, string Provider,
+    DateTimeOffset CreatedAt);
+
 internal sealed record AccountSummary(
     decimal? BalanceRub,
     string? SubscriptionStatus,
@@ -170,6 +175,36 @@ internal sealed class AccountApiClient : IDisposable
             .ToList();
 
         return new AccountTariffs(subscriptions, pending, history);
+    }
+
+    internal async Task<IReadOnlyList<BillingHistoryItem>> GetBillingHistoryAsync(
+        string accessToken, CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "api/v1/account/billing-history");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", RequireToken(accessToken));
+        using var response = await http.SendAsync(request, cancellationToken);
+        using var payload = await ReadPayloadAsync(response, cancellationToken);
+        var result = new List<BillingHistoryItem>();
+        if (!payload.RootElement.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
+            return result;
+
+        foreach (JsonElement item in items.EnumerateArray())
+        {
+            if (ReadString(item, "id") is not { } id ||
+                ReadString(item, "kind") is not { } kind ||
+                ReadString(item, "status") is not { } status ||
+                !ReadDateTimeOffset(item, "created_at").HasValue)
+                continue;
+            result.Add(new BillingHistoryItem(id, kind, status,
+                ReadInt64(item, "amount_kopecks") ?? 0,
+                ReadString(item, "currency") ?? "RUB",
+                ReadString(item, "description") ?? "",
+                ReadString(item, "reference_type") ?? "",
+                ReadString(item, "reference_id") ?? "",
+                ReadString(item, "provider") ?? "",
+                ReadDateTimeOffset(item, "created_at")!.Value));
+        }
+        return result;
     }
 
     internal async Task SetSubscriptionAutoRenewAsync(
