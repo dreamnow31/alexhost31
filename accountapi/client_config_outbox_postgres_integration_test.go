@@ -29,6 +29,11 @@ func TestPostgresClientConfigOutboxIntegrationDefersIneligiblePrepare(t *testing
 	deviceKeyHash := sha256.Sum256([]byte("outbox-device-" + compact))
 
 	t.Cleanup(func() {
+		_, _ = store.db.Exec("DELETE FROM client_configuration_outbox WHERE operation_id=$1::uuid", operationID)
+		_, _ = store.db.Exec("DELETE FROM client_configuration_events WHERE configuration_id=$1::uuid", configurationID)
+		_, _ = store.db.Exec("DELETE FROM client_configurations WHERE id=$1::uuid", configurationID)
+		_, _ = store.db.Exec("DELETE FROM subscriptions WHERE id=$1::uuid", subscriptionID)
+		_, _ = store.db.Exec("DELETE FROM account_devices WHERE id=$1::uuid", deviceID)
 		_, _ = store.db.Exec("DELETE FROM accounts WHERE id=$1::uuid", accountID)
 		_, _ = store.db.Exec("DELETE FROM plans WHERE id=$1", planID)
 		_, _ = store.db.Exec("DELETE FROM regions WHERE id=$1", regionID)
@@ -75,6 +80,11 @@ func TestPostgresClientConfigOutboxIntegrationDefersIneligiblePrepare(t *testing
 	if status != "pending" { t.Fatalf("ineligible operation status = %q, want pending for later retry", status) }
 
 	if _, err := store.db.Exec("UPDATE account_devices SET billing_status='active' WHERE id=$1::uuid", deviceID); err != nil { t.Fatal(err) }
+	if _, err := store.db.Exec("UPDATE subscriptions SET status='past_due' WHERE id=$1::uuid", subscriptionID); err != nil { t.Fatal(err) }
+	if _, err := store.ClaimClientConfigOperation(ctx, "billing-gate-test", 30*time.Second); !errors.Is(err, ErrOutboxNotFound) {
+		t.Fatalf("past-due subscription operation claim error = %v, want %v", err, ErrOutboxNotFound)
+	}
+	if _, err := store.db.Exec("UPDATE subscriptions SET status='active' WHERE id=$1::uuid", subscriptionID); err != nil { t.Fatal(err) }
 	op, err := store.ClaimClientConfigOperation(ctx, "billing-gate-test", 30*time.Second)
 	if err != nil { t.Fatalf("eligible operation was not claimable after billing recovery: %v", err) }
 	if op.OperationID != operationID || op.Type != ClientConfigPrepare {
