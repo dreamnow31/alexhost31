@@ -27,6 +27,15 @@ class QwdttImportCodecTest {
     }
 
     @Test
+    fun extractsQwdttLinkFromSharedMessageText() {
+        val result = QwdttImportCodec.parse(
+            "Новая конфигурация: qwdtt://config?peer=203.0.113.8%3A56000&pass=secret"
+        )
+        assertNotNull(result)
+        assertNotNull(WdttDeepLink.parse(result!!.connectionLink.orEmpty(), allowMissingHashes = true))
+    }
+
+    @Test
     fun parsesQwdttJsonAliasesAndOptionalExplicitWireguardPort() {
         val result = QwdttImportCodec.parse(
             """{"name":"Office","peer":"vpn.example.net:56020","vkHashes":"8UkewARpV0aJoWheFZlR942el6unTZvhneulo-eU8gA,8UkewARpV0aJoWheFZlR942el6unTZvhneulo-eU8gA","workersPerHash":18,"listenPort":9200,"pass":"secret2","wgPort":56031}"""
