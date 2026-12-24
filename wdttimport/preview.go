@@ -100,7 +100,9 @@ func BuildPreview(users []User,policy ImportPolicy)(Preview,error) {
 }
 
 func sourceSystemForUser(u User,p ImportPolicy)string {
- sourceSystem:=sourceSystemForUser(u,p)
+ sourceSystem:=strings.TrimSpace(u.SourceSystem)
+ if sourceSystem=="" {sourceSystem=strings.TrimSpace(p.SourceSystem)}
+ if sourceSystem=="" {sourceSystem="wdtt"}
  return sourceSystem
 }
 func mapUser(u User,p ImportPolicy)(PreviewUser,error) {
