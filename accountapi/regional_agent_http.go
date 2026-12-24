@@ -28,6 +28,8 @@ type RegionalAgentResolver interface {
 
 // RegionalAgentHTTPClient executes the versioned per-device agent contract.
 // It fails closed unless the agent advertises the exact protocol as verified.
+const defaultRegionalAgentContractVersion = "2"
+
 type RegionalAgentHTTPClient struct {
 	Resolver RegionalAgentResolver
 	HTTPClient *http.Client
@@ -81,7 +83,7 @@ func (c *RegionalAgentHTTPClient) ExecuteClientConfigOperation(ctx context.Conte
 		return "regional_capability_check_failed", err
 	}
 	expectedContract := c.ContractVersion
-	if expectedContract == "" { expectedContract = "1" }
+	if expectedContract == "" { expectedContract = defaultRegionalAgentContractVersion }
 	if caps.RegionID != op.RegionID || caps.ContractVersion != expectedContract {
 		return "regional_contract_mismatch", errors.New("regional agent identity or contract version mismatch")
 	}
