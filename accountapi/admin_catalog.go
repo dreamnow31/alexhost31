@@ -50,7 +50,7 @@ func validateAdminPlan(p AdminPlan) error {
  if p.Category!="personal" && p.Category!="family" && p.Category!="team" && p.Category!="business" { return errors.New("invalid plan category") }
  if p.BillingInterval!="month" { return errors.New("only monthly billing is supported") }
  if p.MonthlyPriceKopecks<0 || p.ExtraDeviceMonthlyKopecks<0 { return errors.New("prices must be non-negative integer kopecks") }
- if p.IncludedDevices!=5 || p.MaxDevices<5 || p.MaxDevices>maximumDeviceCount { return errors.New("included devices must be 5 and max devices must be between 5 and 100") }
+ if p.IncludedDevices!=5 || p.MaxDevices<5 || p.MaxDevices>maximumDeviceCount { return errors.New("included devices must be 5 and max devices must be between 5 and 50") }
  if p.MaxMembers<1 || p.MaxMembers>100 { return errors.New("max members must be between 1 and 100") }
  if p.SortOrder<0 || p.SortOrder>1000000 { return errors.New("sort order must be between 0 and 1000000") }
  if len(p.Features)==0 || !json.Valid(p.Features) { return errors.New("features must be a JSON object") }
@@ -146,7 +146,7 @@ func (a *API) adminUpdateTrialPolicy(w http.ResponseWriter,r *http.Request){
  store,ok:=a.adminCatalogStore(w);if !ok{return}
  var in struct{ExpectedVersion int64 `json:"expected_version"`;Policy TrialPolicy `json:"policy"`}
  if decodeBody(w,r,&in)!=nil||in.ExpectedVersion<1{writeError(w,http.StatusBadRequest,"expected_version and policy are required");return}
- if in.Policy.DurationDays<1||in.Policy.DurationDays>90||in.Policy.DeviceLimit<1||in.Policy.DeviceLimit>maximumDeviceCount{writeError(w,http.StatusBadRequest,"trial duration must be 1-90 days and device limit 1-100");return}
+ if in.Policy.DurationDays<1||in.Policy.DurationDays>90||in.Policy.DeviceLimit<1||in.Policy.DeviceLimit>maximumDeviceCount{writeError(w,http.StatusBadRequest,"trial duration must be 1-90 days and device limit 1-50");return}
  actor,ok:=adminActor(r);if !ok{writeError(w,http.StatusUnauthorized,"administrator authentication required");return}
  err:=store.UpdateAdminTrialPolicy(in.ExpectedVersion,in.Policy,actor,adminRequestID(r))
  if errors.Is(err,ErrTrialPolicyNotFound){writeError(w,http.StatusNotFound,"trial policy not found");return}
