@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 // These tests use an isolated schema in a disposable PostgreSQL database.
@@ -127,15 +129,22 @@ func mustUUID(t *testing.T) string {
 func TestPostgresPendingTariffCancellationIntegration(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("ALEXHOST31_TEST_POSTGRES_DSN"))
 	if dsn == "" { t.Skip("set ALEXHOST31_TEST_POSTGRES_DSN to run PostgreSQL integration tests") }
-	db, err := sql.Open("pgx", dsn)
+	adminDB, err := sql.Open("pgx", dsn)
 	if err != nil { t.Fatalf("open test database: %v", err) }
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	if err := db.Ping(); err != nil { t.Fatalf("connect to test database: %v", err) }
+	defer adminDB.Close()
+	adminDB.SetMaxOpenConns(1)
+	if err := adminDB.Ping(); err != nil { t.Fatalf("connect to test database: %v", err) }
 	schema := fmt.Sprintf("alexhost31_cancel_test_%d", time.Now().UnixNano())
-	if _, err := db.Exec("CREATE SCHEMA " + schema); err != nil { t.Fatalf("create isolated schema: %v", err) }
-	defer func(){ _, _ = db.Exec("DROP SCHEMA " + schema + " CASCADE") }()
-	if _, err := db.Exec("SET search_path TO " + schema + ", public"); err != nil { t.Fatal(err) }
+	if _, err := adminDB.Exec("CREATE SCHEMA " + schema); err != nil { t.Fatalf("create isolated schema: %v", err) }
+	defer func(){ _, _ = adminDB.Exec("DROP SCHEMA " + schema + " CASCADE") }()
+	config, err := pgx.ParseConfig(dsn)
+	if err != nil { t.Fatalf("parse test database DSN: %v", err) }
+	config.RuntimeParams["search_path"] = schema + ",public"
+	db := stdlib.OpenDB(*config)
+	defer db.Close()
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
+	if err := db.Ping(); err != nil { t.Fatalf("connect isolated test pool: %v", err) }
 	for _, migration := range []string{"001_account_core.sql","003_recurring_billing.sql","004_multiple_tariff_subscriptions.sql"} {
 		raw, err := os.ReadFile(filepath.Join("..","migrations","postgres",migration))
 		if err != nil { t.Fatal(err) }
@@ -175,6 +184,33 @@ func TestPostgresPendingTariffCancellationIntegration(t *testing.T) {
 	activated,err:=store.PurchaseTariff(token,"basic","active-purchase-key-2",true)
 	if err!=nil{t.Fatal(err)}
 	if _,err:=store.CancelPendingTariffPurchase(token,activated.ID);err!=ErrTariffPurchaseAlreadyActivated { t.Fatalf("cancel activated purchase=%v, want ErrTariffPurchaseAlreadyActivated",err) }
+
+	// Two independent PostgreSQL connections race to cancel the same purchase.
+	// The account/purchase row locks and unique ledger reference must permit
+	// exactly one refund while making the competing request an idempotent replay.
+	racePurchase, err := store.PurchaseTariff(token, "basic", "cancel-race-key-01", false)
+	if err != nil { t.Fatalf("purchase for concurrent cancellation: %v", err) }
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	var racers sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		racers.Add(1)
+		go func() {
+			defer racers.Done()
+			<-start
+			_, cancelErr := (&PostgresStore{db: db}).CancelPendingTariffPurchase(token, racePurchase.ID)
+			results <- cancelErr
+		}()
+	}
+	close(start)
+	racers.Wait()
+	close(results)
+	for cancelErr := range results {
+		if cancelErr != nil { t.Errorf("concurrent cancellation returned error: %v", cancelErr) }
+	}
+	var raceRefunds int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM account_ledger WHERE account_id=$1::uuid AND entry_type='refund' AND reference_type='tariff_purchase' AND reference_id=$2`, accountID, racePurchase.ID).Scan(&raceRefunds); err != nil { t.Fatal(err) }
+	if raceRefunds != 1 { t.Fatalf("concurrent cancellation created %d refund rows, want exactly 1", raceRefunds) }
 
 	// Exercise the combined multi-purchase workflow: cancelling a middle item
 	// must remove it from the FIFO activation queue without affecting neighbors.
