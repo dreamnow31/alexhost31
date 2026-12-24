@@ -7,3 +7,7 @@ import "errors"
 func lockServerManagementFile(path string) (func(), error) {
 	return nil, errors.New("managed server operations require Linux flock")
 }
+
+func authorizedAdminSocketPeer(net.Conn) bool {
+	return false
+}
