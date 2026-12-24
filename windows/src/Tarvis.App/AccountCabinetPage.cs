@@ -89,17 +89,17 @@ internal sealed partial class MainWindow
         await accountRefreshGate.WaitAsync();
         try
         {
-            if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
+            if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
             accountStatus.Text = "Загружаем данные личного кабинета…";
             try
             {
                 using var api = CreateAccountApi();
                 var summary = await api.GetSummaryAsync(refreshToken);
-                if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
+                if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
                 var tariffs = await api.GetTariffsAsync(refreshToken);
-                if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
+                if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
                 var catalog = await api.GetCatalogAsync();
-                if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
+                if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
             accountSummary.Children.Clear();
             accountSummary.Children.Add(new TextBlock { Text = $"Баланс: {(summary.BalanceRub is { } balance ? balance.ToString("N2") + " ₽" : "—")}", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             accountSummary.Children.Add(new TextBlock { Text = $"Тариф в сводке: {summary.PlanName ?? "—"} · Устройств: {summary.DeviceCount?.ToString() ?? "—"}" });
@@ -189,7 +189,7 @@ internal sealed partial class MainWindow
             try
             {
                 var billingItems = await api.GetBillingHistoryAsync(refreshToken);
-                if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
+                if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
                 if (billingItems.Count == 0)
                     accountBillingHistory.Children.Add(new TextBlock { Text = "Операций пополнения и списания пока нет." });
                 foreach (var item in billingItems)
@@ -209,7 +209,7 @@ internal sealed partial class MainWindow
                 error.StatusCode == System.Net.HttpStatusCode.NotFound ||
                 error.StatusCode == System.Net.HttpStatusCode.NotImplemented)
             {
-                if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
+                if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
                 accountBillingHistory.Children.Add(new TextBlock
                 {
                     Text = "Сервер пока не предоставляет объединённую историю платежей. Она появится после обновления Account API.",
@@ -244,12 +244,12 @@ internal sealed partial class MainWindow
                 }
                 accountCatalog.Children.Add(card);
             }
-                if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
+                if (!AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken)) return;
                 accountStatus.Text = "Данные личного кабинета обновлены. История тарифных покупок и финансовых операций показана отдельно.";
             }
             catch (Exception error)
             {
-                if (string.Equals(accountToken, refreshToken, StringComparison.Ordinal))
+                if (AccountTariffPresentation.IsCurrentSession(refreshToken, accountToken))
                     accountStatus.Text = "Не удалось обновить кабинет: " + error.Message;
             }
         }
