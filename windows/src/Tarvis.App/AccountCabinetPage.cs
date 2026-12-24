@@ -6,6 +6,7 @@ namespace Tarvis.App;
 internal sealed partial class MainWindow
 {
     private readonly AccountSessionStore accountSession = new();
+    private readonly SemaphoreSlim accountRefreshGate = new(1, 1);
     private readonly StackPanel accountContent = new() { Spacing = 12 };
     private readonly TextBox accountUsername = new() { Header = "Логин", PlaceholderText = "Логин личного кабинета", MaxWidth = 420 };
     private readonly PasswordBox accountPassword = new() { Header = "Пароль", MaxWidth = 420 };
@@ -81,14 +82,24 @@ internal sealed partial class MainWindow
 
     private async Task RefreshAccountCabinetAsync()
     {
-        if (string.IsNullOrWhiteSpace(accountToken)) return;
-        accountStatus.Text = "Загружаем данные личного кабинета…";
+        string? refreshToken = accountToken;
+        if (string.IsNullOrWhiteSpace(refreshToken)) return;
+        // Ignore overlapping refresh requests. A late response from an older
+        // session must never repaint the cabinet after logout or a new login.
+        if (!await accountRefreshGate.WaitAsync(0)) return;
         try
         {
-            using var api = CreateAccountApi();
-            var summary = await api.GetSummaryAsync(accountToken);
-            var tariffs = await api.GetTariffsAsync(accountToken);
-            var catalog = await api.GetCatalogAsync();
+            if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
+            accountStatus.Text = "Загружаем данные личного кабинета…";
+            try
+            {
+                using var api = CreateAccountApi();
+                var summary = await api.GetSummaryAsync(refreshToken);
+                if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
+                var tariffs = await api.GetTariffsAsync(refreshToken);
+                if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
+                var catalog = await api.GetCatalogAsync();
+                if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
             accountSummary.Children.Clear();
             accountSummary.Children.Add(new TextBlock { Text = $"Баланс: {(summary.BalanceRub is { } balance ? balance.ToString("N2") + " ₽" : "—")}", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             accountSummary.Children.Add(new TextBlock { Text = $"Тариф в сводке: {summary.PlanName ?? "—"} · Устройств: {summary.DeviceCount?.ToString() ?? "—"}" });
@@ -177,7 +188,8 @@ internal sealed partial class MainWindow
             accountBillingHistory.Children.Clear();
             try
             {
-                var billingItems = await api.GetBillingHistoryAsync(accountToken);
+                var billingItems = await api.GetBillingHistoryAsync(refreshToken);
+                if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
                 if (billingItems.Count == 0)
                     accountBillingHistory.Children.Add(new TextBlock { Text = "Операций пополнения и списания пока нет." });
                 foreach (var item in billingItems)
@@ -231,9 +243,19 @@ internal sealed partial class MainWindow
                 }
                 accountCatalog.Children.Add(card);
             }
-            accountStatus.Text = "Данные личного кабинета обновлены. История тарифных покупок и финансовых операций показана отдельно.";
+                if (!string.Equals(accountToken, refreshToken, StringComparison.Ordinal)) return;
+                accountStatus.Text = "Данные личного кабинета обновлены. История тарифных покупок и финансовых операций показана отдельно.";
+            }
+            catch (Exception error)
+            {
+                if (string.Equals(accountToken, refreshToken, StringComparison.Ordinal))
+                    accountStatus.Text = "Не удалось обновить кабинет: " + error.Message;
+            }
         }
-        catch (Exception error) { accountStatus.Text = "Не удалось обновить кабинет: " + error.Message; }
+        finally
+        {
+            accountRefreshGate.Release();
+        }
     }
 
     private async Task PurchaseAccountPlanAsync(AccountPlan plan, bool activateNow)
