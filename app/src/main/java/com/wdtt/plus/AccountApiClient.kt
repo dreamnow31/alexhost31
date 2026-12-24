@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
@@ -30,8 +31,6 @@ internal class AccountApiClient(
     private val settingsStore: SettingsStore = SettingsStore(context.applicationContext),
     private val baseUrl: String = BuildConfig.ALEXHOST31_ACCOUNT_API_URL,
 ) {
-    private val appContext = context.applicationContext
-
     init {
         val url = URL(baseUrl.trimEnd('/') + "/")
         require(url.protocol.equals("https", ignoreCase = true) && !url.host.isNullOrBlank()) {
@@ -41,7 +40,7 @@ internal class AccountApiClient(
 
     suspend fun login(username: String, password: String): AccountSummary = withContext(Dispatchers.IO) {
         require(username.trim().isNotEmpty() && username.length <= 64) { "Введите имя аккаунта." }
-        require(password.isNotEmpty() && password.length <= 72) { "Введите пароль аккаунта." }
+        require(password.isNotEmpty() && password.toByteArray(StandardCharsets.UTF_8).size <= 72) { "Введите пароль аккаунта." }
         val response = request(
             path = "/api/v1/auth/login",
             method = "POST",
@@ -135,8 +134,19 @@ internal class AccountApiClient(
             }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val bytes = stream?.use { it.readNBytes(MAX_RESPONSE_BYTES + 1) } ?: ByteArray(0)
-            if (bytes.size > MAX_RESPONSE_BYTES) throw AccountApiException(502, "Ответ сервера слишком большой.")
+            val bytes = stream?.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (output.size() + count > MAX_RESPONSE_BYTES) {
+                        throw AccountApiException(502, "Ответ сервера слишком большой.")
+                    }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            } ?: ByteArray(0)
             val responseText = bytes.toString(StandardCharsets.UTF_8)
             if (status !in 200..299) {
                 val message = runCatching { JSONObject(responseText).optString("message") }
