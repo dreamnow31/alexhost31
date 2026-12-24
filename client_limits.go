@@ -366,12 +366,14 @@ func adminSetClientLimits(configDir string, loaded *Database, args []string) (ad
 	up := fs.Int64("upload-kbps", -1, "скорость отдачи, 0 = без ограничений")
 	expected := fs.Int64("expected-revision", -1, "редакция ограничений")
 	held := fs.String("quota-hold", "", "приостановить расход на время переноса: true/false")
-	speedMbps := fs.Float64("speed-mbps", -1, "единый лимит приёма и отдачи в Мбит/с; 0 = без ограничений")
+	speedMbps := fs.Float64("speed-mbps", 0, "единый лимит приёма и отдачи в Мбит/с; 0 = без ограничений")
 	used := fs.Int64("quota-used-bytes", -1, "восстановить расход при переносе")
 	reset := fs.Bool("reset-quota", false, "начать новый отсчёт квоты")
 	if err := fs.Parse(args); err != nil {
 		return adminResponse{}, err
 	}
+	speedMbpsSet := false
+	fs.Visit(func(item *flag.Flag) { if item.Name == "speed-mbps" { speedMbpsSet = true } })
 	if fs.NArg() != 0 || *expected < -1 {
 		return adminResponse{}, errors.New("некорректные параметры изменения ограничений")
 	}
@@ -415,7 +417,7 @@ func adminSetClientLimits(configDir string, loaded *Database, args []string) (ad
 		updated.UsedBytes = *used
 		updated.ReservedBytes = *used
 	}
-	if math.IsNaN(*speedMbps) || math.IsInf(*speedMbps, 0) || *speedMbps < -1 || (*speedMbps >= 0 && (*down >= 0 || *up >= 0)) { return adminResponse{}, errors.New("--speed-mbps нельзя сочетать с --download-kbps или --upload-kbps") }
+	if speedMbpsSet && (math.IsNaN(*speedMbps) || math.IsInf(*speedMbps, 0) || *speedMbps < 0 || *down >= 0 || *up >= 0) { return adminResponse{}, errors.New("--speed-mbps должен быть неотрицательным и не может сочетаться с --download-kbps или --upload-kbps") }
 	if *quota < -1 || *down < -1 || *up < -1 {
 		return adminResponse{}, errors.New("значения не могут быть отрицательными")
 	}
@@ -431,7 +433,7 @@ func adminSetClientLimits(configDir string, loaded *Database, args []string) (ad
 	if *up >= 0 {
 		updated.UploadKbps = *up
 	}
-	if *speedMbps >= 0 {
+	if speedMbpsSet {
 		kbps, err := clientSpeedMbpsToKbps(*speedMbps)
 		if err != nil { return adminResponse{}, err }
 		updated.DownloadKbps, updated.UploadKbps = kbps, kbps
