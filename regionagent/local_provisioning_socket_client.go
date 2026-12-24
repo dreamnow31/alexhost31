@@ -119,9 +119,6 @@ func (c LocalProvisioningSocketClient) Execute(ctx context.Context, request Loca
 	if response.Version != localProvisioningClientProtocolVersion {
 		return LocalProvisioningResponse{}, errors.New("unsupported local provisioning response version")
 	}
-	if response.OperationID != "" && response.OperationID != request.OperationID {
-		return LocalProvisioningResponse{}, errors.New("local provisioning response operation ID mismatch")
-	}
 	if response.State == "error" {
 		message := strings.TrimSpace(response.Message)
 		if message == "" {
@@ -131,6 +128,9 @@ func (c LocalProvisioningSocketClient) Execute(ctx context.Context, request Loca
 			return response, fmt.Errorf("local provisioning %s: %s", response.Code, message)
 		}
 		return response, errors.New(message)
+	}
+	if response.OperationID != request.OperationID {
+		return LocalProvisioningResponse{}, errors.New("local provisioning response operation ID mismatch")
 	}
 	if response.State == "" {
 		return LocalProvisioningResponse{}, errors.New("local provisioning response omitted operation state")
