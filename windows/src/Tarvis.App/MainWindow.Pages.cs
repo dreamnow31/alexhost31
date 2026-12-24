@@ -44,6 +44,16 @@ internal sealed partial class MainWindow
         hero.Children.Add(connectionDetails);
         captchaButton = Button("Открыть CAPTCHA", OpenCaptchaAsync); hero.Children.Add(captchaButton);
         connectionHero = Card("", "", hero); body.Children.Add(connectionHero);
+        accountLoginButton = Button("Войти в личный кабинет", AccountLoginAsync);
+        accountLogoutButton = Button("Выйти", AccountLogoutAsync);
+        accountLogoutButton.Visibility = Visibility.Collapsed;
+        var accountActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        accountActions.Children.Add(accountLoginButton);
+        accountActions.Children.Add(accountLogoutButton);
+        body.Children.Add(Card(
+            "VPN1 — ограничение скорости",
+            "Настроенное значение из личного кабинета. Фактическое применение на VPN-ноде зависит от синхронизации политики.",
+            accountSpeedValue, accountSpeedDetail, accountActions));
         BuildProxySharingCard();
         BuildVpnSharingStatus();
         connectionSummary = Details("Режим и правила подключения", dashboardMode, dashboardNetwork, dashboardRoute,
