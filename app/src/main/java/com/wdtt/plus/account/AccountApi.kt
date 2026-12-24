@@ -116,6 +116,23 @@ internal data class AccountLocations(
     val generatedAt: String?,
 )
 
+internal data class AccountBillingHistoryItem(
+    val id: String,
+    val kind: String,
+    val status: String,
+    val amountKopecks: Long,
+    val currency: String,
+    val description: String,
+    val referenceType: String?,
+    val referenceId: String?,
+    val provider: String?,
+    val createdAt: String,
+)
+
+internal data class AccountBillingHistory(
+    val items: List<AccountBillingHistoryItem>,
+)
+
 
 internal class AccountApi(baseUrlOverride: String? = null) {
     private val client = OkHttpClient.Builder()
@@ -268,6 +285,14 @@ internal class AccountApi(baseUrlOverride: String? = null) {
         )
     }
 
+    suspend fun billingHistory(accessToken: String): AccountBillingHistory = withContext(Dispatchers.IO) {
+        val response = execute(
+            Request.Builder().url("$baseUrl/api/v1/account/billing-history")
+                .header("Authorization", "Bearer $accessToken").get().build()
+        )
+        parseAccountBillingHistory(response)
+    }
+
     suspend fun registerDevice(
         accessToken: String,
         deviceKey: String,
@@ -378,6 +403,32 @@ internal class AccountApi(baseUrlOverride: String? = null) {
             maxDevices = json.optInt("max_devices", 50),
             extraDeviceMonthlyKopecks = json.optLong("extra_device_monthly_kopecks", 2000),
         )
+
+        internal fun parseAccountBillingHistory(json: JSONObject): AccountBillingHistory =
+            AccountBillingHistory(
+                items = buildList {
+                    val items = json.optJSONArray("items") ?: return@buildList
+                    for (index in 0 until items.length()) {
+                        val item = items.optJSONObject(index) ?: continue
+                        val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                        val kind = item.optString("kind").takeIf { it.isNotBlank() } ?: continue
+                        add(
+                            AccountBillingHistoryItem(
+                                id = id,
+                                kind = kind,
+                                status = item.optString("status"),
+                                amountKopecks = item.optLong("amount_kopecks"),
+                                currency = item.optString("currency", "RUB"),
+                                description = item.optString("description"),
+                                referenceType = item.optString("reference_type").takeIf { it.isNotBlank() && it != "null" },
+                                referenceId = item.optString("reference_id").takeIf { it.isNotBlank() && it != "null" },
+                                provider = item.optString("provider").takeIf { it.isNotBlank() && it != "null" },
+                                createdAt = item.optString("created_at"),
+                            )
+                        )
+                    }
+                }
+            )
 
         internal fun parseAccountDevice(json: JSONObject): AccountDevice = AccountDevice(
             id = json.optString("id"),
