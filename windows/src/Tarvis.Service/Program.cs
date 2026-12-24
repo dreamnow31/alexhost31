@@ -191,6 +191,13 @@ internal sealed class TarvisService : ServiceBase
                         if (request.Captcha != null && request.Operation != "captcha_result") throw new ArgumentException();
                         if (request.VkTurn != null && request.Operation != "vk_turn_result") throw new ArgumentException();
                         if (request.Resume != null && request.Operation != "resume_trusted") throw new ArgumentException();
+                        if (request.Fallbacks != null)
+                        {
+                            if (request.Start == null || request.Operation is not ("connect" or "connect_if_current"))
+                                throw new ArgumentException();
+                            foreach (var fallback in VpnFallbackCandidates.Validate(request.Start, request.Fallbacks))
+                                StartValidation.Validate(fallback);
+                        }
                         if (request.Sharing != null && request.Operation is not ("sharing_release" or "sharing_forget" or "sharing_retry")) throw new ArgumentException();
                         if (request.ExpectedRuntime != null && request.Operation is not ("connect_if_idle" or "connect_if_current" or "disconnect_current" or "proxy_details" or "proxy_firewall_retry" or "sharing_release" or "sharing_forget" or "sharing_retry" or "hotspot_power_prepare" or "hotspot_power_release")) throw new ArgumentException();
                         switch (request.Operation)
