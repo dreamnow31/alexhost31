@@ -2,6 +2,7 @@ package regionagent
 
 import (
  "context"
+ "crypto/rand"
  "crypto/sha256"
  "encoding/json"
  "errors"
@@ -129,8 +130,10 @@ func(j *PostgresClientConfigurationJournal)Reserve(ctx context.Context,operation
  case in.ConfigVersion>currentVersion:
   if _,err:=tx.Exec(ctx,`UPDATE region_agent_config_versions SET config_version=$2,config_fingerprint=$3,updated_at=now() WHERE configuration_id=$1::uuid`,in.ConfigurationID,in.ConfigVersion,configHash[:]);err!=nil{return JournalReservation{},fmt.Errorf("advance regional configuration version: %w",err)}
  }
+ var executionGeneration int64
+ if err:=tx.QueryRow(ctx,`UPDATE region_agent_config_versions SET fencing_generation=fencing_generation+1,updated_at=now() WHERE configuration_id=$1::uuid RETURNING fencing_generation`,in.ConfigurationID).Scan(&executionGeneration);err!=nil{return JournalReservation{},fmt.Errorf("advance regional execution fencing generation: %w",err)}
  tag,err:=tx.Exec(ctx,`INSERT INTO region_agent_operations(operation_id,configuration_id,operation,config_version,request_fingerprint,state,execution_token,execution_generation,execution_lease_expires_at,execution_purpose)
- VALUES($1::uuid,$2::uuid,$3,$4,$5,'pending',$6::uuid,1,now()+($7 * interval '1 second'),'execute') ON CONFLICT(operation_id) DO NOTHING`,in.OperationID,in.ConfigurationID,operation,in.ConfigVersion,requestHash[:],executionToken,int64(journalExecutionLease.Seconds()))
+ VALUES($1::uuid,$2::uuid,$3,$4,$5,'pending',$6::uuid,$7,now()+($8 * interval '1 second'),'execute') ON CONFLICT(operation_id) DO NOTHING`,in.OperationID,in.ConfigurationID,operation,in.ConfigVersion,requestHash[:],executionToken,executionGeneration,int64(journalExecutionLease.Seconds()))
  if err!=nil{return JournalReservation{},fmt.Errorf("persist regional operation reservation: %w",err)}
  if tag.RowsAffected()==0{
   // Another request reserved this operation ID while this transaction waited on the version row.
@@ -138,7 +141,7 @@ func(j *PostgresClientConfigurationJournal)Reserve(ctx context.Context,operation
   if err:=tx.Commit(ctx);err!=nil{return JournalReservation{},err};return reservation,nil
  }
  if err:=tx.Commit(ctx);err!=nil{return JournalReservation{},fmt.Errorf("commit regional operation reservation: %w",err)}
- return JournalReservation{ExecutionToken:executionToken,ExecutionGeneration:1},nil
+ return JournalReservation{ExecutionToken:executionToken,ExecutionGeneration:executionGeneration},nil
 }
 
 func(j *PostgresClientConfigurationJournal)RenewExecutionLease(ctx context.Context,operationID,token string,generation int64,lease time.Duration)error{
@@ -155,7 +158,7 @@ func(j *PostgresClientConfigurationJournal)Complete(ctx context.Context,operatio
  encoded,err:=json.Marshal(result);if err!=nil{return err}
  tag,err:=j.pool.Exec(ctx,`UPDATE region_agent_operations SET state='completed',result=$4::jsonb,execution_token=NULL,execution_lease_expires_at=NULL,execution_purpose=NULL,updated_at=now() WHERE operation_id=$1::uuid AND state='pending' AND execution_token=$2::uuid AND execution_generation=$3 AND execution_purpose='execute' AND execution_lease_expires_at>now()`,operationID,token,generation,encoded)
  if err!=nil{return fmt.Errorf("complete regional operation journal: %w",err)}
- if tag.RowsAffected()!=1{return errors.New("regional operation journal completion lost its pending record")}
+ if tag.RowsAffected()!=1{return ErrJournalLeaseLost}
  return nil
 }
 func equalFingerprint(a,b []byte)bool{
