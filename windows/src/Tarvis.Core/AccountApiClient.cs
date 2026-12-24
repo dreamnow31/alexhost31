@@ -140,7 +140,7 @@ public sealed class AccountApiClient : IDisposable
                 catch (JsonException) { }
                 throw new AccountApiException((int)response.StatusCode, message);
             }
-            try { return JsonDocument.Parse(output.ToArray()); }
+            try { return output.Length == 0 ? JsonDocument.Parse("{}") : JsonDocument.Parse(output.ToArray()); }
             catch (JsonException) { throw new AccountApiException(502, "Личный кабинет вернул некорректный ответ."); }
         }
         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(buffer); }
