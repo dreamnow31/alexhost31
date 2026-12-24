@@ -184,3 +184,14 @@ jobs:
         run: |
           go test ./accountapi -run '^TestPostgres(Registration|RegionMove|AdminSpeedPolicy|Community|DeviceRegistration|DeviceBilling|ClientConfigEntitlement|AccountSpeedPolicy|YooMoney|ConcurrentBillingAndYooMoney)' -count=1 -v
           go test ./regionagent -run '^TestPostgresClientConfigurationJournal' -count=1 -v
+
+  installer-tests:
+    name: Server installer syntax and safety regression tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate installer scripts
+        run: |
+          bash -n server-installer/install.sh
+          bash -n server-installer/tests/install_test.sh
+          bash server-installer/tests/install_test.sh
