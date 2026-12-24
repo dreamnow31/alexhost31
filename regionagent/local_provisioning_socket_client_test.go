@@ -123,6 +123,19 @@ func TestLocalProvisioningSocketClientValidatesBeforeDial(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "speed limit is required") { t.Fatalf("expected validation error, got %v", err) }
 }
 
+func TestLocalProvisioningSpeedAllowsUnlimitedAndMinimumButRejectsSmallerNonzeroValues(t *testing.T) {
+	for _, speed := range []float64{0, 0.1, 1, 10000} {
+		if err := validateLocalProvisioningSpeed(speed); err != nil {
+			t.Errorf("validateLocalProvisioningSpeed(%v) unexpectedly failed: %v", speed, err)
+		}
+	}
+	for _, speed := range []float64{0.001, 0.05, 0.099} {
+		if err := validateLocalProvisioningSpeed(speed); err == nil {
+			t.Errorf("validateLocalProvisioningSpeed(%v) unexpectedly accepted a nonzero value below 0.1 Mbps", speed)
+		}
+	}
+}
+
 func TestLocalProvisioningSocketClientRejectsUnsupportedSpeedPrecision(t *testing.T) {
 	request := validLocalProvisioningRequest(LocalProvisioningPrepare)
 	speed := 0.1001
