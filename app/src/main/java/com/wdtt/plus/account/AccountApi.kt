@@ -297,6 +297,16 @@ internal class AccountApi(baseUrlOverride: String? = null) {
 
         internal fun isValidPurchaseId(value: String): Boolean = purchaseIdRegex.matches(value)
 
+        internal fun withCancelledPurchase(
+            current: AccountTariffs,
+            cancelled: TariffPurchase,
+        ): AccountTariffs = current.copy(
+            pendingActivation = current.pendingActivation.filterNot { it.id == cancelled.id },
+            purchaseHistory = current.purchaseHistory
+                .filterNot { it.id == cancelled.id } + cancelled,
+        )
+
+
         internal fun parseAccountDevices(json: JSONObject): AccountDevices = AccountDevices(
             devices = buildList {
                 val items = json.optJSONArray("devices") ?: return@buildList
