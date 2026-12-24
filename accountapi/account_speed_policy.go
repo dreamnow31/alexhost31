@@ -231,18 +231,20 @@ func (s *PostgresStore) beginAccountSpeedPolicyTx(ctx context.Context, tx *sql.T
 	if err!=nil{return AccountSpeedPolicyOperation{},fmt.Errorf("validate speed policy subscription: %w",err)}
 	if !subscriptionActive{return AccountSpeedPolicyOperation{},ErrAccountSpeedPolicySubscriptionRequired}
 
-	rows,err:=tx.QueryContext(ctx,`SELECT v.region_id,v.remote_account_ref
+	rows,err:=tx.QueryContext(ctx,`SELECT v.region_id,v.remote_account_ref,r.is_enabled,
+		COALESCE(r.last_heartbeat_at>=now()-interval '2 minutes',FALSE)
 		FROM vpn_account_bindings v JOIN regions r ON r.id=v.region_id
-		WHERE v.account_id=$1::uuid AND v.status='active' AND r.is_enabled=TRUE
-		AND r.last_heartbeat_at IS NOT NULL AND r.last_heartbeat_at>=now()-interval '2 minutes'
+		WHERE v.account_id=$1::uuid AND v.status='active'
 		ORDER BY v.updated_at DESC FOR UPDATE OF v,r`,accountID)
 	if err!=nil{return AccountSpeedPolicyOperation{},fmt.Errorf("load active speed policy region: %w",err)}
 	count:=0
-	for rows.Next(){count++;if count==1{if err=rows.Scan(&op.RegionID,&op.RemoteAccountRef);err!=nil{rows.Close();return AccountSpeedPolicyOperation{},err}}}
+	regionEnabled,regionHealthy:=false,false
+	for rows.Next(){count++;if count==1{if err=rows.Scan(&op.RegionID,&op.RemoteAccountRef,&regionEnabled,&regionHealthy);err!=nil{rows.Close();return AccountSpeedPolicyOperation{},err}}}
 	rowsErr:=rows.Err();_=rows.Close()
 	if rowsErr!=nil{return AccountSpeedPolicyOperation{},fmt.Errorf("iterate active speed policy region: %w",rowsErr)}
 	if count==0{return AccountSpeedPolicyOperation{},ErrAccountSpeedPolicyRegionUnavailable}
 	if count!=1{return AccountSpeedPolicyOperation{},errors.New("account has multiple active VPN region bindings; manual reconciliation required")}
+	if !regionEnabled||!regionHealthy{return AccountSpeedPolicyOperation{},ErrAccountSpeedPolicyRegionUnavailable}
 	if !clientConfigUUIDPattern.MatchString(op.RemoteAccountRef) {
 		return AccountSpeedPolicyOperation{},errors.New("active region binding has an invalid remote account reference")
 	}
