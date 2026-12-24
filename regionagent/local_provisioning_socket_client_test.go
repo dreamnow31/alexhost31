@@ -134,3 +134,28 @@ func TestLocalProvisioningSocketClientRejectsOversizedResponse(t *testing.T) {
 	oversized := strings.Repeat("x", localProvisioningClientMaxResponseBytes+1) + "\n"
 	if _, err := readLocalProvisioningClientResponse(strings.NewReader(oversized)); err == nil { t.Fatal("expected oversized response rejection") }
 }
+
+func TestLocalProvisioningSocketClientRejectsSymlinkAncestor(t *testing.T) {
+	root := t.TempDir()
+	realParent := filepath.Join(root, "real", "private")
+	if err := os.MkdirAll(realParent, 0700); err != nil {
+		t.Fatal(err)
+	}
+	socketPath := filepath.Join(realParent, "provisioning.sock")
+	listener, err := net.Listen("unix", socketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	if err := os.Chmod(socketPath, 0600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(filepath.Join(root, "real"), alias); err != nil {
+		t.Fatal(err)
+	}
+	clientPath := filepath.Join(alias, "private", "provisioning.sock")
+	if err := verifyLocalProvisioningSocketPath(clientPath); err == nil {
+		t.Fatal("socket path through symlink ancestor was accepted")
+	}
+}
