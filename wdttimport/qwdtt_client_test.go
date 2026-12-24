@@ -100,4 +100,19 @@ func TestQWDTTPreviewDoesNotExposeSourcePassword(t *testing.T) {
 	}
 }
 
+func TestQWDTTPreviewSupportsAlexHost31DeviceCap(t *testing.T) {
+ active := true
+ policy := ImportPolicy{SourceNamespace:"qwdtt+https://qwdtt.example", FingerprintKey:[]byte(strings.Repeat("k",32))}
+ valid := User{PasswordKey:"qwdtt-fifty", MaxDevices:50, Active:&active, ExpiresAt:2_000_000_000, SourceSystem:"qwdtt", SourceVersion:qwdttSourceVersion}
+ preview, err := BuildPreview([]User{valid}, policy)
+ if err != nil { t.Fatal(err) }
+ if preview.Importable != 1 || preview.Users[0].TargetDeviceLimit != 50 { t.Fatalf("50-device qWDTT client should be importable: %+v", preview) }
+ invalid := valid
+ invalid.PasswordKey = "qwdtt-fifty-one"
+ invalid.MaxDevices = 51
+ preview, err = BuildPreview([]User{invalid}, policy)
+ if err != nil { t.Fatal(err) }
+ if preview.Invalid != 1 || preview.Importable != 0 { t.Fatalf("client above AlexHost31 device cap should be rejected: %+v", preview) }
+}
+
 func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
