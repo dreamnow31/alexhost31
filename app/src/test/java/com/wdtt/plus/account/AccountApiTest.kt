@@ -434,4 +434,39 @@ class AccountApiTest {
         }
     }
 
+    @Test
+    fun yoomoneyPaymentUsesDocumentedRouteAndIdempotencyKey() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"id":"payment-1","label":"Пополнение AlexHost31",
+                        "amount_kopecks":50000,"currency":"RUB",
+                        "checkout_url":"https://pay.example/checkout",
+                        "receiver":"410000000000000","form_type":"payment",
+                        "payment_types":["AC"]}"""
+                )
+        )
+        server.start()
+        try {
+            val intent = AccountApi(server.url("/").toString())
+                .createYooMoneyPayment("session-token", 50000, "idempotency-key-123")
+            val request = server.takeRequest()
+            assertEquals("/api/v1/payments/yoomoney", request.path)
+            assertEquals("POST", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+            val payload = JSONObject(request.body.readUtf8())
+            assertEquals(50000L, payload.getLong("amount_kopecks"))
+            assertEquals("idempotency-key-123", payload.getString("idempotency_key"))
+            assertEquals("payment-1", intent.id)
+            assertEquals("https://pay.example/checkout", intent.checkoutUrl)
+            assertEquals("RUB", intent.currency)
+            assertEquals(listOf("AC"), intent.paymentTypes)
+        } finally {
+            server.shutdown()
+        }
+    }
+
 }
