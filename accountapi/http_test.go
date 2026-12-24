@@ -229,6 +229,23 @@ func TestCancelTariffPurchaseRouteRequiresAuthenticationAndReturnsServerResult(t
 	}
 }
 
+func TestCancelTariffPurchaseRouteRejectsMalformedPurchaseID(t *testing.T) {
+	_, baseStore := testAPI(t)
+	store := &cancellationHTTPStore{AccountStore: baseStore}
+	handler := NewHTTPHandlerWithYooMoney(store, YooMoneyConfig{})
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/v1/account/tariff-purchases/not-a-uuid/cancel", strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer cancellation-test-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s, want %d", rec.Code, rec.Body.String(), http.StatusBadRequest)
+	}
+	if store.token != "" || store.id != "" {
+		t.Fatal("cancellation store was called with malformed purchase ID")
+	}
+}
+
 func TestCancelTariffPurchaseRouteMapsBusinessErrors(t *testing.T) {
 	_, baseStore := testAPI(t)
 	cases := []struct {
