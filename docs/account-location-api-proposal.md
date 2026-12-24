@@ -14,7 +14,7 @@
 
 ### `GET /api/v1/account/locations`
 
-<badge>Implemented in Draft PR #71 only; not deployed</badge>
+**Implemented in Draft PR #71 only; not deployed.**
 
 Requires `Authorization: Bearer <access_token>`.
 
