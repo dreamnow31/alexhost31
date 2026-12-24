@@ -108,3 +108,76 @@ func TestRegionalAccountAgentSupportsPerpetualExpiry(t *testing.T) {
 	if err!=nil { t.Fatal(err) }
 	if !verified.ExpiresAt.IsZero() { t.Fatalf("verified perpetual expiry must remain zero: %v",verified.ExpiresAt) }
 }
+
+func TestRegionalAccountAgentSetsAccountSpeedLimit(t *testing.T) {
+	const token = "tttttttttttttttttttttttttttttttt"
+	const accountID = "123e4567-e89b-12d3-a456-426614174000"
+	const deviceID = "123e4567-e89b-12d3-a456-426614174001"
+	const operationID = "123e4567-e89b-12d3-a456-426614174002"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/accounts/"+accountID+"/speed-limit" {
+			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer "+token { t.Fatal("missing regional bearer token") }
+		var request regionalAccountSpeedPolicyRequest
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil { t.Fatal(err) }
+		if request.OperationID != operationID || request.DeviceID != deviceID || request.SpeedMbps != 0.1 {
+			t.Fatalf("unexpected speed policy request: %+v", request)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(regionalAccountSpeedPolicyResponse{
+			AccountRef: accountID, OperationID: operationID, State: "committed",
+			SpeedMbps: 0.1, AppliedDevices: intPointerForTest(4),
+		})
+	}))
+	defer server.Close()
+	client := &RegionalAccountAgentHTTPClient{
+		Resolver: staticRegionalResolver{target: RegionalAgentTarget{BaseURL: server.URL, BearerToken: token}},
+		HTTPClient: server.Client(),
+	}
+	result, err := client.SetAccountSpeedLimit(context.Background(), "de-frankfurt",
+		strings.ToUpper(accountID), strings.ToUpper(deviceID), strings.ToUpper(operationID), 0.1)
+	if err != nil { t.Fatal(err) }
+	if result.State != "committed" || result.AppliedDevices == nil || *result.AppliedDevices != 4 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+}
+
+func TestRegionalAccountAgentRejectsMismatchedSpeedPolicyResult(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(regionalAccountSpeedPolicyResponse{
+			AccountRef: "123e4567-e89b-12d3-a456-426614174000",
+			OperationID: "123e4567-e89b-12d3-a456-426614174002",
+			State: "prepared", SpeedMbps: 0.2,
+		})
+	}))
+	defer server.Close()
+	client := &RegionalAccountAgentHTTPClient{
+		Resolver: staticRegionalResolver{target: RegionalAgentTarget{BaseURL: server.URL, BearerToken: strings.Repeat("t", 32)}},
+		HTTPClient: server.Client(),
+	}
+	_, err := client.SetAccountSpeedLimit(context.Background(), "de-frankfurt",
+		"123e4567-e89b-12d3-a456-426614174000",
+		"123e4567-e89b-12d3-a456-426614174001",
+		"123e4567-e89b-12d3-a456-426614174002", 0.1)
+	if err == nil { t.Fatal("mismatched or uncommitted speed policy result was accepted") }
+}
+
+func TestRegionalAccountAgentRejectsInvalidSpeedPolicyInput(t *testing.T) {
+	client := &RegionalAccountAgentHTTPClient{
+		Resolver: staticRegionalResolver{target: RegionalAgentTarget{BaseURL: "https://agent.example", BearerToken: strings.Repeat("t", 32)}},
+	}
+	valid := "123e4567-e89b-12d3-a456-426614174000"
+	if _, err := client.SetAccountSpeedLimit(context.Background(), "de-frankfurt", valid, valid, valid, 0.099); err == nil {
+		t.Fatal("speed below the supported three-decimal precision was accepted")
+	}
+	if _, err := client.SetAccountSpeedLimit(context.Background(), "de-frankfurt", valid, valid, "not-a-uuid", 0.1); err == nil {
+		t.Fatal("invalid operation ID was accepted")
+	}
+	if _, err := client.SetAccountSpeedLimit(context.Background(), "invalid region", valid, valid, valid, 0.1); err == nil {
+		t.Fatal("invalid region was accepted")
+	}
+}
+
+func intPointerForTest(value int) *int { return &value }
