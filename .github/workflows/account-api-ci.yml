@@ -48,5 +48,7 @@ jobs:
         run: go build -o /tmp/alexhost31-account-api ./cmd/account-api
       - name: Build account provisioning CLI
         run: go build -o /tmp/alexhost31-account-user ./cmd/account-user
+      - name: Build administrator role CLI
+        run: go build -o /tmp/alexhost31-account-admin ./cmd/account-admin
       - name: Build PostgreSQL migration runner
         run: go build -o /tmp/alexhost31-account-migrate ./cmd/account-migrate
