@@ -164,7 +164,7 @@ func (s *PostgresStore) ClaimClientConfigOperation(ctx context.Context, worker s
 			SET status='failed',last_error_code='attempts_exhausted',updated_at=now()
 			FROM exhausted o
 			WHERE c.id=o.configuration_id AND c.account_id=o.account_id AND c.device_id=o.device_id
-			  AND o.operation_type='prepare' AND c.status IN ('pending','provisioning')
+			  AND o.operation_type IN ('prepare','validate','activate') AND c.status IN ('pending','provisioning')
 			RETURNING c.id,c.account_id,c.device_id,o.region_id,o.protocol_mode
 		), event AS (
 			INSERT INTO client_configuration_events
@@ -230,6 +230,129 @@ func (s *PostgresStore) ClaimClientConfigOperation(ctx context.Context, worker s
 	return op, nil
 }
 
+// CheckClientConfigOperationEntitlement revalidates paid-device access immediately
+// before regional provisioning. Cleanup/status operations remain available so an
+// unpaid device can still be deactivated or revoked. Account then device locks
+// match ProcessDueBilling's lock order and serialize against period renewal.
+func (s *PostgresStore) CheckClientConfigOperationEntitlement(ctx context.Context, op ClientConfigOperation, worker string) (bool, error) {
+	requiresEntitlement := op.Type == ClientConfigPrepare || op.Type == ClientConfigValidate || op.Type == ClientConfigActivate
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin client configuration entitlement check: %w", err)
+	}
+	defer tx.Rollback()
+
+	// Cleanup/status operations do not require a paid device, but they must
+	// still prove that this worker owns a live lease before contacting a region.
+	entitled := !requiresEntitlement
+	if requiresEntitlement {
+		var accountActive bool
+		err = tx.QueryRowContext(ctx, `SELECT is_active FROM accounts WHERE id=$1::uuid FOR UPDATE`, op.AccountID).Scan(&accountActive)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return false, fmt.Errorf("lock client configuration account: %w", err)
+		}
+		if err == nil && accountActive {
+			var status string
+			var periodEnd sql.NullTime
+			var databaseNow time.Time
+			err = tx.QueryRowContext(ctx, `
+				SELECT billing_status,billing_period_ends_at,now()
+				FROM account_devices
+				WHERE id=$1::uuid AND account_id=$2::uuid AND revoked_at IS NULL
+				FOR UPDATE`, op.DeviceID, op.AccountID).Scan(&status, &periodEnd, &databaseNow)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return false, fmt.Errorf("lock client configuration device: %w", err)
+			}
+			if err == nil {
+				entitled = deviceBillingEntitled(status, periodEnd, databaseNow)
+			}
+		}
+	}
+	if entitled {
+		// The billing row locks may have delayed this check long enough for the
+		// original lease to expire. Revalidate ownership and extend the lease to at least the worker's default lease window
+		// before allowing the remote call.
+		var leasedOperationID string
+		err = tx.QueryRowContext(ctx, `
+			UPDATE client_configuration_outbox
+			SET lease_expires_at=GREATEST(lease_expires_at,now()+interval '45 seconds'),updated_at=now()
+			WHERE operation_id=$1::uuid AND status='processing' AND lease_owner=$2
+			  AND lease_expires_at>now()
+			RETURNING operation_id::text`, op.OperationID, worker).Scan(&leasedOperationID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, ErrOutboxLeaseLost
+		}
+		if err != nil {
+			return false, fmt.Errorf("renew client configuration operation lease: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return false, fmt.Errorf("commit client configuration entitlement check: %w", err)
+		}
+		return true, nil
+	}
+
+	var configurationID, accountID, deviceID, regionID, protocolMode string
+	err = tx.QueryRowContext(ctx, `
+		UPDATE client_configuration_outbox
+		SET status='dead',lease_owner=NULL,lease_expires_at=NULL,
+		    last_error_code='device_payment_required',updated_at=now()
+		WHERE operation_id=$1::uuid AND status='processing' AND lease_owner=$2
+		  AND lease_expires_at>now()
+		RETURNING configuration_id::text,account_id::text,device_id::text,region_id,protocol_mode`,
+		op.OperationID, worker).Scan(&configurationID, &accountID, &deviceID, &regionID, &protocolMode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrOutboxLeaseLost
+	}
+	if err != nil {
+		return false, fmt.Errorf("reject unpaid client configuration operation: %w", err)
+	}
+	if _, err = tx.ExecContext(ctx, `
+		UPDATE client_configurations
+		SET status='failed',last_error_code='device_payment_required',updated_at=now()
+		WHERE id=$1::uuid AND account_id=$2::uuid AND device_id=$3::uuid
+		  AND status IN ('pending','provisioning')`, configurationID, accountID, deviceID); err != nil {
+		return false, fmt.Errorf("mark unpaid client configuration failed: %w", err)
+	}
+	if _, err = tx.ExecContext(ctx, `
+		INSERT INTO client_configuration_events
+			(configuration_id,account_id,device_id,event_type,actor_type,region_id,protocol_mode,outcome_code)
+		VALUES($1::uuid,$2::uuid,$3::uuid,'failed','system',$4,$5,'device_payment_required')`,
+		configurationID, accountID, deviceID, regionID, protocolMode); err != nil {
+		return false, fmt.Errorf("record unpaid client configuration event: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit unpaid client configuration rejection: %w", err)
+	}
+	return false, nil
+}
+
+// RenewClientConfigOperationLease extends only a currently live lease owned
+// by this worker. It never resurrects an expired lease or a reclaimed operation.
+func (s *PostgresStore) RenewClientConfigOperationLease(ctx context.Context, operationID, worker string, lease time.Duration) error {
+	if worker == "" || len(worker) > 128 {
+		return errors.New("worker id must contain 1-128 characters")
+	}
+	if lease < 10*time.Second || lease > 5*time.Minute {
+		return errors.New("lease duration must be between 10 seconds and 5 minutes")
+	}
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE client_configuration_outbox
+		SET lease_expires_at=now()+($1 * interval '1 second'),updated_at=now()
+		WHERE operation_id=$2::uuid AND status='processing' AND lease_owner=$3
+		  AND lease_expires_at>now()`, lease.Seconds(), operationID, worker)
+	if err != nil {
+		return fmt.Errorf("renew client configuration operation lease: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect renewed operation lease: %w", err)
+	}
+	if n != 1 {
+		return ErrOutboxLeaseLost
+	}
+	return nil
+}
+
 // CompleteClientConfigOperation only acknowledges an operation held by the
 // caller's current lease; a stale worker cannot complete a reclaimed task.
 func (s *PostgresStore) CompleteClientConfigOperation(ctx context.Context, operationID, worker string) error {
@@ -287,9 +410,9 @@ func (s *PostgresStore) RetryClientConfigOperation(ctx context.Context, operatio
 		return fmt.Errorf("retry client configuration operation: %w", err)
 	}
 
-	// A prepare operation that exhausts retries is terminally failed in the
-	// same transaction as its outbox row. Non-terminal retries stay provisioning.
-	if status == "dead" && operationType == string(ClientConfigPrepare) {
+	// A provisioning operation that exhausts retries is terminally failed in the
+	// same transaction as its outbox row. Cleanup/status failures remain separate.
+	if status == "dead" && (operationType == string(ClientConfigPrepare) || operationType == string(ClientConfigValidate) || operationType == string(ClientConfigActivate)) {
 		result, updateErr := tx.ExecContext(ctx, `
 			UPDATE client_configurations
 			SET status='failed',last_error_code=$1,updated_at=now()

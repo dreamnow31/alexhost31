@@ -178,7 +178,9 @@ jobs:
           actual="$(psql "$ALEXHOST31_DATABASE_URL" -At -F '|' -c "SELECT (SELECT max_devices FROM plans WHERE id = 'ci_legacy_cap'), (SELECT device_limit_snapshot FROM subscriptions WHERE id = '00000000-0000-4000-8000-000000000022'), (SELECT device_limit FROM trial_grants WHERE id = '00000000-0000-4000-8000-000000000023'), (SELECT (value->>'device_limit')::numeric FROM billing_settings WHERE key = 'trial_policy');")"
           echo "Normalized legacy limits: $actual"
           test "$actual" = "50|50|50|50"
-      - name: Run registration and outbox integration tests
+      - name: Run registration, billing and client configuration integration tests
         env:
           ALEXHOST31_TEST_DATABASE_URL: postgres://alexhost31:ci-only-password@localhost:5432/alexhost31_ci?sslmode=disable
-        run: go test ./accountapi -run '^TestPostgres(Registration|RegionMove|Community|DeviceRegistration)' -count=1 -v
+        run: |
+          go test ./accountapi -run '^TestPostgres(Registration|RegionMove|Community|DeviceRegistration|DeviceBilling|ClientConfigEntitlement|YooMoney|ConcurrentBillingAndYooMoney)' -count=1 -v
+          go test ./regionagent -run '^TestPostgresClientConfigurationJournal' -count=1 -v
