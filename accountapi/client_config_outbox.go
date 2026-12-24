@@ -268,12 +268,12 @@ func (s *PostgresStore) CheckClientConfigOperationEntitlement(ctx context.Contex
 	}
 	if entitled {
 		// The billing row locks may have delayed this check long enough for the
-		// original lease to expire. Revalidate ownership and extend the lease
-		// briefly before allowing the remote call.
+		// original lease to expire. Revalidate ownership and extend the lease to at least the worker's default lease window
+		// before allowing the remote call.
 		var leasedOperationID string
 		err = tx.QueryRowContext(ctx, `
 			UPDATE client_configuration_outbox
-			SET lease_expires_at=GREATEST(lease_expires_at,now()+interval '10 seconds'),updated_at=now()
+			SET lease_expires_at=GREATEST(lease_expires_at,now()+interval '45 seconds'),updated_at=now()
 			WHERE operation_id=$1::uuid AND status='processing' AND lease_owner=$2
 			  AND lease_expires_at>now()
 			RETURNING operation_id::text`, op.OperationID, worker).Scan(&leasedOperationID)
