@@ -550,7 +550,9 @@ func RunSession(
 	preferTURNStream bool,
 	turnCandidateRetry int,
 	onTURNAllocated func(),
+	probeOnly ...bool,
 ) (delivered bool, sessionErr error) {
+	probeServerOnly := len(probeOnly) > 0 && probeOnly[0]
 	replacingUplink, recoveryComplete := d.uplinkRecovery.completion(sessionID)
 	defer recoveryComplete()
 	configDelivered := false
@@ -876,6 +878,28 @@ func RunSession(
 		_ = dtlsConn.SetDeadline(time.Now())
 	})
 	defer stopDTLS()
+
+	if probeServerOnly {
+		if autoLease != nil {
+			autoLease.setStage("health_probe")
+		}
+		if err := RequestServerHealth(sessCtx, dtlsConn, deviceID, password); err != nil {
+			return false, err
+		}
+		if autoLease != nil {
+			if !startupTimer.Stop() || ctx.Err() != nil {
+				return false, context.DeadlineExceeded
+			}
+			if !autoLease.accept() {
+				return false, context.Canceled
+			}
+			if selectedMasqueProtocol != "" {
+				tp.Masque.markPreferred(selectedMasqueProtocol)
+			}
+		}
+		log.Printf("[HEALTH] authenticated read-only server probe succeeded")
+		return true, nil
+	}
 
 	transportMode := tp.Experiment
 	trafficStatusSupported := false
