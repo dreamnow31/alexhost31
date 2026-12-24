@@ -1,0 +1,54 @@
+package accountapi
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestAdminSpeedPolicyUIRoutes(t *testing.T) {
+	_, handler := newRegionAdminTestHandler("super_admin", nil)
+	for _, tc := range []struct {
+		path, contentType, marker string
+	}{
+		{"/admin/speed", "text/html; charset=utf-8", "Ограничение скорости аккаунта"},
+		{"/admin/speed/style.css", "text/css; charset=utf-8", "--bg:#0b1220"},
+		{"/admin/speed/app.js", "application/javascript; charset=utf-8", "idempotency_key"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status=%d body=%s", tc.path, rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Content-Type"); got != tc.contentType {
+			t.Fatalf("%s content type=%q", tc.path, got)
+		}
+		if !strings.Contains(rec.Body.String(), tc.marker) {
+			t.Fatalf("%s missing marker %q", tc.path, tc.marker)
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s should not be cached", tc.path)
+		}
+	}
+}
+
+func TestAdminSpeedPolicyUIKeepsSessionAndRetryKeyInMemory(t *testing.T) {
+	_, handler := newRegionAdminTestHandler("super_admin", nil)
+	req := httptest.NewRequest(http.MethodGet, "/admin/speed/app.js", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if strings.Contains(body, "localStorage") || strings.Contains(body, "sessionStorage") {
+		t.Fatal("administrator bearer token must not be persisted in browser storage")
+	}
+	if !strings.Contains(body, "if(fingerprint!==lastFingerprint){lastKey=uuid();lastFingerprint=fingerprint}") {
+		t.Fatal("retry must retain the idempotency key while request parameters remain unchanged")
+	}
+	if !strings.Contains(body, "clients.speed.write") {
+		// The server enforces this permission; the page documents the permission
+		// requirement so operators know why a restricted role may be denied.
+		t.Fatal("page should explain the required administrator permission")
+	}
+}
