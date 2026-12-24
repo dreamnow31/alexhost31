@@ -478,8 +478,26 @@ internal class AccountSessionStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences("alexhost31_account_session", Context.MODE_PRIVATE)
 
-    fun readAccessToken(): String? = runCatching {
-        val encoded = preferences.getString(TOKEN_KEY, null) ?: return null
+    fun readAccessToken(): String? = readEncrypted(TOKEN_KEY)
+
+    fun writeAccessToken(token: String) {
+        require(token.isNotBlank())
+        writeEncrypted(TOKEN_KEY, token)
+    }
+
+    fun readDeviceId(): String? = readEncrypted(DEVICE_ID_KEY)
+
+    fun writeDeviceId(deviceId: String) {
+        require(deviceId.matches(Regex("[0-9a-fA-F-]{36}")))
+        writeEncrypted(DEVICE_ID_KEY, deviceId)
+    }
+
+    fun clear() {
+        preferences.edit().remove(TOKEN_KEY).remove(DEVICE_ID_KEY).apply()
+    }
+
+    private fun readEncrypted(key: String): String? = runCatching {
+        val encoded = preferences.getString(key, null) ?: return null
         val bytes = Base64.decode(encoded, Base64.NO_WRAP)
         require(bytes.size > IV_LENGTH)
         val iv = bytes.copyOfRange(0, IV_LENGTH)
@@ -492,18 +510,15 @@ internal class AccountSessionStore(context: Context) {
         null
     }
 
-    fun writeAccessToken(token: String) {
-        require(token.isNotBlank())
+    private fun writeEncrypted(key: String, value: String) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
         preferences.edit().putString(
-            TOKEN_KEY,
+            key,
             Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
         ).apply()
     }
-
-    fun clear() { preferences.edit().remove(TOKEN_KEY).apply() }
 
     private fun secretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
@@ -522,6 +537,7 @@ internal class AccountSessionStore(context: Context) {
 
     private companion object {
         const val TOKEN_KEY = "encrypted_access_token"
+        const val DEVICE_ID_KEY = "encrypted_registered_device_id"
         const val KEY_ALIAS = "alexhost31.account.session.v1"
         const val ANDROID_KEY_STORE = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
