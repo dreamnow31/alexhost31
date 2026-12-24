@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -68,7 +71,7 @@ func handleLocalProvisioningSocketConn(conn net.Conn, configDir string) {
 		})
 		return
 	}
-	request, digest, err := decodeLocalProvisioningRequest(conn)
+	request, digest, err := readLocalProvisioningSocketRequest(conn)
 	if err != nil {
 		_ = json.NewEncoder(conn).Encode(localProvisioningResponse{
 			Version: localProvisioningProtocolVersion, State: "error", Code: "invalid_request", Message: err.Error(),
@@ -84,6 +87,21 @@ func handleLocalProvisioningSocketConn(conn net.Conn, configDir string) {
 		return
 	}
 	_ = json.NewEncoder(conn).Encode(response)
+}
+
+func readLocalProvisioningSocketRequest(reader io.Reader) (localProvisioningRequest, string, error) {
+	buffered := bufio.NewReaderSize(reader, localProvisioningRequestMaxBytes+1)
+	data, err := buffered.ReadSlice('\n')
+	if err != nil {
+		if errors.Is(err, bufio.ErrBufferFull) || len(data) > localProvisioningRequestMaxBytes {
+			return localProvisioningRequest{}, "", errors.New("provisioning request is too large")
+		}
+		return localProvisioningRequest{}, "", fmt.Errorf("read provisioning request line: %w", err)
+	}
+	if len(data) == 0 || len(data) > localProvisioningRequestMaxBytes {
+		return localProvisioningRequest{}, "", errors.New("provisioning request is empty or too large")
+	}
+	return decodeLocalProvisioningRequest(bytes.NewReader(data))
 }
 
 func executeLocalProvisioningRequest(configDir string, request localProvisioningRequest, digest string) (localProvisioningResponse, error) {
