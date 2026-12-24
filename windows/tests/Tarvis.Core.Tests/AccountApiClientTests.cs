@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text;
-using System.Text.Json;
 using Tarvis.Core;
 
 namespace Tarvis.Core.Tests;
@@ -30,7 +29,7 @@ public sealed class AccountApiClientTests
 
         var summary = await api.LoginAsync("test.user", "secret-password");
 
-        Assert.Equal(0.1, summary.MaxClientMbps);
+        Assert.Equal(0.1, summary.MaxClientMbps!.Value, 6);
         Assert.Equal("test.user", vault.Session?.Username);
         Assert.Equal("opaque-session-token", vault.Session?.AccessToken);
     }
