@@ -1771,7 +1771,7 @@ func main() {
 
 // ==================== Обработка соединений ====================
 
-func denyExpiredAccess(clientConn net.Conn, identity accessIdentity) {
+func denyInactiveAccess(clientConn net.Conn, identity accessIdentity, reason string) {
 	if clientConn == nil || !identity.valid() || identity.isMain {
 		return
 	}
@@ -1783,15 +1783,27 @@ func denyExpiredAccess(clientConn net.Conn, identity accessIdentity) {
 		return
 	}
 	request := strings.TrimSpace(string(buf[:n]))
-	if !strings.HasPrefix(request, "GETCONF:") {
+	if strings.HasPrefix(request, "HEALTH:") {
+		parts := strings.SplitN(strings.TrimSpace(strings.TrimPrefix(request, "HEALTH:")), "|", 2)
+		if len(parts) != 2 || parts[1] != identity.password {
+			_, _ = clientConn.Write([]byte("DENIED:wrong_password"))
+			return
+		}
+		_, _ = clientConn.Write([]byte("DENIED:"+reason))
 		return
 	}
-	parts := strings.Split(strings.TrimSpace(strings.TrimPrefix(request, "GETCONF:")), "|")
-	if len(parts) < 3 || parts[2] != identity.password {
-		_, _ = clientConn.Write([]byte("DENIED:wrong_password"))
-		return
+	if strings.HasPrefix(request, "GETCONF:") {
+		parts := strings.Split(strings.TrimSpace(strings.TrimPrefix(request, "GETCONF:")), "|")
+		if len(parts) < 3 || parts[2] != identity.password {
+			_, _ = clientConn.Write([]byte("DENIED:wrong_password"))
+			return
+		}
+		_, _ = clientConn.Write([]byte("DENIED:"+reason))
 	}
-	_, _ = clientConn.Write([]byte("DENIED:expired"))
+}
+
+func denyExpiredAccess(clientConn net.Conn, identity accessIdentity) {
+	denyInactiveAccess(clientConn, identity, "expired")
 }
 
 func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgDev wgDevice, keys *wgKeys, configDir string) {
@@ -1834,7 +1846,10 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 	}
 	switch currentAccessIdentityState(identity) {
 	case accessIdentityExpired:
-		denyExpiredAccess(clientConn, identity)
+		denyInactiveAccess(clientConn, identity, "expired")
+		return
+	case accessIdentityDeactivated:
+		denyInactiveAccess(clientConn, identity, "deactivated")
 		return
 	case accessIdentityActive:
 		// Continue with the normal worker path.
@@ -1881,6 +1896,18 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 
 	firstPacket := buf[:n]
 	firstStr := string(firstPacket)
+
+	if strings.HasPrefix(firstStr, "HEALTH:") {
+		parts := strings.SplitN(strings.TrimSpace(strings.TrimPrefix(firstStr, "HEALTH:")), "|", 2)
+		response := "DENIED:wrong_password"
+		if len(parts) == 2 {
+			response = serverHealthProbeResponse(identity, parts[0], parts[1])
+		}
+		_ = clientConn.SetWriteDeadline(time.Now().Add(3 * time.Second))
+		_, _ = clientConn.Write([]byte(response))
+		_ = clientConn.SetWriteDeadline(time.Time{})
+		return
+	}
 
 	if strings.HasPrefix(firstStr, "GETCONF:") {
 		parts := strings.Split(strings.TrimSpace(strings.TrimPrefix(firstStr, "GETCONF:")), "|")
