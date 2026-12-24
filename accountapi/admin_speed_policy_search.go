@@ -43,7 +43,8 @@ func (s *PostgresStore) SearchAdminSpeedPolicyAccounts(ctx context.Context, quer
 		FROM accounts a
 		LEFT JOIN LATERAL (
 			SELECT s.status,s.plan_id FROM subscriptions s
-			WHERE s.account_id=a.id AND s.status IN ('trial','active','past_due')
+			WHERE s.account_id=a.id AND s.status IN ('trial','active')
+				AND (s.ends_at IS NULL OR s.ends_at>now())
 			ORDER BY s.starts_at DESC LIMIT 1
 		) sub ON TRUE
 		LEFT JOIN plans p ON p.id=sub.plan_id
