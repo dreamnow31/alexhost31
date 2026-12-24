@@ -31,6 +31,8 @@ type Config struct {
  ConfigDir string
  AdminBinary string
  ClientConfigAdapter ClientConfigurationAdapter
+ LocalProvisioningSocketPath string
+ LocalProvisioningClient LocalProvisioningExecutor
 }
 
 type AdminPassword struct {
@@ -82,6 +84,7 @@ type CapabilityResponse struct {
  AgentVersion string `json:"agent_version"`
  ContractVersion string `json:"contract_version"`
  Protocols []AdapterCapability `json:"protocols"`
+ SpeedPolicy bool `json:"speed_policy"`
 }
 type AdapterCapability struct {
  Mode string `json:"mode"`
@@ -94,6 +97,7 @@ type Handler struct {
  tokenHash [32]byte
  executor AdminExecutor
  configAdapter ClientConfigurationAdapter
+ speedPolicyClient LocalProvisioningExecutor
  mu sync.Mutex
 }
 
@@ -103,7 +107,9 @@ func NewHandler(cfg Config, executor AdminExecutor)(http.Handler,error){
  if len(cfg.AccountKey)<32{return nil,errors.New("region account derivation key must contain at least 32 bytes")}
  if strings.TrimSpace(cfg.ConfigDir)==""||strings.TrimSpace(cfg.AdminBinary)==""{return nil,errors.New("WDTT config directory and admin binary are required")}
  if executor==nil{executor=&LocalAdminExecutor{ConfigDir:cfg.ConfigDir,AdminBinary:cfg.AdminBinary}}
- h:=&Handler{cfg:cfg,executor:executor,configAdapter:cfg.ClientConfigAdapter,tokenHash:sha256.Sum256([]byte(cfg.AuthToken))}
+ speedPolicyClient:=cfg.LocalProvisioningClient
+ if speedPolicyClient==nil && strings.TrimSpace(cfg.LocalProvisioningSocketPath)!="" { speedPolicyClient=LocalProvisioningSocketClient{SocketPath:cfg.LocalProvisioningSocketPath} }
+ h:=&Handler{cfg:cfg,executor:executor,configAdapter:cfg.ClientConfigAdapter,speedPolicyClient:speedPolicyClient,tokenHash:sha256.Sum256([]byte(cfg.AuthToken))}
  mux:=http.NewServeMux()
  mux.HandleFunc("GET /healthz",h.health)
  mux.HandleFunc("GET /v1/capabilities",h.capabilities)
@@ -111,6 +117,7 @@ func NewHandler(cfg Config, executor AdminExecutor)(http.Handler,error){
  mux.HandleFunc("POST /v1/accounts/deactivate",h.deactivate)
  mux.HandleFunc("POST /v1/accounts/activate",h.activate)
  mux.HandleFunc("GET /v1/accounts/{accountRef}/connection",h.connection)
+ mux.HandleFunc("POST /v1/accounts/{accountRef}/speed-limit",h.setAccountSpeedLimit)
  mux.HandleFunc("POST /v1/configurations/{configurationID}/{operation}",h.clientConfigurationOperation)
  return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if r.URL.Path!="/healthz"{
@@ -129,7 +136,7 @@ func(h *Handler)capabilities(w http.ResponseWriter,_ *http.Request){
  // Advertise only adapters explicitly supplied and verified by the operator.
  protocols:=[]AdapterCapability{}
  if h.configAdapter!=nil { protocols=h.configAdapter.Capabilities() }
- writeJSON(w,http.StatusOK,CapabilityResponse{RegionID:h.cfg.RegionID,AgentVersion:AgentVersion,ContractVersion:ContractVersion,Protocols:protocols})
+ writeJSON(w,http.StatusOK,CapabilityResponse{RegionID:h.cfg.RegionID,AgentVersion:AgentVersion,ContractVersion:ContractVersion,Protocols:protocols,SpeedPolicy:h.speedPolicyClient!=nil})
 }
 func(h *Handler)provision(w http.ResponseWriter,r *http.Request){
  var in ProvisionRequest
