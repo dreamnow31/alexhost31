@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"math"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -773,5 +774,30 @@ func TestDirectionalMergeIsIdempotentAndCounterValidationIsAtomic(t *testing.T) 
 	}
 	if entry.Limits.UsedBytes != before.UsedBytes {
 		t.Fatal("failed edit mutated counters")
+	}
+}
+
+func TestClientSpeedMbpsToKbpsMatchesAccountSpeedPolicyBounds(t *testing.T) {
+	for _, tc := range []struct {
+		speed float64
+		want  int64
+	}{
+		{speed: 0, want: 0},
+		{speed: 0.1, want: 100},
+		{speed: 1, want: 1000},
+		{speed: 10000, want: 10_000_000},
+	} {
+		got, err := clientSpeedMbpsToKbps(tc.speed)
+		if err != nil || got != tc.want {
+			t.Errorf("clientSpeedMbpsToKbps(%v) = %d, %v; want %d", tc.speed, got, err, tc.want)
+		}
+	}
+	for _, speed := range []float64{0.001, 0.05, 0.099, 10000.001, -0.1, math.NaN(), math.Inf(1)} {
+		if _, err := clientSpeedMbpsToKbps(speed); err == nil {
+			t.Errorf("clientSpeedMbpsToKbps(%v) unexpectedly succeeded", speed)
+		}
+	}
+	if _, err := clientSpeedMbpsToKbps(0.1001); err == nil {
+		t.Error("clientSpeedMbpsToKbps accepted more than three decimal places")
 	}
 }

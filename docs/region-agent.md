@@ -9,6 +9,7 @@ The regional agent is a small local HTTP service that exposes a narrowly scoped 
 - `POST /v1/accounts/provision`: idempotently creates or renews a region-local client and returns its connection credential, ports and public IP. `expires_at: 0` explicitly means a perpetual account; positive Unix timestamps are finite expiries.
 - `GET /v1/accounts/{accountRef}/connection`: returns the same connection details for an existing account.
 - `POST /v1/accounts/deactivate` and `POST /v1/accounts/activate`: change the region-local client's access state.
+- `POST /v1/accounts/{accountRef}/speed-limit`: optionally apply an account-wide speed limit through the daemon-owned local provisioning socket. The JSON body contains a UUID `operation_id`, UUID `device_id`, and `speed_mbps`; retries must reuse the same operation ID and identical values. The response reports the durable operation state. A fresh commit response also includes the number of affected VPN entries; an idempotent retry of an already committed operation may omit that count.
 
 All operations except `/healthz` require the region Bearer token. The listener is restricted to a loopback IP; expose it remotely only through a TLS reverse proxy. The service has no arbitrary shell/command endpoint.
 
@@ -24,15 +25,44 @@ The separate `ALEXHOST31_REGION_AGENT_TOKEN` authenticates central heartbeat req
 - `ALEXHOST31_REGION_ACCOUNT_KEY_BASE64`: base64-encoded random key, at least 32 bytes.
 - `ALEXHOST31_WDTT_CONFIG_DIR`: defaults to `/etc/wdtt`.
 - `ALEXHOST31_WDTT_ADMIN_BINARY`: defaults to `/usr/local/bin/wdtt-server`.
+- `ALEXHOST31_LOCAL_PROVISIONING_SOCKET`: optional absolute path to the daemon's local speed-policy socket; unset by default (feature disabled).
 - `ALEXHOST31_REGION_AGENT_LISTEN`: defaults to `127.0.0.1:8787`; non-loopback binds are rejected.
 - `ALEXHOST31_CENTRAL_API_URL`: HTTPS URL of the central Account API.
 - `ALEXHOST31_REGION_ID`: ID matching the central `regions` row.
 
 The agent reads the existing main admin password from `passwords.json` only after verifying that the config directory and file are private, regular, non-symlink paths. It passes the password to the local WDTT admin command over stdin, never in process arguments or logs. Run the service with the permissions required to access the protected config and WDTT admin socket.
 
+## Local account speed policy
+
+The speed-policy endpoint is disabled unless `ALEXHOST31_LOCAL_PROVISIONING_SOCKET` is configured. The value must be the canonical absolute path of the WDTT daemon's `provisioning.sock`. The daemon socket is opt-in (`--enable-local-provisioning`), mode `0600`, and located in a private parent directory. The agent must run with the same effective UID authorized by the daemon's Unix peer-credential check. Do not expose this socket over TCP or mount it into untrusted containers.
+
+The agent performs `prepare` followed by `commit` using the caller's stable operation UUID. If a commit is interrupted, retry the same HTTP request with the same operation ID; the durable daemon journal resumes the idempotent operation. The endpoint changes speed policy only: it does not create WireGuard peers, allocate addresses, or migrate an account. A successful response means the daemon committed the speed policy, not that VPN location migration is complete.
+
+## Enabling the daemon socket on a disposable staging region
+
+The WDTT installer keeps the local provisioning socket disabled by default. To
+opt in on a disposable staging host, pass `--enable-local-provisioning` to the
+standalone `install` or `adopt-android` operation. The installer then adds
+`-enable-local-provisioning` to the generated `wdtt.service` command line.
+Without that explicit option, the generated unit does not start the socket.
+
+For the standard `/etc/wdtt` configuration directory, the socket path is
+`/run/wdtt/provisioning.sock`. Set
+`ALEXHOST31_LOCAL_PROVISIONING_SOCKET=/run/wdtt/provisioning.sock` in the
+region-agent environment file. The supplied
+`deploy/systemd/alexhost31-region-agent.service` runs as `root`; the
+installer-generated `wdtt.service` omits `User=` and therefore also runs as
+root under systemd's default. Verify the effective UID and socket ownership on
+the actual staging host before enabling the agent endpoint.
+
+Do not enable this on production as part of installation or upgrade unless the
+agent service identity, socket path, rollback plan and disposable staging
+verification have already been confirmed. This option only opens the local
+mode-0600 Unix socket; it does not expose a TCP listener or provision peers.
+
 ## Capability handshake
 
-`GET /v1/capabilities` requires the region Bearer token and returns the configured `ALEXHOST31_REGION_ID`, agent version, contract version and installed/verified protocol adapters. The current implementation uses contract version 2 for the explicit perpetual-expiry value and deliberately returns an empty `protocols` array: the legacy WDTT account/password implementation is not a VK TURN Proxy per-device adapter, so it must not be advertised as one. A mode may be listed only after its adapter is implemented and its upstream and non-production regional integration tests pass.
+`GET /v1/capabilities` requires the region Bearer token and returns the configured `ALEXHOST31_REGION_ID`, agent version, contract version and installed/verified protocol adapters. The current implementation uses contract version 2 for the explicit perpetual-expiry value, returns an empty `protocols` array until a per-device configuration adapter is verified, and includes `speed_policy: true` only when the opt-in local speed-policy socket is configured: the legacy WDTT account/password implementation is not a VK TURN Proxy per-device adapter, so it must not be advertised as one. A mode may be listed only after its adapter is implemented and its upstream and non-production regional integration tests pass.
 
 ## Heartbeats
 

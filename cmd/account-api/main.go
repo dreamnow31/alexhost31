@@ -75,6 +75,16 @@ func main(){
  }
  var regionMoveCoordinator *accountapi.RegionMoveCoordinator
  var regionMoveWorker *accountapi.RegionMoveRecoveryWorker
+ var speedPolicyAgent accountapi.RegionalAccountSpeedPolicyAgent
+ if os.Getenv("ALEXHOST31_ACCOUNT_SPEED_POLICY_ENABLED") == "true" {
+  if !adminEnabled { log.Fatal("account speed policy requires ALEXHOST31_ADMIN_API_ENABLED=true") }
+  postgres, ok := store.(*accountapi.PostgresStore)
+  if !ok { log.Fatal("account speed policy requires ALEXHOST31_DATABASE_URL and PostgreSQL storage") }
+  agentResolver, err := accountapi.NewPostgresRegionalAgentResolver(postgres, accountapi.EnvironmentRegionAgentTokenSource{})
+  if err != nil { log.Fatalf("configure account speed policy regional resolver: %v", err) }
+  speedPolicyAgent = &accountapi.RegionalAccountAgentHTTPClient{Resolver: agentResolver}
+  log.Printf("account speed policy enabled; regional agent credentials are loaded per region from the process environment")
+ }
  if os.Getenv("ALEXHOST31_REGION_MOVE_ENABLED") == "true" {
   postgres, ok := store.(*accountapi.PostgresStore)
   if !ok { log.Fatal("regional account migration requires ALEXHOST31_DATABASE_URL and PostgreSQL storage") }
@@ -90,7 +100,9 @@ func main(){
  }
 
  handler:=accountapi.NewHTTPHandlerWithAdminAndWDTTImport(store,cfg,adminEnabled,wdttFingerprintKey)
- if _,ok:=store.(*accountapi.PostgresStore);ok {
+ if speedPolicyAgent != nil {
+  handler=accountapi.NewHTTPHandlerWithAccountSpeedPolicy(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher,sharedLimiter,regionMoveCoordinator,speedPolicyAgent)
+ } else if _,ok:=store.(*accountapi.PostgresStore);ok {
   if regionMoveCoordinator != nil {
    handler=accountapi.NewHTTPHandlerWithRegionMoveAndSharedRateLimiter(store,cfg,adminEnabled,wdttFingerprintKey,registrationCipher,sharedLimiter,regionMoveCoordinator)
   } else {

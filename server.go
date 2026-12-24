@@ -255,6 +255,7 @@ type ClientDevice struct {
 type PasswordEntry struct {
 	Limits         ClientLimits               `json:"limits"`
 	ExtraFields    map[string]json.RawMessage `json:"-"`                     // Preserve compatible fields written by another server/client version.
+	AccountID      string                     `json:"account_id,omitempty"` // central account identity for region policy sync
 	DeviceID       string                     `json:"device_id"`             // пусто = ещё не привязан
 	ExpiresAt      int64                      `json:"expires_at"`            // unix timestamp
 	PurgeAfter     int64                      `json:"purge_after,omitempty"` // 0 = retain until explicit deletion
@@ -332,6 +333,7 @@ type Database struct {
 	AdminTraffic   []TrafficBucket            `json:"admin_traffic,omitempty"`
 	Passwords      map[string]*PasswordEntry  `json:"passwords"`
 	Devices        map[string]*ClientDevice   `json:"devices"`
+	ProvisioningOperations map[string]ProvisioningOperation `json:"provisioning_operations,omitempty"`
 }
 
 type deviceInfoPayload struct {
@@ -833,26 +835,64 @@ func getNextIP() string {
 	return ""
 }
 
+// removePeerFromWGChecked applies a peer removal and returns backend errors.
+// Provisioning must use this checked variant before recording a phase as complete.
+func removePeerFromWGChecked(wgDev wgDevice, dev *ClientDevice) error {
+	if wgDev == nil {
+		return fmt.Errorf("WireGuard backend is not initialized")
+	}
+	if dev == nil || dev.PubKey == "" {
+		return fmt.Errorf("WireGuard peer has no public key")
+	}
+	pubHex, err := b64ToHex(dev.PubKey)
+	if err != nil {
+		return fmt.Errorf("invalid WireGuard peer public key: %w", err)
+	}
+	if err := wgDev.IpcSet(fmt.Sprintf("public_key=%s\nremove=true\n", pubHex)); err != nil {
+		return fmt.Errorf("remove WireGuard peer: %w", err)
+	}
+	return nil
+}
+
+// upsertPeerInWGChecked applies a peer update and returns backend errors.
+func upsertPeerInWGChecked(wgDev wgDevice, dev *ClientDevice) error {
+	if wgDev == nil {
+		return fmt.Errorf("WireGuard backend is not initialized")
+	}
+	if dev == nil || dev.PubKey == "" {
+		return fmt.Errorf("WireGuard peer has no public key")
+	}
+	if net.ParseIP(dev.IP) == nil || net.ParseIP(dev.IP).To4() == nil {
+		return fmt.Errorf("invalid WireGuard peer IPv4 address %q", dev.IP)
+	}
+	pubHex, err := b64ToHex(dev.PubKey)
+	if err != nil {
+		return fmt.Errorf("invalid WireGuard peer public key: %w", err)
+	}
+	if err := wgDev.IpcSet(fmt.Sprintf("public_key=%s\nallowed_ip=%s/32\n", pubHex, dev.IP)); err != nil {
+		return fmt.Errorf("update WireGuard peer: %w", err)
+	}
+	return nil
+}
+
+// Legacy lifecycle callers retain their no-return API; provisioning must call
+// the checked variants and only advance its journal after a nil error.
 func removePeerFromWG(wgDev wgDevice, dev *ClientDevice) {
 	if wgDev == nil || dev == nil || dev.PubKey == "" {
 		return
 	}
-	pubHex, err := b64ToHex(dev.PubKey)
-	if err != nil {
-		return
+	if err := removePeerFromWGChecked(wgDev, dev); err != nil {
+		log.Printf("[WG] не удалось удалить peer: %v", err)
 	}
-	wgDev.IpcSet(fmt.Sprintf("public_key=%s\nremove=true\n", pubHex))
 }
 
 func upsertPeerInWG(wgDev wgDevice, dev *ClientDevice) {
 	if wgDev == nil || dev == nil || dev.PubKey == "" || dev.IP == "" {
 		return
 	}
-	pubHex, err := b64ToHex(dev.PubKey)
-	if err != nil {
-		return
+	if err := upsertPeerInWGChecked(wgDev, dev); err != nil {
+		log.Printf("[WG] не удалось обновить peer: %v", err)
 	}
-	wgDev.IpcSet(fmt.Sprintf("public_key=%s\nallowed_ip=%s/32\n", pubHex, dev.IP))
 }
 
 func cleanupExpiredPasswordsLocked(wgDev wgDevice) int {
@@ -1556,6 +1596,7 @@ func main() {
 	clientMbpsFlag := flag.Float64("max-client-mbps", defaultClientMbps, "общий лимит Мбит/с на один доступ; 0 отключает")
 	wgBackendFlag := flag.String("wg-backend", "auto", "WireGuard backend: auto, kernel или userspace")
 	networkCleanupFlag := flag.Bool("network-cleanup", false, "восстановить только подтверждённые сетевые изменения остановленного WDTT")
+	enableLocalProvisioningFlag := flag.Bool("enable-local-provisioning", false, "разрешить локальный peer-credential Unix socket для политики аккаунтов")
 	manageInputFlag := flag.Bool("manage-input", false, "разрешить только UDP-порты этого WDTT в локальном firewall")
 	flag.Parse()
 	if *networkCleanupFlag {
@@ -1665,8 +1706,16 @@ func main() {
 		log.Printf("[DB] Удалено истёкших паролей при старте: %d", removed)
 	}
 	syncPersistedPeersToWG(wgDev)
+	if err := recoverLocalProvisioningOperations(); err != nil {
+		log.Printf("[PROVISIONING] Восстановление отложено: %v", err)
+	}
 	if err := startAdminSocket(ctx, *configDir, wgDev); err != nil {
 		log.Fatalf("[ADMIN] Локальное управление: %v", err)
+	}
+	if *enableLocalProvisioningFlag {
+		if err := startLocalProvisioningSocket(ctx, *configDir); err != nil { log.Fatalf("[PROVISIONING] Локальное управление: %v", err) }
+	} else {
+		log.Printf("[PROVISIONING] Локальный policy socket отключён; включите --enable-local-provisioning после настройки region-agent")
 	}
 	startServerBackupScheduler(ctx, *configDir)
 	defer func() {

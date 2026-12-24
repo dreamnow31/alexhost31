@@ -60,6 +60,12 @@ func (s *PostgresRegionMoveStore) BeginRegionMove(ctx context.Context, accountID
 	if err==nil{return RegionMove{},ErrRegionMoveConflict}
 	if !errors.Is(err,sql.ErrNoRows){return RegionMove{},fmt.Errorf("check in-flight region move: %w",err)}
 
+	var pendingSpeedPolicy string
+	err=tx.QueryRowContext(ctx,`SELECT operation_id::text FROM account_speed_policy_operations
+		WHERE account_id=$1::uuid AND state='pending' LIMIT 1 FOR UPDATE`,accountID).Scan(&pendingSpeedPolicy)
+	if err==nil{return RegionMove{},ErrRegionMoveConflict}
+	if !errors.Is(err,sql.ErrNoRows){return RegionMove{},fmt.Errorf("check pending account speed policy: %w",err)}
+
 	var subscriptionExpiry sql.NullTime
 	err=tx.QueryRowContext(ctx,`SELECT ends_at FROM subscriptions WHERE account_id=$1::uuid
 		AND status IN ('trial','active') AND (ends_at IS NULL OR ends_at>now())

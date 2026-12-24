@@ -27,10 +27,11 @@ func main(){
  accountKey,err:=base64.StdEncoding.DecodeString(accountKeyRaw);if err!=nil||len(accountKey)<32{log.Fatal("region account key must be base64-encoded and contain at least 32 bytes")}
  configDir:=env("ALEXHOST31_WDTT_CONFIG_DIR","/etc/wdtt")
  adminBinary:=env("ALEXHOST31_WDTT_ADMIN_BINARY","/usr/local/bin/wdtt-server")
+ localProvisioningSocket:=strings.TrimSpace(os.Getenv("ALEXHOST31_LOCAL_PROVISIONING_SOCKET"))
  listen:=env("ALEXHOST31_REGION_AGENT_LISTEN","127.0.0.1:8787")
  if err:=requireLoopback(listen);err!=nil{log.Fatal(err)}
  executor:=&regionagent.LocalAdminExecutor{ConfigDir:configDir,AdminBinary:adminBinary}
- handler,err:=regionagent.NewHandler(regionagent.Config{RegionID:strings.TrimSpace(os.Getenv("ALEXHOST31_REGION_ID")),AuthToken:token,AccountKey:accountKey,ConfigDir:configDir,AdminBinary:adminBinary},executor)
+ handler,err:=regionagent.NewHandler(regionagent.Config{RegionID:strings.TrimSpace(os.Getenv("ALEXHOST31_REGION_ID")),AuthToken:token,AccountKey:accountKey,ConfigDir:configDir,AdminBinary:adminBinary,LocalProvisioningSocketPath:localProvisioningSocket},executor)
  if err!=nil{log.Fatal(err)}
  server:=&http.Server{Addr:listen,Handler:handler,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:100*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10}
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
