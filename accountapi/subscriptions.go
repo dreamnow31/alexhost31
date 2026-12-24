@@ -14,6 +14,7 @@ var (
     ErrTariffUnavailable = errors.New("tariff unavailable")
     ErrIdempotencyConflict = errors.New("idempotency key already used")
     ErrTariffPurchaseNotNext = errors.New("an earlier prepaid tariff must be activated first")
+    ErrTariffPurchaseCancelled = errors.New("tariff purchase was cancelled")
 )
 
 type AccountSubscription struct {
@@ -185,15 +186,22 @@ func (s *PostgresStore) ActivateTariffPurchase(token,purchaseID string) (TariffP
     var price int64
     var quota sql.NullInt64
     var purchased time.Time
+    var activated sql.NullTime
+    var existingSubscriptionID sql.NullString
     err=tx.QueryRow(`SELECT a.id::text FROM account_sessions x JOIN accounts a ON a.id=x.account_id
         WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE
         FOR UPDATE OF a`,hash[:]).Scan(&accountID)
     if err!=nil{return TariffPurchase{},errors.New("invalid or expired session")}
-    err=tx.QueryRow(`SELECT id::text,plan_id,plan_name_snapshot,status,price_kopecks,purchased_at,traffic_quota_bytes
+    err=tx.QueryRow(`SELECT id::text,plan_id,plan_name_snapshot,status,price_kopecks,purchased_at,traffic_quota_bytes,activated_at,subscription_id::text
         FROM tariff_purchases WHERE id=$1::uuid AND account_id=$2::uuid FOR UPDATE`,purchaseID,accountID).
-        Scan(&purchaseID,&planID,&name,&status,&price,&purchased,&quota)
+        Scan(&purchaseID,&planID,&name,&status,&price,&purchased,&quota,&activated,&existingSubscriptionID)
     if errors.Is(err,sql.ErrNoRows){return TariffPurchase{},ErrTariffPurchaseNotFound}
     if err!=nil{return TariffPurchase{},fmt.Errorf("load tariff purchase: %w",err)}
+    if status=="activated" {
+        if !activated.Valid || !existingSubscriptionID.Valid { return TariffPurchase{},errors.New("activated tariff purchase has incomplete activation data") }
+        return TariffPurchase{ID:purchaseID,PlanID:planID,PlanName:name,Status:status,PriceKopecks:price,PurchasedAt:purchased,ActivatedAt:&activated.Time,SubscriptionID:&existingSubscriptionID.String},nil
+    }
+    if status=="cancelled" { return TariffPurchase{},ErrTariffPurchaseCancelled }
     if status!="pending_activation" { return TariffPurchase{},ErrTariffPurchaseNotFound }
     var earlier int
     if err=tx.QueryRow(`SELECT COUNT(*) FROM tariff_purchases WHERE account_id=$1::uuid AND status='pending_activation' AND (purchased_at,id)<(SELECT purchased_at,id FROM tariff_purchases WHERE id=$2::uuid)`,accountID,purchaseID).Scan(&earlier);err!=nil{return TariffPurchase{},fmt.Errorf("check prepaid activation order: %w",err)}
