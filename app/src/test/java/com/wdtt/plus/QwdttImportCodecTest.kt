@@ -11,7 +11,7 @@ class QwdttImportCodecTest {
     @Test
     fun parsesQwdttDeepLinkAndUsesWdttDefaultPorts() {
         val result = QwdttImportCodec.parse(
-            "qwdtt://config?name=Home&peer=203.0.113.8%3A56010&hashes=hash123&workers=18&port=9100&pass=secret"
+            "qwdtt://config?name=Home&peer=203.0.113.8%3A56010&hashes=8UkewARpV0aJoWheFZlR942el6unTZvhneulo-eU8gA&workers=18&port=9100&pass=secret"
         )
         assertNotNull(result)
         assertTrue(result!!.recognized)
@@ -29,7 +29,7 @@ class QwdttImportCodecTest {
     @Test
     fun parsesQwdttJsonAliasesAndOptionalExplicitWireguardPort() {
         val result = QwdttImportCodec.parse(
-            """{"name":"Office","peer":"vpn.example.net:56020","vkHashes":"hashA,hashB","workersPerHash":18,"listenPort":9200,"pass":"secret2","wgPort":56031}"""
+            """{"name":"Office","peer":"vpn.example.net:56020","vkHashes":"8UkewARpV0aJoWheFZlR942el6unTZvhneulo-eU8gA,8UkewARpV0aJoWheFZlR942el6unTZvhneulo-eU8gA","workersPerHash":18,"listenPort":9200,"pass":"secret2","wgPort":56031}"""
         )
         assertNotNull(result)
         val parts = WdttDeepLink.parse(result!!.connectionLink.orEmpty())
@@ -44,7 +44,7 @@ class QwdttImportCodecTest {
 
     @Test
     fun parsesBase64EncodedQwdttJson() {
-        val json = """{"name":"Base64","peer":"192.0.2.5:56000","hashes":"h","workers":9,"port":9000,"password":"secret"}"""
+        val json = """{"name":"Base64","peer":"192.0.2.5:56000","hashes":"8UkewARpV0aJoWheFZlR942el6unTZvhneulo-eU8gA","workers":9,"port":9000,"password":"secret"}"""
         val encoded = Base64.getEncoder().encodeToString(json.toByteArray())
         val result = QwdttImportCodec.parse(encoded)
         assertNotNull(result)
