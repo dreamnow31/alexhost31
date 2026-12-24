@@ -1474,6 +1474,11 @@ func adminCreatePassword(configDir string, loaded *Database, args []string) (adm
 		return adminResponse{}, err
 	}
 	if err := validateAccountBindingIdentifiers(*accountID, *deviceID); err != nil { return adminResponse{}, err }
+	if *deviceID != "" {
+		for _, existing := range loaded.Passwords {
+			if existing != nil && existing.DeviceID == *deviceID { return adminResponse{}, errors.New("device-id is already bound to another VPN access") }
+		}
+	}
 	if *days < 0 || *days > 365 {
 		return adminResponse{}, errors.New("days должен быть 0..365")
 	}
