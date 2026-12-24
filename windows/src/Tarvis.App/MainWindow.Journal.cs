@@ -171,7 +171,7 @@ internal sealed partial class MainWindow
                 _ => LocalOperationFailure.Message(error)
             };
             message = ManagedProfiles.Redaction(profile).Clean(message);
-            if (profile.Server is { } server) message = new Redactor([server.Password, server.MainPassword, server.PrivateKey, server.Passphrase]).Clean(message);
+            if (profile.Server is { } server) message = new Redactor(new[] { server.Password, server.MainPassword, server.PrivateKey, server.Passphrase }).Clean(message);
             string code = error switch {
                 OperationCanceledException => "cancelled",
                 LocalServiceAccessException e => e.Code,
@@ -192,7 +192,7 @@ internal sealed partial class MainWindow
             new DateTimeOffset(sequence, TimeSpan.Zero).ToUnixTimeMilliseconds()) { Code = code };
         journalActionDetails[sequence] = entry;
         foreach (long old in journalActionDetails.Keys.OrderDescending().Skip(400).ToArray()) journalActionDetails.Remove(old);
-        journalHistory.Observe(savedJournalInstance, [entry]);
+        journalHistory.Observe(savedJournalInstance, new[] { entry });
     }
     private void RecordJournalSuccess(string message, bool general = false)
     {

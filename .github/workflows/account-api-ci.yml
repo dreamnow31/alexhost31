@@ -40,8 +40,14 @@ jobs:
   android-build:
     name: Build Android debug APK (verification only)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Android icon tooling
+        run: python -m pip install --disable-pip-version-check Pillow
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -57,6 +63,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.12"
+          cache: true
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
@@ -136,11 +146,39 @@ jobs:
         with:
           go-version: "1.26.12"
           cache: true
-      - name: Apply every PostgreSQL migration to a clean database
+      - name: Apply migrations before the device-cap migration
         env:
           ALEXHOST31_DATABASE_URL: postgres://alexhost31:ci-only-password@localhost:5432/alexhost31_ci?sslmode=disable
-        run: go run ./cmd/account-migrate
+        run: |
+          mkdir -p /tmp/alexhost31-migrations-before-021
+          find migrations/postgres -maxdepth 1 -type f -name '*.sql' ! -name '021_device_limit_50.sql' -exec cp {} /tmp/alexhost31-migrations-before-021/ \;
+          ALEXHOST31_MIGRATIONS_DIR=/tmp/alexhost31-migrations-before-021 go run ./cmd/account-migrate
+      - name: Seed legacy device limits above the new cap
+        env:
+          ALEXHOST31_DATABASE_URL: postgres://alexhost31:ci-only-password@localhost:5432/alexhost31_ci?sslmode=disable
+        run: |
+          psql "$ALEXHOST31_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO accounts (id, username, username_normalized, password_hash)
+          VALUES ('00000000-0000-4000-8000-000000000021', 'ci-legacy-cap', 'ci-legacy-cap', 'ci-only-hash');
+          INSERT INTO plans (id, name, monthly_price_kopecks, included_devices, max_devices, extra_device_monthly_kopecks)
+          VALUES ('ci_legacy_cap', 'CI legacy cap', 10000, 5, 100, 2000);
+          INSERT INTO subscriptions (id, account_id, plan_id, status, starts_at, device_limit_snapshot)
+          VALUES ('00000000-0000-4000-8000-000000000022', '00000000-0000-4000-8000-000000000021', 'ci_legacy_cap', 'active', now(), 100);
+          INSERT INTO trial_grants (id, account_id, subscription_id, ends_at, policy_version, device_limit)
+          VALUES ('00000000-0000-4000-8000-000000000023', '00000000-0000-4000-8000-000000000021', '00000000-0000-4000-8000-000000000022', now() + interval '7 days', 1, 100);
+          UPDATE billing_settings
+          SET value = '{"enabled":true,"duration_days":7,"device_limit":999999999999999999999999999999999,"auto_renew":false}'::jsonb
+          WHERE key = 'trial_policy';
+          SQL
+      - name: Apply device-cap migration and verify legacy data normalization
+        env:
+          ALEXHOST31_DATABASE_URL: postgres://alexhost31:ci-only-password@localhost:5432/alexhost31_ci?sslmode=disable
+        run: |
+          go run ./cmd/account-migrate
+          actual="$(psql "$ALEXHOST31_DATABASE_URL" -At -F '|' -c "SELECT (SELECT max_devices FROM plans WHERE id = 'ci_legacy_cap'), (SELECT device_limit_snapshot FROM subscriptions WHERE id = '00000000-0000-4000-8000-000000000022'), (SELECT device_limit FROM trial_grants WHERE id = '00000000-0000-4000-8000-000000000023'), (SELECT (value->>'device_limit')::numeric FROM billing_settings WHERE key = 'trial_policy');")"
+          echo "Normalized legacy limits: $actual"
+          test "$actual" = "50|50|50|50"
       - name: Run registration and outbox integration tests
         env:
           ALEXHOST31_TEST_DATABASE_URL: postgres://alexhost31:ci-only-password@localhost:5432/alexhost31_ci?sslmode=disable
-        run: go test ./accountapi -run '^TestPostgres(Registration|RegionMove|Community)Integration' -count=1 -v
+        run: go test ./accountapi -run '^TestPostgres(Registration|RegionMove|Community|DeviceRegistration)' -count=1 -v

@@ -12,9 +12,9 @@ func TestExtraDeviceFee(t *testing.T) {
 		{6, 2000},
 		{7, 4000},
 		{50, 90000},
-		{51, 92000},
-		{100, 190000},
-		{101, 190000},
+		{51, 90000},
+		{100, 90000},
+		{101, 90000},
 	}
 	for _, tc := range cases {
 		if got := extraDeviceFee(tc.count); got != tc.want {

@@ -1,9 +1,26 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RepositoryRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\..\'))</RepositoryRoot>
+    <ServerOperationAsset>$(RepositoryRoot)app\src\main\assets\server-operation</ServerOperationAsset>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Tarvis.Core/Tarvis.Core.csproj" />
     <PackageReference Include="SSH.NET" Version="2026.0.0" />
   </ItemGroup>
-  <ItemGroup><EmbeddedResource Include="../../../app/src/main/assets/deploy.sh" LogicalName="Tarvis.Deploy.sh" /></ItemGroup>
-  <ItemGroup><EmbeddedResource Include="../../../app/src/main/assets/server-operation" LogicalName="Tarvis.ServerOperation" /></ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../../app/src/main/assets/deploy.sh" LogicalName="Tarvis.Deploy.sh" />
+    <EmbeddedResource Include="$(ServerOperationAsset)" LogicalName="Tarvis.ServerOperation" />
+    <ServerOperationSource Include="$(RepositoryRoot)server-update\main.go;$(RepositoryRoot)server-update\utility.go" />
+  </ItemGroup>
+  <Target Name="BuildServerOperationAsset"
+          BeforeTargets="PrepareResources"
+          Inputs="@(ServerOperationSource);$(RepositoryRoot)go.mod"
+          Outputs="$(ServerOperationAsset)"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <MakeDir Directories="$(RepositoryRoot)app\src\main\assets" />
+    <Exec WorkingDirectory="$(RepositoryRoot)"
+          EnvironmentVariables="GOOS=linux;GOARCH=amd64;CGO_ENABLED=0"
+          Command="go build -mod=readonly -buildvcs=false -trimpath -ldflags=&quot;-s -w&quot; -o &quot;$(ServerOperationAsset)&quot; ./server-update" />
+  </Target>
 </Project>

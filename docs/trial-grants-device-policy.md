@@ -25,7 +25,7 @@ Successful response is HTTP 201 and includes the created subscription, exact sta
 
 ## Device limits
 
-The subscription stores a `device_limit_snapshot`. Device registration checks this snapshot first and falls back to the plan's configured maximum. Accounts without a subscription retain the global ceiling of 100. The account device-list API returns the effective maximum. The global hard ceiling remains 100.
+The subscription stores a `device_limit_snapshot`. Device registration checks this snapshot first and falls back to the plan's configured maximum. Accounts without a subscription retain the global ceiling of 50. The account device-list API returns the effective maximum. The global hard ceiling is 50.
 
 For a trial, the effective limit is the lower of the admin trial policy limit and the selected plan maximum. The five-device included allowance is capped at the trial maximum in the device-list response.
 
