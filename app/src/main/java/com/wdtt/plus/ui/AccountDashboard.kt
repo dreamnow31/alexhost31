@@ -103,6 +103,7 @@ fun AccountDashboard(
     var tariffs by remember { mutableStateOf<AccountTariffs?>(null) }
     var plans by remember { mutableStateOf<List<AccountPlan>>(emptyList()) }
     var devices by remember { mutableStateOf<List<AccountDevice>>(emptyList()) }
+    var selectedDeviceToRevoke by remember { mutableStateOf<AccountDevice?>(null) }
     var devicePolicy by remember { mutableStateOf<AccountDevices?>(null) }
     var locations by remember { mutableStateOf<List<AccountLocation>?>(null) }
     var locationMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -340,21 +341,7 @@ fun AccountDashboard(
                                 device.billingPeriodEndsAt?.let { Text("Оплачено до: $it", style = MaterialTheme.typography.bodySmall) }
                             }
                             TextButton(enabled = !isBusy, onClick = {
-                                val token = accessToken
-                                if (token != null) scope.launch {
-                                    isBusy = true
-                                    try {
-                                        api.revokeDevice(token, device.id)
-                                        if (sessionStore.readDeviceId() == device.id) sessionStore.clearDeviceId()
-                                        val accountDevices = api.devices(token)
-                                        devices = accountDevices.devices
-                                        devicePolicy = accountDevices
-                                        summary = api.summary(token)
-                                        errorMessage = null
-                                    }
-                                    catch (error: Exception) { handleAccountError(error, "Не удалось отключить устройство.") }
-                                    finally { isBusy = false }
-                                }
+                                selectedDeviceToRevoke = device
                             }) { Text("Отключить") }
                         }
                     }
@@ -642,6 +629,56 @@ fun AccountDashboard(
                 dismissButton = {
                     TextButton(onClick = { selectedCancellation = null }, enabled = !isBusy) {
                         Text("Оставить покупку")
+                    }
+                },
+            )
+        }
+
+        selectedDeviceToRevoke?.let { device ->
+            AlertDialog(
+                onDismissRequest = { if (!isBusy) selectedDeviceToRevoke = null },
+                title = { Text("Отключить устройство?") },
+                text = {
+                    Text(
+                        "Устройство «${device.displayName}» потеряет доступ к аккаунту и VPN. Это действие не удаляет сам аккаунт. Продолжить?"
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !isBusy,
+                        onClick = {
+                            val token = accessToken
+                            if (token != null) scope.launch {
+                                isBusy = true
+                                errorMessage = null
+                                try {
+                                    api.revokeDevice(token, device.id)
+                                    if (sessionStore.readDeviceId() == device.id) sessionStore.clearDeviceId()
+                                    selectedDeviceToRevoke = null
+                                    try {
+                                        val accountDevices = api.devices(token)
+                                        devices = accountDevices.devices
+                                        devicePolicy = accountDevices
+                                        summary = api.summary(token)
+                                        errorMessage = null
+                                    } catch (error: Exception) {
+                                        handleAccountError(
+                                            error,
+                                            "Устройство отключено, но список не обновился. Нажмите «Обновить»."
+                                        )
+                                    }
+                                } catch (error: Exception) {
+                                    handleAccountError(error, "Не удалось подтвердить отключение устройства.")
+                                } finally {
+                                    isBusy = false
+                                }
+                            }
+                        },
+                    ) { Text("Отключить") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { selectedDeviceToRevoke = null }, enabled = !isBusy) {
+                        Text("Оставить подключённым")
                     }
                 },
             )
