@@ -11,7 +11,7 @@ func Split(source string) ([]string, error) {
 	var statements []string
 	var current strings.Builder
 	var dollarQuote string
-	var inSingleQuote, inDoubleQuote, inLineComment, inBlockComment bool
+	var inSingleQuote, inEscapeString, inDoubleQuote, inLineComment, inBlockComment bool
 
 	for i := 0; i < len(source); i++ {
 		ch := source[i]
@@ -46,7 +46,7 @@ func Split(source string) ([]string, error) {
 		}
 		if inSingleQuote {
 			current.WriteByte(ch)
-			if ch == '\\' && i+1 < len(source) {
+			if inEscapeString && ch == '\\' && i+1 < len(source) {
 				current.WriteByte(source[i+1])
 				i++
 				continue
@@ -57,6 +57,7 @@ func Split(source string) ([]string, error) {
 					i++
 				} else {
 					inSingleQuote = false
+					inEscapeString = false
 				}
 			}
 			continue
@@ -86,6 +87,7 @@ func Split(source string) ([]string, error) {
 		}
 		if ch == '\'' {
 			inSingleQuote = true
+			inEscapeString = i > 0 && (source[i-1] == 'E' || source[i-1] == 'e') && (i < 2 || !isIdentifierChar(source[i-2]))
 			current.WriteByte(ch)
 			continue
 		}
@@ -125,7 +127,7 @@ func Split(source string) ([]string, error) {
 }
 
 func dollarQuoteDelimiter(source string, start int) string {
-	if start >= len(source) || source[start] != '$' {
+	if start >= len(source) || source[start] != '$' || start > 0 && isIdentifierChar(source[start-1]) {
 		return ""
 	}
 	relativeEnd := strings.IndexByte(source[start+1:], '$')
@@ -140,4 +142,8 @@ func dollarQuoteDelimiter(source string, start int) string {
 		}
 	}
 	return "$" + tag + "$"
+}
+
+func isIdentifierChar(ch byte) bool {
+	return ch == '_' || ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9'
 }
