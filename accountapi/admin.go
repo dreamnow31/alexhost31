@@ -44,6 +44,7 @@ func (a *API) registerAdminRoutes(m *http.ServeMux) {
  m.Handle("GET /api/v1/admin/me", a.requireAdminPermission("admin.profile.read", http.HandlerFunc(a.adminMe)))
  a.registerAdminCatalogRoutes(m)
  a.registerWDTTImportRoutes(m)
+ a.registerQWDTTImportRoutes(m)
 }
 
 func (a *API) adminLogin(w http.ResponseWriter, r *http.Request) {
