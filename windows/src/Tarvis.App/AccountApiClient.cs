@@ -163,6 +163,12 @@ internal sealed class AccountApiClient : IDisposable
             foreach (JsonElement item in purchases.EnumerateArray())
                 if (TryReadTariffPurchase(item) is { } purchase) history.Add(purchase);
         }
+        // The API history is newest-first; prepaid activation must be oldest-first.
+        pending = pending
+            .OrderBy(purchase => purchase.PurchasedAt)
+            .ThenBy(purchase => purchase.Id, StringComparer.Ordinal)
+            .ToList();
+
         return new AccountTariffs(subscriptions, pending, history);
     }
 
@@ -209,6 +215,21 @@ internal sealed class AccountApiClient : IDisposable
         using var payload = await ReadPayloadAsync(response, cancellationToken);
         return TryReadTariffPurchase(payload.RootElement)
             ?? throw new AccountApiException("Сервер вернул неполные данные активации.", response.StatusCode);
+    }
+
+    internal async Task<TariffPurchase> CancelPendingTariffPurchaseAsync(
+        string accessToken, string purchaseId, CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post,
+            $"api/v1/account/tariff-purchases/{Uri.EscapeDataString(RequireIdentifier(purchaseId))}/cancel")
+        {
+            Content = JsonContent.Create(new { })
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", RequireToken(accessToken));
+        using var response = await http.SendAsync(request, cancellationToken);
+        using var payload = await ReadPayloadAsync(response, cancellationToken);
+        return TryReadTariffPurchase(payload.RootElement)
+            ?? throw new AccountApiException("Сервер вернул неполные данные отмены покупки.", response.StatusCode);
     }
 
     internal async Task LogoutAsync(string accessToken, CancellationToken cancellationToken = default)
