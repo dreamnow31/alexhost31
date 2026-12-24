@@ -191,7 +191,7 @@ func(h *Handler)accountDetailsLocked(ctx context.Context,accountRef,password str
  if result.Server!=nil{response.PublicIP=result.Server.EffectivePublicIP;if response.PublicIP==""{response.PublicIP=result.Server.PublicIP}}
  return response,nil
 }
-func validAccountRef(v string)bool{return accountRefPattern.MatchString(strings.TrimSpace(v))}
+func validAccountRef(v string)bool{return v == strings.TrimSpace(v) && accountRefPattern.MatchString(v)}
 func deriveClientPassword(key []byte,accountRef string)string{
  mac:=hmac.New(sha256.New,key);_,_=mac.Write([]byte("alexhost31-region-account:"+strings.ToLower(accountRef)))
  sum:=mac.Sum(nil);out:=make([]byte,16)
