@@ -273,3 +273,70 @@ func TestCancelTariffPurchaseRouteMapsBusinessErrors(t *testing.T) {
 		})
 	}
 }
+
+
+type billingHistoryHTTPStore struct {
+	AccountStore
+	history BillingHistory
+	token string
+	limit int
+	err error
+}
+
+func (s *billingHistoryHTTPStore) ListBillingHistory(token string, limit int) (BillingHistory, error) {
+	s.token, s.limit = token, limit
+	return s.history, s.err
+}
+
+func TestBillingHistoryRouteRequiresAuthenticationAndReturnsUnifiedItems(t *testing.T) {
+	_, baseStore := testAPI(t)
+	want := BillingHistory{Items: []BillingHistoryItem{{
+		ID: "payment-1", Kind: "payment", Status: "pending", AmountKopecks: 25000,
+		Currency: "RUB", Provider: "yoomoney",
+	}}}
+	store := &billingHistoryHTTPStore{AccountStore: baseStore, history: want}
+	handler := NewHTTPHandlerWithYooMoney(store, YooMoneyConfig{})
+
+	unauthorized := httptest.NewRecorder()
+	handler.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodGet, "/api/v1/account/billing-history", nil))
+	if unauthorized.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized billing history status=%d, want 401", unauthorized.Code)
+	}
+	if store.token != "" {
+		t.Fatal("billing history store was called without authentication")
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/account/billing-history", nil)
+	req.Header.Set("Authorization", "Bearer billing-history-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("billing history status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if store.token != "billing-history-token" || store.limit != 100 {
+		t.Fatalf("store received token=%q limit=%d", store.token, store.limit)
+	}
+	var got BillingHistory
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Items) != 1 || got.Items[0].ID != "payment-1" || got.Items[0].AmountKopecks != 25000 {
+		t.Fatalf("unexpected billing history: %+v", got)
+	}
+}
+
+func TestBillingHistoryRouteReportsUnsupportedStore(t *testing.T) {
+	store, err := OpenStore(privateTempPath(t, "second.json"))
+	if err != nil { t.Fatal(err) }
+	if err := store.CreateUser("history.user", "correct-horse-battery-42"); err != nil { t.Fatal(err) }
+	token, err := store.Authenticate("history.user", "correct-horse-battery-42")
+	if err != nil { t.Fatal(err) }
+	handler := NewHTTPHandler(store)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/account/billing-history", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotImplemented {
+		t.Fatalf("unsupported billing history status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
