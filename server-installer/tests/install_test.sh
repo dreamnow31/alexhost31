@@ -471,12 +471,35 @@ test_first_install_keeps_secrets_out_of_unit() {
         fail "неверные права базы"
     grep -Fq "Managed by WDTT Plus standalone server installer" \
         "$root/etc/systemd/system/wdtt.service" || fail "нет метки владения"
+    if grep -Fq -- "-enable-local-provisioning" "$root/etc/systemd/system/wdtt.service"; then
+        fail "локальный provisioning socket включён без явного opt-in"
+    fi
     if grep -Fq "$secret" "$root/etc/systemd/system/wdtt.service" "$output"; then
         fail "секрет попал в unit или вывод"
     fi
     [[ "$(jq -r '.main_password' "$root/etc/wdtt/passwords.json")" == "$secret" ]] ||
         fail "пароль не перенесён в закрытую базу"
     pass "первая установка изолирует секреты"
+}
+
+test_local_provisioning_socket_requires_explicit_opt_in() {
+    local sandbox root binary config output
+    new_sandbox
+    sandbox="$NEW_SANDBOX"
+    root="$sandbox/root"
+    binary="$sandbox/wdtt-server"
+    config="$sandbox/initial.json"
+    output="$sandbox/output"
+    mkdir -p "$root"
+    make_fake_binary "$binary" "11"
+    make_config "$config" "SafeOwnerPassword42"
+
+    run_installer "$root" install --binary "$binary" --config "$config" --yes \
+        --enable-local-provisioning >"$output"
+
+    grep -Fq -- "-enable-local-provisioning" "$root/etc/systemd/system/wdtt.service" ||
+        fail "явный opt-in не включил локальный provisioning socket в systemd unit"
+    pass "локальный provisioning socket включается только явным opt-in"
 }
 
 test_owned_update_preserves_database() {
@@ -2621,7 +2644,7 @@ test_install_update_and_restore_do_not_need_python() {
     pass "установка, обновление и полный откат работают без Python и Go на сервере"
 }
 
-printf '1..82\n'
+printf '1..83\n'
 test_install_update_and_restore_do_not_need_python
 test_detached_update_survives_terminal_loss
 test_killed_update_recovers_full_backup_at_boot
@@ -2640,6 +2663,7 @@ test_wizard_on_android_deploy_is_guidance_not_failure
 test_rejects_open_config_permissions
 test_dry_run_does_not_write
 test_first_install_keeps_secrets_out_of_unit
+test_local_provisioning_socket_requires_explicit_opt_in
 test_owned_update_preserves_database
 test_refuses_foreign_install
 test_android_deploy_requires_explicit_adoption
