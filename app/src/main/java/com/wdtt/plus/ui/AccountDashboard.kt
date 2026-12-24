@@ -614,6 +614,7 @@ fun AccountDashboard(
                             try {
                                 api.purchaseTariff(token, plan.id, immediatePurchaseKey, true)
                                 summary = api.summary(token); tariffs = api.tariffs(token)
+                                refreshBillingHistory(token)
                                 errorMessage = null
                                 immediatePurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
@@ -629,6 +630,7 @@ fun AccountDashboard(
                             try {
                                 api.purchaseTariff(token, plan.id, prepaidPurchaseKey, false)
                                 summary = api.summary(token); tariffs = api.tariffs(token)
+                                refreshBillingHistory(token)
                                 errorMessage = null
                                 prepaidPurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
@@ -676,6 +678,7 @@ fun AccountDashboard(
                                     try {
                                         tariffs = api.tariffs(token)
                                         summary = api.summary(token)
+                                        refreshBillingHistory(token)
                                         errorMessage = null
                                     } catch (error: Exception) {
                                         handleAccountError(error, "Покупка отменена, возврат подтверждён. Не удалось обновить баланс и историю — обновите кабинет.")
