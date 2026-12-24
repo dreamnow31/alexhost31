@@ -2,6 +2,7 @@ package accountapi
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"golang.org/x/crypto/bcrypt"
 	"wg-turn-client/wdttimport"
 )
 
@@ -98,6 +100,64 @@ func TestPostgresWDTTImportTransactions(t *testing.T) {
 	}
 	if _, err := store.ImportWDTTAccounts(ctx, namespace, planID, newKey("duplicate"), actor, "integration-duplicate", []wdttimport.PreviewUser{first}); !errors.Is(err, ErrWDTTImportSourceAlreadyImported) {
 		t.Fatalf("expected duplicate-source rejection, got %v", err)
+	}
+
+	// Setup tokens are stored only as SHA-256 digests, can be reissued once,
+	// and are consumed atomically with account activation.
+	originalToken := result.Accounts[0].SetupToken
+	originalHash := sha256.Sum256([]byte(originalToken))
+	var storedHash []byte
+	if err := db.QueryRowContext(ctx, "SELECT token_hash FROM account_password_setup_tokens WHERE account_id=(SELECT account_id FROM wdtt_import_records WHERE source_namespace=$1 AND source_fingerprint=$2)", namespace, first.SourceKey).Scan(&storedHash); err != nil {
+		t.Fatal(err)
+	}
+	if string(storedHash) != string(originalHash[:]) {
+		t.Fatal("setup token was not stored as its SHA-256 digest")
+	}
+	var plaintextMatches int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM account_password_setup_tokens WHERE token_hash=$1", []byte(originalToken)).Scan(&plaintextMatches); err != nil {
+		t.Fatal(err)
+	}
+	if plaintextMatches != 0 {
+		t.Fatal("plaintext setup token unexpectedly matches a stored token value")
+	}
+
+	reissued, err := store.ReissueImportedAccountSetupToken(namespace, first.SourceKey, actor, "integration-token-reissue")
+	if err != nil {
+		t.Fatalf("setup token reissue failed: %v", err)
+	}
+	if reissued.SetupToken == "" || reissued.SetupToken == originalToken {
+		t.Fatal("reissue did not return a fresh setup token")
+	}
+	if err := store.CompleteImportedAccountSetup(originalToken, "Integration-password-123"); !errors.Is(err, ErrPasswordSetupTokenInvalid) {
+		t.Fatalf("superseded setup token should be rejected, got %v", err)
+	}
+	if err := store.CompleteImportedAccountSetup(reissued.SetupToken, "Integration-password-123"); err != nil {
+		t.Fatalf("latest setup token should activate account: %v", err)
+	}
+	if err := store.CompleteImportedAccountSetup(reissued.SetupToken, "Another-password-123"); !errors.Is(err, ErrPasswordSetupTokenInvalid) {
+		t.Fatalf("consumed setup token replay should be rejected, got %v", err)
+	}
+	var active bool
+	var passwordHash string
+	if err := db.QueryRowContext(ctx, "SELECT is_active,password_hash FROM accounts WHERE username_normalized=$1", first.Username).Scan(&active, &passwordHash); err != nil {
+		t.Fatal(err)
+	}
+	if !active || bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte("Integration-password-123")) != nil {
+		t.Fatal("password setup did not activate account with the requested password")
+	}
+
+	// Expired tokens must be rejected even if they have not been consumed.
+	expiredUser := makeUser("e", "qwdtt_expired_token_integration")
+	expiredImport, err := store.ImportWDTTAccounts(ctx, namespace, planID, newKey("expired-token"), actor, "integration-expired-token", []wdttimport.PreviewUser{expiredUser})
+	if err != nil {
+		t.Fatalf("expired-token fixture import failed: %v", err)
+	}
+	expiredHash := sha256.Sum256([]byte(expiredImport.Accounts[0].SetupToken))
+	if _, err := db.ExecContext(ctx, "UPDATE account_password_setup_tokens SET expires_at=now()-interval '1 second' WHERE token_hash=$1", expiredHash[:]); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CompleteImportedAccountSetup(expiredImport.Accounts[0].SetupToken, "Integration-password-123"); !errors.Is(err, ErrPasswordSetupTokenInvalid) {
+		t.Fatalf("expired setup token should be rejected, got %v", err)
 	}
 
 	// Two different batches racing to import the same source fingerprint:
