@@ -4,7 +4,7 @@ Status: execution claims are implemented in this development branch. Reconciliat
 
 ## Execution claims implemented
 
-A newly reserved operation receives a cryptographically random UUIDv4 execution token, generation 1, an expiry based on PostgreSQL `now()`, and purpose `execute`. Only the transaction that creates the pending row receives the token. Matching pending replays return no execution authority and fail closed.
+A newly reserved operation receives a cryptographically random UUIDv4 execution token, a monotonically increasing per-configuration fencing generation (reserved under the configuration version row lock), an expiry based on PostgreSQL `now()`, and purpose `execute`. Only the transaction that creates the pending row receives the token. Matching pending replays return no execution authority and fail closed.
 
 The executor renews its claim every one-third of the 30-second lease. Renewal is accepted only when operation ID, token, generation, purpose, pending state, and unexpired lease all match. A failed renewal cancels the delegate context and is surfaced as `ErrJournalLeaseLost`.
 
@@ -40,6 +40,7 @@ The per-configuration version-row lock and pending-operation fence remain mandat
 ## Required tests before rollout
 
 - concurrent reservation yields one execution token;
+- each subsequent operation for the same configuration receives a strictly higher fencing generation;
 - pending replay receives no token and cannot invoke the delegate;
 - only exact token and generation can renew or complete;
 - renewal and completion fail after expiry without replacement owner;
