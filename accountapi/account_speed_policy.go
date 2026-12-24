@@ -38,6 +38,14 @@ type AccountSpeedPolicyStore interface {
 	RecordAccountSpeedPolicyRetry(context.Context, string, string) error
 }
 
+type AdminAccountSpeedPolicyStore interface {
+	BeginAccountSpeedPolicyForAdmin(context.Context, string, string, string, float64, string) (AccountSpeedPolicyOperation, error)
+}
+
+type AdminAccountSpeedPolicyReader interface {
+	LatestAccountSpeedPolicyForAccount(context.Context, string) (AccountSpeedPolicyOperation, error)
+}
+
 type accountSpeedPolicyInput struct {
 	DeviceID string `json:"device_id"`
 	IdempotencyKey string `json:"idempotency_key"`
