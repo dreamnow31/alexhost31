@@ -276,8 +276,8 @@ internal sealed partial class MainWindow
 
         using var api = CreateAccountApi();
         await api.PurchaseTariffAsync(sessionToken, plan.Id, idempotencyKey, activateNow);
-        pendingTariffPurchaseKeys.Remove(operationKey);
         if (!AccountTariffPresentation.IsCurrentSession(sessionToken, accountToken)) return;
+        pendingTariffPurchaseKeys.Remove(operationKey);
         await RefreshAccountCabinetAsync();
         if (AccountTariffPresentation.IsCurrentSession(sessionToken, accountToken))
             ShowSuccess(activateNow ? "Покупка выполнена и тариф активирован." : "Покупка выполнена. Тариф добавлен в очередь.");
@@ -315,6 +315,7 @@ internal sealed partial class MainWindow
         }
         catch (AccountApiException error) when (error.StatusCode == System.Net.HttpStatusCode.Conflict)
         {
+            if (!AccountTariffPresentation.IsCurrentSession(sessionToken, accountToken)) return;
             accountStatus.Text = "Этот тариф уже активирован или его статус изменился. Обновите данные кабинета.";
             await RefreshAccountCabinetAsync();
         }
