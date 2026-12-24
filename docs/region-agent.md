@@ -9,7 +9,7 @@ The regional agent is a small local HTTP service that exposes a narrowly scoped 
 - `POST /v1/accounts/provision`: idempotently creates or renews a region-local client and returns its connection credential, ports and public IP. `expires_at: 0` explicitly means a perpetual account; positive Unix timestamps are finite expiries.
 - `GET /v1/accounts/{accountRef}/connection`: returns the same connection details for an existing account.
 - `POST /v1/accounts/deactivate` and `POST /v1/accounts/activate`: change the region-local client's access state.
-- `POST /v1/accounts/{accountRef}/speed-limit`: optionally apply an account-wide speed limit through the daemon-owned local provisioning socket. The JSON body contains a UUID `operation_id`, UUID `device_id`, and `speed_mbps`; retries must reuse the same operation ID and identical values. The response reports the durable operation state and number of affected VPN entries.
+- `POST /v1/accounts/{accountRef}/speed-limit`: optionally apply an account-wide speed limit through the daemon-owned local provisioning socket. The JSON body contains a UUID `operation_id`, UUID `device_id`, and `speed_mbps`; retries must reuse the same operation ID and identical values. The response reports the durable operation state. A fresh commit response also includes the number of affected VPN entries; an idempotent retry of an already committed operation may omit that count.
 
 All operations except `/healthz` require the region Bearer token. The listener is restricted to a loopback IP; expose it remotely only through a TLS reverse proxy. The service has no arbitrary shell/command endpoint.
 
