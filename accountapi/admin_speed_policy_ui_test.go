@@ -46,6 +46,12 @@ func TestAdminSpeedPolicyUIKeepsSessionAndRetryKeyInMemory(t *testing.T) {
 	if !strings.Contains(body, "if(fingerprint!==lastFingerprint){lastKey=uuid();lastFingerprint=fingerprint}") {
 		t.Fatal("retry must retain the idempotency key while request parameters remain unchanged")
 	}
+	if !strings.Contains(body, "/api/v1/admin/accounts/search?q=") || !strings.Contains(body, "/devices") {
+		t.Fatal("UI must search accounts and load active devices from the administrator API")
+	}
+	if strings.Contains(body, `id="accountID"`) || strings.Contains(body, `id="deviceID"`) {
+		t.Fatal("UI must not require administrators to enter raw UUIDs manually")
+	}
 	pageReq := httptest.NewRequest(http.MethodGet, "/admin/speed", nil)
 	pageRec := httptest.NewRecorder()
 	handler.ServeHTTP(pageRec, pageReq)
