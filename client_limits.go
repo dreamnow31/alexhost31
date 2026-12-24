@@ -16,7 +16,7 @@ import (
 
 const maxClientQuotaBytes int64 = 1_000_000_000_000_000
 const maxClientCounterBytes int64 = 1<<61 - 1
-const maxClientRateKbps int64 = 10_000_000
+const maxClientRateKbps int64 = 1_000_000
 const quotaReservationBytes int64 = 1024 * 1024
 
 func clientSpeedMbpsToKbps(mbps float64) (int64, error) {
