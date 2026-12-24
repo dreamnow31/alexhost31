@@ -25,10 +25,8 @@ internal data class AccountLocation(
     val id: String,
     val name: String,
     val countryCode: String,
-    val city: String,
     val status: String,
     val loadPercent: Int?,
-    val maintenance: Boolean,
 )
 
 internal data class AccountLocationCatalog(
@@ -210,14 +208,12 @@ internal fun parseAccountLocationCatalog(json: JSONObject): AccountLocationCatal
             id = id,
             name = name,
             countryCode = country,
-            city = "",
             status = when {
                 available -> "available"
                 regionStatus == "online" -> "busy"
                 else -> "offline"
             },
             loadPercent = load,
-            maintenance = false,
         )
     }
     val current = json.optJSONObject("current_region")
