@@ -33,10 +33,16 @@ type RegionalAccountStatus struct {
 	ExpiresAt  time.Time
 }
 
+type RegionalAccountSpeedPolicyAgent interface {
+	SetAccountSpeedLimit(context.Context, string, string, string, string, float64) (RegionalAccountSpeedPolicyResult, error)
+}
+
 type RegionalAccountAgentHTTPClient struct {
 	Resolver   RegionalAgentResolver
 	HTTPClient *http.Client
 }
+
+var _ RegionalAccountSpeedPolicyAgent = (*RegionalAccountAgentHTTPClient)(nil)
 
 type RegionalAccountSpeedPolicyResult struct {
 	AccountRef string
