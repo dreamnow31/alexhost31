@@ -355,7 +355,7 @@ internal sealed partial class MainWindow
         if (imported.Limits.HasState && !state.ClientLimitsSupported) throw new ProfileEditException("Файл содержит квоту или ограничения скорости. Сначала обновите сервер: перенос без этих ограничений запрещён.");
         var ports = new TextBox { Header = "Порты на сервере: DTLS,WG,LOCAL", Text = state.DefaultPorts };
         var panel = new StackPanel { Spacing = 12 };
-        panel.Children.Add(Paragraph($"Сервер: {target.Host}:{target.Port}\nКлиент: {new Redactor([imported.Password, imported.Hashes]).Clean(imported.Label)}"));
+        panel.Children.Add(Paragraph($"Сервер: {target.Host}:{target.Port}\nКлиент: {new Redactor(new[] { imported.Password, imported.Hashes }).Clean(imported.Label)}"));
         panel.Children.Add(Paragraph("Будет создан клиент с паролем, хешами, названием, сроком и состоянием из файла. Существующая запись с таким паролем не перезаписывается. Квота, её расход и ограничения скорости сохраняются. История устройств и обычная статистика переносятся отдельным файлом состояния.")); panel.Children.Add(ports);
         if (imported.Limits.HasState) panel.Children.Add(ClientLimitsInformation(imported.Limits));
         var dialog = ClientDialog("Импортировать клиента на сервер?", panel, "Импортировать"); AdminOperation? operation = null;
