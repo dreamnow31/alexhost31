@@ -45,18 +45,20 @@ func TestAdminPlanCatalogRequiresReadPermission(t *testing.T){
 }
 func TestAdminPlanCreateValidatesAndKeepsNewPlanUnpublished(t *testing.T){
  h,s:=newAdminCatalogHandler(t,"billing_admin")
- body:=`{"id":"personal_plus","name":"Personal Plus","category":"personal","billing_interval":"month","monthly_price_kopecks":22900,"price_on_request":false,"included_devices":5,"max_devices":100,"extra_device_monthly_kopecks":2000,"max_members":1,"features":{"locations":"all"},"sort_order":10}`
+ body:=`{"id":"personal_plus","name":"Personal Plus","category":"personal","billing_interval":"month","monthly_price_kopecks":22900,"price_on_request":false,"included_devices":5,"max_devices":50,"extra_device_monthly_kopecks":2000,"max_members":1,"features":{"locations":"all"},"sort_order":10}`
  rec:=httptest.NewRecorder();h.ServeHTTP(rec,adminRequest(http.MethodPost,"/api/v1/admin/plans",body))
  if rec.Code!=http.StatusCreated{t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String())}
  if s.lastAction!="create"||len(s.plans)!=1{t.Fatalf("create not recorded: %+v",s)}
  if s.plans[0].IsPublic{t.Fatal("new plan should remain unpublished")}
 }
 func TestAdminPlanRejectsInvalidPriceAndDevicePolicy(t *testing.T){
- p:=AdminPlan{CatalogPlan:CatalogPlan{ID:"invalid",Name:"Invalid",Category:"personal",BillingInterval:"month",MonthlyPriceKopecks:-1,IncludedDevices:5,MaxDevices:100,MaxMembers:1,Features:[]byte(`{}`)}}
+ p:=AdminPlan{CatalogPlan:CatalogPlan{ID:"invalid",Name:"Invalid",Category:"personal",BillingInterval:"month",MonthlyPriceKopecks:-1,IncludedDevices:5,MaxDevices:51,MaxMembers:1,Features:[]byte(`{}`)}}
  if err:=validateAdminPlan(p);err==nil{t.Fatal("negative price accepted")}
  p.MonthlyPriceKopecks=100;p.IncludedDevices=4
  if err:=validateAdminPlan(p);err==nil{t.Fatal("included device count other than five accepted")}
- p.IncludedDevices=5;p.Features=[]byte(`[]`)
+ p.IncludedDevices=5;p.MaxDevices=51
+ if err:=validateAdminPlan(p);err==nil{t.Fatal("maximum device count above fifty accepted")}
+ p.MaxDevices=50;p.Features=[]byte(`[]`)
  if err:=validateAdminPlan(p);err==nil{t.Fatal("non-object features accepted")}
 }
 func TestAdminPlanMutationUsesOptimisticVersion(t *testing.T){

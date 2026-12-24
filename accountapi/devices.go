@@ -17,7 +17,7 @@ var (
 
 const (
  includedDeviceCount = 5
- maximumDeviceCount = 100
+ maximumDeviceCount = 50
  extraDeviceMonthlyKopecks int64 = 2000
 )
 
@@ -146,7 +146,7 @@ func(s *PostgresStore)RevokeDevice(token,deviceID string)error{
 
 func deviceLimitForAccount(tx *sql.Tx,accountID string)(int,error){
  var limit int
- err:=tx.QueryRow(`SELECT COALESCE(s.device_limit_snapshot,p.max_devices,100)::int FROM subscriptions s LEFT JOIN plans p ON p.id=s.plan_id WHERE s.account_id=$1::uuid AND s.status IN ('trial','active','past_due') ORDER BY s.starts_at DESC LIMIT 1`,accountID).Scan(&limit)
+ err:=tx.QueryRow(`SELECT COALESCE(s.device_limit_snapshot,p.max_devices,50)::int FROM subscriptions s LEFT JOIN plans p ON p.id=s.plan_id WHERE s.account_id=$1::uuid AND s.status IN ('trial','active','past_due') ORDER BY s.starts_at DESC LIMIT 1`,accountID).Scan(&limit)
  if errors.Is(err,sql.ErrNoRows){return maximumDeviceCount,nil}
  if err!=nil{return 0,err}
  if limit<1||limit>maximumDeviceCount{return 0,errors.New("stored subscription device limit outside supported range")}
@@ -156,7 +156,7 @@ func deviceLimitForAccount(tx *sql.Tx,accountID string)(int,error){
 func (s *PostgresStore) DeviceLimitForToken(token string)(int,error){
  hash:=sha256.Sum256([]byte(token))
  var limit int
- err:=s.db.QueryRow(`SELECT COALESCE((SELECT COALESCE(sub.device_limit_snapshot,p.max_devices,100) FROM subscriptions sub LEFT JOIN plans p ON p.id=sub.plan_id WHERE sub.account_id=a.id AND sub.status IN ('trial','active','past_due') ORDER BY sub.starts_at DESC LIMIT 1),100)::int FROM account_sessions x JOIN accounts a ON a.id=x.account_id WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).Scan(&limit)
+ err:=s.db.QueryRow(`SELECT COALESCE((SELECT COALESCE(sub.device_limit_snapshot,p.max_devices,50) FROM subscriptions sub LEFT JOIN plans p ON p.id=sub.plan_id WHERE sub.account_id=a.id AND sub.status IN ('trial','active','past_due') ORDER BY sub.starts_at DESC LIMIT 1),50)::int FROM account_sessions x JOIN accounts a ON a.id=x.account_id WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`,hash[:]).Scan(&limit)
  if err!=nil{return 0,errors.New("invalid or expired session")}
  if limit<1||limit>maximumDeviceCount{return 0,errors.New("stored subscription device limit outside supported range")}
  return limit,nil

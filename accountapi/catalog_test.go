@@ -29,7 +29,7 @@ func TestPublicPlanCatalogDoesNotRequireAuthentication(t *testing.T) {
 			Plans: []CatalogPlan{{
 				ID: "personal", Name: "Personal", Category: "personal",
 				BillingInterval: "month", MonthlyPriceKopecks: 14900,
-				IncludedDevices: 5, MaxDevices: 100,
+				IncludedDevices: 5, MaxDevices: 50,
 				ExtraDeviceMonthlyKopecks: 2000, MaxMembers: 1,
 				Features: json.RawMessage(`{"locations":"all"}`), Version: 1,
 			}},
