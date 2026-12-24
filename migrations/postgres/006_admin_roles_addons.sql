@@ -40,9 +40,20 @@ CREATE TABLE IF NOT EXISTS account_addons (
     price_kopecks BIGINT NOT NULL CHECK (price_kopecks >= 0),
     product_name_snapshot TEXT NOT NULL,
     config_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+    idempotency_key TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CHECK (ends_at IS NULL OR ends_at >= starts_at)
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS account_addons_idempotency_idx
+    ON account_addons(account_id, idempotency_key);
+
+ALTER TABLE account_ledger
+    DROP CONSTRAINT IF EXISTS account_ledger_entry_type_check;
+
+ALTER TABLE account_ledger
+    ADD CONSTRAINT account_ledger_entry_type_check
+    CHECK (entry_type IN ('top_up', 'subscription_charge', 'extra_device_charge', 'refund', 'adjustment', 'traffic_charge', 'addon_charge'));
 
 CREATE INDEX IF NOT EXISTS account_addons_account_status_idx
     ON account_addons(account_id, status, starts_at, ends_at);
