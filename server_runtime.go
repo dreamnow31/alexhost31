@@ -628,7 +628,7 @@ func accessIdentityIsActive(identity accessIdentity) bool {
 func serverHealthProbeResponse(identity accessIdentity, deviceID, password string) string {
 	deviceID = strings.TrimSpace(deviceID)
 	if !identity.valid() || deviceID == "" || len(deviceID) > 128 ||
-		strings.ContainsAny(deviceID, "|\\r\\n") || password == "" || password != identity.password {
+		strings.ContainsAny(deviceID, "|\r\n") || password == "" || password != identity.password {
 		return "DENIED:wrong_password"
 	}
 
