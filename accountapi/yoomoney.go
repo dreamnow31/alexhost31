@@ -99,7 +99,21 @@ func (s *PostgresStore) ConfirmYooMoneyPayment(n YooMoneyNotification)error{
  e=tx.QueryRow(`SELECT id::text,account_id::text,amount_kopecks,status FROM payments WHERE id=$1::uuid AND provider='yoomoney' FOR UPDATE`,id).Scan(&pid,&aid,&expected,&status)
  if errors.Is(e,sql.ErrNoRows){return ErrPaymentNotFound}; if e!=nil{return fmt.Errorf("load payment: %w",e)}
  if expected!=n.WithdrawAmountKopecks||n.AmountKopecks<=0||n.AmountKopecks>n.WithdrawAmountKopecks{return ErrPaymentMismatch}
- if status!="pending"{if status=="confirmed"{var op string; if tx.QueryRow(`SELECT COALESCE(provider_payment_id,'') FROM payments WHERE id=$1::uuid`,id).Scan(&op)==nil&&op==n.OperationID{return nil}};return ErrPaymentAlreadyProcessed}
+ if status!="pending"{
+  if status=="confirmed"{
+   var op string
+   var previousPayload []byte
+   duplicateErr:=tx.QueryRow(`SELECT COALESCE(p.provider_payment_id,''),e.payload_sha256
+    FROM payments p JOIN payment_webhook_events e
+      ON e.provider='yoomoney' AND e.provider_event_id=p.provider_payment_id
+    WHERE p.id=$1::uuid`,id).Scan(&op,&previousPayload)
+   if duplicateErr==nil&&op==n.OperationID{
+    if !bytes.Equal(previousPayload,n.PayloadSHA256){return ErrPaymentMismatch}
+    return nil
+   }
+  }
+  return ErrPaymentAlreadyProcessed
+ }
  eventID,e:=newUUID(); if e!=nil{return e}
  res,e:=tx.Exec(`INSERT INTO payment_webhook_events(id,provider,provider_event_id,payload_sha256,processing_status) VALUES($1::uuid,'yoomoney',$2,$3,'received') ON CONFLICT(provider,provider_event_id) DO NOTHING`,eventID,n.OperationID,n.PayloadSHA256)
  if e!=nil{return fmt.Errorf("record webhook: %w",e)}; count,e:=res.RowsAffected(); if e!=nil{return e}
