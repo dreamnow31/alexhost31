@@ -33,7 +33,7 @@ func TestLocalProvisioningDigestIsStableAcrossPrepareAndCommit(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if prepareDigest != commitDigest { t.Fatalf("prepare and commit digest differ: %s != %s", prepareDigest, commitDigest) }
 
-	changedSpeed := strings.Replace(prepare, "\"0.1\"", "\"0.2\"", 1)
+	changedSpeed := strings.Replace(prepare, "\"speed_mbps\":0.1", "\"speed_mbps\":0.2", 1)
 	_, changedDigest, err := decodeLocalProvisioningRequest(strings.NewReader(changedSpeed))
 	if err != nil { t.Fatal(err) }
 	if changedDigest == prepareDigest { t.Fatal("changing the speed policy did not change the digest") }
