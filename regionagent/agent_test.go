@@ -24,7 +24,16 @@ func TestDerivedClientPassword(t *testing.T) {
 
 func TestValidAccountRef(t *testing.T) {
  if !validAccountRef("123e4567-e89b-12d3-a456-426614174000"){t.Fatal("valid UUID rejected")}
+ if !validAccountRef("123E4567-E89B-12D3-A456-426614174000"){t.Fatal("uppercase valid UUID rejected")}
  if validAccountRef("not-a-uuid"){t.Fatal("invalid UUID accepted")}
+ for _, value := range []string{
+  " 123e4567-e89b-12d3-a456-426614174000",
+  "123e4567-e89b-12d3-a456-426614174000 ",
+  "\t123e4567-e89b-12d3-a456-426614174000",
+  "123e4567-e89b-12d3-a456-426614174000\n",
+ } {
+  if validAccountRef(value) { t.Fatalf("non-canonical account reference %q accepted", value) }
+ }
 }
 
 func TestCapabilitiesRequireAuthentication(t *testing.T) {
