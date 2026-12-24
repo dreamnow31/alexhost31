@@ -70,6 +70,9 @@ public sealed class RpcRequest
     [JsonRequired]
     public string Operation { get; set; } = "status";
     public StartRequest? Start { get; set; }
+    // Only non-managed profiles that the interactive client has already validated.
+    // The service still validates every candidate before attempting a failover.
+    public IReadOnlyList<StartRequest>? Fallbacks { get; set; }
     public CaptchaAnswer? Captcha { get; set; }
     public TrustedResume? Resume { get; set; }
     public RuntimeExpectation? ExpectedRuntime { get; set; }
@@ -116,9 +119,9 @@ public sealed record RpcResponse(int Version, Guid Id, bool Ok, string Code, Ser
 
 public static class PipeProtocol
 {
-    public const int Version = 16;
+    public const int Version = 17;
     public const int MaxFrameBytes = 64 * 1024;
-    public const string PipeName = "Tarvis.Service.v16";
+    public const string PipeName = "Tarvis.Service.v17";
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         MaxDepth = 16, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
