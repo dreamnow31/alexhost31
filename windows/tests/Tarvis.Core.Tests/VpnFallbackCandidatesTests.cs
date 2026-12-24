@@ -19,7 +19,7 @@ public sealed class VpnFallbackCandidatesTests
     public void AcceptsAtMostTwoDistinctNonManagedVpnProfiles()
     {
         var result = VpnFallbackCandidates.Validate(Profile(2), [Profile(0), Profile(1)]);
-        Assert.Equal([0, 1], result.Select(value => value.Slot));
+        Assert.Equal(new[] { 0, 1 }, result.Select(value => value.Slot));
     }
 
     [Fact]
