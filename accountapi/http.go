@@ -28,6 +28,7 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
  m.HandleFunc("POST /api/v1/auth/logout",a.logout)
  m.HandleFunc("GET /api/v1/account/summary",a.summary)
  m.HandleFunc("GET /api/v1/account/subscriptions",a.listAccountTariffs)
+ m.HandleFunc("GET /api/v1/account/billing-history",a.billingHistory)
  m.HandleFunc("PATCH /api/v1/account/subscriptions/{subscriptionID}/auto-renew",a.setSubscriptionAutoRenew)
  m.HandleFunc("POST /api/v1/account/tariff-purchases",a.purchaseTariff)
  m.HandleFunc("POST /api/v1/account/tariff-purchases/{purchaseID}/activate",a.activateTariffPurchase)
@@ -97,6 +98,14 @@ func(a *API)revokeDevice(w http.ResponseWriter,r *http.Request){
  w.WriteHeader(http.StatusNoContent)
 }
 
+
+func(a *API)billingHistory(w http.ResponseWriter,r *http.Request){
+ token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+ store,ok:=a.store.(BillingHistoryStore);if !ok{writeError(w,http.StatusNotImplemented,"billing history requires PostgreSQL storage");return}
+ result,e:=store.ListBillingHistory(token,100)
+ if e!=nil{if strings.Contains(e.Error(),"session"){writeError(w,http.StatusUnauthorized,"session expired or revoked")}else{writeError(w,http.StatusInternalServerError,"could not load billing history")};return}
+ writeJSON(w,http.StatusOK,result)
+}
 
 func(a *API)listAccountTariffs(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
