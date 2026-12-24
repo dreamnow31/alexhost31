@@ -496,7 +496,10 @@ class MainActivity : ComponentActivity() {
                         connectActionJob = null
                         wdttConnectFlow = null
                     }
-                } else if (data.scheme.equals("wdtt", ignoreCase = true)) {
+                } else if (
+                    data.scheme.equals("wdtt", ignoreCase = true) ||
+                    data.scheme.equals("qwdtt", ignoreCase = true)
+                ) {
                     handleIncomingTransferText(data.toString())
                 } else {
                     handleIncomingUri(data, mimeType)
@@ -571,6 +574,15 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingTransferText(value: String) {
         RemoteDocumentGateway.extractLink(value.trim())?.let { link ->
             receiveRemoteDocument(link)
+            return
+        }
+        QwdttImportCodec.parse(value)?.let { imported ->
+            val converted = imported.connectionLink
+            if (converted != null) {
+                handleIncomingWdttLink(converted)
+            } else {
+                wdttDeepLinkMessage = imported.error ?: "Не удалось импортировать профиль qWDTT."
+            }
             return
         }
         val link = WdttTransferCodec.extractWdttLink(value)
