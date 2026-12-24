@@ -695,10 +695,33 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             case "vpn_ready" when VpnSharingPolicy.Mobile(desired) && desired.Options.MobileUseHostVpn:
                 if (vpnInterfaceIndex == (uint)item.Index) hostActivation?.TrySetResult(true);
                 break;
-            case "vpn_ready": readyState = "vpn_ready"; vpnInterfaceIndex = (uint)item.Index; Event(networkLifecycle.Available ? readyState : null, item.Message); if (VpnSharingPolicy.Enabled(desired)) _ = ActivateSharingAsync(startedGeneration, vpnInterfaceIndex); break;
+            case "vpn_ready":
+                readyState = "vpn_ready";
+                vpnInterfaceIndex = (uint)item.Index;
+                Event(networkLifecycle.Available ? readyState : null, item.Message);
+                fallbackReadySignal?.TrySetResult(true);
+                fallbackReadySignal = null;
+                if (fallbackSessionId > 0 && fallbackCoordinator.Snapshot(fallbackSessionId) == null &&
+                    desired is { Mode: "vpn", ManagedProfile: false } preferred)
+                {
+                    if (!fallbackCoordinator.Begin(fallbackSessionId, preferred, fallbackCandidates))
+                    {
+                        CancelFallbackSession();
+                        Event(null, "Резервные VPN-профили не прошли проверку; автоматическое переключение отключено.", "warning", "vpn_fallback_invalid");
+                    }
+                }
+                if (VpnSharingPolicy.Enabled(desired)) _ = ActivateSharingAsync(startedGeneration, vpnInterfaceIndex);
+                break;
             case "interaction": hashProgress.Interrupt("captcha"); Event("user_interaction_required", item.Message, item.Level); interaction = true; break;
-            case "error": hostActivation?.TrySetResult(false); mobileSharing.CancelPending(); Event("error", item.Value == "network" ? TransportFailure.Describe(item.Message, desired.Mode, OtherVpnObserved()) : item.Message, item.Level,
-                ServerAccessFailure.KnownCode(item.Value) || RoutingDiagnostics.KnownLogCode(item.Value) ? item.Value : ""); interaction = true; break;
+            case "error":
+                fallbackReadySignal?.TrySetResult(false);
+                fallbackReadySignal = null;
+                hostActivation?.TrySetResult(false);
+                mobileSharing.CancelPending();
+                Event("error", item.Value == "network" ? TransportFailure.Describe(item.Message, desired.Mode, OtherVpnObserved()) : item.Message, item.Level,
+                    ServerAccessFailure.KnownCode(item.Value) || RoutingDiagnostics.KnownLogCode(item.Value) ? item.Value : "");
+                interaction = true;
+                break;
             case "paths" or "path_ready" or "path_try" or "path_paused":
                 if (networkLifecycle.Available)
                 {
