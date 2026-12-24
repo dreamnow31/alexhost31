@@ -109,9 +109,9 @@ internal fun shouldAttemptVpnFallback(
     vpnSlotYieldRequested: Boolean,
 ): Boolean =
     activeProfile != null &&
-        activeProfile in 1 until VPN_PROFILE_COUNT &&
+        activeProfile in 0 until VPN_PROFILE_COUNT &&
         normalizeTunnelMode(mode) == TUNNEL_MODE_VPN &&
-        stopReason == TunnelStopReason.TransportLost &&
+        stopReason in setOf(TunnelStopReason.TransportLost, TunnelStopReason.StartFailed) &&
         sessionConfirmed &&
         networkAvailable &&
         !stopRequested &&
@@ -121,18 +121,28 @@ internal fun shouldAttemptVpnFallback(
         !vpnSlotYieldRequested
 
 
-/** Claims at most one automatic fallback attempt for a confirmed session generation. */
+/** Claims at most one automatic attempt per profile and confirmed session generation. */
 internal class VpnFallbackAttemptGate {
-    private var attemptedGeneration: Long = -1L
+    private var currentGeneration: Long = -1L
+    private val attemptedProfiles = linkedSetOf<Int>()
 
     @Synchronized
-    fun claim(generation: Long): Boolean {
-        if (generation <= 0L || generation == attemptedGeneration) return false
-        if (generation < attemptedGeneration) return false
-        attemptedGeneration = generation
-        return true
+    fun claim(generation: Long, profile: Int): Boolean {
+        if (generation <= 0L || profile !in 0 until VPN_PROFILE_COUNT || generation < currentGeneration) {
+            return false
+        }
+        if (generation > currentGeneration) {
+            currentGeneration = generation
+            attemptedProfiles.clear()
+        }
+        return attemptedProfiles.add(profile)
     }
 
     @Synchronized
-    fun attempted(generation: Long): Boolean = generation == attemptedGeneration
+    fun attemptedProfiles(generation: Long): Set<Int> =
+        if (generation == currentGeneration) attemptedProfiles.toSet() else emptySet()
+
+    @Synchronized
+    fun attempted(generation: Long, profile: Int): Boolean =
+        generation == currentGeneration && profile in attemptedProfiles
 }
