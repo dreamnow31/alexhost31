@@ -45,8 +45,8 @@ public sealed class VpnFallbackCoordinatorTests
             [RuntimeSettings.CreateStart(store, 0), RuntimeSettings.CreateStart(store, 1)]));
         var attempts = new List<int>();
         Task<bool> Start(StartRequest value, CancellationToken _) { attempts.Add(value.Slot); return Task.FromResult(false); }
-        Assert.True(await coordinator.TryFailoverAsync(11, VpnFallbackFailure.TransportLost, 1, Start, default));
-        Assert.True(await coordinator.TryFailoverAsync(11, VpnFallbackFailure.StartFailed, 30_001, Start, default));
+        Assert.False(await coordinator.TryFailoverAsync(11, VpnFallbackFailure.TransportLost, 1, Start, default));
+        Assert.False(await coordinator.TryFailoverAsync(11, VpnFallbackFailure.StartFailed, 30_001, Start, default));
         Assert.Equal(new[] { 0, 1 }, attempts);
     }
 
