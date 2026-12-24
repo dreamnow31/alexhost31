@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import android.provider.Settings
 import android.os.Build
+import android.content.Intent
+import android.net.Uri
 import com.wdtt.plus.account.AccountApi
 import com.wdtt.plus.account.AccountDevice
 import com.wdtt.plus.account.AccountSessionStore
@@ -98,6 +100,8 @@ fun AccountDashboard(
     var tariffs by remember { mutableStateOf<AccountTariffs?>(null) }
     var plans by remember { mutableStateOf<List<AccountPlan>>(emptyList()) }
     var devices by remember { mutableStateOf<List<AccountDevice>>(emptyList()) }
+    var topUpAmount by rememberSaveable { mutableStateOf("500") }
+    var paymentIdempotencyKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var selectedPlan by remember { mutableStateOf<AccountPlan?>(null) }
     var immediatePurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var prepaidPurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
@@ -226,6 +230,45 @@ fun AccountDashboard(
                 }
             }
             SummaryTile("Баланс", summary?.balanceRub?.let { "${DecimalFormat("#,##0.00").format(it)} ₽" } ?: "—", Icons.Filled.AccountBalanceWallet)
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Пополнение баланса", fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(
+                        value = topUpAmount,
+                        onValueChange = { value -> if (value.matches(Regex("\\d{0,7}([.,]\\d{0,2})?"))) topUpAmount = value },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Сумма, ₽") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    Button(enabled = !isBusy && topUpAmount.replace(",", ".").toBigDecimalOrNull()?.let { it >= java.math.BigDecimal.ONE && it <= java.math.BigDecimal("1000000") } == true, onClick = {
+                        val token = accessToken
+                        if (token != null) scope.launch {
+                            isBusy = true
+                            errorMessage = null
+                            try {
+                                val amount = (topUpAmount.replace(",", ".").toBigDecimal() * java.math.BigDecimal(100)).longValueExact()
+                                val intent = api.createYooMoneyPayment(token, amount, paymentIdempotencyKey)
+                                val paymentUri = Uri.parse(intent.checkoutUrl)
+                                require(paymentUri.scheme == "https" && paymentUri.host == "yoomoney.ru") { "Сервер вернул недопустимый адрес оплаты." }
+                                val paymentType = intent.paymentTypes.firstOrNull() ?: "AC"
+                                val checkout = paymentUri.buildUpon()
+                                    .appendQueryParameter("receiver", intent.receiver)
+                                    .appendQueryParameter("quickpay-form", intent.formType)
+                                    .appendQueryParameter("sum", (intent.amountKopecks / 100.0).toString())
+                                    .appendQueryParameter("label", intent.label)
+                                    .appendQueryParameter("paymentType", paymentType)
+                                    .build()
+                                context.startActivity(Intent(Intent.ACTION_VIEW, checkout))
+                                paymentIdempotencyKey = UUID.randomUUID().toString()
+                            } catch (error: Exception) {
+                                errorMessage = error.message ?: "Не удалось создать платёж."
+                            } finally { isBusy = false }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Перейти к оплате") }
+                    Text("Зачисление произойдёт только после подтверждения платежа сервером YooMoney. Возврат из браузера не считается оплатой.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             SummaryTile("Тариф", summary?.planName ?: "—", Icons.Filled.Info)
             SummaryTile("Подписка", summary?.subscriptionStatus ?: "—", Icons.Filled.Info)
             SummaryTile("Осталось дней", summary?.remainingDays?.toString() ?: "—", Icons.Filled.Info)
