@@ -40,6 +40,7 @@ func newHTTPHandler(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fing
  m:=http.NewServeMux()
  a.registerCustomerCabinetRoutes(m)
  a.registerPublicAnnouncementRoute(m)
+ a.registerPublicManagedAnnouncementRoute(m)
  m.HandleFunc("GET /healthz",a.health)
  m.HandleFunc("GET /api/v1/plans",a.publicPlanCatalog)
  m.HandleFunc("POST /api/v1/auth/login",a.login)
@@ -69,7 +70,7 @@ func newHTTPHandler(store AccountStore,cfg YooMoneyConfig,adminEnabled bool,fing
  m.HandleFunc("DELETE /api/v1/account/devices/{deviceID}",a.revokeDevice)
  m.HandleFunc("POST /api/v1/account/payments/yoomoney",a.createYooMoneyPayment)
  m.HandleFunc("POST /api/v1/payments/yoomoney/notify",a.yooMoneyNotification)
- if adminEnabled { if _,ok:=store.(AdminStore);ok { a.registerAdminRoutes(m) } }
+ if adminEnabled { if _,ok:=store.(AdminStore);ok { a.registerAdminRoutes(m); a.registerAdminManagedAnnouncementRoutes(m) } }
  return securityHeaders(m)
 }
 func securityHeaders(next http.Handler)http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
