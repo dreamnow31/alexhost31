@@ -55,6 +55,36 @@ type WDTTImportCommitter interface {
  ReissueImportedAccountSetupToken(string,string,AdminIdentity,string)(WDTTImportAccountResult,error)
 }
 
+
+func validateWDTTImportPreviewUsers(users []wdttimport.PreviewUser)(string,string,int,error){
+ if len(users)==0||len(users)>20{return "","",0,ErrWDTTImportSelectionInvalid}
+ sourceSystem:=strings.TrimSpace(users[0].SourceSystem)
+ if sourceSystem=="" {sourceSystem="wdtt"}
+ sourceVersion:=strings.TrimSpace(users[0].SourceVersion)
+ if sourceVersion=="" {sourceVersion="1.5.76"}
+ if (sourceSystem!="wdtt"&&sourceSystem!="qwdtt")||len(sourceVersion)==0||len(sourceVersion)>32 {
+  return "","",0,ErrWDTTImportSelectionInvalid
+ }
+ maxSourceDevices:=wdttimport.WDTTMaxDevices
+ if sourceSystem=="qwdtt" {maxSourceDevices=wdttimport.QWDTTMaxDevices}
+ seen:=map[string]bool{}
+ for _,u:=range users{
+  userSource:=strings.TrimSpace(u.SourceSystem)
+  if userSource=="" {userSource="wdtt"}
+  userVersion:=strings.TrimSpace(u.SourceVersion)
+  if userVersion=="" {userVersion="1.5.76"}
+  if userSource!=sourceSystem||userVersion!=sourceVersion {return "","",0,ErrWDTTImportSelectionInvalid}
+  if seen[u.SourceKey]{return "","",0,ErrWDTTImportSelectionInvalid};seen[u.SourceKey]=true
+  if !wdttFingerprintPattern.MatchString(u.SourceKey)||!usernamePattern.MatchString(u.Username)||!u.Importable||!u.ActiveKnown||u.ExpiryNeedsReview||
+   u.SourceDeviceLimit<1||u.SourceDeviceLimit>maxSourceDevices||u.TargetDeviceLimit<1||u.TargetDeviceLimit>u.SourceDeviceLimit||
+   u.BoundDevices<0||u.BoundDevices>u.TargetDeviceLimit||u.QuotaBytes<0||u.TrafficUsedBytes<0{
+   return "","",0,ErrWDTTImportSelectionInvalid
+  }
+  if u.ExpiresAt!=nil&&u.ExpiresAt.IsZero(){return "","",0,ErrWDTTImportSelectionInvalid}
+ }
+ return sourceSystem,sourceVersion,maxSourceDevices,nil
+}
+
 func validateWDTTImportCommit(in WDTTImportCommitRequest)error{
  if strings.TrimSpace(in.PanelURL)==""||len(in.PanelURL)>2048||strings.TrimSpace(in.Username)==""||len(in.Username)>128||
   in.Password==""||len(in.Password)>1024||!planIDPattern.MatchString(in.PlanID)||!wdttIdempotencyPattern.MatchString(in.IdempotencyKey)||
@@ -67,27 +97,8 @@ func validateWDTTImportCommit(in WDTTImportCommitRequest)error{
 func(s *PostgresStore)ImportWDTTAccounts(ctx context.Context,namespace,planID,idempotencyKey string,actor AdminIdentity,requestID string,users []wdttimport.PreviewUser)(WDTTImportCommitResult,error){
  if strings.TrimSpace(namespace)==""||len(namespace)>512||!planIDPattern.MatchString(planID)||!wdttIdempotencyPattern.MatchString(idempotencyKey)||len(users)==0||len(users)>20||actor.ID==""{return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid}
  now:=time.Now().UTC()
- sourceSystem:=strings.TrimSpace(users[0].SourceSystem)
- if sourceSystem=="" {sourceSystem="wdtt"}
- sourceVersion:=strings.TrimSpace(users[0].SourceVersion)
- if sourceVersion=="" {sourceVersion="1.5.76"}
- if (sourceSystem!="wdtt"&&sourceSystem!="qwdtt")||len(sourceVersion)==0||len(sourceVersion)>32 {
-  return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid
- }
- maxSourceDevices:=wdttimport.WDTTMaxDevices
- if sourceSystem=="qwdtt" {maxSourceDevices=wdttimport.QWDTTMaxDevices}
- seen:=map[string]bool{}
- for _,u:=range users{
-  userSource:=strings.TrimSpace(u.SourceSystem)
-  if userSource=="" {userSource="wdtt"}
-  userVersion:=strings.TrimSpace(u.SourceVersion)
-  if userVersion=="" {userVersion="1.5.76"}
-  if userSource!=sourceSystem||userVersion!=sourceVersion {return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid}
-  if seen[u.SourceKey]{return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid};seen[u.SourceKey]=true
-  if !wdttFingerprintPattern.MatchString(u.SourceKey)||!usernamePattern.MatchString(u.Username)||!u.Importable||!u.ActiveKnown||u.ExpiryNeedsReview||
-   u.TargetDeviceLimit<1||u.TargetDeviceLimit>maxSourceDevices||u.BoundDevices<0||u.BoundDevices>u.TargetDeviceLimit||u.QuotaBytes<0||u.TrafficUsedBytes<0{return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid}
-  if u.ExpiresAt!=nil&&u.ExpiresAt.IsZero(){return WDTTImportCommitResult{},ErrWDTTImportSelectionInvalid}
- }
+ sourceSystem,sourceVersion,_,validationErr:=validateWDTTImportPreviewUsers(users)
+ if validationErr!=nil{return WDTTImportCommitResult{},validationErr}
  tx,err:=s.db.BeginTx(ctx,nil);if err!=nil{return WDTTImportCommitResult{},fmt.Errorf("begin WDTT import transaction: %w",err)};defer tx.Rollback()
  if _,err=tx.ExecContext(ctx,`SELECT pg_advisory_xact_lock(hashtext($1))`,namespace);err!=nil{return WDTTImportCommitResult{},fmt.Errorf("lock WDTT import source: %w",err)}
  var already bool
