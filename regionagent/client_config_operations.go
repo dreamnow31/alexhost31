@@ -85,16 +85,15 @@ func validClientConfigurationOperation(in ClientConfigurationOperation,regionID,
 }
 
 func validClientConfigurationOperationStatus(operation,status string)bool{
- if status=="pending"{return true}
  switch operation{
- case "prepare": return status=="prepared"||status=="already_prepared"
- case "validate": return status=="validated"||status=="already_validated"
- case "activate": return status=="active"||status=="already_active"
- case "deactivate": return status=="deactivated"||status=="already_deactivated"
- case "revoke": return status=="revoked"||status=="already_revoked"
+ case "prepare": return status=="prepared"||status=="already_prepared"||status=="pending"
+ case "validate": return status=="validated"||status=="already_validated"||status=="pending"
+ case "activate": return status=="active"||status=="already_active"||status=="pending"
+ case "deactivate": return status=="deactivated"||status=="already_deactivated"||status=="pending"
+ case "revoke": return status=="revoked"||status=="already_revoked"||status=="pending"
  case "status":
   switch status{
-  case "prepared","validated","active","deactivated","revoked","failed","expired": return true
+  case "pending","prepared","validated","active","deactivated","revoked","failed","expired": return true
   default: return false
   }
  default: return false
