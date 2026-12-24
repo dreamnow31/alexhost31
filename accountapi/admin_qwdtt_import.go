@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -39,7 +40,21 @@ func qwdttImportNamespace(sourceURL string) (string, error) {
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return "", ErrWDTTImportSelectionInvalid
 	}
-	namespace := "qwdtt+https://" + parsed.Host + strings.TrimRight(parsed.EscapedPath(), "/")
+	hostname := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if hostname == "" {
+		return "", ErrWDTTImportSelectionInvalid
+	}
+	port := parsed.Port()
+	if port == "443" {
+		port = ""
+	}
+	host := hostname
+	if port != "" {
+		host = net.JoinHostPort(hostname, port)
+	} else if strings.Contains(hostname, ":") {
+		host = "[" + hostname + "]"
+	}
+	namespace := "qwdtt+https://" + host + strings.TrimRight(parsed.EscapedPath(), "/")
 	if len(namespace) > 512 {
 		return "", ErrWDTTImportSelectionInvalid
 	}
