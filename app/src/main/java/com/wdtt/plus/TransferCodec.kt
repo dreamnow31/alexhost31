@@ -72,6 +72,17 @@ object WdttTransferCodec {
         parseConnectionLinkUnsafe(value)
     }.getOrNull()
 
+    // Normalize the new public QWDTT scheme to the legacy internal WDTT
+    // scheme before passing it to the existing profile-application pipeline.
+    fun canonicalizeConnectionLink(value: String): String? {
+        val clean = extractWdttLink(value) ?: return null
+        return if (clean.startsWith("qwdtt://", ignoreCase = true)) {
+            "wdtt://" + clean.substringAfter("qwdtt://", "")
+        } else {
+            clean
+        }
+    }
+
     private fun parseConnectionLinkUnsafe(value: String): WdttLinkParts? {
         val clean = extractWdttLink(value) ?: return null
         if (!clean.startsWith("wdtt://connect?", ignoreCase = true) &&
