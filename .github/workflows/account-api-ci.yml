@@ -174,23 +174,7 @@ jobs:
           ALEXHOST31_DATABASE_URL: postgres://alexhost31:ci-only-password@localhost:5432/alexhost31_ci?sslmode=disable
         run: |
           go run ./cmd/account-migrate
-          psql "$ALEXHOST31_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
-          DO $
-          BEGIN
-            IF (SELECT max_devices FROM plans WHERE id = 'ci_legacy_cap') <> 50 THEN
-              RAISE EXCEPTION 'legacy plan device cap was not reduced to 50';
-            END IF;
-            IF (SELECT device_limit_snapshot FROM subscriptions WHERE id = '00000000-0000-4000-8000-000000000022') <> 50 THEN
-              RAISE EXCEPTION 'legacy subscription device snapshot was not reduced to 50';
-            END IF;
-            IF (SELECT device_limit FROM trial_grants WHERE id = '00000000-0000-4000-8000-000000000023') <> 50 THEN
-              RAISE EXCEPTION 'legacy trial grant device limit was not reduced to 50';
-            END IF;
-            IF (SELECT (value->>'device_limit')::numeric FROM billing_settings WHERE key = 'trial_policy') <> 50 THEN
-              RAISE EXCEPTION 'oversized legacy trial policy device limit was not reduced to 50';
-            END IF;
-          END $;
-          SQL
+          psql "$ALEXHOST31_DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT CASE WHEN (SELECT max_devices FROM plans WHERE id = 'ci_legacy_cap') = 50 AND (SELECT device_limit_snapshot FROM subscriptions WHERE id = '00000000-0000-4000-8000-000000000022') = 50 AND (SELECT device_limit FROM trial_grants WHERE id = '00000000-0000-4000-8000-000000000023') = 50 AND (SELECT (value->>'device_limit')::numeric FROM billing_settings WHERE key = 'trial_policy') = 50 THEN 1 ELSE 1/0 END;"
       - name: Run registration and outbox integration tests
         env:
           ALEXHOST31_TEST_DATABASE_URL: postgres://alexhost31:ci-only-password@localhost:5432/alexhost31_ci?sslmode=disable
