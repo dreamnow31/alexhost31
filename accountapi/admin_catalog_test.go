@@ -75,4 +75,6 @@ func TestAdminTrialPolicyRejectsInvalidLimits(t *testing.T){
  h,_:=newAdminCatalogHandler(t,"billing_admin")
  rec:=httptest.NewRecorder();h.ServeHTTP(rec,adminRequest(http.MethodPut,"/api/v1/admin/billing/trial-policy",`{"expected_version":1,"policy":{"enabled":true,"duration_days":120,"device_limit":1,"auto_renew":false}}`))
  if rec.Code!=http.StatusBadRequest{t.Fatalf("status=%d",rec.Code)}
+	rec=httptest.NewRecorder();h.ServeHTTP(rec,adminRequest(http.MethodPut,"/api/v1/admin/billing/trial-policy",`{"expected_version":1,"policy":{"enabled":true,"duration_days":7,"device_limit":51,"auto_renew":false}}`))
+	if rec.Code!=http.StatusBadRequest{t.Fatalf("device limit status=%d",rec.Code)}
 }
