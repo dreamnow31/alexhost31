@@ -22,6 +22,15 @@ class AccountRegionApiTest {
     }
 
     @Test
+    fun `busy locations are accepted as a distinct status`() {
+        val catalog = parseAccountLocationCatalog(JSONObject(
+            """{"locations":[{"id":"de-fra-1","name":"Frankfurt","country_code":"DE","city":"Frankfurt","status":"busy","load_percent":95,"maintenance":false}]}"""
+        ))
+        assertEquals("busy", catalog.locations.single().status)
+        assertEquals(95, catalog.locations.single().loadPercent)
+    }
+
+    @Test
     fun `account location list supports unknown load and empty catalog`() {
         val catalog = parseAccountLocationCatalog(JSONObject(
             """{"locations":[{"id":"nl-ams","name":"Netherlands — Amsterdam","country_code":"NL","city":"Amsterdam","status":"available","load_percent":null,"maintenance":false}]}"""
