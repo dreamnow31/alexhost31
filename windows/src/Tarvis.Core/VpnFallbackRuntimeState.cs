@@ -74,9 +74,19 @@ public sealed class VpnFallbackRuntimeState
             if (session is null || session.Generation != expectedGeneration || pendingSlot != null)
                 return VpnFallbackDecision.None;
 
+            if (session.LastAttemptElapsedMs is long last)
+            {
+                long delay = Math.Max(0, session.RetryDelayMs);
+                long until = last > long.MaxValue - delay ? long.MaxValue : last + delay;
+                if (nowElapsedMs < until) return VpnFallbackDecision.Defer(until);
+            }
             var decision = VpnFallbackPolicy.RecoverPreferred(session, configuredSlots, preferredReady,
                 preferredStableSinceElapsedMs, nowElapsedMs, stableForMs);
-            if (decision.Kind == "recover_preferred" && decision.Slot is int slot) pendingSlot = slot;
+            if (decision.Kind == "recover_preferred" && decision.Slot is int slot)
+            {
+                pendingSlot = slot;
+                session = session with { LastAttemptElapsedMs = nowElapsedMs };
+            }
             return decision;
         }
     }
