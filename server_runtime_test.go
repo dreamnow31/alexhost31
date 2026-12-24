@@ -22,6 +22,66 @@ import (
 
 type updateRoundTripFunc func(*http.Request) (*http.Response, error)
 
+func TestServerHealthProbeIsReadOnlyAndHonorsDeviceBinding(t *testing.T) {
+	previous := db
+	dbMutex.Lock()
+	db = &Database{
+		MainPassword: "owner-secret",
+		Passwords: map[string]*PasswordEntry{
+			"bound-secret":   {DeviceID: "device-a"},
+			"unbound-secret": {},
+			"other-secret":   {DeviceID: "device-b"},
+			"expired-secret": {DeviceID: "device-a", ExpiresAt: time.Now().Add(-time.Hour).Unix()},
+			"disabled-secret": {DeviceID: "device-a", IsDeactivated: true},
+		},
+		Devices: map[string]*ClientDevice{},
+	}
+	dbMutex.Unlock()
+	t.Cleanup(func() {
+		dbMutex.Lock()
+		db = previous
+		dbMutex.Unlock()
+	})
+
+	before, err := json.Marshal(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, password, deviceID, want string
+	}{
+		{"bound access", "bound-secret", "device-a", "HEALTH_OK"},
+		{"unbound access", "unbound-secret", "device-new", "HEALTH_OK"},
+		{"device mismatch", "other-secret", "device-a", "DENIED:device_mismatch"},
+		{"expired access", "expired-secret", "device-a", "DENIED:expired"},
+		{"deactivated access", "disabled-secret", "device-a", "DENIED:deactivated"},
+		{"wrong password", "wrong-secret", "device-a", "DENIED:wrong_password"},
+		{"empty device", "bound-secret", "", "DENIED:wrong_password"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			identity := accessIdentity{id: "pass:" + wrapKeyID(test.password), password: test.password}
+			if got := serverHealthProbeResponse(identity, test.deviceID, test.password); got != test.want {
+				t.Fatalf("health probe response=%q, want %q", got, test.want)
+			}
+		})
+	}
+	mainIdentity := accessIdentity{id: "main", password: "owner-secret", isMain: true}
+	if got := serverHealthProbeResponse(mainIdentity, "admin-device", "owner-secret"); got != "HEALTH_OK" {
+		t.Fatalf("main access health response=%q", got)
+	}
+	after, err := json.Marshal(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("health probe changed database state")
+	}
+	if db.Passwords["unbound-secret"].DeviceID != "" {
+		t.Fatal("health probe bound a previously unbound password")
+	}
+}
+
 func TestClientConnectionSnapshotTracksWorkersNotAccessRights(t *testing.T) {
 	previous := accessRuntimes
 	accessRuntimes = newAccessRuntimeRegistry()
