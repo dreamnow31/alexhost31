@@ -415,13 +415,13 @@ func NewHTTPHandlerWithAccountSpeedPolicy(store AccountStore, cfg YooMoneyConfig
 	} else {
 		base = NewHTTPHandlerWithAdminAndWDTTImport(store, cfg, adminEnabled, fingerprintKey)
 	}
-	api := &API{store: store, speedPolicyAgent: agent, limiter: newLoginLimiter()}
+	api := &API{store: store, speedPolicyAgent: agent, limiter: newLoginLimiter(), adminLimiter: newLoginLimiter()}
 	if _, ok := store.(*PostgresStore); ok { api.requireSharedRateLimiter = true }
 	if limiter != nil { api.sharedLimiter = limiter }
 	mux := http.NewServeMux()
-	if agent != nil {
-		mux.HandleFunc("GET /api/v1/account/speed-limit", api.getAccountSpeedPolicy)
-		mux.HandleFunc("POST /api/v1/account/speed-limit", api.setAccountSpeedPolicy)
+	if agent != nil && adminEnabled {
+		mux.Handle("POST /api/v1/admin/accounts/{accountID}/speed-limit",
+			api.requireAdminPermission("clients.speed.write", http.HandlerFunc(api.setAdminAccountSpeedPolicy)))
 	}
 	mux.Handle("/", base)
 	return securityHeaders(mux)
