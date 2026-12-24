@@ -13,6 +13,7 @@ var (
     ErrInsufficientBalance = errors.New("insufficient account balance")
     ErrTariffUnavailable = errors.New("tariff unavailable")
     ErrIdempotencyConflict = errors.New("idempotency key already used")
+    ErrTariffPurchaseNotNext = errors.New("an earlier prepaid tariff must be activated first")
 )
 
 type AccountSubscription struct {
@@ -163,8 +164,8 @@ func (s *PostgresStore) PurchaseTariff(token, planID, idempotencyKey string, act
     _,err=tx.Exec(`INSERT INTO account_ledger(id,account_id,entry_type,amount_kopecks,currency,reference_type,reference_id,description)
         VALUES($1::uuid,$2::uuid,'subscription_charge',$3,'RUB','tariff_purchase',$4,$5)`,ledgerID,accountID,-price,purchaseID,"Tariff purchase: "+name)
     if err!=nil{return TariffPurchase{},fmt.Errorf("charge tariff purchase: %w",err)}
-    _,err=tx.Exec(`INSERT INTO tariff_purchases(id,account_id,plan_id,idempotency_key,status,price_kopecks,plan_name_snapshot,activated_at,subscription_id)
-        VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,NULLIF($9,'')::uuid)`,purchaseID,accountID,planID,idempotencyKey,status,price,name,activatedAt,subID)
+    _,err=tx.Exec(`INSERT INTO tariff_purchases(id,account_id,plan_id,idempotency_key,status,price_kopecks,plan_name_snapshot,traffic_quota_bytes,activated_at,subscription_id)
+        VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8,$9,NULLIF($10,'')::uuid)`,purchaseID,accountID,planID,idempotencyKey,status,price,name,nullInt64(quota),activatedAt,subID)
     if err!=nil{return TariffPurchase{},fmt.Errorf("save tariff purchase: %w",err)}
     if err=tx.Commit();err!=nil{return TariffPurchase{},err}
     out:=TariffPurchase{ID:purchaseID,PlanID:planID,PlanName:name,Status:status,PriceKopecks:price,PurchasedAt:time.Now().UTC()}
@@ -188,13 +189,15 @@ func (s *PostgresStore) ActivateTariffPurchase(token,purchaseID string) (TariffP
         WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE
         FOR UPDATE OF a`,hash[:]).Scan(&accountID)
     if err!=nil{return TariffPurchase{},errors.New("invalid or expired session")}
-    err=tx.QueryRow(`SELECT id::text,plan_id,plan_name_snapshot,status,price_kopecks,purchased_at
+    err=tx.QueryRow(`SELECT id::text,plan_id,plan_name_snapshot,status,price_kopecks,purchased_at,traffic_quota_bytes
         FROM tariff_purchases WHERE id=$1::uuid AND account_id=$2::uuid FOR UPDATE`,purchaseID,accountID).
-        Scan(&purchaseID,&planID,&name,&status,&price,&purchased)
+        Scan(&purchaseID,&planID,&name,&status,&price,&purchased,&quota)
     if errors.Is(err,sql.ErrNoRows){return TariffPurchase{},ErrTariffPurchaseNotFound}
     if err!=nil{return TariffPurchase{},fmt.Errorf("load tariff purchase: %w",err)}
     if status!="pending_activation" { return TariffPurchase{},ErrTariffPurchaseNotFound }
-    if err=tx.QueryRow(`SELECT traffic_quota_bytes FROM plans WHERE id=$1`,planID).Scan(&quota);err!=nil{return TariffPurchase{},fmt.Errorf("load tariff quota: %w",err)}
+    var earlier int
+    if err=tx.QueryRow(`SELECT COUNT(*) FROM tariff_purchases WHERE account_id=$1::uuid AND status='pending_activation' AND (purchased_at,id)<(SELECT purchased_at,id FROM tariff_purchases WHERE id=$2::uuid)`,accountID,purchaseID).Scan(&earlier);err!=nil{return TariffPurchase{},fmt.Errorf("check prepaid activation order: %w",err)}
+    if earlier>0{return TariffPurchase{},ErrTariffPurchaseNotNext}
     subID,err:=newUUID(); if err!=nil{return TariffPurchase{},err}
     _,err=tx.Exec(`INSERT INTO subscriptions(id,account_id,plan_id,status,starts_at,ends_at,traffic_quota_bytes,auto_renew,billing_price_kopecks,plan_name_snapshot)
         VALUES($1::uuid,$2::uuid,$3,'active',now(),now()+interval '1 month',$4,TRUE,$5,$6)`,subID,accountID,planID,nullInt64(quota),price,name)
