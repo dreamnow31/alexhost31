@@ -44,14 +44,14 @@ func TestPostgresAdminAccountTariffAndAddonIntegration(t *testing.T) {
 	store:=&PostgresStore{db:db}
 	if allowed,e:=store.IsAdminSession(adminToken);e!=nil||!allowed{t.Fatalf("admin session allowed=%v err=%v",allowed,e)}
 	if allowed,e:=store.IsAdminSession("not-an-admin-token");e!=nil||allowed{t.Fatalf("client/invalid session allowed=%v err=%v",allowed,e)}
-	if _,e:=store.DeactivateAdminAccount(adminID);e!=ErrLastAdministrator{t.Fatalf("deactivate last admin error=%v, want ErrLastAdministrator",e)}
+	if _,e:=store.DeactivateAdminAccount(adminToken,adminID);e!=ErrLastAdministrator{t.Fatalf("deactivate last admin error=%v, want ErrLastAdministrator",e)}
 
 	created,err:=store.CreateAdminAccount(adminToken,"client.two","correct-horse-battery-42")
 	if err!=nil{t.Fatalf("create account: %v",err)}
 	if created.Role!="client"||!created.Active{t.Fatalf("created account role/state: %+v",created)}
 	updated,err:=store.UpdateAdminAccount(adminToken,created.ID,AdminAccountUpdate{
-		Username:ptrString("client.two.renamed"),TrafficQuotaBytes:ptrInt64(2_000_000_000),
-		MaxClientMbps:ptrInt(25),MaxActiveDevices:ptrInt(12),
+		Username:adminPtrString("client.two.renamed"),TrafficQuotaBytes:adminPtrInt64(2_000_000_000),
+		MaxClientMbps:adminPtrInt(25),MaxActiveDevices:ptrInt(12),
 	})
 	if err!=nil{t.Fatalf("update account: %v",err)}
 	if updated.Username!="client.two.renamed"||updated.MaxActiveDevices!=12||updated.MaxClientMbps==nil||*updated.MaxClientMbps!=25{
