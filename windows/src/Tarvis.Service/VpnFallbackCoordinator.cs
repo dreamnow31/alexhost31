@@ -1,3 +1,4 @@
+using Tarvis.Core;
 using Tarvis.Protocol;
 
 namespace Tarvis.Service;
@@ -10,7 +11,6 @@ public sealed class VpnFallbackCoordinator
 {
     private readonly VpnFallbackRuntimeState state = new();
     private readonly object sync = new();
-    private StartRequest? preferred;
     private Dictionary<int, StartRequest> candidates = [];
 
     public bool Begin(long generation, StartRequest preferredStart, IReadOnlyList<StartRequest> fallbackStarts)
@@ -25,7 +25,7 @@ public sealed class VpnFallbackCoordinator
         var session = new VpnFallbackSession(generation, preferredStart.Slot, preferredStart.Slot,
             new HashSet<int> { preferredStart.Slot }, AutomaticIntent: true);
         if (!state.Begin(session, all.Keys)) return false;
-        lock (sync) { preferred = preferredStart; candidates = all; }
+        lock (sync) { candidates = all; }
         return true;
     }
 
@@ -41,7 +41,8 @@ public sealed class VpnFallbackCoordinator
         bool connected;
         try { connected = await start(candidate, token).ConfigureAwait(false); }
         catch { state.CompleteAttempt(generation, slot, connected: false); throw; }
-        return state.CompleteAttempt(generation, slot, connected);
+        bool completed = state.CompleteAttempt(generation, slot, connected);
+        return connected && completed;
     }
 
     public async Task<bool> TryRecoverPreferredAsync(long generation, bool preferredReady,
@@ -66,7 +67,7 @@ public sealed class VpnFallbackCoordinator
     public bool End(long generation)
     {
         bool ended = state.End(generation);
-        if (ended) lock (sync) { preferred = null; candidates.Clear(); }
+        if (ended) lock (sync) candidates.Clear();
         return ended;
     }
 
