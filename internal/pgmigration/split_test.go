@@ -32,14 +32,15 @@ func TestSplitHandlesQuotedTextIdentifiersAndComments(t *testing.T) {
 	source := `CREATE TABLE "semi;colon" (value TEXT DEFAULT 'can''t;split');
 /* comment; with semicolon */
 INSERT INTO "semi;colon"(value) VALUES (E'escaped\\;still one value'); -- trailing; comment
-SELECT $$not a function; just a literal$$;
+SELECT $not a function; just a literal$;
+SELECT E'it\\'s; still one string';
 `
 	statements, err := Split(source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(statements) != 3 {
-		t.Fatalf("statement count = %d, want 3: %#v", len(statements), statements)
+	if len(statements) != 4 {
+		t.Fatalf("statement count = %d, want 4: %#v", len(statements), statements)
 	}
 }
 
