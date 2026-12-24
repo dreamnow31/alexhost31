@@ -14,6 +14,7 @@ internal sealed partial class MainWindow
     private readonly StackPanel accountPending = new() { Spacing = 8 };
     private readonly StackPanel accountCatalog = new() { Spacing = 8 };
     private readonly StackPanel accountHistory = new() { Spacing = 6 };
+    private readonly StackPanel accountBillingHistory = new() { Spacing = 6 };
     private readonly StackPanel accountSummary = new() { Spacing = 6 };
     private readonly Dictionary<string, string> pendingTariffPurchaseKeys = new(StringComparer.Ordinal);
     private string? accountToken;
@@ -42,6 +43,8 @@ internal sealed partial class MainWindow
             accountContent.Children.Add(accountCatalog);
             accountContent.Children.Add(new TextBlock { Text = "История покупок тарифов", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             accountContent.Children.Add(accountHistory);
+            accountContent.Children.Add(new TextBlock { Text = "История платежей и операций баланса", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            accountContent.Children.Add(accountBillingHistory);
             _ = RefreshAccountCabinetAsync();
         }
         accountContent.Children.Add(accountStatus);
@@ -166,6 +169,37 @@ internal sealed partial class MainWindow
                 });
             }
 
+            accountBillingHistory.Children.Clear();
+            try
+            {
+                var billingItems = await api.GetBillingHistoryAsync(accountToken);
+                if (billingItems.Count == 0)
+                    accountBillingHistory.Children.Add(new TextBlock { Text = "Операций пополнения и списания пока нет." });
+                foreach (var item in billingItems)
+                {
+                    decimal amount = item.AmountKopecks / 100m;
+                    string amountText = (amount > 0 ? "+" : "") + amount.ToString("N2") + " " + (item.Currency == "RUB" ? "₽" : item.Currency);
+                    string details = string.IsNullOrWhiteSpace(item.Description) ? "" : " · " + item.Description;
+                    if (!string.IsNullOrWhiteSpace(item.Provider)) details += " · " + item.Provider;
+                    accountBillingHistory.Children.Add(new TextBlock
+                    {
+                        Text = $"{item.CreatedAt.ToLocalTime():g} · {BillingKindLabel(item.Kind)} · {BillingStatusLabel(item.Status)} · {amountText}{details}",
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                }
+            }
+            catch (AccountApiException error) when (
+                error.StatusCode == System.Net.HttpStatusCode.NotFound ||
+                error.StatusCode == System.Net.HttpStatusCode.NotImplemented)
+            {
+                accountBillingHistory.Children.Add(new TextBlock
+                {
+                    Text = "Сервер пока не предоставляет объединённую историю платежей. Она появится после обновления Account API.",
+                    TextWrapping = TextWrapping.Wrap,
+                    Opacity = .75
+                });
+            }
+
             accountCatalog.Children.Clear();
             if (catalog.Count == 0)
                 accountCatalog.Children.Add(new TextBlock { Text = "Публичные тарифы пока не опубликованы." });
@@ -192,7 +226,7 @@ internal sealed partial class MainWindow
                 }
                 accountCatalog.Children.Add(card);
             }
-            accountStatus.Text = "Данные обновлены. История выше содержит покупки тарифов; платежи пополнения баланса в неё не входят.";
+            accountStatus.Text = "Данные личного кабинета обновлены. История тарифных покупок и финансовых операций показана отдельно.";
         }
         catch (Exception error) { accountStatus.Text = "Не удалось обновить кабинет: " + error.Message; }
     }
@@ -247,6 +281,28 @@ internal sealed partial class MainWindow
             await RefreshAccountCabinetAsync();
         }
     }
+
+    private static string BillingKindLabel(string kind) => kind switch
+    {
+        "payment" or "top_up" => "Пополнение баланса",
+        "subscription_charge" => "Оплата подписки",
+        "extra_device_charge" => "Дополнительное устройство",
+        "refund" => "Возврат средств",
+        "traffic_charge" => "Оплата трафика",
+        "adjustment" => "Корректировка баланса",
+        _ => "Операция баланса"
+    };
+
+    private static string BillingStatusLabel(string status) => status switch
+    {
+        "completed" or "confirmed" => "Выполнено",
+        "pending" => "Ожидает оплаты",
+        "manual_review" => "Проверяется",
+        "failed" => "Не выполнено",
+        "cancelled" => "Отменено",
+        "refunded" => "Возвращено",
+        _ => status
+    };
 
     private static string FormatTraffic(long? bytes) => bytes is null ? "—" : bytes.Value >= 1_000_000_000
         ? $"{bytes.Value / 1_000_000_000d:N2} GB" : $"{bytes.Value / 1_000_000d:N2} MB";
