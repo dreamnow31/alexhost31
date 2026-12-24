@@ -63,13 +63,12 @@ func TestPostgresWDTTImportTransactions(t *testing.T) {
 
 	// Force the final batch-audit insert to fail. All earlier account,
 	// subscription, setup-token and source-record writes must roll back.
-	if _, err := db.ExecContext(ctx, `
-		CREATE OR REPLACE FUNCTION alexhost31_test_reject_import_audit() RETURNS trigger
-		LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'forced integration-test audit failure'; END $$;
-		DROP TRIGGER IF EXISTS alexhost31_test_reject_import_audit ON admin_audit_events;
-		CREATE TRIGGER alexhost31_test_reject_import_audit
+	if _, err := db.ExecContext(ctx, `CREATE OR REPLACE FUNCTION alexhost31_test_reject_import_audit() RETURNS trigger
+		LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'forced integration-test audit failure'; END $`); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DROP TRIGGER IF EXISTS alexhost31_test_reject_import_audit ON admin_audit_events"); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, `CREATE TRIGGER alexhost31_test_reject_import_audit
 		BEFORE INSERT ON admin_audit_events FOR EACH ROW
-		EXECUTE FUNCTION alexhost31_test_reject_import_audit();`); err != nil { t.Fatal(err) }
+		EXECUTE FUNCTION alexhost31_test_reject_import_audit()`); err != nil { t.Fatal(err) }
 	rollbackUser := makeUser("b", "qwdtt_rollback_integration")
 	_, rollbackErr := store.ImportWDTTAccounts(ctx, namespace, planID, newKey("rollback"), actor, "integration-rollback", []wdttimport.PreviewUser{rollbackUser})
 	if rollbackErr == nil || !strings.Contains(rollbackErr.Error(), "record WDTT batch audit event") {
@@ -82,7 +81,8 @@ func TestPostgresWDTTImportTransactions(t *testing.T) {
 	if rollbackAccounts+rollbackRecords+rollbackBatches != 0 {
 		t.Fatalf("transaction was not rolled back: accounts=%d records=%d batches=%d", rollbackAccounts, rollbackRecords, rollbackBatches)
 	}
-	if _, err := db.ExecContext(ctx, "DROP TRIGGER alexhost31_test_reject_import_audit ON admin_audit_events; DROP FUNCTION alexhost31_test_reject_import_audit()"); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DROP TRIGGER alexhost31_test_reject_import_audit ON admin_audit_events"); err != nil { t.Fatal(err) }
+	if _, err := db.ExecContext(ctx, "DROP FUNCTION alexhost31_test_reject_import_audit()"); err != nil { t.Fatal(err) }
 
 	// Successful import is atomic and both batch idempotency and source
 	// fingerprint uniqueness reject a second attempt.
