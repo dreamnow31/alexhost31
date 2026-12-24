@@ -19,7 +19,7 @@ type AccountStore interface {
  RevokeToken(token string)error
 }
 type YooMoneyConfig struct { NotificationSecret string; Receiver string }
-type API struct { regionMoveCoordinator *RegionMoveCoordinator; store AccountStore; limiter *loginLimiter; adminLimiter *loginLimiter; registerLimiter *loginLimiter; verifyLimiter *loginLimiter; registrationCipher *RegistrationDeliveryCipher; yooMoney YooMoneyConfig; wdttImportFingerprintKey []byte; sharedLimiter *SharedRateLimiter; requireSharedRateLimiter bool }
+type API struct { regionMoveCoordinator *RegionMoveCoordinator; speedPolicyAgent RegionalAccountSpeedPolicyAgent; store AccountStore; limiter *loginLimiter; adminLimiter *loginLimiter; registerLimiter *loginLimiter; verifyLimiter *loginLimiter; registrationCipher *RegistrationDeliveryCipher; yooMoney YooMoneyConfig; wdttImportFingerprintKey []byte; sharedLimiter *SharedRateLimiter; requireSharedRateLimiter bool }
 
 func NewHTTPHandler(store AccountStore)http.Handler{return NewHTTPHandlerWithYooMoney(store,YooMoneyConfig{})}
 func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handler{return NewHTTPHandlerWithAdmin(store,cfg,false)}
