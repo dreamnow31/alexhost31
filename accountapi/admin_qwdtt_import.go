@@ -47,7 +47,7 @@ func qwdttImportNamespace(sourceURL string) (string, error) {
 }
 
 func decodeQWDTTImportBody(w http.ResponseWriter, r *http.Request, target any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, wdttimport.QWDTTBackupMaxBytesForRequest())
+	r.Body = http.MaxBytesReader(w, r.Body, wdttimport.QWDTTBackupMaxRequestBytes)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
