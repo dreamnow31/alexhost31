@@ -41,6 +41,7 @@ jobs:
           go-version: 1.26.12
 
       - name: Build embedded server operation
+        working-directory: .
         shell: pwsh
         run: |
           $env:GOOS = "linux"
