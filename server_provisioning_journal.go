@@ -1,0 +1,219 @@
+package main
+
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+type ProvisioningOperationState string
+
+const (
+	ProvisioningOperationPrepared              ProvisioningOperationState = "prepared"
+	ProvisioningOperationCommitting            ProvisioningOperationState = "committing"
+	ProvisioningOperationCommitted             ProvisioningOperationState = "committed"
+	ProvisioningOperationAborted               ProvisioningOperationState = "aborted"
+	ProvisioningOperationCompensationRequired  ProvisioningOperationState = "compensation_required"
+)
+
+// ProvisioningOperation stores only the durable, non-secret identity and phase
+// of a region-local operation. Keys, credentials, bearer tokens and profiles
+// must never be placed in this journal.
+type ProvisioningOperation struct {
+	OperationID  string                     `json:"operation_id"`
+	AccountID    string                     `json:"account_id"`
+	DeviceID     string                     `json:"device_id"`
+	SpeedMbps    *float64                   `json:"speed_mbps,omitempty"`
+	RequestDigest string                    `json:"request_digest"`
+	State        ProvisioningOperationState  `json:"state"`
+	CreatedAt    int64                      `json:"created_at"`
+	UpdatedAt    int64                      `json:"updated_at"`
+}
+
+type ProvisioningOperationRequest struct {
+	OperationID   string
+	AccountID     string
+	DeviceID      string
+	SpeedMbps     *float64
+	RequestDigest string
+}
+
+// provisioningJournal is deliberately a small persistence primitive. Its
+// caller must hold dbMutex for every method; persist writes the complete
+// daemon-owned database using the same atomic, permission-checked path as
+// passwords.json.
+type provisioningJournal struct {
+	database *Database
+	persist  func(*Database) error
+}
+
+func newProvisioningJournal(database *Database, persist func(*Database) error) (*provisioningJournal, error) {
+	if database == nil {
+		return nil, errors.New("provisioning journal database is not initialized")
+	}
+	if persist == nil {
+		return nil, errors.New("provisioning journal persistence is not configured")
+	}
+	return &provisioningJournal{database: database, persist: persist}, nil
+}
+
+func (j *provisioningJournal) prepare(request ProvisioningOperationRequest, now time.Time) (ProvisioningOperation, error) {
+	if err := validateProvisioningOperationRequest(request); err != nil {
+		return ProvisioningOperation{}, err
+	}
+	if now.IsZero() || now.Unix() <= 0 {
+		return ProvisioningOperation{}, errors.New("invalid provisioning operation timestamp")
+	}
+	if j.database.ProvisioningOperations == nil {
+		j.database.ProvisioningOperations = make(map[string]ProvisioningOperation)
+	}
+	if existing, ok := j.database.ProvisioningOperations[request.OperationID]; ok {
+		if existing.AccountID != request.AccountID || existing.DeviceID != request.DeviceID || existing.RequestDigest != request.RequestDigest {
+			return ProvisioningOperation{}, errors.New("provisioning operation ID conflicts with an existing request")
+		}
+		return existing, nil
+	}
+
+	previous := cloneProvisioningOperations(j.database.ProvisioningOperations)
+	operation := ProvisioningOperation{
+		OperationID: request.OperationID,
+		AccountID: request.AccountID,
+		DeviceID: request.DeviceID,
+		SpeedMbps: cloneFloat64(request.SpeedMbps),
+		RequestDigest: strings.ToLower(request.RequestDigest),
+		State: ProvisioningOperationPrepared,
+		CreatedAt: now.Unix(),
+		UpdatedAt: now.Unix(),
+	}
+	j.database.ProvisioningOperations[operation.OperationID] = operation
+	if err := j.persist(j.database); err != nil {
+		j.database.ProvisioningOperations = previous
+		return ProvisioningOperation{}, fmt.Errorf("persist prepared provisioning operation: %w", err)
+	}
+	return operation, nil
+}
+
+func (j *provisioningJournal) transition(operationID string, next ProvisioningOperationState, now time.Time) (ProvisioningOperation, error) {
+	operationID = strings.TrimSpace(operationID)
+	if operationID == "" || len(operationID) > 160 {
+		return ProvisioningOperation{}, errors.New("invalid provisioning operation ID")
+	}
+	if now.IsZero() || now.Unix() <= 0 {
+		return ProvisioningOperation{}, errors.New("invalid provisioning operation timestamp")
+	}
+	current, ok := j.database.ProvisioningOperations[operationID]
+	if !ok {
+		return ProvisioningOperation{}, errors.New("provisioning operation not found")
+	}
+	if current.State == next {
+		return current, nil
+	}
+	if !validProvisioningTransition(current.State, next) {
+		return ProvisioningOperation{}, fmt.Errorf("invalid provisioning operation transition: %s -> %s", current.State, next)
+	}
+
+	previous := current
+	current.UpdatedAt = now.Unix()
+	current.State = next
+	j.database.ProvisioningOperations[operationID] = current
+	if err := j.persist(j.database); err != nil {
+		// Restore only this journal entry; the caller serializes access with
+		// dbMutex, so unrelated database fields are not overwritten.
+		j.database.ProvisioningOperations[operationID] = previous
+		return ProvisioningOperation{}, fmt.Errorf("persist provisioning operation transition: %w", err)
+	}
+	return current, nil
+}
+
+func (j *provisioningJournal) status(operationID string) (ProvisioningOperation, bool) {
+	operation, ok := j.database.ProvisioningOperations[strings.TrimSpace(operationID)]
+	return operation, ok
+}
+
+func validateProvisioningOperationRequest(request ProvisioningOperationRequest) error {
+	if request.OperationID == "" || len(request.OperationID) > 160 || strings.TrimSpace(request.OperationID) != request.OperationID {
+		return errors.New("invalid provisioning operation ID")
+	}
+	if request.AccountID == "" || len(request.AccountID) > 128 || strings.TrimSpace(request.AccountID) != request.AccountID {
+		return errors.New("invalid provisioning account ID")
+	}
+	if request.DeviceID == "" || len(request.DeviceID) > 128 || strings.TrimSpace(request.DeviceID) != request.DeviceID {
+		return errors.New("invalid provisioning device ID")
+	}
+	if len(request.RequestDigest) != 64 {
+		return errors.New("invalid provisioning request digest")
+	}
+	if _, err := hex.DecodeString(request.RequestDigest); err != nil {
+		return errors.New("invalid provisioning request digest")
+	}
+	if request.SpeedMbps != nil {
+		if _, err := clientSpeedMbpsToKbps(*request.SpeedMbps); err != nil { return fmt.Errorf("invalid provisioning speed limit: %w", err) }
+	}
+	return nil
+}
+
+func validProvisioningTransition(current, next ProvisioningOperationState) bool {
+	switch current {
+	case ProvisioningOperationPrepared:
+		return next == ProvisioningOperationCommitting || next == ProvisioningOperationAborted
+	case ProvisioningOperationCommitting:
+		return next == ProvisioningOperationCommitted || next == ProvisioningOperationCompensationRequired
+	case ProvisioningOperationCompensationRequired:
+		return next == ProvisioningOperationAborted
+	default:
+		return false
+	}
+}
+
+func cloneFloat64(value *float64) *float64 { if value == nil { return nil }; copy := *value; return &copy }
+
+func cloneProvisioningOperations(source map[string]ProvisioningOperation) map[string]ProvisioningOperation {
+	if source == nil {
+		return nil
+	}
+	clone := make(map[string]ProvisioningOperation, len(source))
+	for key, operation := range source {
+		operation.SpeedMbps = cloneFloat64(operation.SpeedMbps)
+		clone[key] = operation
+	}
+	return clone
+}
+
+// The following helpers require dbMutex to be held by the caller.
+func newServerProvisioningJournalLocked() (*provisioningJournal, error) {
+	if dbFile == "" {
+		return nil, errors.New("provisioning journal database path is not configured")
+	}
+	return newProvisioningJournal(db, func(database *Database) error {
+		return persistDatabaseFile(dbFile, database)
+	})
+}
+
+func prepareProvisioningOperationLocked(request ProvisioningOperationRequest, now time.Time) (ProvisioningOperation, error) {
+	journal, err := newServerProvisioningJournalLocked()
+	if err != nil {
+		return ProvisioningOperation{}, err
+	}
+	return journal.prepare(request, now)
+}
+
+func transitionProvisioningOperationLocked(operationID string, next ProvisioningOperationState, now time.Time) (ProvisioningOperation, error) {
+	journal, err := newServerProvisioningJournalLocked()
+	if err != nil {
+		return ProvisioningOperation{}, err
+	}
+	return journal.transition(operationID, next, now)
+}
+
+func provisioningOperationStatusLocked(operationID string) (ProvisioningOperation, bool) {
+	if db == nil || db.ProvisioningOperations == nil {
+		return ProvisioningOperation{}, false
+	}
+	journal, err := newProvisioningJournal(db, func(*Database) error { return nil })
+	if err != nil {
+		return ProvisioningOperation{}, false
+	}
+	return journal.status(operationID)
+}

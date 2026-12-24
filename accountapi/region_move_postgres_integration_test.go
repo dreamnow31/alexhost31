@@ -31,6 +31,8 @@ func createRegionMoveIntegrationFixture(t *testing.T, store *PostgresStore, perp
 	}
 	username := "rm" + compact[:20]
 	t.Cleanup(func() {
+		_, _ = store.db.Exec("DELETE FROM account_speed_policy_operations WHERE account_id=$1::uuid",fixture.accountID)
+		_, _ = store.db.Exec("DELETE FROM account_audit_events WHERE account_id=$1::uuid",fixture.accountID)
 		_, _ = store.db.Exec("DELETE FROM account_region_moves WHERE account_id=$1::uuid",fixture.accountID)
 		_, _ = store.db.Exec("DELETE FROM vpn_account_bindings WHERE account_id=$1::uuid",fixture.accountID)
 		_, _ = store.db.Exec("DELETE FROM subscriptions WHERE account_id=$1::uuid",fixture.accountID)
@@ -113,5 +115,34 @@ func TestPostgresRegionMoveIntegrationSnapshotsFiniteAndPerpetualExpiry(t *testi
 				t.Fatalf("status endpoint snapshot mismatch: original=%+v latest=%+v",move,latest)
 			}
 		})
+	}
+}
+
+
+func TestPostgresRegionMoveWaitsForPendingSpeedPolicy(t *testing.T) {
+	store := openRegistrationIntegrationStore(t)
+	moveStore, err := NewPostgresRegionMoveStore(store)
+	if err != nil { t.Fatal(err) }
+	fixture := createRegionMoveIntegrationFixture(t, store, false)
+	deviceID, err := newUUID()
+	if err != nil { t.Fatal(err) }
+	if _, err := store.db.Exec(`INSERT INTO account_devices
+		(id,account_id,device_key_hash,display_name,platform,billing_status)
+		VALUES($1::uuid,$2::uuid,$3,'integration device','android','active')`,
+		deviceID,fixture.accountID,make([]byte,32)); err != nil { t.Fatal(err) }
+	operationID, err := newUUID()
+	if err != nil { t.Fatal(err) }
+	if _, err := store.db.Exec(`INSERT INTO account_speed_policy_operations
+		(operation_id,account_id,device_id,region_id,remote_account_ref,idempotency_key,speed_mbps,state)
+		VALUES($1::uuid,$2::uuid,$3::uuid,$4,$2,'speed-policy-integration-0001',0.1,'pending')`,
+		operationID,fixture.accountID,deviceID,fixture.sourceRegionID); err != nil { t.Fatal(err) }
+
+	key := "region-move-speed-policy-integration-0001"
+	if _, err := moveStore.BeginRegionMove(context.Background(),fixture.accountID,fixture.targetRegionID,key); !errors.Is(err,ErrRegionMoveConflict) {
+		t.Fatalf("region move while speed policy pending returned %v, want conflict",err)
+	}
+	if _, err := store.db.Exec(`UPDATE account_speed_policy_operations SET state='committed' WHERE operation_id=$1::uuid`,operationID); err != nil { t.Fatal(err) }
+	if _, err := moveStore.BeginRegionMove(context.Background(),fixture.accountID,fixture.targetRegionID,key); err != nil {
+		t.Fatalf("region move after speed policy commit failed: %v",err)
 	}
 }

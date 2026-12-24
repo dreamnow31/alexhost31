@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -32,9 +33,80 @@ type RegionalAccountStatus struct {
 	ExpiresAt  time.Time
 }
 
+type RegionalAccountSpeedPolicyAgent interface {
+	SetAccountSpeedLimit(context.Context, string, string, string, string, float64) (RegionalAccountSpeedPolicyResult, error)
+}
+
 type RegionalAccountAgentHTTPClient struct {
 	Resolver   RegionalAgentResolver
 	HTTPClient *http.Client
+}
+
+var _ RegionalAccountSpeedPolicyAgent = (*RegionalAccountAgentHTTPClient)(nil)
+
+type RegionalAccountSpeedPolicyResult struct {
+	AccountRef string
+	OperationID string
+	State string
+	SpeedMbps float64
+	AppliedDevices *int
+}
+
+type regionalAccountSpeedPolicyRequest struct {
+	OperationID string  `json:"operation_id"`
+	DeviceID    string  `json:"device_id"`
+	SpeedMbps   float64 `json:"speed_mbps"`
+}
+
+type regionalAccountSpeedPolicyResponse struct {
+	AccountRef string  `json:"account_ref"`
+	OperationID string `json:"operation_id"`
+	State string `json:"state"`
+	SpeedMbps float64 `json:"speed_mbps"`
+	AppliedDevices *int `json:"applied_devices,omitempty"`
+}
+
+// SetAccountSpeedLimit applies an account-wide speed policy in one region.
+// Account and device IDs must come from the authenticated central account
+// database; the caller must persist and reuse operationID for retries.
+func (c *RegionalAccountAgentHTTPClient) SetAccountSpeedLimit(ctx context.Context, regionID, accountRef, deviceID, operationID string, speedMbps float64) (RegionalAccountSpeedPolicyResult, error) {
+	accountRef = strings.ToLower(strings.TrimSpace(accountRef))
+	deviceID = strings.ToLower(strings.TrimSpace(deviceID))
+	operationID = strings.ToLower(strings.TrimSpace(operationID))
+	if !clientConfigUUIDPattern.MatchString(accountRef) ||
+		!clientConfigUUIDPattern.MatchString(deviceID) ||
+		!clientConfigUUIDPattern.MatchString(operationID) {
+		return RegionalAccountSpeedPolicyResult{}, errors.New("invalid account speed policy identity")
+	}
+	if err := validateRegionalSpeedMbps(speedMbps); err != nil {
+		return RegionalAccountSpeedPolicyResult{}, err
+	}
+	var response regionalAccountSpeedPolicyResponse
+	request := regionalAccountSpeedPolicyRequest{OperationID: operationID, DeviceID: deviceID, SpeedMbps: speedMbps}
+	if err := c.call(ctx, regionID, http.MethodPost, []string{"v1", "accounts", accountRef, "speed-limit"}, request, &response); err != nil {
+		return RegionalAccountSpeedPolicyResult{}, err
+	}
+	if response.AccountRef != accountRef || response.OperationID != operationID ||
+		response.State != "committed" || response.SpeedMbps != speedMbps ||
+		(response.AppliedDevices != nil && (*response.AppliedDevices < 0 || *response.AppliedDevices > 100000)) {
+		return RegionalAccountSpeedPolicyResult{}, errors.New("regional agent returned mismatched speed policy result")
+	}
+	return RegionalAccountSpeedPolicyResult{
+		AccountRef: response.AccountRef, OperationID: response.OperationID,
+		State: response.State, SpeedMbps: response.SpeedMbps,
+		AppliedDevices: response.AppliedDevices,
+	}, nil
+}
+
+func validateRegionalSpeedMbps(speed float64) error {
+	if math.IsNaN(speed) || math.IsInf(speed, 0) || speed < 0 || (speed > 0 && speed < 0.1) || speed > 10000 {
+		return errors.New("speed limit must be a finite value 0 (unlimited) or between 0.1 and 10000 Mbps")
+	}
+	scaled := speed * 1000
+	if math.Abs(scaled-math.Round(scaled)) > 1e-7 {
+		return errors.New("speed limit supports at most three decimal places")
+	}
+	return nil
 }
 
 type regionalAccountRequest struct {
