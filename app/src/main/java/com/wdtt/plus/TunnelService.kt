@@ -1633,7 +1633,7 @@ class TunnelService : Service() {
 
         val expectedGeneration = sessionState.generation
         // Mark the failed profile so a later failure cannot send the client back into a loop.
-        fallbackAttemptGate.claim(expectedGeneration, activeProfile)
+        if (!fallbackAttemptGate.claim(expectedGeneration, activeProfile)) return
         val expectedControlGeneration = startRequestGate.current()
         val attemptedProfiles = fallbackAttemptGate.attemptedProfiles(expectedGeneration)
         val failure = if (failureReason == TunnelStopReason.StartFailed) {
