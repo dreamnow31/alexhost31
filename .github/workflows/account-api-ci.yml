@@ -3,6 +3,7 @@ name: AlexHost31 Account API CI
 on:
   push:
     branches:
+      - main
       - "feature/**"
       - "fix/**"
   pull_request:
