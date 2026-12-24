@@ -22,7 +22,7 @@ class QwdttImportCodecTest {
         assertEquals(56001, parts.wgPort)
         assertEquals(9100, parts.localPort)
         assertEquals("secret", parts.password)
-        assertEquals("hash123", parts.hashes)
+        assertEquals("8UkewARpV0aJoWheFZlR942el6unTZvhneulo-eU8gA", parts.hashes)
         assertEquals("Home", parts.profileName)
     }
 
@@ -38,7 +38,7 @@ class QwdttImportCodecTest {
         assertEquals(56020, parts.dtlsPort)
         assertEquals(56031, parts.wgPort)
         assertEquals(9200, parts.localPort)
-        assertEquals("hashA,hashB", parts.hashes)
+        assertEquals("8UkewARpV0aJoWheFZlR942el6unTZvhneulo-eU8gA", parts.hashes)
         assertEquals("secret2", parts.password)
     }
 
