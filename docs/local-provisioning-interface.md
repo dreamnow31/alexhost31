@@ -1,9 +1,25 @@
 # Local VPN-daemon provisioning interface
 
-Status: design contract; not implemented or enabled by this document.
+Status: design contract; strict request-envelope parsing is implemented, but the socket interface and provisioning actions are not enabled.
 
 This document defines the boundary required before the account API can provision a
 client on a region. It deliberately does not introduce a second writer for
+
+## Implementation progress
+
+The repository now contains a strict, bounded JSON envelope parser in
+`server_local_provisioning_protocol.go`. It accepts protocol version 1 and
+only the `prepare`, `commit`, `abort`, and `status` action names; rejects
+unknown fields, trailing JSON values, unsupported versions/actions, invalid
+identifiers, and oversized bodies; and derives the request digest locally.
+Unit tests cover these validation boundaries.
+
+This is only the parser and contract groundwork. There is not yet a dedicated
+provisioning socket, reservation/commit implementation, startup recovery
+coordinator, region-agent authentication, or profile-grant delivery. No caller
+can provision a peer through this parser, and the central locations API remains
+discovery-only.
+
 `passwords.json`, a public listener on the VPN node, or a remote shell command
 that edits WireGuard state.
 
