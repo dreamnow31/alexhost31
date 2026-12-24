@@ -154,11 +154,11 @@ func TestPostgresAccountLocationEntitlementsIntegration(t *testing.T) {
 		raw, err := os.ReadFile(filepath.Join("..", "migrations", "postgres", migration))
 		if err != nil { t.Fatalf("read %s: %v", migration, err) }
 		var executableLines []string
-		for _, line := range strings.Split(string(raw), "\\n") {
+		for _, line := range strings.Split(string(raw), "\n") {
 			if strings.HasPrefix(strings.TrimSpace(line), "--") { continue }
 			executableLines = append(executableLines, line)
 		}
-		for _, statement := range strings.Split(strings.Join(executableLines, "\\n"), ";") {
+		for _, statement := range strings.Split(strings.Join(executableLines, "\n"), ";") {
 			statement = strings.TrimSpace(statement)
 			if statement == "" { continue }
 			if _, err := testDB.Exec(statement); err != nil {
