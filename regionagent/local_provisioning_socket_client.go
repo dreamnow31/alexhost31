@@ -192,6 +192,9 @@ func verifyLocalProvisioningSocketPath(path string) error {
 		return errors.New("local provisioning socket must be a mode-0600 Unix socket")
 	}
 	parentPath := filepath.Dir(path)
+	if parentPath == string(os.PathSeparator) {
+		return errors.New("local provisioning socket parent directory must be private")
+	}
 	parts := strings.Split(strings.TrimPrefix(parentPath, string(os.PathSeparator)), string(os.PathSeparator))
 	current := string(os.PathSeparator)
 	for i, part := range parts {
