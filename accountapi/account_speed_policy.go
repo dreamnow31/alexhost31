@@ -38,6 +38,10 @@ type AccountSpeedPolicyStore interface {
 	RecordAccountSpeedPolicyRetry(context.Context, string, string) error
 }
 
+type AccountSpeedPolicyReader interface {
+	LatestAccountSpeedPolicy(context.Context, string) (AccountSpeedPolicyOperation, error)
+}
+
 type accountSpeedPolicyInput struct {
 	DeviceID string `json:"device_id"`
 	IdempotencyKey string `json:"idempotency_key"`
@@ -149,6 +153,35 @@ func accountSpeedPolicyResponseFromOperation(op AccountSpeedPolicyOperation) map
 	return response
 }
 
+func (a *API) getAccountSpeedPolicy(w http.ResponseWriter, r *http.Request) {
+	if a.speedPolicyAgent == nil {
+		writeError(w, http.StatusServiceUnavailable, "account speed policy is not configured")
+		return
+	}
+	token, ok := bearerToken(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	reader, ok := a.store.(AccountSpeedPolicyReader)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "account speed policy requires PostgreSQL storage")
+		return
+	}
+	op, err := reader.LatestAccountSpeedPolicy(r.Context(), token)
+	if errors.Is(err, ErrClientConfigSessionInvalid) {
+		writeError(w, http.StatusUnauthorized, "session expired or revoked")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load account speed policy")
+		return
+	}
+	response := accountSpeedPolicyResponseFromOperation(op)
+	if op.IdempotencyKey != "" { response["idempotency_key"] = op.IdempotencyKey }
+	writeJSON(w, http.StatusOK, response)
+}
+
 func (s *PostgresStore) BeginAccountSpeedPolicy(ctx context.Context, token, deviceID, idempotencyKey string, speedMbps float64) (AccountSpeedPolicyOperation, error) {
 	if s == nil || s.db == nil { return AccountSpeedPolicyOperation{}, errors.New("PostgreSQL store is not configured") }
 	if !clientConfigUUIDPattern.MatchString(deviceID) || len(idempotencyKey) < 16 || len(idempotencyKey) > 128 {
@@ -232,6 +265,30 @@ func (s *PostgresStore) BeginAccountSpeedPolicy(ctx context.Context, token, devi
 	return op,nil
 }
 
+func (s *PostgresStore) LatestAccountSpeedPolicy(ctx context.Context, token string) (AccountSpeedPolicyOperation, error) {
+	if s == nil || s.db == nil { return AccountSpeedPolicyOperation{}, errors.New("PostgreSQL store is not configured") }
+	sessionHash := sha256.Sum256([]byte(token))
+	var accountID string
+	err := s.db.QueryRowContext(ctx, `SELECT a.id::text FROM account_sessions x JOIN accounts a ON a.id=x.account_id
+		WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`, sessionHash[:]).Scan(&accountID)
+	if errors.Is(err, sql.ErrNoRows) { return AccountSpeedPolicyOperation{}, ErrClientConfigSessionInvalid }
+	if err != nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("validate speed policy session: %w", err) }
+	var op AccountSpeedPolicyOperation
+	var applied sql.NullInt64
+	err = s.db.QueryRowContext(ctx, `SELECT operation_id::text,account_id::text,device_id::text,region_id,
+		remote_account_ref,idempotency_key,speed_mbps::float8,state,applied_devices
+		FROM account_speed_policy_operations WHERE account_id=$1::uuid
+		ORDER BY updated_at DESC,created_at DESC LIMIT 1`, accountID).Scan(
+		&op.OperationID,&op.AccountID,&op.DeviceID,&op.RegionID,&op.RemoteAccountRef,
+		&op.IdempotencyKey,&op.SpeedMbps,&op.State,&applied)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AccountSpeedPolicyOperation{AccountID:accountID,State:"default",SpeedMbps:0}, nil
+	}
+	if err != nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("load latest speed policy: %w",err) }
+	if applied.Valid { n:=int(applied.Int64); op.AppliedDevices=&n }
+	return op,nil
+}
+
 func (s *PostgresStore) CompleteAccountSpeedPolicy(ctx context.Context, operationID string, appliedDevices *int) error {
 	if s==nil||s.db==nil{return errors.New("PostgreSQL store is not configured")}
 	var applied any
@@ -279,6 +336,7 @@ func NewHTTPHandlerWithAccountSpeedPolicy(store AccountStore, cfg YooMoneyConfig
 	if limiter != nil { api.sharedLimiter = limiter }
 	mux := http.NewServeMux()
 	if agent != nil {
+		mux.HandleFunc("GET /api/v1/account/speed-limit", api.getAccountSpeedPolicy)
 		mux.HandleFunc("POST /api/v1/account/speed-limit", api.setAccountSpeedPolicy)
 	}
 	mux.Handle("/", base)
