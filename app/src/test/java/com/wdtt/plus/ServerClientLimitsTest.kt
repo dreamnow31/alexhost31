@@ -75,4 +75,18 @@ class ServerClientLimitsTest {
         assertTrue(limits.args().contains("--download-quota-bytes"))
         assertFalse(limits.args().contains("--reset-quota"))
     }
+
+    @Test fun `fractional speed is converted to Kbps and displayed without rounding`() {
+        val limits = com.wdtt.plus.ui.limitsFromInputs("0", "0.1", "0.1")!!
+        assertEquals(100L, limits.downloadKbps)
+        assertEquals(100L, limits.uploadKbps)
+        assertNull(com.wdtt.plus.ui.limitsFromInputs("0", "0.001", "0.1"))
+        assertNull(com.wdtt.plus.ui.limitsFromInputs("0", "0.1", "0.099"))
+        val legacy = ServerClientLimits(downloadKbps = 50, uploadKbps = 25)
+        assertEquals(legacy, com.wdtt.plus.ui.limitsFromInputs("0", "0.05", "0.025", previous = legacy))
+        assertNull(com.wdtt.plus.ui.limitsFromInputs("0", "0.05", "0.025", previous = ServerClientLimits(downloadKbps = 40, uploadKbps = 25)))
+        assertEquals(0L, com.wdtt.plus.ui.limitsFromInputs("0", "0", "0")!!.downloadKbps)
+        assertEquals("0.1 Мбит/с", limitSpeed(limits.downloadKbps))
+        assertEquals("0.1 Мбит/с", limitSpeed(limits.uploadKbps))
+    }
 }
