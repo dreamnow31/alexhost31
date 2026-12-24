@@ -64,7 +64,7 @@ func TestPostgresWDTTImportTransactions(t *testing.T) {
 	// Force the final batch-audit insert to fail. All earlier account,
 	// subscription, setup-token and source-record writes must roll back.
 	if _, err := db.ExecContext(ctx, `CREATE OR REPLACE FUNCTION alexhost31_test_reject_import_audit() RETURNS trigger
-		LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'forced integration-test audit failure'; END $`); err != nil { t.Fatal(err) }
+		LANGUAGE plpgsql AS $func$ BEGIN RAISE EXCEPTION 'forced integration-test audit failure'; END $func$`); err != nil { t.Fatal(err) }
 	if _, err := db.ExecContext(ctx, "DROP TRIGGER IF EXISTS alexhost31_test_reject_import_audit ON admin_audit_events"); err != nil { t.Fatal(err) }
 	if _, err := db.ExecContext(ctx, `CREATE TRIGGER alexhost31_test_reject_import_audit
 		BEFORE INSERT ON admin_audit_events FOR EACH ROW
