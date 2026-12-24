@@ -188,7 +188,7 @@ func(s *PostgresStore)ReissueImportedAccountSetupToken(namespace,fingerprint str
  tokenHash:=sha256.Sum256([]byte(setupToken));expires:=time.Now().UTC().Add(7*24*time.Hour)
  if _,err=tx.Exec(`UPDATE account_password_setup_tokens SET used_at=now() WHERE account_id=$1::uuid AND used_at IS NULL`,accountID);err!=nil{return WDTTImportAccountResult{},fmt.Errorf("invalidate previous setup tokens: %w",err)}
  if _,err=tx.Exec(`INSERT INTO account_password_setup_tokens(token_hash,account_id,expires_at) VALUES($1,$2::uuid,$3)`,tokenHash[:],accountID,expires);err!=nil{return WDTTImportAccountResult{},fmt.Errorf("store replacement setup token: %w",err)}
- sourceSystem:="wdtt";if strings.HasPrefix(sourceVersion,"qwdtt"){sourceSystem="qwdtt"}
+ sourceSystem:="wdtt";if strings.HasPrefix(strings.ToLower(strings.TrimSpace(namespace)),"qwdtt+"){sourceSystem="qwdtt"}
  if err=insertAdminAudit(tx,actor,requestID,sourceSystem+"_import.setup_token_reissued","account",accountID,map[string]any{"source_fingerprint":fingerprint,"source_version":sourceVersion,"expires_at":expires});err!=nil{return WDTTImportAccountResult{},fmt.Errorf("audit setup token reissue: %w",err)}
  if err=tx.Commit();err!=nil{return WDTTImportAccountResult{},fmt.Errorf("commit setup token reissue: %w",err)}
  return WDTTImportAccountResult{Username:username,SetupToken:setupToken,SetupTokenExpiresAt:expires,SourceFingerprint:fingerprint,RequiresDeviceReenrollment:true},nil
