@@ -17,7 +17,7 @@ var (
 
 const (
  includedDeviceCount = 5
- maximumDeviceCount = 100
+ maximumDeviceCount = 50
  extraDeviceMonthlyKopecks int64 = 2000
 )
 
