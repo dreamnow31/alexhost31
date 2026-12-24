@@ -172,3 +172,48 @@ class VpnFallbackAttemptGateTest {
         assertEquals(15, results.count { !it })
     }
 }
+
+ 
+class VpnPreferredRecoveryRuntimeGateTest {
+    private fun allowed(
+        activeProfile: Int? = 0,
+        preferredProfile: Int? = 2,
+        mode: String = TUNNEL_MODE_VPN,
+        running: Boolean = true,
+        confirmed: Boolean = true,
+        endpointHealthConfirmed: Boolean = false,
+        network: Boolean = true,
+        stop: Boolean = false,
+        paused: Boolean = false,
+        trusted: Boolean = false,
+        captcha: Boolean = false,
+        yield: Boolean = false,
+    ) = shouldRunPreferredVpnRecovery(
+        activeProfile, preferredProfile, mode, running, confirmed, endpointHealthConfirmed, network,
+        stop, paused, trusted, captcha, yield,
+    )
+
+    @Test fun onlyConfirmedFallbackVpnCanRecoverPreferredProfile() {
+        assertEquals(false, allowed()) // Unknown preferred-endpoint health must fail closed.
+        assertEquals(true, allowed(endpointHealthConfirmed = true))
+        assertEquals(false, allowed(activeProfile = null))
+        assertEquals(false, allowed(preferredProfile = null))
+        assertEquals(false, allowed(activeProfile = 2))
+        assertEquals(false, allowed(mode = TUNNEL_MODE_SOCKS5))
+        assertEquals(false, allowed(activeProfile = -1))
+        assertEquals(false, allowed(activeProfile = VPN_PROFILE_COUNT))
+        assertEquals(false, allowed(preferredProfile = -1))
+        assertEquals(false, allowed(preferredProfile = VPN_PROFILE_COUNT))
+        assertEquals(false, allowed(running = false))
+        assertEquals(false, allowed(confirmed = false))
+        assertEquals(false, allowed(network = false))
+    }
+
+    @Test fun userAndPolicyStatesBlockPreferredRecovery() {
+        assertEquals(false, allowed(stop = true))
+        assertEquals(false, allowed(paused = true))
+        assertEquals(false, allowed(trusted = true))
+        assertEquals(false, allowed(captcha = true))
+        assertEquals(false, allowed(yield = true))
+    }
+}
