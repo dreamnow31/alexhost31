@@ -326,6 +326,33 @@ func (s *PostgresStore) CheckClientConfigOperationEntitlement(ctx context.Contex
 	return false, nil
 }
 
+// RenewClientConfigOperationLease extends only a currently live lease owned
+// by this worker. It never resurrects an expired lease or a reclaimed operation.
+func (s *PostgresStore) RenewClientConfigOperationLease(ctx context.Context, operationID, worker string, lease time.Duration) error {
+	if worker == "" || len(worker) > 128 {
+		return errors.New("worker id must contain 1-128 characters")
+	}
+	if lease < 10*time.Second || lease > 5*time.Minute {
+		return errors.New("lease duration must be between 10 seconds and 5 minutes")
+	}
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE client_configuration_outbox
+		SET lease_expires_at=now()+($1 * interval '1 second'),updated_at=now()
+		WHERE operation_id=$2::uuid AND status='processing' AND lease_owner=$3
+		  AND lease_expires_at>now()`, lease.Seconds(), operationID, worker)
+	if err != nil {
+		return fmt.Errorf("renew client configuration operation lease: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect renewed operation lease: %w", err)
+	}
+	if n != 1 {
+		return ErrOutboxLeaseLost
+	}
+	return nil
+}
+
 // CompleteClientConfigOperation only acknowledges an operation held by the
 // caller's current lease; a stale worker cannot complete a reclaimed task.
 func (s *PostgresStore) CompleteClientConfigOperation(ctx context.Context, operationID, worker string) error {
