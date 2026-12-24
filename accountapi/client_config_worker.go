@@ -13,6 +13,7 @@ type ClientConfigOperationStore interface {
 	CompleteClientConfigOperation(context.Context, string, string) error
 	RetryClientConfigOperation(context.Context, string, string, string, time.Duration) error
 	CheckClientConfigOperationEntitlement(context.Context, ClientConfigOperation, string) (bool, error)
+	RenewClientConfigOperationLease(context.Context, string, string, time.Duration) error
 }
 
 // ClientConfigOperationExecutor performs one idempotent regional operation.
@@ -57,7 +58,10 @@ func (w ClientConfigWorker) RunOne(ctx context.Context) (processed bool, err err
 		return true, ErrClientConfigOperationNotEntitled
 	}
 
-	errorCode, executeErr := w.Executor.ExecuteClientConfigOperation(ctx, op)
+	errorCode, executeErr := w.executeWithLeaseHeartbeat(ctx, op, lease)
+	if errors.Is(executeErr, ErrOutboxLeaseLost) {
+		return true, ErrOutboxLeaseLost
+	}
 	if executeErr != nil {
 		if !outboxErrorCodePattern.MatchString(errorCode) { errorCode = "regional_operation_failed" }
 		delay := clientConfigRetryDelay(op.AttemptCount)
@@ -78,4 +82,50 @@ func clientConfigRetryDelay(attempt int) time.Duration {
 	for i := 1; i < attempt && delay < 5*time.Minute; i++ { delay *= 2 }
 	if delay > 5*time.Minute { delay = 5*time.Minute }
 	return delay
+}
+
+
+// executeWithLeaseHeartbeat keeps the durable lease alive while a regional
+// operation is running. If renewal fails, it cancels the remote request so a
+// stale worker does not continue after another worker may reclaim the task.
+func (w ClientConfigWorker) executeWithLeaseHeartbeat(ctx context.Context, op ClientConfigOperation, lease time.Duration) (string, error) {
+	execCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	interval := lease / 3
+	if interval < time.Second {
+		interval = time.Second
+	}
+	heartbeatErr := make(chan error, 1)
+	heartbeatDone := make(chan struct{})
+	go func() {
+		defer close(heartbeatDone)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-execCtx.Done():
+				return
+			case <-ticker.C:
+				if err := w.Store.RenewClientConfigOperationLease(execCtx, op.OperationID, w.WorkerID, lease); err != nil {
+					heartbeatErr <- err
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+
+	code, executeErr := w.Executor.ExecuteClientConfigOperation(execCtx, op)
+	cancel()
+	<-heartbeatDone
+	select {
+	case err := <-heartbeatErr:
+		if errors.Is(err, ErrOutboxLeaseLost) {
+			return code, ErrOutboxLeaseLost
+		}
+		return code, err
+	default:
+		return code, executeErr
+	}
 }
