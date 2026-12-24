@@ -2,6 +2,7 @@ package accountapi
 
 import (
  "database/sql"
+ "encoding/json"
  "errors"
  "net/http"
  "net/url"
@@ -40,9 +41,20 @@ type ManagedAnnouncementInput struct {
  Mandatory bool `json:"mandatory"`
 }
 
+type ManagedAnnouncementAuditEvent struct {
+ ID int64 `json:"id"`
+ AnnouncementID int64 `json:"announcement_id"`
+ ActorID string `json:"actor_id"`
+ Action string `json:"action"`
+ Before json.RawMessage `json:"before,omitempty"`
+ After json.RawMessage `json:"after,omitempty"`
+ CreatedAt time.Time `json:"created_at"`
+}
+
 type ManagedAnnouncementStore interface {
  PublicManagedAnnouncements(string, time.Time) ([]ManagedAnnouncement, error)
  AdminManagedAnnouncements() ([]ManagedAnnouncement, error)
+ ManagedAnnouncementAudit(int64) ([]ManagedAnnouncementAuditEvent, error)
  CreateManagedAnnouncement(ManagedAnnouncementInput, AdminIdentity) (ManagedAnnouncement, error)
  UpdateManagedAnnouncement(int64, ManagedAnnouncementInput, AdminIdentity) (ManagedAnnouncement, error)
  ArchiveManagedAnnouncement(int64, AdminIdentity) error
@@ -81,6 +93,7 @@ func (a *API) registerAdminManagedAnnouncementRoutes(m *http.ServeMux) {
  m.Handle("POST /api/v1/admin/announcements", a.requireAdminPermission("announcements.write", http.HandlerFunc(a.adminCreateManagedAnnouncement)))
  m.Handle("PUT /api/v1/admin/announcements/{announcementID}", a.requireAdminPermission("announcements.write", http.HandlerFunc(a.adminUpdateManagedAnnouncement)))
  m.Handle("POST /api/v1/admin/announcements/{announcementID}/archive", a.requireAdminPermission("announcements.write", http.HandlerFunc(a.adminArchiveManagedAnnouncement)))
+ m.Handle("GET /api/v1/admin/announcements/{announcementID}/audit", a.requireAdminPermission("announcements.read", http.HandlerFunc(a.adminManagedAnnouncementAudit)))
 }
 func (a *API) managedAnnouncementStore(w http.ResponseWriter) (ManagedAnnouncementStore, bool) {
  store, ok := a.store.(ManagedAnnouncementStore)
@@ -101,6 +114,16 @@ func (a *API) adminListManagedAnnouncements(w http.ResponseWriter, _ *http.Reque
  if err != nil { writeError(w, http.StatusServiceUnavailable, "could not load announcements"); return }
  writeJSON(w, http.StatusOK, map[string]any{"announcements": items})
 }
+func (a *API) adminManagedAnnouncementAudit(w http.ResponseWriter, r *http.Request) {
+ store, ok := a.managedAnnouncementStore(w); if !ok { return }
+ id, err := strconv.ParseInt(r.PathValue("announcementID"), 10, 64)
+ if err != nil || id < 1 { writeError(w, http.StatusBadRequest, "invalid announcement id"); return }
+ events, err := store.ManagedAnnouncementAudit(id)
+ if errors.Is(err, ErrManagedAnnouncementNotFound) { writeError(w, http.StatusNotFound, "announcement not found"); return }
+ if err != nil { writeError(w, http.StatusInternalServerError, "could not load announcement audit"); return }
+ writeJSON(w, http.StatusOK, map[string]any{"events": events})
+}
+
 func (a *API) adminCreateManagedAnnouncement(w http.ResponseWriter, r *http.Request) {
  store, ok := a.managedAnnouncementStore(w); if !ok { return }
  var in ManagedAnnouncementInput
@@ -165,24 +188,82 @@ func (s *PostgresStore) AdminManagedAnnouncements() ([]ManagedAnnouncement, erro
  for rows.Next() { item, err := scanManagedAnnouncement(rows); if err != nil { return nil, err }; items = append(items, item) }
  return items, rows.Err()
 }
+func managedAnnouncementAuditJSON(item *ManagedAnnouncement) (any, error) {
+ if item == nil { return nil, nil }
+ value, err := json.Marshal(item)
+ if err != nil { return nil, err }
+ return string(value), nil
+}
+func appendManagedAnnouncementAudit(tx *sql.Tx, announcementID int64, actorID, action string, before, after *ManagedAnnouncement) error {
+ beforeJSON, err := managedAnnouncementAuditJSON(before)
+ if err != nil { return err }
+ afterJSON, err := managedAnnouncementAuditJSON(after)
+ if err != nil { return err }
+ _, err = tx.Exec("INSERT INTO managed_announcement_audit(announcement_id,actor_id,action,before_data,after_data) VALUES($1,$2::uuid,$3,$4::jsonb,$5::jsonb)", announcementID, actorID, action, beforeJSON, afterJSON)
+ return err
+}
+func (s *PostgresStore) ManagedAnnouncementAudit(id int64) ([]ManagedAnnouncementAuditEvent, error) {
+ var exists int
+ err := s.db.QueryRow("SELECT 1 FROM managed_announcements WHERE id=$1", id).Scan(&exists)
+ if errors.Is(err, sql.ErrNoRows) {
+  return nil, ErrManagedAnnouncementNotFound
+ }
+ if err != nil {
+  return nil, err
+ }
+ rows, err := s.db.Query("SELECT id,announcement_id,actor_id::text,action,before_data,after_data,created_at FROM managed_announcement_audit WHERE announcement_id=$1 ORDER BY id DESC", id)
+ if err != nil { return nil, err }
+ defer rows.Close()
+ events := make([]ManagedAnnouncementAuditEvent, 0)
+ for rows.Next() {
+  var event ManagedAnnouncementAuditEvent
+  var actor sql.NullString
+  var before, after []byte
+  if err := rows.Scan(&event.ID,&event.AnnouncementID,&actor,&event.Action,&before,&after,&event.CreatedAt); err != nil { return nil, err }
+  event.ActorID = actor.String
+  event.Before = append(json.RawMessage(nil), before...)
+  event.After = append(json.RawMessage(nil), after...)
+  events = append(events,event)
+ }
+ return events, rows.Err()
+}
 func (s *PostgresStore) CreateManagedAnnouncement(in ManagedAnnouncementInput, actor AdminIdentity) (ManagedAnnouncement, error) {
+ tx, err := s.db.Begin()
+ if err != nil { return ManagedAnnouncement{}, err }
+ defer tx.Rollback()
  query := "INSERT INTO managed_announcements(title,body,is_enabled,starts_at,ends_at,priority,platforms,action_url,is_mandatory,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::uuid,$10::uuid) RETURNING " + managedAnnouncementColumns
- row := s.db.QueryRow(query, in.Title, in.Body, in.Enabled, in.StartsAt, in.EndsAt, in.Priority, in.Platforms, in.ActionURL, in.Mandatory, actor.ID)
- item, err := scanManagedAnnouncement(row)
- return item, err
+ item, err := scanManagedAnnouncement(tx.QueryRow(query, in.Title, in.Body, in.Enabled, in.StartsAt, in.EndsAt, in.Priority, in.Platforms, in.ActionURL, in.Mandatory, actor.ID))
+ if err != nil { return ManagedAnnouncement{}, err }
+ // Creation is its own audit event; publication transitions are recorded on update.
+ if err := appendManagedAnnouncementAudit(tx,item.ID,actor.ID,"created",nil,&item); err != nil { return ManagedAnnouncement{}, err }
+ if err := tx.Commit(); err != nil { return ManagedAnnouncement{}, err }
+ return item,nil
 }
 func (s *PostgresStore) UpdateManagedAnnouncement(id int64, in ManagedAnnouncementInput, actor AdminIdentity) (ManagedAnnouncement, error) {
+ tx, err := s.db.Begin()
+ if err != nil { return ManagedAnnouncement{}, err }
+ defer tx.Rollback()
+ before, err := scanManagedAnnouncement(tx.QueryRow("SELECT "+managedAnnouncementColumns+" FROM managed_announcements WHERE id=$1 AND archived_at IS NULL FOR UPDATE",id))
+ if errors.Is(err,sql.ErrNoRows) { return ManagedAnnouncement{},ErrManagedAnnouncementNotFound }
+ if err != nil { return ManagedAnnouncement{},err }
  query := "UPDATE managed_announcements SET title=$1,body=$2,is_enabled=$3,starts_at=$4,ends_at=$5,priority=$6,platforms=$7,action_url=$8,is_mandatory=$9,updated_by=$10::uuid,updated_at=now() WHERE id=$11 AND archived_at IS NULL RETURNING " + managedAnnouncementColumns
- row := s.db.QueryRow(query, in.Title, in.Body, in.Enabled, in.StartsAt, in.EndsAt, in.Priority, in.Platforms, in.ActionURL, in.Mandatory, actor.ID, id)
- item, err := scanManagedAnnouncement(row)
- if errors.Is(err, sql.ErrNoRows) { return ManagedAnnouncement{}, ErrManagedAnnouncementNotFound }
- return item, err
+ after, err := scanManagedAnnouncement(tx.QueryRow(query, in.Title, in.Body, in.Enabled, in.StartsAt, in.EndsAt, in.Priority, in.Platforms, in.ActionURL, in.Mandatory, actor.ID, id))
+ if err != nil { return ManagedAnnouncement{}, err }
+ action := "updated"
+ if !before.Enabled && after.Enabled { action = "published" } else if before.Enabled && !after.Enabled { action = "unpublished" }
+ if err := appendManagedAnnouncementAudit(tx,id,actor.ID,action,&before,&after); err != nil { return ManagedAnnouncement{},err }
+ if err := tx.Commit(); err != nil { return ManagedAnnouncement{},err }
+ return after,nil
 }
 func (s *PostgresStore) ArchiveManagedAnnouncement(id int64, actor AdminIdentity) error {
- result, err := s.db.Exec("UPDATE managed_announcements SET is_enabled=FALSE,archived_at=COALESCE(archived_at,now()),updated_by=$1::uuid,updated_at=now() WHERE id=$2 AND archived_at IS NULL", actor.ID, id)
+ tx, err := s.db.Begin()
  if err != nil { return err }
- n, err := result.RowsAffected()
+ defer tx.Rollback()
+ before, err := scanManagedAnnouncement(tx.QueryRow("SELECT "+managedAnnouncementColumns+" FROM managed_announcements WHERE id=$1 AND archived_at IS NULL FOR UPDATE",id))
+ if errors.Is(err,sql.ErrNoRows) { return ErrManagedAnnouncementNotFound }
  if err != nil { return err }
- if n != 1 { return ErrManagedAnnouncementNotFound }
- return nil
+ after, err := scanManagedAnnouncement(tx.QueryRow("UPDATE managed_announcements SET is_enabled=FALSE,archived_at=now(),updated_by=$1::uuid,updated_at=now() WHERE id=$2 AND archived_at IS NULL RETURNING "+managedAnnouncementColumns,actor.ID,id))
+ if err != nil { return err }
+ if err := appendManagedAnnouncementAudit(tx,id,actor.ID,"archived",&before,&after); err != nil { return err }
+ return tx.Commit()
 }
