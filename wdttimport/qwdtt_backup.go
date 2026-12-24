@@ -122,7 +122,9 @@ func ParseQWDTTBackup(raw []byte) ([]User, error) {
 		}
 		user.Comment = entry.Label
 		user.DeviceIDs = uniqueIDs(entry.DeviceIDs)
-		if len(user.DeviceIDs) == 0 && entry.DeviceID != "" {
+		if len(user.DeviceIDs) == 0 && entry.DeviceID == "multi" {
+			user.MaxDevices = -1 // Legacy marker means multiple bindings, but their count is unavailable.
+		} else if len(user.DeviceIDs) == 0 && entry.DeviceID != "" {
 			user.DeviceIDs = []string{entry.DeviceID}
 		}
 		user.DevicesBound = len(user.DeviceIDs)
