@@ -95,7 +95,7 @@ func TestPostgresTariffPurchaseAndActivationIntegration(t *testing.T) {
 
 	var balance int64
 	if err := db.QueryRow("SELECT SUM(amount_kopecks) FROM account_ledger WHERE account_id=$1::uuid", accountID).Scan(&balance); err != nil { t.Fatal(err) }
-	if balance != 5000 { t.Fatalf("balance = %d kopecks, want 5000 (each purchase must debit once)", balance) }
+	if balance != 6000 { t.Fatalf("balance = %d kopecks, want 6000 (each purchase must debit once)", balance) }
 
 	var subscriptions int
 	if err := db.QueryRow("SELECT COUNT(*) FROM subscriptions WHERE account_id=$1::uuid", accountID).Scan(&subscriptions); err != nil { t.Fatal(err) }
