@@ -542,7 +542,7 @@ fun AccountDashboard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                billingHistory.isEmpty() -> Text(
+                billingHistory?.isEmpty() == true -> Text(
                     "Финансовых операций пока нет.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
