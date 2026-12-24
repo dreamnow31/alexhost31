@@ -7,14 +7,14 @@ const wdttImportAdminHTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Импорт WDTT — AlexHost31</title>
+<title>Импорт клиентов — AlexHost31</title>
 <link rel="stylesheet" href="/admin/import/wdtt/style.css">
 <script src="/admin/import/wdtt/app.js" defer></script>
 </head>
 <body>
-<header class="topbar"><div class="brand"><span class="brand-mark">A</span><div><strong>AlexHost31</strong><small>Панель администратора</small></div></div><span class="version">WDTT v1.5.76</span></header>
+<header class="topbar"><div class="brand"><span class="brand-mark">A</span><div><strong>AlexHost31</strong><small>Панель администратора</small></div></div><span class="version">WDTT / qWDTT</span></header>
 <main class="shell">
-<section class="intro"><p class="eyebrow">МИГРАЦИЯ АККАУНТОВ</p><h1>Импорт клиентов WDTT</h1><p class="lead">Безопасный перенос учётных записей и подписок в AlexHost31. Сначала проверка данных, затем подтверждение импорта.</p></section>
+<section class="intro"><p class="eyebrow">МИГРАЦИЯ АККАУНТОВ</p><h1>Импорт клиентов WDTT / qWDTT</h1><p class="lead">Безопасный перенос учётных записей и подписок в AlexHost31. Сначала проверка данных, затем подтверждение импорта.</p></section>
 <div id="notice" class="notice" role="status" hidden></div>
 <section id="loginPanel" class="panel narrow">
 <div class="panel-heading"><div><h2>Вход администратора</h2><p>Используется отдельная учётная запись администратора.</p></div></div>
@@ -26,11 +26,12 @@ const wdttImportAdminHTML = `<!doctype html>
 </section>
 <section id="importPanel" hidden>
 <section class="panel">
-<div class="panel-heading"><div><h2>1. Подключение к WDTT</h2><p>Только чтение. Старая панель и VPN-сервер не изменяются.</p></div><span class="step">01</span></div>
+<div class="panel-heading"><div><h2>1. Подключение к источнику</h2><p>Только чтение. Старая панель и VPN-сервер не изменяются.</p></div><span class="step">01</span></div>
 <form id="previewForm" class="form-grid three">
-<label>URL панели WDTT<input id="panelURL" type="url" placeholder="https://vpn.example.com/wdtt" required></label>
-<label>Логин панели<input id="wdttUsername" type="text" autocomplete="off" required></label>
-<label>Пароль панели<input id="wdttPassword" type="password" autocomplete="off" required></label>
+<label>Источник клиентов<select id="sourceProvider"><option value="wdtt">WDTT — логин и пароль панели</option><option value="qwdtt">qWDTT — Bearer admin API</option></select></label>
+<label>URL панели<input id="panelURL" type="url" placeholder="https://vpn.example.com" required></label>
+<label id="wdttUsernameField">Логин панели WDTT<input id="wdttUsername" type="text" autocomplete="off" required></label>
+<label><span id="sourceCredentialLabel">Пароль панели WDTT</span><input id="wdttPassword" type="password" autocomplete="off" required></label>
 <div class="form-actions"><button class="primary" type="submit">Проверить и загрузить клиентов</button></div>
 </form>
 </section>
@@ -40,7 +41,7 @@ const wdttImportAdminHTML = `<!doctype html>
 <div class="table-wrap"><table><thead><tr><th><input id="selectAll" type="checkbox" aria-label="Выбрать все доступные"></th><th>Клиент</th><th>Статус</th><th>Срок</th><th>Устройства</th><th>Трафик</th><th>Доплата</th><th>Проверка</th></tr></thead><tbody id="previewRows"></tbody></table></div>
 <div class="commit-bar">
 <label class="plan-field">Тариф AlexHost31<select id="planSelect" required><option value="">Загрузка тарифов…</option></select></label>
-<div class="commit-note">Автопродление будет выключено. Баланс и платежи WDTT не переносятся.</div>
+<div class="commit-note">Автопродление будет выключено. Баланс и платежи исходной системы не переносятся.</div>
 <button id="commitButton" class="primary" type="button" disabled>Импортировать выбранных</button>
 </div>
 </section>
@@ -165,15 +166,32 @@ var showAccounts=function(data){
  });
  el("resultPanel").scrollIntoView({behavior:"smooth",block:"start"});
 };
+var updateSourceFields=function(){
+ var qwdtt=el("sourceProvider").value==="qwdtt";
+ el("wdttUsernameField").hidden=qwdtt;
+ el("wdttUsername").required=!qwdtt;
+ el("wdttUsername").disabled=qwdtt;
+ el("sourceCredentialLabel").textContent=qwdtt?"Токен admin API qWDTT":"Пароль панели WDTT";
+ el("wdttPassword").autocomplete="off";
+};
+el("sourceProvider").addEventListener("change",updateSourceFields);
+updateSourceFields();
 el("loginForm").addEventListener("submit",async function(e){
  e.preventDefault();notice("Проверяем учётную запись администратора…");
  try{var data=await post("/api/v1/admin/auth/login",{email:el("adminEmail").value,password:el("adminPassword").value});adminToken=data.access_token;el("loginPanel").hidden=true;el("importPanel").hidden=false;el("adminPassword").value="";await loadPlans();notice("Вход выполнен. Данные авторизации хранятся только в памяти этой страницы.","success")}
  catch(err){notice(err.message,"error")}
 });
 el("previewForm").addEventListener("submit",async function(e){
- e.preventDefault();notice("Подключаемся к WDTT и проверяем список клиентов…");
+ e.preventDefault();notice("Подключаемся к источнику и проверяем список клиентов…");
  el("previewPanel").hidden=true;el("resultPanel").hidden=true;
- try{var data=await post("/api/v1/admin/import/wdtt/preview",{panel_url:el("panelURL").value,username:el("wdttUsername").value,password:el("wdttPassword").value});renderPreview(data);notice("Предпросмотр готов. Ничего не импортировано и старая панель не изменена.","success")}
+ try{
+  var provider=el("sourceProvider").value;
+  var credentials=provider==="qwdtt"
+   ? {panel_url:el("panelURL").value,admin_token:el("wdttPassword").value}
+   : {panel_url:el("panelURL").value,username:el("wdttUsername").value,password:el("wdttPassword").value};
+  var data=await post("/api/v1/admin/import/"+provider+"/preview",credentials);
+  renderPreview(data);notice("Предпросмотр готов. Ничего не импортировано и старая панель не изменена.","success")
+ }
  catch(err){notice(err.message,"error")}
 });
 el("selectAll").addEventListener("change",function(){var count=0;document.querySelectorAll(".source-select:not(:disabled)").forEach(function(c){if(el("selectAll").checked&&count<20){c.checked=true;count++}else{c.checked=false}});if(el("selectAll").checked&&document.querySelectorAll(".source-select:not(:disabled)").length>20)notice("Выбраны первые 20 клиентов. Остальных можно импортировать следующим пакетом.","");updateCommitButton()});
@@ -181,11 +199,16 @@ el("planSelect").addEventListener("change",updateCommitButton);
 el("commitButton").addEventListener("click",async function(){
  var keys=Array.prototype.map.call(document.querySelectorAll(".source-select:checked"),function(c){return c.value});
  if(!keys.length||!latestPreview)return;
- if(!window.confirm("Создать "+keys.length+" аккаунтов и подписок в AlexHost31? Операция необратима для выбранных source ID. Старые клиенты WDTT не изменяются."))return;
+ if(!window.confirm("Создать "+keys.length+" аккаунтов и подписок в AlexHost31? Операция необратима для выбранных source ID. Исходные клиенты не изменяются."))return;
  el("commitButton").disabled=true;notice("Выполняется транзакционный импорт…");
  try{
-  var idempotency=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():("wdtt-"+Date.now()+"-"+Math.random().toString(36).slice(2,18));
-  var result=await post("/api/v1/admin/import/wdtt/commit",{panel_url:el("panelURL").value,username:el("wdttUsername").value,password:el("wdttPassword").value,plan_id:el("planSelect").value,idempotency_key:idempotency,selected_source_keys:keys});
+  var provider=el("sourceProvider").value;
+  var idempotency=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():(provider+"-"+Date.now()+"-"+Math.random().toString(36).slice(2,18));
+  var credentials=provider==="qwdtt"
+   ? {panel_url:el("panelURL").value,admin_token:el("wdttPassword").value}
+   : {panel_url:el("panelURL").value,username:el("wdttUsername").value,password:el("wdttPassword").value};
+  credentials.plan_id=el("planSelect").value;credentials.idempotency_key=idempotency;credentials.selected_source_keys=keys;
+  var result=await post("/api/v1/admin/import/"+provider+"/commit",credentials);
   el("wdttPassword").value="";showAccounts(result);notice("Импорт завершён. Сохраните и безопасно передайте токены установки пароля.","success");
  }catch(err){notice(err.message,"error");updateCommitButton()}
 });
