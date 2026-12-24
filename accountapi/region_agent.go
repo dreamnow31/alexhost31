@@ -107,8 +107,11 @@ func (s *PostgresStore) AuthenticateRegionAgent(token string) (string, error) {
 		   AND r.is_enabled = TRUE
 		RETURNING c.region_id
 	`, hash[:]).Scan(&regionID)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrRegionAgentUnauthorized
+	}
+	if err != nil {
+		return "", fmt.Errorf("authenticate region agent: %w", err)
 	}
 	return regionID, nil
 }
@@ -127,15 +130,16 @@ func (s *PostgresStore) ClaimRegionSpeedPolicy(regionID string) (RegionSpeedPoli
 	var deviceIDsJSON []byte
 	err = tx.QueryRow(`
 		WITH candidate AS (
-			SELECT id
-			  FROM region_speed_policy_outbox
-			 WHERE region_id = $1
+			SELECT o.id
+			  FROM region_speed_policy_outbox o
+			  JOIN regions r ON r.id = o.region_id AND r.is_enabled = TRUE
+			 WHERE o.region_id = $1
 			   AND (
 			       (status = 'pending' AND next_attempt_at <= now())
 			       OR (status = 'claimed' AND lease_expires_at <= now())
 			   )
 			 ORDER BY next_attempt_at, created_at, id
-			 FOR UPDATE SKIP LOCKED
+			 FOR UPDATE OF o SKIP LOCKED
 			 LIMIT 1
 		)
 		UPDATE region_speed_policy_outbox o
