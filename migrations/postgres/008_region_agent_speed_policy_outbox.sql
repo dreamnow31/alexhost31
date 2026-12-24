@@ -58,7 +58,7 @@ DECLARE
     v_device_ids JSONB;
     v_revision BIGINT;
 BEGIN
-    SELECT COALESCE(a.max_client_mbps_override, p.max_client_mbps, 0)::NUMERIC(10,3)
+    SELECT LEAST(10000::NUMERIC, COALESCE(a.max_client_mbps_override, p.max_client_mbps, 0))::NUMERIC(10,3)
       INTO v_speed
       FROM accounts a
       LEFT JOIN LATERAL (
@@ -104,6 +104,7 @@ BEGIN
         gen_random_uuid(), gen_random_uuid(), b.region_id, p_account_id,
         v_revision, v_device_ids, v_speed
       FROM vpn_account_bindings b
+      JOIN regions r ON r.id = b.region_id AND r.is_enabled = TRUE
      WHERE b.account_id = p_account_id
        AND b.status = 'active'
     ON CONFLICT (region_id, account_id, revision) DO NOTHING;
