@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -419,8 +418,21 @@ private fun AssignPlanDialog(plans:List<AdminConsolePlan>,onDismiss:()->Unit,onA
     AlertDialog(onDismissRequest=onDismiss,title={Text("Назначить тариф")},
         text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
             if(plans.isEmpty()) Text("Нет активных тарифов. Сначала создайте тариф.")
-            Box { OutlinedButton(onClick={expanded=true},enabled=plans.isNotEmpty()){Text(plans.firstOrNull{it.id==selected}?.name ?: "Выберите тариф")}
-                DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){plans.forEach{plan->DropdownMenuItem(text={Text(plan.name)},onClick={selected=plan.id;expanded=false)}}}
+            Box {
+                OutlinedButton(onClick = { expanded = true }, enabled = plans.isNotEmpty()) {
+                    Text(plans.firstOrNull { it.id == selected }?.name ?: "Выберите тариф")
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    plans.forEach { plan ->
+                        DropdownMenuItem(
+                            text = { Text(plan.name) },
+                            onClick = {
+                                selected = plan.id
+                                expanded = false
+                            }
+                        )
+                    }
+                }
             }
             OutlinedTextField(days,{days=it},label={Text("Срок, дней")},singleLine=true)
             OutlinedTextField(quota,{quota=it},label={Text("Квота, GB (пусто — из тарифа)")},singleLine=true)
@@ -464,8 +476,21 @@ private fun AssignAddonDialog(addons:List<AdminConsoleAddon>,onDismiss:()->Unit,
     AlertDialog(onDismissRequest=onDismiss,title={Text("Назначить услугу")},
         text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
             if(addons.isEmpty())Text("Нет активных дополнительных услуг.")
-            Box { OutlinedButton(onClick={expanded=true},enabled=addons.isNotEmpty()){Text(addons.firstOrNull{it.id==selected}?.name ?: "Выберите услугу")}
-                DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){addons.forEach{addon->DropdownMenuItem(text={Text(addon.name)},onClick={selected=addon.id;expanded=false)}}}
+            Box {
+                OutlinedButton(onClick = { expanded = true }, enabled = addons.isNotEmpty()) {
+                    Text(addons.firstOrNull { it.id == selected }?.name ?: "Выберите услугу")
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    addons.forEach { addon ->
+                        DropdownMenuItem(
+                            text = { Text(addon.name) },
+                            onClick = {
+                                selected = addon.id
+                                expanded = false
+                            }
+                        )
+                    }
+                }
             }
             Row(verticalAlignment=Alignment.CenterVertically){Checkbox(charge,{charge=it});Text("Списать стоимость с баланса")}
         }},
