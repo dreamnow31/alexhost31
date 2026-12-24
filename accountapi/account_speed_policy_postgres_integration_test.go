@@ -37,6 +37,9 @@ func TestPostgresAccountSpeedPolicyIdempotencyAndLatestState(t *testing.T) {
 	if _, err := store.BeginAccountSpeedPolicyForAdmin(context.Background(),fixture.accountID,deviceID,key,0.2,"integration-admin"); !errors.Is(err,ErrAccountSpeedPolicyConflict) {
 		t.Fatalf("reused key with changed speed error=%v",err)
 	}
+	if _, err := store.BeginAccountSpeedPolicyForAdmin(context.Background(),fixture.accountID,deviceID,key+"-second",0.2,"integration-admin"); !errors.Is(err,ErrAccountSpeedPolicyConflict) {
+		t.Fatalf("second pending operation for account error=%v",err)
+	}
 	latest, err := store.LatestAccountSpeedPolicyForAccount(context.Background(),fixture.accountID)
 	if err != nil { t.Fatal(err) }
 	if latest.OperationID!=first.OperationID || latest.State!="pending" || latest.IdempotencyKey!=key {
