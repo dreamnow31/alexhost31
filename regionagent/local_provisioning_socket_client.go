@@ -191,8 +191,8 @@ func verifyLocalProvisioningSocketPath(path string) error {
 	if info.Mode()&os.ModeSocket == 0 || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != 0600 {
 		return errors.New("local provisioning socket must be a mode-0600 Unix socket")
 	}
-	parent, err := os.Stat(filepath.Dir(path))
-	if err != nil || !parent.IsDir() || parent.Mode().Perm()&0077 != 0 {
+	parent, err := os.Lstat(filepath.Dir(path))
+	if err != nil || !parent.IsDir() || parent.Mode()&os.ModeSymlink != 0 || parent.Mode().Perm()&0077 != 0 {
 		return errors.New("local provisioning socket parent directory must be private")
 	}
 	return nil
