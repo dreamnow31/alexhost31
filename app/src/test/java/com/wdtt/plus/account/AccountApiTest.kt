@@ -7,6 +7,21 @@ import org.junit.Test
 
 class AccountApiTest {
     @Test
+    fun acceptsCanonicalPurchaseUuid() {
+        assertEquals(true, AccountApi.isValidPurchaseId("33333333-3333-4333-8333-333333333333"))
+        assertEquals(true, AccountApi.isValidPurchaseId("ABCDEF12-ABCD-ABCD-ABCD-ABCDEF123456"))
+    }
+
+    @Test
+    fun rejectsMalformedPurchaseUuid() {
+        assertEquals(false, AccountApi.isValidPurchaseId("33333333333343338333333333333333"))
+        assertEquals(false, AccountApi.isValidPurchaseId("33333333-3333-4333-8333-33333333333"))
+        assertEquals(false, AccountApi.isValidPurchaseId("33333333-3333-4333-8333-33333333333Z"))
+        assertEquals(false, AccountApi.isValidPurchaseId("../../../cancel"))
+        assertEquals(false, AccountApi.isValidPurchaseId(""))
+    }
+
+    @Test
     fun parsesAccountSummaryWithoutInventingUnavailableValues() {
         val summary = AccountApi.parseAccountSummary(JSONObject().put("balance_rub", 125.5))
 
