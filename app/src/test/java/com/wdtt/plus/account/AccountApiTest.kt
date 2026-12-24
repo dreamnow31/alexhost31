@@ -339,7 +339,7 @@ class AccountApiTest {
     }
 
     @Test
-    fun planCatalogUsesDocumentedAccountRoute() = runBlocking {
+    fun planCatalogUsesPublicRoute() = runBlocking {
         val server = MockWebServer()
         server.enqueue(
             MockResponse()
@@ -351,7 +351,7 @@ class AccountApiTest {
         try {
             val api = AccountApi(server.url("/").toString())
             assertEquals(emptyList<AccountPlan>(), api.catalog())
-            assertEquals("/api/v1/account/plans", server.takeRequest().path)
+            assertEquals("/api/v1/plans", server.takeRequest().path)
         } finally {
             server.shutdown()
         }
