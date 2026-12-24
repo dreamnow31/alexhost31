@@ -8,14 +8,14 @@ The response status is machine metadata, not proof that a customer tunnel is usa
 
 | Operation | Accepted terminal/intermediate status values |
 | --- | --- |
-| `prepare` | `prepared`, `already_prepared`, `pending` |
-| `validate` | `validated`, `already_validated`, `pending` |
-| `activate` | `active`, `already_active`, `pending` |
-| `deactivate` | `deactivated`, `already_deactivated`, `pending` |
-| `revoke` | `revoked`, `already_revoked`, `pending` |
+| `prepare` | `prepared`, `already_prepared` |
+| `validate` | `validated`, `already_validated` |
+| `activate` | `active`, `already_active` |
+| `deactivate` | `deactivated`, `already_deactivated` |
+| `revoke` | `revoked`, `already_revoked` |
 | `status` | `pending`, `prepared`, `validated`, `active`, `deactivated`, `revoked`, `failed`, `expired` |
 
-An operation must not return a status belonging to a different operation. For example, `prepare` returning `active` is a protocol error and the agent responds with HTTP 502. Unknown operations and unknown status strings are rejected. `pending` is accepted only for one of the six known operations.
+A mutation must report its completed outcome synchronously. `pending` is accepted only from the `status` operation: accepting it from a mutation would cause the central outbox worker to acknowledge work that has not finished, while no status-reconciliation loop is implemented yet. An operation must not return a status belonging to a different operation. For example, `prepare` returning `active` is a protocol error and the agent responds with HTTP 502. Unknown operations and unknown status strings are rejected.
 
 The agent also requires a non-empty adapter version matching the verified capability version. These checks prevent a malformed or incompatible adapter response from being surfaced as a successful operation.
 
