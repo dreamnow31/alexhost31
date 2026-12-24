@@ -33,7 +33,7 @@ internal class AccountApiClient(
 ) {
     init {
         val url = URL(baseUrl.trimEnd('/') + "/")
-        require(url.protocol.equals("https", ignoreCase = true) && !url.host.isNullOrBlank()) {
+        require(url.protocol.equals("https", ignoreCase = true) && url.host.isNotBlank() && url.userInfo == null && url.query == null && url.ref == null) {
             "Account API must use HTTPS."
         }
     }
@@ -102,6 +102,7 @@ internal class AccountApiClient(
     ): JSONObject {
         val connection = (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
+            instanceFollowRedirects = false
             connectTimeout = 8_000
             readTimeout = 10_000
             useCaches = false
