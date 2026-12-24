@@ -20,6 +20,20 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal data class AccountPlan(
+    val id: String,
+    val name: String,
+    val category: String,
+    val billingInterval: String,
+    val monthlyPriceKopecks: Long,
+    val priceOnRequest: Boolean,
+    val includedDevices: Int,
+    val maxDevices: Int,
+    val extraDeviceMonthlyKopecks: Long,
+    val maxMembers: Int,
+    val version: Int,
+)
+
 internal data class AccountSummary(
     val balanceRub: Double?,
     val subscriptionStatus: String?,
@@ -85,6 +99,23 @@ internal class AccountApi {
                 .header("Authorization", "Bearer $accessToken").get().build()
         )
         parseAccountSummary(response)
+    }
+
+    suspend fun catalog(): List<AccountPlan> = withContext(Dispatchers.IO) {
+        val response = execute(Request.Builder().url("$baseUrl/api/v1/plans").get().build())
+        val items = response.optJSONArray("plans") ?: return@withContext emptyList()
+        buildList {
+            for (index in 0 until items.length()) {
+                val item = items.optJSONObject(index) ?: continue
+                val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val name = item.optString("name").takeIf { it.isNotBlank() } ?: continue
+                add(AccountPlan(id, name, item.optString("category", "personal"),
+                    item.optString("billing_interval", "month"), item.optLong("monthly_price_kopecks"),
+                    item.optBoolean("price_on_request"), item.optInt("included_devices"),
+                    item.optInt("max_devices"), item.optLong("extra_device_monthly_kopecks"),
+                    item.optInt("max_members", 1), item.optInt("version", 1)))
+            }
+        }
     }
 
     suspend fun tariffs(accessToken: String): AccountTariffs = withContext(Dispatchers.IO) {
