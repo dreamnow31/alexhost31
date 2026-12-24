@@ -41,7 +41,7 @@ internal sealed partial class MainWindow
             _ = RefreshAccountCabinetAsync();
         }
         accountContent.Children.Add(accountStatus);
-        body.Children.Add(accountContent);
+        if (accountContent.Parent is null) body.Children.Add(accountContent);
     }
 
     private AccountApiClient CreateAccountApi() => new();
@@ -92,7 +92,7 @@ internal sealed partial class MainWindow
                 var cardBody = new StackPanel { Spacing = 5 };
                 var card = new Border { Padding = new Thickness(10), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = cardBody };
                 cardBody.Children.Add(new TextBlock { Text = subscription.PlanName + " · " + subscription.Status, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-                card.Children.Add(new TextBlock { Text = $"До: {subscription.EndsAt?.ToLocalTime().ToString("g") ?? "без указанной даты"} · Цена: {subscription.PriceKopecks / 100m:N2} ₽" });
+                cardBody.Children.Add(new TextBlock { Text = $"До: {subscription.EndsAt?.ToLocalTime().ToString("g") ?? "без указанной даты"} · Цена: {subscription.PriceKopecks / 100m:N2} ₽" });
                 var renew = new ToggleSwitch { Header = "Автопродление", IsOn = subscription.AutoRenew };
                 renew.Toggled += async (_, _) => await RunAsync(async () =>
                 {
@@ -114,13 +114,14 @@ internal sealed partial class MainWindow
             if (catalog.Count == 0) accountCatalog.Children.Add(new TextBlock { Text = "Публичные тарифы пока не опубликованы." });
             foreach (var plan in catalog)
             {
-                var card = new StackPanel { Spacing = 5, Padding = new Thickness(10), BorderThickness = new Thickness(1) };
-                card.Children.Add(new TextBlock { Text = plan.Name, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-                card.Children.Add(new TextBlock { Text = plan.PriceOnRequest ? "Цена по запросу" : $"{plan.MonthlyPriceKopecks / 100m:N2} ₽ / месяц · {plan.IncludedDevices} устройств включено" });
+                var cardBody = new StackPanel { Spacing = 5 };
+                var card = new Border { Padding = new Thickness(10), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = cardBody };
+                cardBody.Children.Add(new TextBlock { Text = plan.Name, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                cardBody.Children.Add(new TextBlock { Text = plan.PriceOnRequest ? "Цена по запросу" : $"{plan.MonthlyPriceKopecks / 100m:N2} ₽ / месяц · {plan.IncludedDevices} устройств включено" });
                 if (!plan.PriceOnRequest && plan.MonthlyPriceKopecks > 0)
                 {
                     cardBody.Children.Add(Button("Купить и активировать", () => PurchaseAccountPlanAsync(plan, true)));
-                    card.Children.Add(Button("Купить впрок", () => PurchaseAccountPlanAsync(plan, false)));
+                    cardBody.Children.Add(Button("Купить впрок", () => PurchaseAccountPlanAsync(plan, false)));
                 }
                 accountCatalog.Children.Add(card);
             }
