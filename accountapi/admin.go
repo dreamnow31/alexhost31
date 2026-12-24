@@ -27,6 +27,7 @@ type AdminAccount struct {
 	Active bool `json:"active"`
 	CreatedAt time.Time `json:"created_at"`
 	BalanceKopecks int64 `json:"balance_kopecks"`
+	SubscriptionID *string `json:"subscription_id,omitempty"`
 	SubscriptionStatus *string `json:"subscription_status,omitempty"`
 	PlanID *string `json:"plan_id,omitempty"`
 	PlanName *string `json:"plan_name,omitempty"`
@@ -314,13 +315,13 @@ func (s *PostgresStore) ListAdminAccounts(token, query string) ([]AdminAccount, 
 	query = strings.TrimSpace(query)
 	rows, err := s.db.Query(`SELECT a.id::text, a.username, a.role, a.is_active, a.created_at,
 		COALESCE((SELECT SUM(l.amount_kopecks) FROM account_ledger l WHERE l.account_id = a.id), 0),
-		sub.status, sub.plan_id, sub.plan_name, COALESCE(t.bytes_used, 0),
+		sub.id, sub.status, sub.plan_id, sub.plan_name, COALESCE(t.bytes_used, 0),
 		COALESCE(a.traffic_quota_override_bytes, sub.traffic_quota_bytes),
-		a.max_client_mbps_override, (SELECT COUNT(*) FROM account_devices d WHERE d.account_id=a.id AND d.revoked_at IS NULL),
+		COALESCE(a.max_client_mbps_override, sub.max_client_mbps), (SELECT COUNT(*) FROM account_devices d WHERE d.account_id=a.id AND d.revoked_at IS NULL),
 		a.max_active_devices
 		FROM accounts a
-		LEFT JOIN LATERAL (SELECT s.status, s.plan_id, COALESCE(s.plan_name_snapshot,p.name) AS plan_name,
-			s.traffic_quota_bytes FROM subscriptions s LEFT JOIN plans p ON p.id=s.plan_id
+		LEFT JOIN LATERAL (SELECT s.id::text, s.status, s.plan_id, COALESCE(s.plan_name_snapshot,p.name) AS plan_name,
+			s.traffic_quota_bytes, p.max_client_mbps FROM subscriptions s LEFT JOIN plans p ON p.id=s.plan_id
 			WHERE s.account_id=a.id AND s.status IN ('trial','active','past_due')
 			ORDER BY s.starts_at DESC LIMIT 1) sub ON TRUE
 		LEFT JOIN traffic_usage t ON t.account_id=a.id AND t.period_start=date_trunc('month',CURRENT_DATE)::date
@@ -331,14 +332,15 @@ func (s *PostgresStore) ListAdminAccounts(token, query string) ([]AdminAccount, 
 	result := make([]AdminAccount, 0)
 	for rows.Next() {
 		var item AdminAccount
-		var status, planID, planName sql.NullString
+		var subscriptionID, status, planID, planName sql.NullString
 		var quota sql.NullInt64
 		var speed sql.NullInt64
 		if err := rows.Scan(&item.ID,&item.Username,&item.Role,&item.Active,&item.CreatedAt,
-			&item.BalanceKopecks,&status,&planID,&planName,&item.TrafficUsedBytes,&quota,
+			&item.BalanceKopecks,&subscriptionID,&status,&planID,&planName,&item.TrafficUsedBytes,&quota,
 			&speed,&item.ActiveDevices,&item.MaxActiveDevices); err != nil {
 			return nil, fmt.Errorf("read administrator account: %w", err)
 		}
+		if subscriptionID.Valid { item.SubscriptionID = &subscriptionID.String }
 		if status.Valid { item.SubscriptionStatus = &status.String }
 		if planID.Valid { item.PlanID = &planID.String }
 		if planName.Valid { item.PlanName = &planName.String }
