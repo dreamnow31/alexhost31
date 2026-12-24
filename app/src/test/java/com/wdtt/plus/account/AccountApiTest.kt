@@ -43,4 +43,69 @@ class AccountApiTest {
         assertEquals(7, summary.deviceCount)
         assertEquals("Основной", summary.planName)
     }
+
+    @Test
+    fun parsesMultipleSubscriptionsAndPrepaidQueue() {
+        val tariffs = AccountApi.parseAccountTariffs(
+            JSONObject()
+                .put("subscriptions", org.json.JSONArray().put(
+                    JSONObject()
+                        .put("id", "11111111-1111-4111-8111-111111111111")
+                        .put("plan_id", "basic")
+                        .put("plan_name", "Базовый")
+                        .put("status", "active")
+                        .put("starts_at", "2026-12-01T00:00:00Z")
+                        .put("ends_at", "2027-01-01T00:00:00Z")
+                        .put("auto_renew", true)
+                        .put("price_kopecks", 9900)
+                ).put(
+                    JSONObject()
+                        .put("id", "22222222-2222-4222-8222-222222222222")
+                        .put("plan_id", "pro")
+                        .put("plan_name", "Профессиональный")
+                        .put("status", "active")
+                        .put("starts_at", "2026-12-02T00:00:00Z")
+                        .put("auto_renew", false)
+                        .put("price_kopecks", 19900)
+                ))
+                .put("pending_activation", org.json.JSONArray().put(
+                    JSONObject()
+                        .put("id", "33333333-3333-4333-8333-333333333333")
+                        .put("plan_id", "pro")
+                        .put("plan_name", "Профессиональный")
+                        .put("status", "pending_activation")
+                        .put("price_kopecks", 19900)
+                        .put("purchased_at", "2026-12-20T10:00:00Z")
+                ))
+        )
+
+        assertEquals(2, tariffs.subscriptions.size)
+        assertEquals("basic", tariffs.subscriptions[0].planId)
+        assertEquals(true, tariffs.subscriptions[0].autoRenew)
+        assertEquals(19900L, tariffs.subscriptions[1].priceKopecks)
+        assertNull(tariffs.subscriptions[1].endsAt)
+        assertEquals(1, tariffs.pendingActivation.size)
+        assertEquals("pending_activation", tariffs.pendingActivation[0].status)
+        assertNull(tariffs.pendingActivation[0].subscriptionId)
+    }
+
+    @Test
+    fun parsesActivatedPurchaseReplay() {
+        val purchase = AccountApi.parseTariffPurchase(
+            JSONObject()
+                .put("id", "33333333-3333-4333-8333-333333333333")
+                .put("plan_id", "pro")
+                .put("plan_name", "Профессиональный")
+                .put("status", "activated")
+                .put("price_kopecks", 19900)
+                .put("purchased_at", "2026-12-20T10:00:00Z")
+                .put("activated_at", "2026-12-24T10:00:00Z")
+                .put("subscription_id", "44444444-4444-4444-8444-444444444444")
+        )
+
+        assertEquals("activated", purchase.status)
+        assertEquals("44444444-4444-4444-8444-444444444444", purchase.subscriptionId)
+        assertEquals("2026-12-24T10:00:00Z", purchase.activatedAt)
+    }
+
 }
