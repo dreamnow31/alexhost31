@@ -17,6 +17,7 @@ var (
 	ErrAccountSpeedPolicyDeviceInvalid = errors.New("account speed policy device is not active")
 	ErrAccountSpeedPolicyRegionUnavailable = errors.New("account speed policy region is unavailable")
 	ErrAccountSpeedPolicySubscriptionRequired = errors.New("active subscription required")
+	ErrAccountSpeedPolicyRegionMoving = errors.New("account region migration is in progress")
 )
 
 type AccountSpeedPolicyOperation struct {
@@ -99,6 +100,9 @@ func (a *API) setAccountSpeedPolicy(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrAccountSpeedPolicyConflict):
 		writeError(w, http.StatusConflict, "idempotency_key was already used for a different speed policy")
 		return
+	case errors.Is(err, ErrAccountSpeedPolicyRegionMoving):
+		writeError(w, http.StatusConflict, "account location is being changed; retry after migration completes")
+		return
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, "could not create speed policy operation")
 		return
@@ -177,6 +181,12 @@ func (s *PostgresStore) BeginAccountSpeedPolicy(ctx context.Context, token, devi
 		return op,nil
 	}
 	if !errors.Is(err,sql.ErrNoRows) { return AccountSpeedPolicyOperation{}, fmt.Errorf("load speed policy idempotency record: %w",err) }
+
+	var regionMoveInProgress bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM account_region_moves
+		WHERE account_id=$1::uuid AND status NOT IN ('completed','rolled_back','failed'))`, accountID).Scan(&regionMoveInProgress)
+	if err != nil { return AccountSpeedPolicyOperation{}, fmt.Errorf("check account region migration: %w",err) }
+	if regionMoveInProgress { return AccountSpeedPolicyOperation{}, ErrAccountSpeedPolicyRegionMoving }
 
 	var deviceActive bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM account_devices
