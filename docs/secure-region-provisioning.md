@@ -1,6 +1,6 @@
 # Secure VPN region provisioning — architecture and implementation gate
 
-**Status: design-only Draft PR.** This document deliberately does not add a connection-config endpoint, allocate a VPN peer, issue a profile, or contact a VPN node. Those changes are blocked until the node-side agent contract and deployment trust model are implemented and tested.
+**Status: migration design-only.** This document deliberately does not add a connection-config endpoint, allocate a VPN peer, issue a profile, or contact a VPN node. A separate opt-in local Unix socket now supports only durable account speed-policy updates; it is not a peer-provisioning or migration interface. Full migration remains blocked until the node-side agent contract and deployment trust model are implemented and tested.
 
 ## What exists today
 
@@ -23,7 +23,7 @@ The existing VPN daemon is not an HTTP provisioning service:
 
 Consequently, a central coordinator cannot safely provision a peer by calling an existing public node API: no such node provisioning API was found in the inspected server code. Nor should the coordinator edit the node's `passwords.json` or invoke raw `wg` commands remotely; that would bypass the daemon's access lifecycle, persistence and concurrency rules.
 
-**Implementation prerequisite:** add a narrowly scoped node-local provisioning interface owned by the VPN daemon (or a tightly coupled local agent that calls an explicit daemon API). It must serialize changes with the daemon's existing database and WireGuard peer lifecycle, persist operation IDs for idempotency, and never expose the daemon's main password or general administrator functions. Only after that interface is specified and tested should the central coordinator call it over the authenticated private service channel.
+**Implementation prerequisite:** extend the existing opt-in speed-policy socket into a narrowly scoped node-local peer-provisioning interface owned by the VPN daemon (or a tightly coupled local agent that calls an explicit daemon API). The speed-policy socket already serializes account Mbps updates, persists operation IDs and enforces same-UID Unix peer credentials, but it does not allocate addresses, create/remove WireGuard peers or issue profile grants. The full interface must serialize changes with the daemon's existing database and WireGuard peer lifecycle, persist operation IDs for idempotency, and never expose the daemon's main password or general administrator functions. Only after that interface is specified and tested should the central coordinator call it over the authenticated private service channel.
 
 ## Security boundary
 
