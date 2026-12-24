@@ -89,8 +89,9 @@ internal sealed partial class MainWindow
             if (tariffs.Subscriptions.Count == 0) accountSubscriptions.Children.Add(new TextBlock { Text = "Активных подписок пока нет." });
             foreach (var subscription in tariffs.Subscriptions)
             {
-                var card = new StackPanel { Spacing = 5, Padding = new Thickness(10), BorderThickness = new Thickness(1) };
-                card.Children.Add(new TextBlock { Text = subscription.PlanName + " · " + subscription.Status, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                var cardBody = new StackPanel { Spacing = 5 };
+                var card = new Border { Padding = new Thickness(10), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = cardBody };
+                cardBody.Children.Add(new TextBlock { Text = subscription.PlanName + " · " + subscription.Status, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
                 card.Children.Add(new TextBlock { Text = $"До: {subscription.EndsAt?.ToLocalTime().ToString("g") ?? "без указанной даты"} · Цена: {subscription.PriceKopecks / 100m:N2} ₽" });
                 var renew = new ToggleSwitch { Header = "Автопродление", IsOn = subscription.AutoRenew };
                 renew.Toggled += async (_, _) => await RunAsync(async () =>
@@ -99,7 +100,7 @@ internal sealed partial class MainWindow
                     await client.SetSubscriptionAutoRenewAsync(accountToken!, subscription.Id, renew.IsOn);
                     await RefreshAccountCabinetAsync();
                 }, "Изменить автопродление");
-                card.Children.Add(renew);
+                cardBody.Children.Add(renew);
                 accountSubscriptions.Children.Add(card);
             }
             accountPending.Children.Clear();
@@ -118,7 +119,7 @@ internal sealed partial class MainWindow
                 card.Children.Add(new TextBlock { Text = plan.PriceOnRequest ? "Цена по запросу" : $"{plan.MonthlyPriceKopecks / 100m:N2} ₽ / месяц · {plan.IncludedDevices} устройств включено" });
                 if (!plan.PriceOnRequest && plan.MonthlyPriceKopecks > 0)
                 {
-                    card.Children.Add(Button("Купить и активировать", () => PurchaseAccountPlanAsync(plan, true)));
+                    cardBody.Children.Add(Button("Купить и активировать", () => PurchaseAccountPlanAsync(plan, true)));
                     card.Children.Add(Button("Купить впрок", () => PurchaseAccountPlanAsync(plan, false)));
                 }
                 accountCatalog.Children.Add(card);
