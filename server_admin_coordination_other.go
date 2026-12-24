@@ -14,3 +14,8 @@ func lockServerManagementFile(path string) (func(), error) {
 func authorizedAdminSocketPeer(net.Conn) bool {
 	return false
 }
+
+
+func prepareAdminSocketPath(string) error {
+	return errors.New("managed admin socket requires Linux")
+}
