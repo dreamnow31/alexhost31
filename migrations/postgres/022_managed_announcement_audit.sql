@@ -44,20 +44,9 @@ CREATE TABLE IF NOT EXISTS managed_announcement_audit (
 CREATE INDEX IF NOT EXISTS managed_announcement_audit_history
     ON managed_announcement_audit (announcement_id, id DESC);
 
--- Enforce append-only semantics at the database boundary, not only in application code.
-CREATE OR REPLACE FUNCTION reject_managed_announcement_audit_mutation()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $
-BEGIN
-    RAISE EXCEPTION 'managed announcement audit is append-only'
-        USING ERRCODE = '55000';
-END;
-$;
-
-DROP TRIGGER IF EXISTS managed_announcement_audit_no_mutation
-    ON managed_announcement_audit;
-CREATE TRIGGER managed_announcement_audit_no_mutation
-    BEFORE UPDATE OR DELETE ON managed_announcement_audit
-    FOR EACH ROW
-    EXECUTE FUNCTION reject_managed_announcement_audit_mutation();
+-- Reject row-level mutation through PostgreSQL rewrite rules. These single-statement
+-- rules are compatible with the repository's semicolon-delimited migration runner.
+CREATE RULE managed_announcement_audit_no_update AS
+    ON UPDATE TO managed_announcement_audit DO INSTEAD NOTHING;
+CREATE RULE managed_announcement_audit_no_delete AS
+    ON DELETE TO managed_announcement_audit DO INSTEAD NOTHING;
