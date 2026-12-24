@@ -17,6 +17,8 @@ func TestClientSpeedMbpsToKbps(t *testing.T) {
 		{name: "three decimal places", mbps: 0.125, want: 125},
 		{name: "zero disables limit", mbps: 0, want: 0},
 		{name: "maximum supported", mbps: 10000, want: maxClientRateKbps},
+		{name: "below minimum", mbps: 0.001, wantErr: true},
+		{name: "below minimum boundary", mbps: 0.099, wantErr: true},
 		{name: "negative", mbps: -0.1, wantErr: true},
 		{name: "too many decimals", mbps: 0.0001, wantErr: true},
 		{name: "above maximum", mbps: 10000.001, wantErr: true},
