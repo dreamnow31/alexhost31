@@ -243,7 +243,7 @@ func (s *PostgresStore) beginAccountSpeedPolicyTx(ctx context.Context, tx *sql.T
 		(id,account_id,actor_type,actor_id,event_type,event_data)
 		VALUES($1::uuid,$2::uuid,$3,NULLIF($4,''),'account_speed_policy_requested',
 		jsonb_build_object('operation_id',$5,'device_id',$6,'region_id',$7,'speed_mbps',$8))`,
-		auditID,accountID,actorType,actorID,op.OperationID,op.DeviceID,op.RegionID,fmt.Sprintf("%.3f",speedMbps))
+		auditID,accountID,actorType,actorID,op.OperationID,op.DeviceID,op.RegionID,speedMbps)
 	if err!=nil{return AccountSpeedPolicyOperation{},fmt.Errorf("audit speed policy request: %w",err)}
 	if err=tx.Commit();err!=nil{return AccountSpeedPolicyOperation{},fmt.Errorf("commit speed policy operation: %w",err)}
 	return op,nil
