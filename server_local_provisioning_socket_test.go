@@ -95,7 +95,7 @@ func TestLocalProvisioningSpeedPolicyPrepareCommitIsIdempotent(t *testing.T) {
 }
 
 func TestLocalProvisioningCommitRecoveryReplaysCommittingPolicy(t *testing.T) {
-	entry, runtime, dir := limitsTestDB(t)
+	entry, runtime, _ := limitsTestDB(t)
 	entry.AccountID = "account-123"
 	entry.DeviceID = "device-123"
 	request := provisioningSpeedRequest(localProvisioningPrepare, 0.1)
