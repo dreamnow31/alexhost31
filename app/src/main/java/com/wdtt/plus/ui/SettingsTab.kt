@@ -497,7 +497,7 @@ fun SettingsTabContent(
 ) {
     var clientAnnouncements by remember { mutableStateOf<List<com.wdtt.plus.RemoteDocumentGateway.ClientAnnouncement>>(emptyList()) }
     LaunchedEffect(Unit) {
-        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+        while (true) {
             clientAnnouncements = com.wdtt.plus.RemoteDocumentGateway.currentAnnouncements()
             kotlinx.coroutines.delay(15 * 60 * 1000L)
         }
