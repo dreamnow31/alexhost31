@@ -332,6 +332,7 @@ type Database struct {
 	AdminTraffic   []TrafficBucket            `json:"admin_traffic,omitempty"`
 	Passwords      map[string]*PasswordEntry  `json:"passwords"`
 	Devices        map[string]*ClientDevice   `json:"devices"`
+	ProvisioningOperations map[string]ProvisioningOperation `json:"provisioning_operations,omitempty"`
 }
 
 type deviceInfoPayload struct {
