@@ -383,8 +383,8 @@ func (s *PostgresStore) RetryClientConfigOperation(ctx context.Context, operatio
 		return fmt.Errorf("retry client configuration operation: %w", err)
 	}
 
-	// A prepare operation that exhausts retries is terminally failed in the
-	// same transaction as its outbox row. Non-terminal retries stay provisioning.
+	// A provisioning operation that exhausts retries is terminally failed in the
+	// same transaction as its outbox row. Cleanup/status failures remain separate.
 	if status == "dead" && (operationType == string(ClientConfigPrepare) || operationType == string(ClientConfigValidate) || operationType == string(ClientConfigActivate)) {
 		result, updateErr := tx.ExecContext(ctx, `
 			UPDATE client_configurations
