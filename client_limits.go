@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log"
 	"math"
@@ -350,6 +351,74 @@ func (b *tokenBucket) setRate(rate float64) {
 	b.enabled.Store(rate > 0)
 	b.burst = max(64*1024, min(2*1024*1024, rate/4))
 	b.tokens = min(b.tokens, b.burst)
+}
+
+func adminSetAccountSpeedLimit(configDir string, loaded *Database, args []string) (adminResponse, error) {
+	fs := flag.NewFlagSet("set-account-speed-limit", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	accountID := fs.String("account-id", "", "ID центрального аккаунта")
+	speedMbps := fs.Float64("speed-mbps", 0, "единый лимит приёма и отдачи в Мбит/с; 0 = без ограничений")
+	if err := fs.Parse(args); err != nil {
+		return adminResponse{}, err
+	}
+	if fs.NArg() != 0 {
+		return adminResponse{}, errors.New("некорректные параметры лимита аккаунта")
+	}
+	if err := validateAccountBindingIdentifiers(*accountID, ""); err != nil || strings.TrimSpace(*accountID) == "" {
+		return adminResponse{}, errors.New("не указан корректный account-id")
+	}
+	kbps, err := clientSpeedMbpsToKbps(*speedMbps)
+	if err != nil {
+		return adminResponse{}, err
+	}
+
+	previous := make(map[string]ClientLimits)
+	updated := make(map[string]ClientLimits)
+	for password, entry := range loaded.Passwords {
+		if entry == nil || entry.AccountID != *accountID {
+			continue
+		}
+		previous[password] = entry.Limits
+		next := entry.Limits
+		if next.DownloadKbps == kbps && next.UploadKbps == kbps {
+			continue
+		}
+		next.DownloadKbps = kbps
+		next.UploadKbps = kbps
+		next.Revision++
+		next.event("speed_limit_updated", "info")
+		if err := next.validate(); err != nil {
+			return adminResponse{}, fmt.Errorf("account speed policy is invalid for one of its devices: %w", err)
+		}
+		updated[password] = next
+	}
+	if len(previous) == 0 {
+		return adminResponse{}, newAdminCommandError("account_not_found", "Для account-id не найдено VPN-подключений в этой локации.")
+	}
+	if len(updated) == 0 {
+		return adminResponse{OK: true, Message: "Лимит аккаунта уже установлен"}, nil
+	}
+
+	for password, limits := range updated {
+		loaded.Passwords[password].Limits = limits
+	}
+	if err := saveAdminDB(configDir, loaded); err != nil {
+		for password, limits := range previous {
+			loaded.Passwords[password].Limits = limits
+		}
+		return adminResponse{}, err
+	}
+	if loaded == db {
+		for password := range updated {
+			syncClientLimitsLocked(password, loaded.Passwords[password])
+		}
+	}
+	log.Printf("[LIMITS] info account_speed_limit_updated devices=%d", len(updated))
+	return adminResponse{
+		OK:      true,
+		Message: fmt.Sprintf("Лимит скорости обновлён для %d VPN-подключений аккаунта", len(updated)),
+		Server:  buildAdminServerInfo(configDir, loaded),
+	}, nil
 }
 
 func adminSetClientLimits(configDir string, loaded *Database, args []string) (adminResponse, error) {
