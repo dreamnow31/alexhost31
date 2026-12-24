@@ -43,6 +43,7 @@ func (h *Handler) setAccountSpeedLimit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid account speed policy request")
 		return
 	}
+	in.OperationID = strings.ToLower(in.OperationID)
 	in.DeviceID = strings.ToLower(in.DeviceID)
 
 	request := LocalProvisioningRequest{
