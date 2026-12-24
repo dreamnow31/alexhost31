@@ -59,6 +59,16 @@ func TestLocalProvisioningSocketClientRejectsOperationMismatch(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "operation ID mismatch") { t.Fatalf("expected operation mismatch, got %v", err) }
 }
 
+func TestLocalProvisioningSocketClientRequiresOperationIDOnSuccess(t *testing.T) {
+	path := startProvisioningTestSocket(t, func(LocalProvisioningRequest) LocalProvisioningResponse {
+		return LocalProvisioningResponse{Version: 1, State: "prepared"}
+	})
+	_, err := (LocalProvisioningSocketClient{SocketPath: path}).Execute(context.Background(), validLocalProvisioningRequest(LocalProvisioningPrepare))
+	if err == nil || !strings.Contains(err.Error(), "operation ID mismatch") {
+		t.Fatalf("expected missing operation ID rejection, got %v", err)
+	}
+}
+
 func TestLocalProvisioningSocketClientSurfacesDaemonError(t *testing.T) {
 	path := startProvisioningTestSocket(t, func(request LocalProvisioningRequest) LocalProvisioningResponse {
 		return LocalProvisioningResponse{Version: 1, OperationID: request.OperationID, State: "error", Code: "identity_mismatch", Message: "operation identity mismatch"}
