@@ -21,6 +21,39 @@ internal data class AccountSummary(
     val remainingDays: Long?,
 )
 
+internal data class AccountRegion(
+    val id: String,
+    val displayName: String,
+    val countryCode: String,
+    val status: String,
+    val available: Boolean,
+    val loadPercent: Int,
+    val activeClients: Int,
+    val capacityClients: Int,
+)
+
+internal data class AccountRegionBinding(
+    val regionId: String,
+    val displayName: String,
+    val countryCode: String,
+    val status: String,
+)
+
+internal data class AccountRegionCatalog(
+    val regions: List<AccountRegion>,
+    val currentRegion: AccountRegionBinding?,
+    val heartbeatTtlSeconds: Long,
+)
+
+internal data class AccountRegionMove(
+    val operationId: String,
+    val sourceRegionId: String,
+    val targetRegionId: String,
+    val status: String,
+    val expiresAt: String?,
+    val failureCode: String?,
+)
+
 internal class AccountApiException(
     val statusCode: Int,
     message: String,
@@ -83,6 +116,56 @@ internal class AccountApiClient(
 
     suspend fun currentUsername(): String? = withContext(Dispatchers.IO) {
         settingsStore.loadAccountSession()?.username
+    }
+
+    suspend fun regions(): AccountRegionCatalog = withContext(Dispatchers.IO) {
+        val session = settingsStore.loadAccountSession()
+            ?: throw AccountApiException(HttpURLConnection.HTTP_UNAUTHORIZED, "Войдите в личный кабинет.")
+        try {
+            parseAccountRegionCatalog(request(
+                path = "/api/v1/account/regions",
+                method = "GET",
+                token = session.accessToken,
+            ))
+        } catch (error: AccountApiException) {
+            if (error.statusCode == HttpURLConnection.HTTP_UNAUTHORIZED) settingsStore.clearAccountSession()
+            throw error
+        }
+    }
+
+    suspend fun requestRegionMove(targetRegionId: String, idempotencyKey: String): AccountRegionMove = withContext(Dispatchers.IO) {
+        val session = settingsStore.loadAccountSession()
+            ?: throw AccountApiException(HttpURLConnection.HTTP_UNAUTHORIZED, "Войдите в личный кабинет.")
+        require(ACCOUNT_REGION_ID.matches(targetRegionId)) { "Некорректный идентификатор локации." }
+        require(idempotencyKey.length in 16..128 && idempotencyKey.all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
+            "Некорректный ключ операции переноса."
+        }
+        try {
+            parseAccountRegionMove(request(
+                path = "/api/v1/account/region/move",
+                method = "POST",
+                token = session.accessToken,
+                body = JSONObject().put("target_region_id", targetRegionId).put("idempotency_key", idempotencyKey),
+            ))
+        } catch (error: AccountApiException) {
+            if (error.statusCode == HttpURLConnection.HTTP_UNAUTHORIZED) settingsStore.clearAccountSession()
+            throw error
+        }
+    }
+
+    suspend fun regionMoveStatus(): AccountRegionMove = withContext(Dispatchers.IO) {
+        val session = settingsStore.loadAccountSession()
+            ?: throw AccountApiException(HttpURLConnection.HTTP_UNAUTHORIZED, "Войдите в личный кабинет.")
+        try {
+            parseAccountRegionMove(request(
+                path = "/api/v1/account/region/move",
+                method = "GET",
+                token = session.accessToken,
+            ))
+        } catch (error: AccountApiException) {
+            if (error.statusCode == HttpURLConnection.HTTP_UNAUTHORIZED) settingsStore.clearAccountSession()
+            throw error
+        }
     }
 
     private fun fetchSummary(token: String): AccountSummary {
@@ -153,6 +236,70 @@ internal class AccountApiClient(
     }
 }
 
+
+
+private val ACCOUNT_REGION_ID = Regex("^[a-z0-9][a-z0-9-]{1,63}$")
+
+internal fun parseAccountRegionCatalog(json: JSONObject): AccountRegionCatalog {
+    val source = json.optJSONArray("regions")
+        ?: throw AccountApiException(502, "Сервер вернул некорректный список локаций.")
+    if (source.length() > 128) throw AccountApiException(502, "Список локаций слишком большой.")
+    val regions = (0 until source.length()).map { index ->
+        val item = source.optJSONObject(index)
+            ?: throw AccountApiException(502, "Сервер вернул некорректную локацию.")
+        val id = item.optString("id")
+        val name = item.optString("display_name")
+        val country = item.optString("country_code")
+        val status = item.optString("status")
+        val load = item.optInt("load_percent", -1)
+        val active = item.optInt("active_clients", -1)
+        val capacity = item.optInt("capacity_clients", -1)
+        if (!ACCOUNT_REGION_ID.matches(id) || name.isBlank() || name.length > 120 ||
+            !Regex("^[A-Z]{2}$").matches(country) || status !in setOf("online", "offline") ||
+            load !in 0..100 || active < 0 || capacity < 0 || (capacity > 0 && active > capacity)) {
+            throw AccountApiException(502, "Сервер вернул некорректные данные локации.")
+        }
+        AccountRegion(id, name, country, status, item.optBoolean("available"), load, active, capacity)
+    }
+    val current = if (json.isNull("current_region")) null else {
+        val item = json.optJSONObject("current_region")
+            ?: throw AccountApiException(502, "Сервер вернул некорректную текущую локацию.")
+        val id = item.optString("region_id")
+        val name = item.optString("display_name")
+        val country = item.optString("country_code")
+        val status = item.optString("status")
+        if (!ACCOUNT_REGION_ID.matches(id) || name.isBlank() || name.length > 120 ||
+            !Regex("^[A-Z]{2}$").matches(country) || status != "active") {
+            throw AccountApiException(502, "Сервер вернул некорректную текущую локацию.")
+        }
+        AccountRegionBinding(id, name, country, status)
+    }
+    val ttl = json.optLong("heartbeat_ttl_seconds", -1)
+    if (ttl !in 1..3600) throw AccountApiException(502, "Сервер вернул некорректный срок актуальности локаций.")
+    return AccountRegionCatalog(regions, current, ttl)
+}
+
+internal fun parseAccountRegionMove(json: JSONObject): AccountRegionMove {
+    val item = json.optJSONObject("operation") ?: json
+    val operationId = item.optString("operation_id")
+    val source = item.optString("source_region_id")
+    val target = item.optString("target_region_id")
+    val status = item.optString("status")
+    val allowedStatuses = setOf("requested", "provisioning", "verifying", "committing", "completed", "rolling_back", "rolled_back", "failed")
+    if (operationId.isBlank() || operationId.length > 80 ||
+        (source.isNotEmpty() && !ACCOUNT_REGION_ID.matches(source)) ||
+        !ACCOUNT_REGION_ID.matches(target) || status !in allowedStatuses) {
+        throw AccountApiException(502, "Сервер вернул некорректный статус переноса.")
+    }
+    return AccountRegionMove(
+        operationId = operationId,
+        sourceRegionId = source,
+        targetRegionId = target,
+        status = status,
+        expiresAt = item.optString("expires_at").takeIf { it.isNotBlank() && it != "null" },
+        failureCode = item.optString("failure_code").takeIf { it.isNotBlank() && it != "null" },
+    )
+}
 
 internal fun isValidAccountSpeedLimit(value: Double): Boolean {
     if (!value.isFinite() || value < 0.0 || value > 10_000.0 || (value > 0.0 && value < 0.1)) return false
