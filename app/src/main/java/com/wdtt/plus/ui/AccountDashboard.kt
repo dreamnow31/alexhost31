@@ -149,6 +149,14 @@ fun AccountDashboard(
 
     LaunchedEffect(accessToken) {
         val token = accessToken ?: return@LaunchedEffect
+        if (sessionStore.readDeviceId() == null) {
+            val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                ?.takeIf { it.length >= 16 }
+            if (deviceKey != null) {
+                runCatching { api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" }) }
+                    .onSuccess { sessionStore.writeDeviceId(it.id) }
+            }
+        }
         runCatching { Triple(api.summary(token), api.tariffs(token), api.catalog()) to api.devices(token) }
             .onSuccess { (accountData, accountDevices) ->
                 val (accountSummary, accountTariffs, planCatalog) = accountData
@@ -209,6 +217,7 @@ fun AccountDashboard(
                                         ?.takeIf { it.length >= 16 }
                                     if (deviceKey != null) {
                                         runCatching { api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" }) }
+                                            .onSuccess { sessionStore.writeDeviceId(it.id) }
                                     }
                                     password = ""
                                     // The accessToken change triggers the single canonical dashboard load below.
@@ -336,6 +345,7 @@ fun AccountDashboard(
                                     isBusy = true
                                     try {
                                         api.revokeDevice(token, device.id)
+                                        if (sessionStore.readDeviceId() == device.id) sessionStore.clearDeviceId()
                                         val accountDevices = api.devices(token)
                                         devices = accountDevices.devices
                                         devicePolicy = accountDevices
