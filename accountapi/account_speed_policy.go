@@ -339,6 +339,8 @@ func NewHTTPHandlerWithAccountSpeedPolicy(store AccountStore, cfg YooMoneyConfig
 			api.requireAdminPermission("clients.speed.write", http.HandlerFunc(api.getAdminAccountSpeedPolicy)))
 		mux.Handle("POST /api/v1/admin/accounts/{accountID}/speed-limit",
 			api.requireAdminPermission("clients.speed.write", http.HandlerFunc(api.setAdminAccountSpeedPolicy)))
+		mux.Handle("GET /api/v1/admin/accounts/search", api.requireAdminPermission("clients.speed.write", http.HandlerFunc(api.adminSearchSpeedPolicyAccounts)))
+		mux.Handle("GET /api/v1/admin/accounts/{accountID}/devices", api.requireAdminPermission("clients.speed.write", http.HandlerFunc(api.adminListSpeedPolicyDevices)))
 	}
 	mux.Handle("/", base)
 	return securityHeaders(mux)

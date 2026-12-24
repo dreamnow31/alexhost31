@@ -207,6 +207,7 @@ type adminPasswordInfo struct {
 	PurgeAfter          int64              `json:"purge_after,omitempty"`
 	DownBytes           int64              `json:"down_bytes,omitempty"`
 	UpBytes             int64              `json:"up_bytes,omitempty"`
+	AccountID           string             `json:"account_id,omitempty"`
 	DeviceID            string             `json:"device_id,omitempty"`
 	DeviceName          string             `json:"device_name,omitempty"`
 	DeviceIP            string             `json:"device_ip,omitempty"`
@@ -433,6 +434,8 @@ func executeAdminCommandGuarded(configDir string, loaded *Database, rest []strin
 		response, err = adminSetPassword(configDir, loaded, rest[1:])
 	case "set-client-limits":
 		response, err = adminSetClientLimits(configDir, loaded, rest[1:])
+	case "set-account-speed-limit":
+		response, err = adminSetAccountSpeedLimit(configDir, loaded, rest[1:])
 	case "update-client":
 		response, err = adminUpdateClient(configDir, loaded, rest[1:])
 	case "set-dns":
@@ -689,13 +692,9 @@ func callAdminSocket(configDir string, request adminRequest) (adminResponse, err
 
 func startAdminSocket(ctx context.Context, configDir string, wgDev wgDevice) error {
 	path := adminSocketPath(configDir)
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
+	if err := prepareAdminSocketPath(path); err != nil {
+		return fmt.Errorf("prepare admin socket path: %w", err)
 	}
-	if err := os.Chmod(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	_ = os.Remove(path)
 	listener, err := net.Listen("unix", path)
 	if err != nil {
 		return err
@@ -728,6 +727,10 @@ func startAdminSocket(ctx context.Context, configDir string, wgDev wgDevice) err
 func handleAdminSocketConn(conn net.Conn, configDir string, wgDev wgDevice) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(90 * time.Second))
+	if !authorizedAdminSocketPeer(conn) {
+		_ = json.NewEncoder(conn).Encode(adminResponse{OK: false, Code: "unauthorized_peer", Message: "локальный процесс не имеет доступа к admin socket"})
+		return
+	}
 	var request adminRequest
 	if err := json.NewDecoder(io.LimitReader(conn, 2<<20)).Decode(&request); err != nil {
 		_ = json.NewEncoder(conn).Encode(adminResponse{OK: false, Message: "некорректный admin-запрос"})
@@ -1354,6 +1357,7 @@ func buildAdminPasswordInfo(loaded *Database, password string, entry *PasswordEn
 	info.PurgeAfter = entry.PurgeAfter
 	info.DownBytes = entry.DownBytes
 	info.UpBytes = entry.UpBytes
+	info.AccountID = entry.AccountID
 	info.DeviceID = entry.DeviceID
 	info.BindEventsCount = len(entry.BindHistory)
 	info.Traffic = buildAdminTrafficPeriod(entry.Traffic, entry.DownBytes, entry.UpBytes)
@@ -1429,6 +1433,18 @@ func buildAdminDatabaseTraffic(loaded *Database) adminTrafficPeriod {
 	return adminTrafficPeriod{Today: total(1), Week: total(7), Month: total(30), All: total(0)}
 }
 
+func validateAccountBindingIdentifiers(accountID, deviceID string) error {
+	for name, value := range map[string]string{"account-id": accountID, "device-id": deviceID} {
+		if value != "" && (len(value) > 128 || strings.TrimSpace(value) != value || strings.ContainsAny(value, " \t\r\n") || strings.IndexFunc(value, func(r rune) bool { return r < 32 || r == 127 }) >= 0) {
+			return fmt.Errorf("%s is invalid", name)
+		}
+	}
+	if deviceID != "" && accountID == "" {
+		return errors.New("device-id requires account-id")
+	}
+	return nil
+}
+
 func adminCreatePassword(configDir string, loaded *Database, args []string) (adminResponse, error) {
 	fs := flag.NewFlagSet("create", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -1437,6 +1453,8 @@ func adminCreatePassword(configDir string, loaded *Database, args []string) (adm
 	vkHash := fs.String("vk-hash", "", "VK-хеш или ссылка")
 	ports := fs.String("ports", "", "DTLS,WG,TUN")
 	clientPassword := fs.String("client-password", "", "заданный пароль клиента")
+	accountID := fs.String("account-id", "", "ID аккаунта центральной Account API")
+	deviceID := fs.String("device-id", "", "ID устройства центрального аккаунта")
 	expiresAt := fs.Int64("expires-at", -1, "точная дата окончания unix, 0 = бессрочно")
 	purgeAfter := fs.Int64(
 		"purge-after",
@@ -1454,6 +1472,12 @@ func adminCreatePassword(configDir string, loaded *Database, args []string) (adm
 	deactivated := fs.Bool("deactivated", false, "создать клиента отключённым")
 	if err := fs.Parse(args); err != nil {
 		return adminResponse{}, err
+	}
+	if err := validateAccountBindingIdentifiers(*accountID, *deviceID); err != nil { return adminResponse{}, err }
+	if *deviceID != "" {
+		for _, existing := range loaded.Passwords {
+			if existing != nil && existing.DeviceID == *deviceID { return adminResponse{}, errors.New("device-id is already bound to another VPN access") }
+		}
 	}
 	if *days < 0 || *days > 365 {
 		return adminResponse{}, errors.New("days должен быть 0..365")
@@ -1512,6 +1536,8 @@ func adminCreatePassword(configDir string, loaded *Database, args []string) (adm
 		return adminResponse{}, errors.New("не удалось создать уникальный пароль")
 	}
 	entry := &PasswordEntry{
+		AccountID:     strings.TrimSpace(*accountID),
+		DeviceID:      strings.TrimSpace(*deviceID),
 		Limits:        limits,
 		Label:         normalizePasswordLabel(*label),
 		VkHash:        normalizedHash,

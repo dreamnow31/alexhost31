@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log"
+	"math"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -16,6 +18,21 @@ const maxClientQuotaBytes int64 = 1_000_000_000_000_000
 const maxClientCounterBytes int64 = 1<<61 - 1
 const maxClientRateKbps int64 = 10_000_000
 const quotaReservationBytes int64 = 1024 * 1024
+
+func clientSpeedMbpsToKbps(mbps float64) (int64, error) {
+	if math.IsNaN(mbps) || math.IsInf(mbps, 0) || mbps < 0 {
+		return 0, errors.New("speed limit must be a finite non-negative Mbps value")
+	}
+	scaled := mbps * 1000
+	rounded := math.Round(scaled)
+	if math.Abs(scaled-rounded) > 1e-7 {
+		return 0, errors.New("speed limit supports at most three decimal places")
+	}
+	if rounded > float64(maxClientRateKbps) {
+		return 0, errors.New("speed limit exceeds the supported maximum")
+	}
+	return int64(rounded), nil
+}
 
 // ClientLimits is management-only data. Never include it in connection documents,
 // GETCONF, transport policy frames or a client-facing error. The separate
@@ -336,6 +353,74 @@ func (b *tokenBucket) setRate(rate float64) {
 	b.tokens = min(b.tokens, b.burst)
 }
 
+func adminSetAccountSpeedLimit(configDir string, loaded *Database, args []string) (adminResponse, error) {
+	fs := flag.NewFlagSet("set-account-speed-limit", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	accountID := fs.String("account-id", "", "ID центрального аккаунта")
+	speedMbps := fs.Float64("speed-mbps", 0, "единый лимит приёма и отдачи в Мбит/с; 0 = без ограничений")
+	if err := fs.Parse(args); err != nil {
+		return adminResponse{}, err
+	}
+	if fs.NArg() != 0 {
+		return adminResponse{}, errors.New("некорректные параметры лимита аккаунта")
+	}
+	if err := validateAccountBindingIdentifiers(*accountID, ""); err != nil || strings.TrimSpace(*accountID) == "" {
+		return adminResponse{}, errors.New("не указан корректный account-id")
+	}
+	kbps, err := clientSpeedMbpsToKbps(*speedMbps)
+	if err != nil {
+		return adminResponse{}, err
+	}
+
+	previous := make(map[string]ClientLimits)
+	updated := make(map[string]ClientLimits)
+	for password, entry := range loaded.Passwords {
+		if entry == nil || entry.AccountID != *accountID {
+			continue
+		}
+		previous[password] = entry.Limits
+		next := entry.Limits
+		if next.DownloadKbps == kbps && next.UploadKbps == kbps {
+			continue
+		}
+		next.DownloadKbps = kbps
+		next.UploadKbps = kbps
+		next.Revision++
+		next.event("speed_limit_updated", "info")
+		if err := next.validate(); err != nil {
+			return adminResponse{}, fmt.Errorf("account speed policy is invalid for one of its devices: %w", err)
+		}
+		updated[password] = next
+	}
+	if len(previous) == 0 {
+		return adminResponse{}, newAdminCommandError("account_not_found", "Для account-id не найдено VPN-подключений в этой локации.")
+	}
+	if len(updated) == 0 {
+		return adminResponse{OK: true, Message: "Лимит аккаунта уже установлен"}, nil
+	}
+
+	for password, limits := range updated {
+		loaded.Passwords[password].Limits = limits
+	}
+	if err := saveAdminDB(configDir, loaded); err != nil {
+		for password, limits := range previous {
+			loaded.Passwords[password].Limits = limits
+		}
+		return adminResponse{}, err
+	}
+	if loaded == db {
+		for password := range updated {
+			syncClientLimitsLocked(password, loaded.Passwords[password])
+		}
+	}
+	log.Printf("[LIMITS] info account_speed_limit_updated devices=%d", len(updated))
+	return adminResponse{
+		OK:      true,
+		Message: fmt.Sprintf("Лимит скорости обновлён для %d VPN-подключений аккаунта", len(updated)),
+		Server:  buildAdminServerInfo(configDir, loaded),
+	}, nil
+}
+
 func adminSetClientLimits(configDir string, loaded *Database, args []string) (adminResponse, error) {
 	fs := flag.NewFlagSet("set-client-limits", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -350,11 +435,14 @@ func adminSetClientLimits(configDir string, loaded *Database, args []string) (ad
 	up := fs.Int64("upload-kbps", -1, "скорость отдачи, 0 = без ограничений")
 	expected := fs.Int64("expected-revision", -1, "редакция ограничений")
 	held := fs.String("quota-hold", "", "приостановить расход на время переноса: true/false")
+	speedMbps := fs.Float64("speed-mbps", 0, "единый лимит приёма и отдачи в Мбит/с; 0 = без ограничений")
 	used := fs.Int64("quota-used-bytes", -1, "восстановить расход при переносе")
 	reset := fs.Bool("reset-quota", false, "начать новый отсчёт квоты")
 	if err := fs.Parse(args); err != nil {
 		return adminResponse{}, err
 	}
+	speedMbpsSet := false
+	fs.Visit(func(item *flag.Flag) { if item.Name == "speed-mbps" { speedMbpsSet = true } })
 	if fs.NArg() != 0 || *expected < -1 {
 		return adminResponse{}, errors.New("некорректные параметры изменения ограничений")
 	}
@@ -398,6 +486,7 @@ func adminSetClientLimits(configDir string, loaded *Database, args []string) (ad
 		updated.UsedBytes = *used
 		updated.ReservedBytes = *used
 	}
+	if speedMbpsSet && (math.IsNaN(*speedMbps) || math.IsInf(*speedMbps, 0) || *speedMbps < 0 || *down >= 0 || *up >= 0) { return adminResponse{}, errors.New("--speed-mbps должен быть неотрицательным и не может сочетаться с --download-kbps или --upload-kbps") }
 	if *quota < -1 || *down < -1 || *up < -1 {
 		return adminResponse{}, errors.New("значения не могут быть отрицательными")
 	}
@@ -412,6 +501,11 @@ func adminSetClientLimits(configDir string, loaded *Database, args []string) (ad
 	}
 	if *up >= 0 {
 		updated.UploadKbps = *up
+	}
+	if speedMbpsSet {
+		kbps, err := clientSpeedMbpsToKbps(*speedMbps)
+		if err != nil { return adminResponse{}, err }
+		updated.DownloadKbps, updated.UploadKbps = kbps, kbps
 	}
 	if (*quota >= 0 || *dq >= 0 || *uq >= 0 || *mode != "") && *held == "" && ((!updated.split() && updated.QuotaBytes == 0) || (updated.split() && updated.DownloadQuotaBytes == 0 && updated.UploadQuotaBytes == 0)) {
 		updated.QuotaHeld = false
