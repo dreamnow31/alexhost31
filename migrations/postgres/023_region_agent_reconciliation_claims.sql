@@ -17,4 +17,4 @@ ALTER TABLE region_agent_operations
     );
 
 COMMENT ON COLUMN region_agent_operations.execution_purpose IS
-    'execute authorizes the original side-effect call; reconcile authorizes only an authoritative read-only external-state query.';
+    'execute authorizes the original side-effect call, while reconcile authorizes only an authoritative read-only external-state query.';
