@@ -21,10 +21,18 @@ var (
  ErrJournalOperationPending = errors.New("regional operation is already pending and requires reconciliation")
  ErrJournalLeaseLost = errors.New("regional operation execution lease was lost")
  ErrJournalReconciliationNotEligible = errors.New("regional operation is not eligible for reconciliation claim")
+ ErrJournalReconciliationNotApplied = errors.New("reconciliation confirmed that the side effect was not applied; operation remains pending")
+ ErrJournalReconciliationUnknown = errors.New("reconciliation could not determine external state; operation remains pending")
 )
 
 type PostgresClientConfigurationJournal struct { pool *pgxpool.Pool }
 type JournalReservation struct { Completed bool; Pending bool; Result ClientConfigurationOperationResult; ExecutionToken string; ExecutionGeneration int64 }
+type ReconciliationOutcome string
+const (
+ ReconciliationApplied ReconciliationOutcome = "applied"
+ ReconciliationNotApplied ReconciliationOutcome = "not_applied"
+ ReconciliationUnknown ReconciliationOutcome = "unknown"
+)
 type JournalReconciliationClaim struct {
  OperationID string
  ConfigurationID string
@@ -175,8 +183,20 @@ func(j *PostgresClientConfigurationJournal)Complete(ctx context.Context,operatio
  return j.completeClaim(ctx,operationID,token,generation,result,"execute")
 }
 
-func(j *PostgresClientConfigurationJournal)CompleteReconciliation(ctx context.Context,operationID,token string,generation int64,result ClientConfigurationOperationResult)error{
- return j.completeClaim(ctx,operationID,token,generation,result,"reconcile")
+// ResolveReconciliation completes only an authoritative Applied outcome.
+// NotApplied and Unknown deliberately leave the pending record and active claim
+// untouched; after lease expiry it may be queried again, but never auto-retried.
+func(j *PostgresClientConfigurationJournal)ResolveReconciliation(ctx context.Context,operationID,token string,generation int64,outcome ReconciliationOutcome,result ClientConfigurationOperationResult)error{
+ switch outcome {
+ case ReconciliationApplied:
+  return j.completeClaim(ctx,operationID,token,generation,result,"reconcile")
+ case ReconciliationNotApplied:
+  return ErrJournalReconciliationNotApplied
+ case ReconciliationUnknown:
+  return ErrJournalReconciliationUnknown
+ default:
+  return errors.New("invalid regional reconciliation outcome")
+ }
 }
 
 func(j *PostgresClientConfigurationJournal)completeClaim(ctx context.Context,operationID,token string,generation int64,result ClientConfigurationOperationResult,purpose string)error{
