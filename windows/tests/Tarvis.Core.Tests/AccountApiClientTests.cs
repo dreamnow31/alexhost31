@@ -59,6 +59,23 @@ public sealed class AccountApiClientTests
         Assert.Null(summary!.MaxClientMbps);
     }
 
+    [Fact]
+    public async Task LogoutClearsLocalSessionWhenServerReturnsNoContent()
+    {
+        var vault = new MemorySessionVault { Session = new("test.user", "valid-token") };
+        var handler = new QueueHandler(request =>
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        });
+        using var api = new AccountApiClient(vault, "https://account.example.test", handler);
+
+        await api.LogoutAsync();
+
+        Assert.Null(vault.Session);
+    }
+
     [Theory]
     [InlineData(0.1, "0,1 Мбит/с")]
     [InlineData(100.5, "100,5 Мбит/с")]
