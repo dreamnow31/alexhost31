@@ -24,17 +24,18 @@ internal fun ClientLimitFields(quota: String, down: String, up: String, onQuota:
         LimitValueField("Отдача, ГБ", quotaUp, 1_000_000_000, 1_000_000_000_000_000, listOf("0", "5", "10", "50", "100"), onQuotaUp)
         Text("Приём — на устройство, отдача — с устройства. Исчерпание одного направления может остановить TCP в обоих.", style = MaterialTheme.typography.bodySmall)
     } else LimitValueField("Трафик, ГБ", quota, 1_000_000_000, 1_000_000_000_000_000, listOf("0", "5", "10", "50", "100", "500"), onQuota)
-    LimitValueField("Скачивание, Мбит/с", down, 1000, 10_000_000, listOf("0", "0.1", "0.8", "1", "5", "10", "50", "100"), onDown)
-    LimitValueField("Отдача, Мбит/с", up, 1000, 10_000_000, listOf("0", "0.1", "0.8", "1", "5", "10", "50", "100"), onUp)
+    LimitValueField("Скачивание, Мбит/с", down, 1000, 10_000_000, listOf("0", "0.1", "0.8", "1", "5", "10", "50", "100"), onDown, minimum = 100)
+    LimitValueField("Отдача, Мбит/с", up, 1000, 10_000_000, listOf("0", "0.1", "0.8", "1", "5", "10", "50", "100"), onUp, minimum = 100)
     Text("Скорость суммарная для всех потоков. 0,8 Мбит/с ≈ 100 КБ/с. Общий лимит сервера, если задан, продолжает действовать.", style = MaterialTheme.typography.bodySmall)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LimitValueField(title: String, value: String, multiplier: Long, maximum: Long, presets: List<String>, onChange: (String) -> Unit) {
-    val valid = parseLimitValue(value, multiplier, maximum) != null
+private fun LimitValueField(title: String, value: String, multiplier: Long, maximum: Long, presets: List<String>, onChange: (String) -> Unit, minimum: Long = 0) {
+    val parsed = parseLimitValue(value, multiplier, maximum)
+    val valid = parsed != null && (parsed == 0L || parsed >= minimum)
     OutlinedTextField(value = value, onValueChange = { onChange(it.take(20)) }, label = { Text(title) }, singleLine = true,
-        isError = !valid, supportingText = if (!valid) ({ Text("Введите число от 0 до ${limitNumber(maximum, multiplier)}") }) else null,
+        isError = !valid, supportingText = if (!valid) ({ Text(if (minimum > 0) "Введите 0 или от 0,1 до ${limitNumber(maximum, multiplier)}" else "Введите число от 0 до ${limitNumber(maximum, multiplier)}") }) else null,
         modifier = Modifier.fillMaxWidth())
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         presets.forEach { preset ->
@@ -50,8 +51,8 @@ internal fun limitsFromInputs(quota: String, down: String, up: String, split: Bo
         downloadQuotaBytes = if (split) parseLimitValue(quotaDown, 1_000_000_000, 1_000_000_000_000_000) ?: return null else previous.downloadQuotaBytes,
         uploadQuotaBytes = if (split) parseLimitValue(quotaUp, 1_000_000_000, 1_000_000_000_000_000) ?: return null else previous.uploadQuotaBytes,
         quotaBytes = if (split) previous.quotaBytes else parseLimitValue(quota, 1_000_000_000, 1_000_000_000_000_000) ?: return null,
-        downloadKbps = parseLimitValue(down, 1000, 10_000_000) ?: return null,
-        uploadKbps = parseLimitValue(up, 1000, 10_000_000) ?: return null,
+        downloadKbps = parseLimitValue(down, 1000, 10_000_000)?.takeIf { it == 0L || it >= 100L } ?: return null,
+        uploadKbps = parseLimitValue(up, 1000, 10_000_000)?.takeIf { it == 0L || it >= 100L } ?: return null,
     )
 }
 
