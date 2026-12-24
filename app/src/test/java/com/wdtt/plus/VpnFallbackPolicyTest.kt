@@ -107,6 +107,7 @@ class VpnFallbackRuntimeGateTest {
         mode: String = TUNNEL_MODE_VPN,
         reason: TunnelStopReason? = TunnelStopReason.TransportLost,
         confirmed: Boolean = true,
+        endpointHealthConfirmed: Boolean = false,
         network: Boolean = true,
         stop: Boolean = false,
         paused: Boolean = false,
@@ -188,12 +189,13 @@ class VpnPreferredRecoveryRuntimeGateTest {
         captcha: Boolean = false,
         yield: Boolean = false,
     ) = shouldRunPreferredVpnRecovery(
-        activeProfile, preferredProfile, mode, running, confirmed, network,
+        activeProfile, preferredProfile, mode, running, confirmed, endpointHealthConfirmed, network,
         stop, paused, trusted, captcha, yield,
     )
 
     @Test fun onlyConfirmedFallbackVpnCanRecoverPreferredProfile() {
-        assertEquals(true, allowed())
+        assertEquals(false, allowed()) // Unknown preferred-endpoint health must fail closed.
+        assertEquals(true, allowed(endpointHealthConfirmed = true))
         assertEquals(false, allowed(activeProfile = null))
         assertEquals(false, allowed(preferredProfile = null))
         assertEquals(false, allowed(activeProfile = 2))
