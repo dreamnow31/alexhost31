@@ -63,6 +63,9 @@ func(a *API)adminCommitWDTTImport(w http.ResponseWriter,r *http.Request) {
 }
 
 func(a *API)completeImportedAccountSetup(w http.ResponseWriter,r *http.Request) {
+ // Setup responses contain account activation details; never allow browsers or proxies to cache them.
+ w.Header().Set("Cache-Control","no-store")
+ w.Header().Set("Pragma","no-cache")
  ip:=clientIP(r)
  if retry,limited:=a.limiter.blocked(ip);limited {w.Header().Set("Retry-After",retry.String());writeError(w,http.StatusTooManyRequests,"too many password setup attempts");return}
  var in struct { Token string `json:"token"`; Password string `json:"password"` }
