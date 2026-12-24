@@ -1,12 +1,13 @@
 package main
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 )
 
 func validLocalProvisioningJSON() string {
-	return `{"version":1,"operation_id":"op-1","account_id":"acct-1","device_id":"dev-1","action":"prepare"}`
+	return `{"version":1,"operation_id":"op-1","account_id":"acct-1","device_id":"dev-1","speed_mbps":0.1,"action":"prepare"}`
 }
 
 func TestDecodeLocalProvisioningRequestDerivesStableDigest(t *testing.T) {
@@ -18,9 +19,24 @@ func TestDecodeLocalProvisioningRequestDerivesStableDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first != second || digest1 == "" || digest1 != digest2 {
+	if !reflect.DeepEqual(first, second) || digest1 == "" || digest1 != digest2 {
 		t.Fatalf("request/digest mismatch: first=%+v second=%+v digest1=%q digest2=%q", first, second, digest1, digest2)
 	}
+}
+
+func TestLocalProvisioningDigestIsStableAcrossPrepareAndCommit(t *testing.T) {
+	prepare := validLocalProvisioningJSON()
+	commit := strings.Replace(prepare, "\"prepare\"", "\"commit\"", 1)
+	_, prepareDigest, err := decodeLocalProvisioningRequest(strings.NewReader(prepare))
+	if err != nil { t.Fatal(err) }
+	_, commitDigest, err := decodeLocalProvisioningRequest(strings.NewReader(commit))
+	if err != nil { t.Fatal(err) }
+	if prepareDigest != commitDigest { t.Fatalf("prepare and commit digest differ: %s != %s", prepareDigest, commitDigest) }
+
+	changedSpeed := strings.Replace(prepare, "\"0.1\"", "\"0.2\"", 1)
+	_, changedDigest, err := decodeLocalProvisioningRequest(strings.NewReader(changedSpeed))
+	if err != nil { t.Fatal(err) }
+	if changedDigest == prepareDigest { t.Fatal("changing the speed policy did not change the digest") }
 }
 
 func TestDecodeLocalProvisioningRequestRejectsUnsafeInput(t *testing.T) {
