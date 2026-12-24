@@ -114,10 +114,12 @@ func adminActorID(tx *sql.Tx, token string) (string, error) {
 func writeAdminAudit(tx *sql.Tx, actorID, targetID, event string, data any) error {
 	encoded, err := json.Marshal(data)
 	if err != nil { return fmt.Errorf("encode administrator audit data: %w", err) }
+	id, err := newUUID()
+	if err != nil { return fmt.Errorf("generate administrator audit ID: %w", err) }
 	_, err = tx.Exec(`INSERT INTO account_audit_events
 		(id, account_id, actor_type, actor_id, event_type, event_data)
 		VALUES ($1::uuid, NULLIF($2, '')::uuid, 'admin', $3, $4, $5::jsonb)`,
-		mustNewUUID(), targetID, actorID, event, string(encoded))
+		id, targetID, actorID, event, string(encoded))
 	if err != nil { return fmt.Errorf("write administrator audit event: %w", err) }
 	return nil
 }
@@ -233,10 +235,10 @@ func (s *PostgresStore) UpdateAdminAccount(token, accountID string, update Admin
 	});err!=nil{return AdminAccount{},err}
 	if err=tx.Commit();err!=nil{return AdminAccount{},err}
 	var result AdminAccount
+	var quota, speed sql.NullInt64
 	err=s.db.QueryRow(`SELECT id::text,username,role,is_active,created_at,max_active_devices,
 		traffic_quota_override_bytes,max_client_mbps_override FROM accounts WHERE id=$1::uuid`,accountID).
-		Scan(&result.ID,&result.Username,&result.Role,&result.Active,&result.CreatedAt,&result.MaxActiveDevices,
-			(*sql.NullInt64)(nil),(*sql.NullInt64)(nil))
+		Scan(&result.ID,&result.Username,&result.Role,&result.Active,&result.CreatedAt,&result.MaxActiveDevices,&quota,&speed)
 	if err != nil {
 		// The mutation is committed; return a minimal authoritative snapshot
 		// rather than turning a successful update into an ambiguous retry.
@@ -245,6 +247,8 @@ func (s *PostgresStore) UpdateAdminAccount(token, accountID string, update Admin
 		if update.Active!=nil { result.Active=*update.Active }
 		return result,nil
 	}
+	if quota.Valid { value:=quota.Int64; result.TrafficQuotaBytes=&value }
+	if speed.Valid { value:=int(speed.Int64); result.MaxClientMbps=&value }
 	return result,nil
 }
 
@@ -394,4 +398,3 @@ func nullableInt64(v sql.NullInt64) any { if v.Valid{return v.Int64};return nil 
 func nullablePointerInt64(v *int64) any { if v==nil{return nil};return *v }
 func nullablePointerInt(v *int) any { if v==nil{return nil};return *v }
 func ptrBool(v bool) *bool { return &v }
-func mustNewUUID() string { value,err:=newUUID();if err!=nil{panic(err)};return value }
