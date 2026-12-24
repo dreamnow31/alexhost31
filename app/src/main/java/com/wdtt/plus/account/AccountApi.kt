@@ -230,9 +230,8 @@ internal class AccountApi(baseUrlOverride: String? = null) {
     }
 
     /**
-     * Client adapter for the proposed central locations API.
-     * The backend route is not yet implemented; keep this method off the default
-     * connection path until the server contract and profile grant are deployed.
+     * Loads the account-scoped, public location catalog. This is informational only:
+     * it does not allocate a server or replace the active VPN profile.
      */
     suspend fun locations(accessToken: String): AccountLocations = withContext(Dispatchers.IO) {
         val response = execute(
