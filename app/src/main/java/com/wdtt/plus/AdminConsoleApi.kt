@@ -15,6 +15,7 @@ data class AdminConsoleAccount(
     val role: String,
     val active: Boolean,
     val balanceKopecks: Long,
+    val subscriptionId: String?,
     val subscriptionStatus: String?,
     val planId: String?,
     val planName: String?,
@@ -228,6 +229,7 @@ class AdminConsoleApi(context: Context) {
     private fun parseAccount(o: JSONObject) = AdminConsoleAccount(
         id = o.getString("id"), username = o.getString("username"), role = o.optString("role","client"),
         active = o.optBoolean("active"), balanceKopecks = o.optLong("balance_kopecks"),
+        subscriptionId = o.optString("subscription_id").takeIf { it.isNotBlank() && it!="null" },
         subscriptionStatus = o.optString("subscription_status").takeIf { it.isNotBlank() && it!="null" },
         planId = o.optString("plan_id").takeIf { it.isNotBlank() && it!="null" },
         planName = o.optString("plan_name").takeIf { it.isNotBlank() && it!="null" },
