@@ -46,6 +46,10 @@ func (s *speedPolicyTestStore) RecordAccountSpeedPolicyRetry(_ context.Context, 
 func (s *speedPolicyTestStore) BeginAccountSpeedPolicyForAdmin(ctx context.Context, accountID, deviceID, key string, speed float64, adminID string) (AccountSpeedPolicyOperation,error) {
 	return s.BeginAccountSpeedPolicy(ctx,"admin:"+adminID,deviceID,key,speed)
 }
+func (s *speedPolicyTestStore) LatestAccountSpeedPolicyForAccount(_ context.Context, accountID string) (AccountSpeedPolicyOperation,error) {
+	if s.op.AccountID=="" { return AccountSpeedPolicyOperation{AccountID:accountID,State:"default",SpeedMbps:0},nil }
+	return s.op,nil
+}
 func (s *speedPolicyTestStore) AuthenticateAdmin(email,password string)(string,error){return "admin-token",nil}
 func (s *speedPolicyTestStore) AdminForToken(token string)(AdminIdentity,error){
 	if token=="admin-token" { return AdminIdentity{ID:"admin-123",Email:"root@example.test",Role:"super_admin"},nil }
@@ -105,6 +109,11 @@ func TestAdminAccountSpeedPolicyEndpointRequiresSuperAdminPermission(t *testing.
 	if allowed.Code!=http.StatusOK||agent.calls!=1 {
 		t.Fatalf("super admin status=%d calls=%d body=%s",allowed.Code,agent.calls,allowed.Body.String())
 	}
+	getReq:=httptest.NewRequest(http.MethodGet,"/api/v1/admin/accounts/123e4567-e89b-12d3-a456-426614174000/speed-limit",nil)
+	getReq.Header.Set("Authorization","Bearer admin-token")
+	getRec:=httptest.NewRecorder()
+	handler.ServeHTTP(getRec,getReq)
+	if getRec.Code!=http.StatusOK { t.Fatalf("admin speed policy GET status=%d body=%s",getRec.Code,getRec.Body.String()) }
 	forbidden:=request("billing-token")
 	if forbidden.Code!=http.StatusForbidden||agent.calls!=1 {
 		t.Fatalf("billing admin status=%d calls=%d body=%s",forbidden.Code,agent.calls,forbidden.Body.String())
