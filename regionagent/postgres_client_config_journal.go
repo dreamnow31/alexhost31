@@ -19,10 +19,21 @@ var (
  ErrJournalStaleConfigVersion = errors.New("regional configuration version is stale")
  ErrJournalVersionConflict = errors.New("regional configuration version has different content")
  ErrJournalOperationPending = errors.New("regional operation is already pending and requires reconciliation")
+ ErrJournalLeaseLost = errors.New("regional operation execution lease was lost")
 )
 
 type PostgresClientConfigurationJournal struct { pool *pgxpool.Pool }
-type JournalReservation struct { Completed bool; Pending bool; Result ClientConfigurationOperationResult }
+type JournalReservation struct { Completed bool; Pending bool; Result ClientConfigurationOperationResult; ExecutionToken string; ExecutionGeneration int64 }
+
+const journalExecutionLease = 30 * time.Second
+
+func newJournalExecutionToken() (string, error) {
+ var raw [16]byte
+ if _, err := rand.Read(raw[:]); err != nil { return "", fmt.Errorf("generate regional execution token: %w", err) }
+ raw[6] = (raw[6] & 0x0f) | 0x40
+ raw[8] = (raw[8] & 0x3f) | 0x80
+ return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", raw[0:4], raw[4:6], raw[6:8], raw[8:10], raw[10:16]), nil
+}
 
 func OpenPostgresClientConfigurationJournal(ctx context.Context, dsn string) (*PostgresClientConfigurationJournal,error) {
  if strings.TrimSpace(dsn)=="" { return nil,errors.New("regional operation journal database URL is required") }
