@@ -187,7 +187,7 @@ func (s *PostgresStore) ClaimClientConfigOperation(ctx context.Context, worker s
 			  AND ((status='pending' AND available_at<=now())
 			       OR (status='processing' AND lease_expires_at<=now()))
 			  AND (
-			      operation_type <> 'prepare'
+			      operation_type NOT IN ('prepare','validate','activate')
 			      OR (
 			          EXISTS (
 			              SELECT 1 FROM account_devices d
