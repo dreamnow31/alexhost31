@@ -52,4 +52,11 @@ func TestPostgresAccountSpeedPolicyIdempotencyAndLatestState(t *testing.T) {
 	if latest.State!="committed" || latest.AppliedDevices==nil || *latest.AppliedDevices!=2 {
 		t.Fatalf("unexpected committed status: %+v",latest)
 	}
+	secondBindingID,err:=newUUID()
+	if err!=nil{t.Fatal(err)}
+	if _,err:=store.db.Exec(`INSERT INTO vpn_account_bindings(id,account_id,region_id,remote_account_ref,status)
+		VALUES($1::uuid,$2::uuid,$3,$2,'active')`,secondBindingID,fixture.accountID,fixture.targetRegionID);err!=nil{t.Fatal(err)}
+	if _,err:=store.BeginAccountSpeedPolicyForAdmin(context.Background(),fixture.accountID,deviceID,key+"-multiple-region",0.2,"integration-admin");err==nil{
+		t.Fatal("speed policy accepted account with multiple active region bindings")
+	}
 }
