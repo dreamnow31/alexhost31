@@ -10,6 +10,7 @@ require (
 	github.com/pion/transport/v4 v4.1.0
 	golang.org/x/crypto v0.60.0
 	golang.org/x/net v0.64.0
+	golang.org/x/term v0.48.0
 	golang.zx2c4.com/wireguard v0.0.0-20260522210424-ecfc5a8d5446
 	wdtt.local/pathprobe v0.0.0
 )
