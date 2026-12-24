@@ -172,3 +172,42 @@ class VpnFallbackAttemptGateTest {
         assertEquals(15, results.count { !it })
     }
 }
+
+ 
+class VpnPreferredRecoveryRuntimeGateTest {
+    private fun allowed(
+        activeProfile: Int? = 0,
+        preferredProfile: Int? = 2,
+        mode: String = TUNNEL_MODE_VPN,
+        running: Boolean = true,
+        confirmed: Boolean = true,
+        network: Boolean = true,
+        stop: Boolean = false,
+        paused: Boolean = false,
+        trusted: Boolean = false,
+        captcha: Boolean = false,
+        yield: Boolean = false,
+    ) = shouldRunPreferredVpnRecovery(
+        activeProfile, preferredProfile, mode, running, confirmed, network,
+        stop, paused, trusted, captcha, yield,
+    )
+
+    @Test fun onlyConfirmedFallbackVpnCanRecoverPreferredProfile() {
+        assertEquals(true, allowed())
+        assertEquals(false, allowed(activeProfile = null))
+        assertEquals(false, allowed(preferredProfile = null))
+        assertEquals(false, allowed(activeProfile = 2))
+        assertEquals(false, allowed(mode = TUNNEL_MODE_SOCKS5))
+        assertEquals(false, allowed(running = false))
+        assertEquals(false, allowed(confirmed = false))
+        assertEquals(false, allowed(network = false))
+    }
+
+    @Test fun userAndPolicyStatesBlockPreferredRecovery() {
+        assertEquals(false, allowed(stop = true))
+        assertEquals(false, allowed(paused = true))
+        assertEquals(false, allowed(trusted = true))
+        assertEquals(false, allowed(captcha = true))
+        assertEquals(false, allowed(yield = true))
+    }
+}
