@@ -29,6 +29,11 @@ internal sealed record AccountTariffs(
     IReadOnlyList<AccountSubscription> Subscriptions,
     IReadOnlyList<TariffPurchase> PendingActivation);
 
+internal sealed record AccountPlan(
+    string Id, string Name, string Category, string BillingInterval, long MonthlyPriceKopecks,
+    bool PriceOnRequest, int IncludedDevices, int MaxDevices, long ExtraDeviceMonthlyKopecks,
+    int MaxMembers, int Version);
+
 internal sealed record AccountSummary(
     decimal? BalanceRub,
     string? SubscriptionStatus,
@@ -96,6 +101,27 @@ internal sealed class AccountApiClient : IDisposable
             ReadInt64(root, "ping_ms"),
             ReadInt32(root, "device_count"),
             ReadString(root, "plan_name"));
+    }
+
+    internal async Task<IReadOnlyList<AccountPlan>> GetCatalogAsync(CancellationToken cancellationToken = default)
+    {
+        using var response = await http.GetAsync("api/v1/plans", cancellationToken);
+        using var payload = await ReadPayloadAsync(response, cancellationToken);
+        JsonElement root = payload.RootElement;
+        var result = new List<AccountPlan>();
+        if (!root.TryGetProperty("plans", out var plans) || plans.ValueKind != JsonValueKind.Array)
+            return result;
+        foreach (JsonElement plan in plans.EnumerateArray())
+        {
+            if (ReadString(plan, "id") is not { } id || ReadString(plan, "name") is not { } name)
+                continue;
+            result.Add(new AccountPlan(id, name, ReadString(plan, "category") ?? "personal",
+                ReadString(plan, "billing_interval") ?? "month", ReadInt64(plan, "monthly_price_kopecks") ?? 0,
+                ReadBoolean(plan, "price_on_request") ?? false, ReadInt32(plan, "included_devices") ?? 0,
+                ReadInt32(plan, "max_devices") ?? 0, ReadInt64(plan, "extra_device_monthly_kopecks") ?? 0,
+                ReadInt32(plan, "max_members") ?? 1, ReadInt32(plan, "version") ?? 1));
+        }
+        return result;
     }
 
     internal async Task<AccountTariffs> GetTariffsAsync(string accessToken, CancellationToken cancellationToken = default)
