@@ -51,6 +51,35 @@ public sealed class VpnFallbackPolicyTests
             VpnFallbackPolicy.Next(Session(attempted: [0, 1]), VpnFallbackFailure.StartFailed, [0, 1, 2], 50_000));
     }
 
+
+    [Fact]
+    public void MissingActiveProfileAndInvalidSessionDataFailClosed()
+    {
+        Assert.Equal(VpnFallbackDecision.None,
+            VpnFallbackPolicy.Next(Session(active: null), VpnFallbackFailure.TransportLost, [0, 1, 2], 90_000));
+        Assert.Equal(VpnFallbackDecision.None,
+            VpnFallbackPolicy.Next(Session() with { Generation = -1 }, VpnFallbackFailure.TransportLost, [0, 1, 2], 90_000));
+        Assert.Equal(VpnFallbackDecision.None,
+            VpnFallbackPolicy.Next(Session(), VpnFallbackFailure.TransportLost, [0, 1, 2], -1));
+        Assert.Equal(VpnFallbackDecision.None,
+            VpnFallbackPolicy.Next(Session(), VpnFallbackFailure.TransportLost, [0, 1, 2], 90_000, profileCount: 0));
+    }
+
+    [Fact]
+    public void CooldownAdditionSaturatesInsteadOfOverflowing()
+    {
+        var session = Session(lastAttempt: long.MaxValue - 5) with { RetryDelayMs = 30 };
+        Assert.Equal(VpnFallbackDecision.Defer(long.MaxValue),
+            VpnFallbackPolicy.Next(session, VpnFallbackFailure.StartFailed, [0, 1, 2], long.MaxValue - 1));
+    }
+
+    [Fact]
+    public void NegativePreferredAvailabilityTimestampFailsClosed()
+    {
+        Assert.Equal(VpnFallbackDecision.None,
+            VpnFallbackPolicy.RecoverPreferred(Session(active: 0), [0, 2], true, -1, 70_000));
+    }
+
     [Fact]
     public void PreferredRecoveryRequiresStableAvailabilityAndAutomaticIntent()
     {
