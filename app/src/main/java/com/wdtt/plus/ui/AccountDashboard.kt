@@ -29,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +49,9 @@ import androidx.compose.ui.platform.LocalContext
 import com.wdtt.plus.account.AccountApi
 import com.wdtt.plus.account.AccountSessionStore
 import com.wdtt.plus.account.AccountSummary
+import com.wdtt.plus.account.AccountTariffs
+import com.wdtt.plus.account.AccountSubscription
+import com.wdtt.plus.account.TariffPurchase
 import kotlinx.coroutines.launch
 import java.text.DecimalFormat
 import java.util.Locale
@@ -85,6 +89,7 @@ fun AccountDashboard(
     val sessionStore = remember { AccountSessionStore(context) }
     var accessToken by remember { mutableStateOf(sessionStore.readAccessToken()) }
     var summary by remember { mutableStateOf<AccountSummary?>(null) }
+    var tariffs by remember { mutableStateOf<AccountTariffs?>(null) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -93,8 +98,8 @@ fun AccountDashboard(
 
     LaunchedEffect(accessToken) {
         val token = accessToken ?: return@LaunchedEffect
-        runCatching { api.summary(token) }
-            .onSuccess { summary = it; errorMessage = null }
+        runCatching { api.summary(token) to api.tariffs(token) }
+            .onSuccess { (accountSummary, accountTariffs) -> summary = accountSummary; tariffs = accountTariffs; errorMessage = null }
             .onFailure { error ->
                 errorMessage = error.message ?: "Не удалось загрузить данные кабинета."
                 if (errorMessage?.contains("сессия", ignoreCase = true) == true) {
@@ -153,6 +158,7 @@ fun AccountDashboard(
                                     accessToken = token
                                     password = ""
                                     summary = api.summary(token)
+                                    tariffs = api.tariffs(token)
                                 } catch (error: Exception) {
                                     errorMessage = error.message ?: "Не удалось войти в аккаунт."
                                 } finally {
@@ -187,7 +193,7 @@ fun AccountDashboard(
                         scope.launch {
                             isBusy = true
                             errorMessage = null
-                            try { summary = api.summary(accessToken!!) }
+                            try { summary = api.summary(accessToken!!); tariffs = api.tariffs(accessToken!!) }
                             catch (error: Exception) { errorMessage = error.message ?: "Ошибка обновления." }
                             finally { isBusy = false }
                         }
@@ -206,6 +212,60 @@ fun AccountDashboard(
             SummaryTile("Трафик", if (used != null && quota != null) "${formatBytes(used)} / ${formatBytes(quota)}" else "—", Icons.Filled.Info)
             SummaryTile("Ping", summary?.pingMs?.let { "$it мс" } ?: "—", Icons.Filled.Info)
             SummaryTile("Устройства", summary?.deviceCount?.let { "$it / 50" } ?: "—", Icons.Filled.Devices)
+
+            HorizontalDivider()
+            Text("Активные тарифы", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            val activeTariffs = tariffs?.subscriptions.orEmpty()
+            if (activeTariffs.isEmpty()) {
+                Text("Активные подписки не найдены.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                activeTariffs.forEach { subscription ->
+                    SubscriptionCard(
+                        subscription = subscription,
+                        enabled = !isBusy,
+                        onAutoRenewChange = { enabled ->
+                            val token = accessToken
+                            if (token != null) scope.launch {
+                                isBusy = true
+                                try {
+                                    api.setSubscriptionAutoRenew(token, subscription.id, enabled)
+                                    tariffs = api.tariffs(token)
+                                } catch (error: Exception) {
+                                    errorMessage = error.message ?: "Не удалось изменить автопродление."
+                                } finally { isBusy = false }
+                            }
+                        },
+                    )
+                }
+            }
+
+            HorizontalDivider()
+            Text("Ожидают активации", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            val pendingPurchases = tariffs?.pendingActivation.orEmpty()
+            if (pendingPurchases.isEmpty()) {
+                Text("Предоплаченных тарифов в очереди нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                pendingPurchases.forEach { purchase ->
+                    PendingTariffCard(
+                        purchase = purchase,
+                        enabled = !isBusy,
+                        onActivate = {
+                            val token = accessToken
+                            if (token != null) scope.launch {
+                                isBusy = true
+                                errorMessage = null
+                                try {
+                                    api.activateTariffPurchase(token, purchase.id)
+                                    tariffs = api.tariffs(token)
+                                    summary = api.summary(token)
+                                } catch (error: Exception) {
+                                    errorMessage = error.message ?: "Не удалось активировать тариф."
+                                } finally { isBusy = false }
+                            }
+                        },
+                    )
+                }
+            }
             Text(
                 "В тариф включено 5 устройств. Каждое дополнительное устройство — 20 ₽ в месяц. Максимум — 50 устройств.",
                 style = MaterialTheme.typography.bodySmall,
@@ -221,6 +281,7 @@ fun AccountDashboard(
                         sessionStore.clear()
                         accessToken = null
                         summary = null
+                        tariffs = null
                         password = ""
                         errorMessage = null
                         isBusy = false
@@ -243,6 +304,45 @@ fun AccountDashboard(
         )
         OutlinedButton(onClick = { showInfo = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Справка и диагностика")
+        }
+    }
+}
+
+
+@Composable
+private fun SubscriptionCard(
+    subscription: AccountSubscription,
+    enabled: Boolean,
+    onAutoRenewChange: (Boolean) -> Unit,
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(subscription.planName, fontWeight = FontWeight.SemiBold)
+            Text("Статус: ${subscription.status}", style = MaterialTheme.typography.bodySmall)
+            Text("Окончание: ${subscription.endsAt ?: "—"}", style = MaterialTheme.typography.bodySmall)
+            Text("Цена: ${DecimalFormat("#,##0.00").format(subscription.priceKopecks / 100.0)} ₽", style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Автопродление", modifier = Modifier.weight(1f))
+                Switch(checked = subscription.autoRenew, onCheckedChange = onAutoRenewChange, enabled = enabled)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingTariffCard(
+    purchase: TariffPurchase,
+    enabled: Boolean,
+    onActivate: () -> Unit,
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(purchase.planName, fontWeight = FontWeight.SemiBold)
+            Text("Куплен: ${purchase.purchasedAt}", style = MaterialTheme.typography.bodySmall)
+            Text("Стоимость: ${DecimalFormat("#,##0.00").format(purchase.priceKopecks / 100.0)} ₽", style = MaterialTheme.typography.bodySmall)
+            Button(onClick = onActivate, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                Text("Активировать")
+            }
         }
     }
 }
