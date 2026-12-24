@@ -16,7 +16,7 @@ A tariff purchase is debited from the account balance in the same PostgreSQL tra
 - Immediate purchases create a separate active subscription.
 - Prepaid purchases are stored as `pending_activation` and do not start their validity period until the user activates them.
 - Activation locks the account and purchase row, creates the subscription, and changes the purchase state in one transaction. Repeated/concurrent activation cannot create duplicate subscriptions.
-- Purchase price and plan name are snapshotted. Automatic renewal uses the saved purchase-time price rather than a subsequently edited plan price.
+- Purchase price and plan name are snapshotted. Automatic renewal uses the saved purchase-time price rather than a subsequently edited plan price. The renewal query also keeps working if the referenced plan is archived, because the subscription snapshot remains authoritative.
 - Auto-renew is controlled per subscription. The legacy account-wide endpoint remains for compatibility and should not be used by new clients.
 - Android and Windows should use the same response contract and present active subscriptions separately from prepaid purchases.
 
