@@ -104,6 +104,13 @@ func(j *PostgresClientConfigurationJournal)Reserve(ctx context.Context,operation
  VALUES($1::uuid,$2,$3) ON CONFLICT(configuration_id) DO NOTHING`,in.ConfigurationID,in.ConfigVersion,configHash[:]);err!=nil{return JournalReservation{},fmt.Errorf("initialize regional configuration version: %w",err)}
  var currentVersion int64;var currentFingerprint []byte
  if err:=tx.QueryRow(ctx,`SELECT config_version,config_fingerprint FROM region_agent_config_versions WHERE configuration_id=$1::uuid FOR UPDATE`,in.ConfigurationID).Scan(&currentVersion,&currentFingerprint);err!=nil{return JournalReservation{},fmt.Errorf("lock regional configuration version: %w",err)}
+ // Serialize the entire configuration lifecycle, not only individual operation IDs.
+ // A different operation must not overtake an unresolved side effect from an older
+ // pending operation on the same configuration.
+ var pendingOperationID string
+ pendingErr:=tx.QueryRow(ctx,`SELECT operation_id::text FROM region_agent_operations WHERE configuration_id=$1::uuid AND state='pending' ORDER BY created_at LIMIT 1`,in.ConfigurationID).Scan(&pendingOperationID)
+ if pendingErr==nil{return JournalReservation{},ErrJournalOperationPending}
+ if !errors.Is(pendingErr,pgx.ErrNoRows){return JournalReservation{},fmt.Errorf("check pending regional configuration operations: %w",pendingErr)}
  switch{
  case in.ConfigVersion<currentVersion:return JournalReservation{},ErrJournalStaleConfigVersion
  case in.ConfigVersion==currentVersion&&!equalFingerprint(currentFingerprint,configHash[:]):return JournalReservation{},ErrJournalVersionConflict
