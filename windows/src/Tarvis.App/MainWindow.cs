@@ -21,7 +21,7 @@ internal sealed partial class MainWindow : Window
     private readonly TextBlock accountSpeedValue = new() { Text = "Войдите в личный кабинет", FontSize = 26, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
     private readonly TextBlock accountSpeedDetail = Paragraph("Лимит скорости VPN1 будет загружен из тарифа или настройки аккаунта.");
     private Button? accountLoginButton, accountLogoutButton;
-    private bool accountBusy;
+    private bool accountBusy, accountRefreshInFlight;
     private string accountUsername = "";
     private AccountSummary? accountSummary;
     private readonly RemoteGateway remoteGateway = new();
