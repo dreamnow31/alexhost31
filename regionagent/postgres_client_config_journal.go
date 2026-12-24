@@ -2,7 +2,6 @@ package regionagent
 
 import (
  "context"
- "crypto/rand"
  "crypto/sha256"
  "encoding/json"
  "errors"
