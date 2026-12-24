@@ -78,7 +78,7 @@ func (s *PostgresStore) ListAccountTariffs(token string) (AccountTariffs, error)
     defer pending.Close()
     for pending.Next() {
         var item TariffPurchase
-        var activated, subscription sql.NullTime
+        var activated sql.NullTime
         var subscriptionID sql.NullString
         if err := pending.Scan(&item.ID,&item.PlanID,&item.PlanName,&item.Status,&item.PriceKopecks,&item.PurchasedAt,&activated,&subscriptionID); err != nil {
             return AccountTariffs{},fmt.Errorf("read pending tariff purchase: %w",err)
