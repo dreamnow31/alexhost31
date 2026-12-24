@@ -244,13 +244,13 @@ func (s *PostgresStore) CheckClientConfigOperationEntitlement(ctx context.Contex
 	}
 	defer tx.Rollback()
 
-	var accountExists bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM accounts WHERE id=$1::uuid FOR UPDATE)`, op.AccountID).Scan(&accountExists)
-	if err != nil {
+	var accountActive bool
+	err = tx.QueryRowContext(ctx, `SELECT is_active FROM accounts WHERE id=$1::uuid FOR UPDATE`, op.AccountID).Scan(&accountActive)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("lock client configuration account: %w", err)
 	}
 	entitled := false
-	if accountExists {
+	if err == nil && accountActive {
 		var status string
 		var periodEnd sql.NullTime
 		var databaseNow time.Time
