@@ -17,6 +17,8 @@ import (
 	"time"
 )
 
+var ErrLocalProvisioningAccountDeviceNotFound = errors.New("account device is not provisioned in this region")
+
 func localProvisioningSocketPath(configDir string) string {
 	if filepath.Clean(configDir) == "/etc/wdtt" {
 		return "/run/wdtt/provisioning.sock"
@@ -80,9 +82,13 @@ func handleLocalProvisioningSocketConn(conn net.Conn, configDir string) {
 	}
 	response, err := executeLocalProvisioningRequest(configDir, request, digest)
 	if err != nil {
+		code := "operation_failed"
+		if errors.Is(err, ErrLocalProvisioningAccountDeviceNotFound) {
+			code = "account_device_not_found"
+		}
 		_ = json.NewEncoder(conn).Encode(localProvisioningResponse{
 			Version: localProvisioningProtocolVersion, OperationID: request.OperationID,
-			State: "error", Code: "operation_failed", Message: err.Error(),
+			State: "error", Code: code, Message: err.Error(),
 		})
 		return
 	}
@@ -117,6 +123,9 @@ func executeLocalProvisioningRequest(configDir string, request localProvisioning
 	now := time.Now()
 	switch request.Action {
 	case localProvisioningPrepare:
+		if !accountDeviceBindingExists(request.AccountID, request.DeviceID) {
+			return localProvisioningResponse{}, ErrLocalProvisioningAccountDeviceNotFound
+		}
 		operation, err := journal.prepare(ProvisioningOperationRequest{
 			OperationID: request.OperationID,
 			AccountID: request.AccountID,
@@ -170,6 +179,9 @@ func executeLocalProvisioningRequest(configDir string, request localProvisioning
 		if operation.State == ProvisioningOperationCommitted {
 			return provisioningResponse(operation, accountVPNEntryCount(operation.AccountID)), nil
 		}
+		if !accountDeviceBindingExists(operation.AccountID, operation.DeviceID) {
+			return localProvisioningResponse{}, ErrLocalProvisioningAccountDeviceNotFound
+		}
 		if operation.State == ProvisioningOperationPrepared {
 			operation, err = journal.transition(request.OperationID, ProvisioningOperationCommitting, now)
 			if err != nil {
@@ -178,9 +190,6 @@ func executeLocalProvisioningRequest(configDir string, request localProvisioning
 		}
 		if operation.State != ProvisioningOperationCommitting || operation.SpeedMbps == nil {
 			return localProvisioningResponse{}, errors.New("provisioning operation is not ready to commit")
-		}
-		if !accountDeviceBindingExists(operation.AccountID, operation.DeviceID) {
-			return localProvisioningResponse{}, errors.New("account device is not provisioned in this region")
 		}
 		_, err = adminSetAccountSpeedLimit(configDir, db, []string{
 			"--account-id", operation.AccountID,
