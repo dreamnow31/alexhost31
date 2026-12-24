@@ -230,6 +230,86 @@ func (s *PostgresStore) ClaimClientConfigOperation(ctx context.Context, worker s
 	return op, nil
 }
 
+// CheckClientConfigOperationEntitlement revalidates paid-device access immediately
+// before regional provisioning. Cleanup/status operations remain available so an
+// unpaid device can still be deactivated or revoked. Account then device locks
+// match ProcessDueBilling's lock order and serialize against period renewal.
+func (s *PostgresStore) CheckClientConfigOperationEntitlement(ctx context.Context, op ClientConfigOperation, worker string) (bool, error) {
+	if op.Type != ClientConfigPrepare && op.Type != ClientConfigValidate && op.Type != ClientConfigActivate {
+		return true, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin client configuration entitlement check: %w", err)
+	}
+	defer tx.Rollback()
+
+	var accountExists bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM accounts WHERE id=$1::uuid FOR UPDATE)`, op.AccountID).Scan(&accountExists)
+	if err != nil {
+		return false, fmt.Errorf("lock client configuration account: %w", err)
+	}
+	entitled := false
+	if accountExists {
+		var status string
+		var periodEnd sql.NullTime
+		var databaseNow time.Time
+		err = tx.QueryRowContext(ctx, `
+			SELECT billing_status,billing_period_ends_at,now()
+			FROM account_devices
+			WHERE id=$1::uuid AND account_id=$2::uuid AND revoked_at IS NULL
+			FOR UPDATE`, op.DeviceID, op.AccountID).Scan(&status, &periodEnd, &databaseNow)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return false, fmt.Errorf("lock client configuration device: %w", err)
+		}
+		if err == nil {
+			entitled = deviceBillingEntitled(status, periodEnd, databaseNow)
+		}
+	}
+	if entitled {
+		if err := tx.Commit(); err != nil {
+			return false, fmt.Errorf("commit client configuration entitlement check: %w", err)
+		}
+		return true, nil
+	}
+
+	var configurationID, accountID, deviceID, regionID, protocolMode string
+	err = tx.QueryRowContext(ctx, `
+		UPDATE client_configuration_outbox
+		SET status='dead',lease_owner=NULL,lease_expires_at=NULL,
+		    last_error_code='device_payment_required',updated_at=now()
+		WHERE operation_id=$1::uuid AND status='processing' AND lease_owner=$2
+		  AND lease_expires_at>now()
+		RETURNING configuration_id::text,account_id::text,device_id::text,region_id,protocol_mode`,
+		op.OperationID, worker).Scan(&configurationID, &accountID, &deviceID, &regionID, &protocolMode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrOutboxLeaseLost
+	}
+	if err != nil {
+		return false, fmt.Errorf("reject unpaid client configuration operation: %w", err)
+	}
+	if op.Type == ClientConfigPrepare {
+		if _, err = tx.ExecContext(ctx, `
+			UPDATE client_configurations
+			SET status='failed',last_error_code='device_payment_required',updated_at=now()
+			WHERE id=$1::uuid AND account_id=$2::uuid AND device_id=$3::uuid
+			  AND status IN ('pending','provisioning')`, configurationID, accountID, deviceID); err != nil {
+			return false, fmt.Errorf("mark unpaid client configuration failed: %w", err)
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `
+		INSERT INTO client_configuration_events
+			(configuration_id,account_id,device_id,event_type,actor_type,region_id,protocol_mode,outcome_code)
+		VALUES($1::uuid,$2::uuid,$3::uuid,'failed','system',$4,$5,'device_payment_required')`,
+		configurationID, accountID, deviceID, regionID, protocolMode); err != nil {
+		return false, fmt.Errorf("record unpaid client configuration event: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit unpaid client configuration rejection: %w", err)
+	}
+	return false, nil
+}
+
 // CompleteClientConfigOperation only acknowledges an operation held by the
 // caller's current lease; a stale worker cannot complete a reclaimed task.
 func (s *PostgresStore) CompleteClientConfigOperation(ctx context.Context, operationID, worker string) error {
