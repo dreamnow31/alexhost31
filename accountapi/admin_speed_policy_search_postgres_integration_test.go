@@ -38,6 +38,15 @@ func TestPostgresAdminSpeedPolicyAccountAndDeviceDirectory(t *testing.T) {
 	if accounts[0].ActiveDevices!=1 || accounts[0].SubscriptionStatus!="active" {
 		t.Fatalf("search result should count eligible devices only for an active subscription: %+v",accounts[0])
 	}
+if !accounts[0].RegionAvailable || accounts[0].RegionName!="Source test region" {
+		t.Fatalf("healthy active region should be reported as available: %+v",accounts[0])
+	}
+	if _,err:=store.db.Exec(`UPDATE regions SET last_heartbeat_at=now()-interval '5 minutes' WHERE id=$1`,fixture.sourceRegionID);err!=nil{t.Fatal(err)}
+	offline,err:=store.SearchAdminSpeedPolicyAccounts(context.Background(),username,20)
+	if err!=nil || len(offline)!=1 || offline[0].RegionAvailable {
+		t.Fatalf("stale region heartbeat must be reported unavailable: results=%+v err=%v",offline,err)
+	}
+	if _,err:=store.db.Exec(`UPDATE regions SET last_heartbeat_at=now() WHERE id=$1`,fixture.sourceRegionID);err!=nil{t.Fatal(err)}
 	byUppercaseUUID,err:=store.SearchAdminSpeedPolicyAccounts(context.Background(),strings.ToUpper(fixture.accountID),20)
 	if err!=nil || len(byUppercaseUUID)!=1 || byUppercaseUUID[0].ID!=fixture.accountID {
 		t.Fatalf("uppercase UUID search should find the same account: results=%+v err=%v",byUppercaseUUID,err)
