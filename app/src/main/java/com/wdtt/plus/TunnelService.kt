@@ -1742,7 +1742,7 @@ class TunnelService : Service() {
         preferredProfileRecoveryJob = serviceScope.launch(Dispatchers.IO) {
             var preferredStableSinceElapsedMs: Long? = null
 
-            fun requestIsCurrent(): Boolean {
+            fun sessionIsCurrent(): Boolean {
                 val current = journal.snapshot()
                 val params = lastStartParams
                 return activeInstance === this@TunnelService &&
@@ -1755,11 +1755,14 @@ class TunnelService : Service() {
                     TunnelManager.running.value &&
                     params != null && normalizeTunnelMode(params.mode) == TUNNEL_MODE_VPN &&
                     requestedStopReason == null &&
-                    stopSequenceJob?.isActive != true &&
+                    stopSequenceJob?.isActive != true
+            }
+
+            fun requestIsCurrent(): Boolean =
+                sessionIsCurrent() &&
                     !isTunnelPaused && !sleepPausedByPolicy &&
                     !trustedWifiWaiting && !TunnelManager.isCaptchaInProgress() &&
                     !TunnelManager.vpnSlotYieldRequested.value && hasAnyRealNetwork()
-            }
 
             while (isActive) {
                 delay(PREFERRED_PROFILE_RECOVERY_CHECK_MS)
@@ -1779,7 +1782,7 @@ class TunnelService : Service() {
                 )
                 if (!eligible) {
                     preferredStableSinceElapsedMs = null
-                    if (!requestIsCurrent()) return@launch
+                    if (!sessionIsCurrent()) return@launch
                     continue
                 }
 
@@ -1805,7 +1808,7 @@ class TunnelService : Service() {
                 }
                 if (!preferredReady || !requestIsCurrent()) {
                     preferredStableSinceElapsedMs = null
-                    if (!requestIsCurrent()) return@launch
+                    if (!sessionIsCurrent()) return@launch
                     continue
                 }
 
@@ -1826,11 +1829,15 @@ class TunnelService : Service() {
                     nowElapsedMs = nowElapsedMs,
                     stableForMs = PREFERRED_PROFILE_RECOVERY_STABLE_MS,
                 )
-                if (decision !is VpnFallbackDecision.RecoverPreferred || !requestIsCurrent()) continue
+                if (decision !is VpnFallbackDecision.RecoverPreferred || !requestIsCurrent()) {
+                    if (!sessionIsCurrent()) return@launch
+                    continue
+                }
 
                 val access = AccessLifecycleCoordinator.prepareStart(applicationContext, preferred)
                 if (access is AccessStartDecision.Denied) {
                     preferredStableSinceElapsedMs = null
+                    if (!sessionIsCurrent()) return@launch
                     continue
                 }
                 val refreshedParams = withContext(Dispatchers.IO) {
@@ -1841,11 +1848,12 @@ class TunnelService : Service() {
                     !requestIsCurrent()
                 ) {
                     preferredStableSinceElapsedMs = null
+                    if (!sessionIsCurrent()) return@launch
                     continue
                 }
 
-                withContext(Dispatchers.Main.immediate) {
-                    if (!requestIsCurrent()) return@withContext
+                val started = withContext(Dispatchers.Main.immediate) {
+                    if (!requestIsCurrent()) return@withContext false
                     rememberConnectionProfile(
                         profile = preferred,
                         persist = false,
@@ -1861,8 +1869,11 @@ class TunnelService : Service() {
                     } finally {
                         fallbackInProgress = false
                     }
+                    true
                 }
-                return@launch
+                if (started) return@launch
+                if (!sessionIsCurrent()) return@launch
+                preferredStableSinceElapsedMs = null
             }
         }
     }
