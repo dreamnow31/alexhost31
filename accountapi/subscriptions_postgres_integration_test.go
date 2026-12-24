@@ -135,8 +135,8 @@ func TestPostgresAccountLocationEntitlementsIntegration(t *testing.T) {
 	if err := db.Ping(); err != nil { t.Fatalf("connect to test database: %v", err) }
 
 	schema := fmt.Sprintf("alexhost31_locations_%d", time.Now().UnixNano())
-	if _, err := testDB.Exec("CREATE SCHEMA " + schema); err != nil { t.Fatalf("create isolated schema: %v", err) }
-	defer func() { _, _ = testDB.Exec("DROP SCHEMA " + schema + " CASCADE") }()
+	if _, err := db.Exec("CREATE SCHEMA " + schema); err != nil { t.Fatalf("create isolated schema: %v", err) }
+	defer func() { _, _ = db.Exec("DROP SCHEMA " + schema + " CASCADE") }()
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil { t.Fatalf("parse test database config: %v", err) }
 	cfg.RuntimeParams["search_path"] = schema + ",public"
