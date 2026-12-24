@@ -81,6 +81,10 @@ func TestPostgresYooMoneyDuplicateNotificationsAreIdempotentAndConflictsRejected
 			t.Fatalf("concurrent duplicate notification: %v", err)
 		}
 	}
+	alteredRetry := yooMoneyIntegrationNotification(firstID, operationID, "altered-payload-for-same-payment", 2500)
+	if err := store.ConfirmYooMoneyPayment(alteredRetry); !errors.Is(err, ErrPaymentMismatch) {
+		t.Fatalf("confirmed payment with altered duplicate payload error=%v, want ErrPaymentMismatch", err)
+	}
 
 	var topUps int
 	var credited int64
