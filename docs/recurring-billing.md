@@ -10,7 +10,7 @@ Migration `003_recurring_billing.sql` extends the central PostgreSQL schema. The
 - At renewal, 20 RUB is charged from the account balance and the device period advances by one calendar month.
 - If the balance is insufficient, the device becomes `past_due`; it remains listed but must not be provisioned by a regional VPN adapter until its status returns to `active`.
 - Revoking a device stops future recurring charges. No automatic refund is issued for the already-paid period.
-- A maximum of 50 non-revoked devices is enforced by the account API.
+- A hard maximum of 50 non-revoked devices per account is enforced by the account API and PostgreSQL constraints. Devices 51+ are not eligible for activation or renewal.
 
 ## Subscription renewal
 
