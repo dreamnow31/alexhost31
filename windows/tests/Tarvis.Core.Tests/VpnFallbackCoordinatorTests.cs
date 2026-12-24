@@ -51,6 +51,37 @@ public sealed class VpnFallbackCoordinatorTests
     }
 
     [Fact]
+    public async Task ConcurrentExitSignalsCannotStartTwoFallbackProfiles()
+    {
+        var store = CreateStore();
+        var coordinator = new VpnFallbackCoordinator();
+        Assert.True(coordinator.Begin(15, RuntimeSettings.CreateStart(store, 2),
+            [RuntimeSettings.CreateStart(store, 0), RuntimeSettings.CreateStart(store, 1)]));
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        Task<bool> Start(StartRequest value, CancellationToken token) { Interlocked.Increment(ref calls); return release.Task; }
+        var first = coordinator.TryFailoverAsync(15, VpnFallbackFailure.TransportLost, 100, Start, default);
+        await Task.Yield();
+        var second = await coordinator.TryFailoverAsync(15, VpnFallbackFailure.TransportLost, 101, Start, default);
+        Assert.False(second);
+        Assert.Equal(1, calls);
+        release.SetResult(true);
+        Assert.True(await first);
+    }
+
+    [Fact]
+    public async Task NonRetryableNetworkLossDoesNotStartFallback()
+    {
+        var store = CreateStore();
+        var coordinator = new VpnFallbackCoordinator();
+        Assert.True(coordinator.Begin(16, RuntimeSettings.CreateStart(store, 2), [RuntimeSettings.CreateStart(store, 0)]));
+        bool called = false;
+        Task<bool> Start(StartRequest value, CancellationToken token) { called = true; return Task.FromResult(true); }
+        Assert.False(await coordinator.TryFailoverAsync(16, VpnFallbackFailure.NetworkUnavailable, 100, Start, default));
+        Assert.False(called);
+    }
+
+    [Fact]
     public async Task ManualOverridePreventsFurtherFailover()
     {
         var store = CreateStore();
