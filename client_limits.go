@@ -415,7 +415,7 @@ func adminSetClientLimits(configDir string, loaded *Database, args []string) (ad
 		updated.UsedBytes = *used
 		updated.ReservedBytes = *used
 	}
-	if *speedMbps < -1 || (*speedMbps >= 0 && (*down >= 0 || *up >= 0)) { return adminResponse{}, errors.New("--speed-mbps нельзя сочетать с --download-kbps или --upload-kbps") }
+	if math.IsNaN(*speedMbps) || math.IsInf(*speedMbps, 0) || *speedMbps < -1 || (*speedMbps >= 0 && (*down >= 0 || *up >= 0)) { return adminResponse{}, errors.New("--speed-mbps нельзя сочетать с --download-kbps или --upload-kbps") }
 	if *quota < -1 || *down < -1 || *up < -1 {
 		return adminResponse{}, errors.New("значения не могут быть отрицательными")
 	}
