@@ -6,7 +6,7 @@ import org.junit.Test
 
 class AccountLocationsCardTest {
     @Test
-    fun `location availability and maintenance are shown explicitly`() {
+    fun `location availability states are shown explicitly`() {
         val available = AccountLocation("de-frankfurt", "Frankfurt", "DE", "available", 42)
         val busy = AccountLocation("de-frankfurt-2", "Frankfurt 2", "DE", "busy", 95)
         val offline = AccountLocation("us-new-york", "New York", "US", "offline", 0)
