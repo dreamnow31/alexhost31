@@ -107,7 +107,10 @@ func validateLocalProvisioningRequest(request localProvisioningRequest) error {
 	case localProvisioningPrepare, localProvisioningCommit:
 		if request.SpeedMbps == nil { return errors.New("speed_mbps is required for prepare and commit") }
 		return nil
-	case localProvisioningAbort, localProvisioningStatus:
+	case localProvisioningAbort:
+		if request.SpeedMbps == nil { return errors.New("speed_mbps is required for abort") }
+		return nil
+	case localProvisioningStatus:
 		return nil
 	default:
 		return errors.New("unsupported provisioning action")
