@@ -482,10 +482,25 @@ fun AccountDashboard(
                                 isBusy = true
                                 errorMessage = null
                                 try {
-                                    api.cancelTariffPurchase(token, purchase.id)
-                                    tariffs = api.tariffs(token)
-                                    summary = api.summary(token)
+                                    val cancelled = api.cancelTariffPurchase(token, purchase.id)
+                                    // The server has confirmed the refund. Reflect that immediately so a
+                                    // later dashboard refresh failure cannot make the user retry a refund.
+                                    tariffs = tariffs?.let { current ->
+                                        current.copy(
+                                            pendingActivation = current.pendingActivation.filterNot { it.id == cancelled.id },
+                                            purchaseHistory = current.purchaseHistory.map {
+                                                if (it.id == cancelled.id) cancelled else it
+                                            },
+                                        )
+                                    }
                                     selectedCancellation = null
+                                    try {
+                                        tariffs = api.tariffs(token)
+                                        summary = api.summary(token)
+                                        errorMessage = null
+                                    } catch (_: Exception) {
+                                        errorMessage = "Покупка отменена, возврат подтверждён. Не удалось обновить баланс и историю — обновите кабинет."
+                                    }
                                 } catch (error: Exception) {
                                     errorMessage = error.message ?: "Не удалось отменить покупку и вернуть средства."
                                 } finally { isBusy = false }
