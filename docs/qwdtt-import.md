@@ -22,6 +22,8 @@ token; each user sets a new password.
 The importer maps the qWDTT label, expiry, active/deactivated state, device
 limit, bound device IDs, and traffic counters. A zero expiry means unlimited.
 A legacy device limit of zero is normalized to one, matching qWDTT semantics.
+Limits up to the AlexHost31 maximum of 50 devices are supported; larger
+source limits are held out of the import rather than silently reduced.
 Expired or deactivated clients are imported as inactive/expired. The qWDTT
 VK hash and port configuration are retained only as migration metadata for
 future manual review; they are not applied to a live VPN server. Online-device
