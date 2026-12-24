@@ -114,6 +114,16 @@ func (s *PostgresStore) ConfirmYooMoneyPayment(n YooMoneyNotification)error{
   }
   return ErrPaymentAlreadyProcessed
  }
+
+ // Serialize the balance credit with ProcessDueBilling and RegisterDevice.
+ // Those paths lock the account before reading or appending the account ledger.
+ // No account-locked path takes a payment-row lock, so payment -> account here
+ // does not introduce a reverse lock-order cycle.
+ var lockedAccountID string
+ if e=tx.QueryRow(`SELECT id::text FROM accounts WHERE id=$1::uuid FOR UPDATE`,aid).Scan(&lockedAccountID);e!=nil{
+  return fmt.Errorf("lock account before YooMoney credit: %w",e)
+ }
+
  eventID,e:=newUUID(); if e!=nil{return e}
  res,e:=tx.Exec(`INSERT INTO payment_webhook_events(id,provider,provider_event_id,payload_sha256,processing_status) VALUES($1::uuid,'yoomoney',$2,$3,'received') ON CONFLICT(provider,provider_event_id) DO NOTHING`,eventID,n.OperationID,n.PayloadSHA256)
  if e!=nil{return fmt.Errorf("record webhook: %w",e)}; count,e:=res.RowsAffected(); if e!=nil{return e}
