@@ -124,3 +124,26 @@ func TestAdminAccountSpeedPolicyEndpointRequiresSuperAdminPermission(t *testing.
 	if customerRec.Code!=http.StatusNotFound { t.Fatalf("customer speed endpoint status=%d, want 404",customerRec.Code) }
 }
 
+
+
+func TestGetAdminAccountSpeedPolicyIsRateLimited(t *testing.T) {
+	_, fileStore := testAPI(t)
+	api := &API{
+		store: fileStore,
+		speedPolicyAgent: &speedPolicyTestAgent{},
+		adminLimiter: newLoginLimiter(),
+	}
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/v1/admin/accounts/123e4567-e89b-12d3-a456-426614174000/speed-limit", nil)
+	req.SetPathValue("accountID", "123e4567-e89b-12d3-a456-426614174000")
+	for i := 0; i < 5; i++ {
+		if !api.rateFail(httptest.NewRecorder(), req, api.adminLimiter, "admin-account-speed-policy") {
+			t.Fatal("recording a failed attempt unexpectedly failed")
+		}
+	}
+	recorder := httptest.NewRecorder()
+	api.getAdminAccountSpeedPolicy(recorder, req)
+	if recorder.Code != http.StatusTooManyRequests {
+		t.Fatalf("GET speed policy status=%d body=%s, want 429", recorder.Code, recorder.Body.String())
+	}
+}
