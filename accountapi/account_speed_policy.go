@@ -204,6 +204,12 @@ func (s *PostgresStore) beginAccountSpeedPolicyTx(ctx context.Context, tx *sql.T
 	}
 	if !errors.Is(err,sql.ErrNoRows){return AccountSpeedPolicyOperation{},fmt.Errorf("load speed policy idempotency record: %w",err)}
 
+	var pendingOperationID string
+	err=tx.QueryRowContext(ctx,`SELECT operation_id::text FROM account_speed_policy_operations
+		WHERE account_id=$1::uuid AND state='pending' LIMIT 1 FOR UPDATE`,accountID).Scan(&pendingOperationID)
+	if err==nil{return AccountSpeedPolicyOperation{},ErrAccountSpeedPolicyConflict}
+	if !errors.Is(err,sql.ErrNoRows){return AccountSpeedPolicyOperation{},fmt.Errorf("check pending speed policy operation: %w",err)}
+
 	var regionMoveInProgress bool
 	err=tx.QueryRowContext(ctx,`SELECT EXISTS(SELECT 1 FROM account_region_moves
 		WHERE account_id=$1::uuid AND status NOT IN ('completed','rolled_back','failed'))`,accountID).Scan(&regionMoveInProgress)
