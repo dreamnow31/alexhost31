@@ -105,7 +105,7 @@ class VpnFallbackRuntimeGateTest {
         assertEquals(false, allowed(reason = TunnelStopReason.CriticalError))
         assertEquals(false, allowed(confirmed = false))
         assertEquals(false, allowed(mode = TUNNEL_MODE_SOCKS5))
-        assertEquals(false, allowed(activeProfile = 0))
+        assertEquals(true, allowed(activeProfile = 0))
         assertEquals(false, allowed(activeProfile = null))
     }
 
@@ -121,27 +121,29 @@ class VpnFallbackRuntimeGateTest {
 
 
 class VpnFallbackAttemptGateTest {
-    @Test fun claimsOncePerGenerationAndRejectsStaleOrInvalidGenerations() {
+    @Test fun claimsEachProfileOncePerGenerationAndRejectsStaleGenerations() {
         val gate = VpnFallbackAttemptGate()
-        assertEquals(false, gate.claim(0L))
-        assertEquals(false, gate.claim(-1L))
-        assertEquals(true, gate.claim(10L))
-        assertEquals(true, gate.attempted(10L))
-        assertEquals(false, gate.claim(10L))
-        assertEquals(false, gate.claim(9L))
-        assertEquals(true, gate.claim(11L))
-        assertEquals(false, gate.attempted(10L))
-        assertEquals(true, gate.attempted(11L))
+        assertEquals(false, gate.claim(0L, 0))
+        assertEquals(false, gate.claim(-1L, 0))
+        assertEquals(true, gate.claim(10L, 2))
+        assertEquals(true, gate.attempted(10L, 2))
+        assertEquals(false, gate.claim(10L, 2))
+        assertEquals(true, gate.claim(10L, 0))
+        assertEquals(false, gate.claim(9L, 3))
+        assertEquals(setOf(2, 0), gate.attemptedProfiles(10L))
+        assertEquals(true, gate.claim(11L, 3))
+        assertEquals(false, gate.attempted(10L, 2))
+        assertEquals(setOf(3), gate.attemptedProfiles(11L))
     }
 
-    @Test fun concurrentClaimsForSameGenerationHaveSingleWinner() {
+    @Test fun concurrentClaimsForSameProfileHaveSingleWinner() {
         val gate = VpnFallbackAttemptGate()
         val claims = java.util.concurrent.CountDownLatch(1)
         val results = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
         val workers = (0 until 16).map {
             Thread {
                 claims.await()
-                results += gate.claim(42L)
+                results += gate.claim(42L, 0)
             }.apply { start() }
         }
         claims.countDown()
