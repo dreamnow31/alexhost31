@@ -22,7 +22,7 @@ Secrets are not copied to the result: main_password, bot_token, old client passw
 
 ## Run
 
-1. Make a separate backup of the JSON database on each old VPS first. Do not use the live file while the server is writing to it.
+1. If working from an old VPS, make a separate backup of its JSON database first; do not read the live file while the server is writing to it. An already-exported encrypted Windows TARVIS .wdtt server-backup file can be used directly without manually unpacking it.
 2. Generate a persistent random secret of at least 32 bytes and pass it through ALEXHOST31_LEGACY_IDENTITY_KEY. Reuse the same secret when regenerating a preview for the same source so pseudonymous IDs remain stable. Never commit this secret, put it in command-line arguments, or store it in the JSON file.
 3. Run from the repository root:
 
