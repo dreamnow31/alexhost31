@@ -91,21 +91,7 @@ internal class AccountApiClient(
             method = "GET",
             token = token,
         )
-        val speed = if (json.has("max_client_mbps") && !json.isNull("max_client_mbps")) {
-            json.optDouble("max_client_mbps").takeIf { it.isFinite() && it >= 0.0 }
-                ?: throw AccountApiException(502, "Сервер вернул некорректное ограничение скорости.")
-        } else {
-            null
-        }
-        val days = if (json.has("remaining_days") && !json.isNull("remaining_days")) {
-            json.optLong("remaining_days").takeIf { it >= 0 }
-        } else null
-        return AccountSummary(
-            maxClientMbps = speed,
-            planName = json.optString("plan_name").takeIf { it.isNotBlank() && it != "null" },
-            subscriptionStatus = json.optString("subscription_status").takeIf { it.isNotBlank() && it != "null" },
-            remainingDays = days,
-        )
+        return parseAccountSummary(json)
     }
 
     private fun request(
@@ -164,4 +150,21 @@ internal class AccountApiClient(
     private companion object {
         const val MAX_RESPONSE_BYTES = 64 * 1024
     }
+}
+
+
+internal fun parseAccountSummary(json: JSONObject): AccountSummary {
+    val speed = if (json.has("max_client_mbps") && !json.isNull("max_client_mbps")) {
+        json.optDouble("max_client_mbps").takeIf { it.isFinite() && it >= 0.0 }
+            ?: throw AccountApiException(502, "Сервер вернул некорректное ограничение скорости.")
+    } else null
+    val days = if (json.has("remaining_days") && !json.isNull("remaining_days")) {
+        json.optLong("remaining_days").takeIf { it >= 0 }
+    } else null
+    return AccountSummary(
+        maxClientMbps = speed,
+        planName = json.optString("plan_name").takeIf { it.isNotBlank() && it != "null" },
+        subscriptionStatus = json.optString("subscription_status").takeIf { it.isNotBlank() && it != "null" },
+        remainingDays = days,
+    )
 }
