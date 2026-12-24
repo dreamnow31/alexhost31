@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"alexhost31/accountapi"
+	"wg-turn-client/accountapi"
 )
 
 func main() {
@@ -14,9 +14,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: region-agent-admin rotate-token <region-id>")
 		os.Exit(2)
 	}
-	dsn := os.Getenv("DATABASE_URL")
+	dsn := os.Getenv("ALEXHOST31_DATABASE_URL")
 	if dsn == "" {
-		fmt.Fprintln(os.Stderr, "DATABASE_URL is required")
+		fmt.Fprintln(os.Stderr, "ALEXHOST31_DATABASE_URL is required")
 		os.Exit(2)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
