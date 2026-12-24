@@ -3,6 +3,7 @@ package regionagent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -110,10 +111,13 @@ func TestLocalProvisioningSocketClientRejectsControlCharacterIdentifiers(t *test
 
 func TestLocalProvisioningSocketClientSurfacesDaemonError(t *testing.T) {
 	path := startProvisioningTestSocket(t, func(request LocalProvisioningRequest) LocalProvisioningResponse {
-		return LocalProvisioningResponse{Version: 1, OperationID: request.OperationID, State: "error", Code: "identity_mismatch", Message: "operation identity mismatch"}
+		return LocalProvisioningResponse{Version: 1, OperationID: request.OperationID, State: "error", Code: "account_device_not_found", Message: "account device is not provisioned in this region"}
 	})
 	_, err := (LocalProvisioningSocketClient{SocketPath:path}).Execute(context.Background(), validLocalProvisioningRequest(LocalProvisioningStatus))
-	if err == nil || !strings.Contains(err.Error(), "identity_mismatch") { t.Fatalf("expected daemon error, got %v", err) }
+	var provisioningErr *LocalProvisioningError
+	if !errors.As(err, &provisioningErr) || provisioningErr.Code != "account_device_not_found" {
+		t.Fatalf("expected structured account_device_not_found error, got %v", err)
+	}
 }
 
 func TestLocalProvisioningSocketClientValidatesBeforeDial(t *testing.T) {
