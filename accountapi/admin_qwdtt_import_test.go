@@ -29,6 +29,13 @@ func TestQWDTTImportNamespaceIsDistinctAndRequiresHTTPS(t *testing.T) {
 	if namespace == wdttNamespace {
 		t.Fatal("qWDTT and WDTT source namespaces must not collide")
 	}
+	canonicalA, err := qwdttImportNamespace("https://VPN.EXAMPLE.COM:443/qwdtt/")
+	if err != nil { t.Fatal(err) }
+	canonicalB, err := qwdttImportNamespace("https://vpn.example.com/qwdtt")
+	if err != nil { t.Fatal(err) }
+	if canonicalA != canonicalB {
+		t.Fatalf("equivalent HTTPS source URLs must share a namespace: %q != %q", canonicalA, canonicalB)
+	}
 }
 
 func TestQWDTTImportSnapshotTokenBindsSourceAndMetadata(t *testing.T) {
