@@ -175,4 +175,55 @@ func TestPostgresPendingTariffCancellationIntegration(t *testing.T) {
 	activated,err:=store.PurchaseTariff(token,"basic","active-purchase-key-2",true)
 	if err!=nil{t.Fatal(err)}
 	if _,err:=store.CancelPendingTariffPurchase(token,activated.ID);err!=ErrTariffPurchaseAlreadyActivated { t.Fatalf("cancel activated purchase=%v, want ErrTariffPurchaseAlreadyActivated",err) }
+
+	// Exercise the combined multi-purchase workflow: cancelling a middle item
+	// must remove it from the FIFO activation queue without affecting neighbors.
+	queueFirst, err := store.PurchaseTariff(token, "basic", "queue-first-0001", false)
+	if err != nil { t.Fatalf("purchase first queued tariff: %v", err) }
+	time.Sleep(10 * time.Millisecond)
+	queueMiddle, err := store.PurchaseTariff(token, "basic", "queue-middle-001", false)
+	if err != nil { t.Fatalf("purchase middle queued tariff: %v", err) }
+	time.Sleep(10 * time.Millisecond)
+	queueLast, err := store.PurchaseTariff(token, "basic", "queue-last-00001", false)
+	if err != nil { t.Fatalf("purchase last queued tariff: %v", err) }
+
+	if _, err := store.ActivateTariffPurchase(token, queueLast.ID); err != ErrTariffPurchaseNotNext {
+		t.Fatalf("activate last queued tariff before earlier purchases: %v, want ErrTariffPurchaseNotNext", err)
+	}
+	cancelledMiddle, err := store.CancelPendingTariffPurchase(token, queueMiddle.ID)
+	if err != nil { t.Fatalf("cancel middle queued tariff: %v", err) }
+	if cancelledMiddle.Status != "cancelled" { t.Fatalf("middle status=%s, want cancelled", cancelledMiddle.Status) }
+
+	listed, err := store.ListAccountTariffs(token)
+	if err != nil { t.Fatalf("list tariffs after middle cancellation: %v", err) }
+	if len(listed.PendingPurchases) != 2 {
+		t.Fatalf("pending purchases after cancellation=%d, want 2", len(listed.PendingPurchases))
+	}
+	pendingIDs := map[string]bool{}
+	for _, item := range listed.PendingPurchases { pendingIDs[item.ID] = true }
+	if !pendingIDs[queueFirst.ID] || !pendingIDs[queueLast.ID] || pendingIDs[queueMiddle.ID] {
+		t.Fatalf("unexpected pending queue after cancellation: %+v", listed.PendingPurchases)
+	}
+	var historyHasCancelled bool
+	for _, item := range listed.PurchaseHistory {
+		if item.ID == queueMiddle.ID && item.Status == "cancelled" { historyHasCancelled = true }
+	}
+	if !historyHasCancelled { t.Fatal("cancelled middle purchase is missing from purchase history") }
+
+	if _, err := store.ActivateTariffPurchase(token, queueLast.ID); err != ErrTariffPurchaseNotNext {
+		t.Fatalf("activate last queued tariff while first remains pending: %v, want ErrTariffPurchaseNotNext", err)
+	}
+	activatedFirst, err := store.ActivateTariffPurchase(token, queueFirst.ID)
+	if err != nil { t.Fatalf("activate first remaining queued tariff: %v", err) }
+	if activatedFirst.Status != "activated" { t.Fatalf("first status=%s, want activated", activatedFirst.Status) }
+	activatedLast, err := store.ActivateTariffPurchase(token, queueLast.ID)
+	if err != nil { t.Fatalf("activate last remaining queued tariff: %v", err) }
+	if activatedLast.Status != "activated" { t.Fatalf("last status=%s, want activated", activatedLast.Status) }
+
+	listed, err = store.ListAccountTariffs(token)
+	if err != nil { t.Fatalf("list tariffs after remaining activations: %v", err) }
+	if len(listed.PendingPurchases) != 0 { t.Fatalf("pending purchases after activating remaining queue=%d, want 0", len(listed.PendingPurchases)) }
+	var finalBalance int64
+	if err := db.QueryRow(`SELECT SUM(amount_kopecks) FROM account_ledger WHERE account_id=$1::uuid`, accountID).Scan(&finalBalance); err != nil { t.Fatal(err) }
+	if finalBalance != 1250 { t.Fatalf("balance after queued cancellation and activations=%d, want 1250", finalBalance) }
 }
