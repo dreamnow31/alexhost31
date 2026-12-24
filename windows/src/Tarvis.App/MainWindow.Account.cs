@@ -30,10 +30,11 @@ internal sealed partial class MainWindow
         {
             accountUsername = accountApi.CurrentSession()?.Username ?? "";
             accountSpeedDetail.Text = error.Message;
-            if (accountUsername.Length == 0) accountSummary = null;
+            accountSummary = null;
         }
         catch (Exception)
         {
+            accountSummary = null;
             accountSpeedDetail.Text = "Не удалось обновить данные личного кабинета. Проверьте подключение и адрес Account API.";
         }
         RefreshAccountSpeedPresentation();
