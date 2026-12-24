@@ -9,7 +9,7 @@ read-only export endpoint and must not be used by a migration tool.
 ## Preparing the source file
 
 On the qWDTT server, make a secure copy of the `passwords.json` file from the
-configured qWDTT `config-dir` (default: `/etc/qwdtt/passwords.json`). Use a
+configured qWDTT `config-dir` (default: `/etc/wdtt/passwords.json`). Use a
 consistent backup/copy procedure appropriate for that server. Do not edit the
 source database and do not stop or restart the running service for this import.
 
