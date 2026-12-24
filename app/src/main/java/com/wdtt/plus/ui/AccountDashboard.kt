@@ -47,7 +47,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import android.provider.Settings
+import android.os.Build
 import com.wdtt.plus.account.AccountApi
+import com.wdtt.plus.account.AccountDevice
 import com.wdtt.plus.account.AccountSessionStore
 import com.wdtt.plus.account.AccountPlan
 import com.wdtt.plus.account.AccountSummary
@@ -94,6 +97,7 @@ fun AccountDashboard(
     var summary by remember { mutableStateOf<AccountSummary?>(null) }
     var tariffs by remember { mutableStateOf<AccountTariffs?>(null) }
     var plans by remember { mutableStateOf<List<AccountPlan>>(emptyList()) }
+    var devices by remember { mutableStateOf<List<AccountDevice>>(emptyList()) }
     var selectedPlan by remember { mutableStateOf<AccountPlan?>(null) }
     var immediatePurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var prepaidPurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
@@ -105,8 +109,12 @@ fun AccountDashboard(
 
     LaunchedEffect(accessToken) {
         val token = accessToken ?: return@LaunchedEffect
-        runCatching { Triple(api.summary(token), api.tariffs(token), api.catalog()) }
-            .onSuccess { (accountSummary, accountTariffs, planCatalog) -> summary = accountSummary; tariffs = accountTariffs; plans = planCatalog; errorMessage = null }
+        runCatching { Triple(api.summary(token), api.tariffs(token), api.catalog()) to api.devices(token) }
+            .onSuccess { (accountData, accountDevices) ->
+                val (accountSummary, accountTariffs, planCatalog) = accountData
+                summary = accountSummary; tariffs = accountTariffs; plans = planCatalog
+                devices = accountDevices.devices; errorMessage = null
+            }
             .onFailure { error ->
                 errorMessage = error.message ?: "Не удалось загрузить данные кабинета."
                 if (errorMessage?.contains("сессия", ignoreCase = true) == true) {
@@ -167,6 +175,12 @@ fun AccountDashboard(
                                     summary = api.summary(token)
                                     tariffs = api.tariffs(token)
                                     plans = api.catalog()
+                                    val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                                        ?.takeIf { it.length >= 16 }
+                                    if (deviceKey != null) {
+                                        runCatching { api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" }) }
+                                    }
+                                    devices = api.devices(token).devices
                                 } catch (error: Exception) {
                                     errorMessage = error.message ?: "Не удалось войти в аккаунт."
                                 } finally {
@@ -201,7 +215,7 @@ fun AccountDashboard(
                         scope.launch {
                             isBusy = true
                             errorMessage = null
-                            try { summary = api.summary(accessToken!!); tariffs = api.tariffs(accessToken!!); plans = api.catalog() }
+                            try { summary = api.summary(accessToken!!); tariffs = api.tariffs(accessToken!!); plans = api.catalog(); devices = api.devices(accessToken!!).devices }
                             catch (error: Exception) { errorMessage = error.message ?: "Ошибка обновления." }
                             finally { isBusy = false }
                         }
@@ -221,6 +235,32 @@ fun AccountDashboard(
             SummaryTile("Ping", summary?.pingMs?.let { "$it мс" } ?: "—", Icons.Filled.Info)
             SummaryTile("Устройства", summary?.deviceCount?.let { "$it / 50" } ?: "—", Icons.Filled.Devices)
 
+            HorizontalDivider()
+            Text("Мои устройства", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            if (devices.isEmpty()) {
+                Text("Список устройств пуст или пока недоступен.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                devices.forEach { device ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(device.displayName, fontWeight = FontWeight.SemiBold)
+                                Text("${device.platform} · ${device.billingStatus}", style = MaterialTheme.typography.bodySmall)
+                                device.billingPeriodEndsAt?.let { Text("Оплачено до: $it", style = MaterialTheme.typography.bodySmall) }
+                            }
+                            TextButton(enabled = !isBusy, onClick = {
+                                val token = accessToken
+                                if (token != null) scope.launch {
+                                    isBusy = true
+                                    try { api.revokeDevice(token, device.id); devices = api.devices(token).devices; summary = api.summary(token); errorMessage = null }
+                                    catch (error: Exception) { errorMessage = error.message ?: "Не удалось отключить устройство." }
+                                    finally { isBusy = false }
+                                }
+                            }) { Text("Отключить") }
+                        }
+                    }
+                }
+            }
             HorizontalDivider()
             Text("Активные тарифы", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
             val activeTariffs = tariffs?.subscriptions.orEmpty()
@@ -327,6 +367,7 @@ fun AccountDashboard(
                         accessToken = null
                         summary = null
                         tariffs = null
+                        devices = emptyList()
                         password = ""
                         errorMessage = null
                         isBusy = false
