@@ -24,15 +24,15 @@ func TestPostgresAccountSpeedPolicyIdempotencyAndLatestState(t *testing.T) {
 		VALUES($1,$2::uuid,$3)`,sessionHash[:],fixture.accountID,time.Now().UTC().Add(time.Hour)); err != nil { t.Fatal(err) }
 
 	const key = "speed-policy-integration-idempotency-0001"
-	first, err := store.BeginAccountSpeedPolicy(context.Background(),token,deviceID,key,0.1)
+	first, err := store.BeginAccountSpeedPolicyForAdmin(context.Background(),fixture.accountID,deviceID,key,0.1,"integration-admin")
 	if err != nil { t.Fatal(err) }
 	if first.State!="pending" || first.RegionID!=fixture.sourceRegionID || first.RemoteAccountRef!=fixture.accountID {
 		t.Fatalf("unexpected first operation: %+v",first)
 	}
-	repeated, err := store.BeginAccountSpeedPolicy(context.Background(),token,deviceID,key,0.1)
+	repeated, err := store.BeginAccountSpeedPolicyForAdmin(context.Background(),fixture.accountID,deviceID,key,0.1,"integration-admin")
 	if err != nil { t.Fatal(err) }
 	if repeated.OperationID!=first.OperationID { t.Fatalf("idempotent retry changed operation ID: first=%s retry=%s",first.OperationID,repeated.OperationID) }
-	if _, err := store.BeginAccountSpeedPolicy(context.Background(),token,deviceID,key,0.2); !errors.Is(err,ErrAccountSpeedPolicyConflict) {
+	if _, err := store.BeginAccountSpeedPolicyForAdmin(context.Background(),fixture.accountID,deviceID,key,0.2,"integration-admin"); !errors.Is(err,ErrAccountSpeedPolicyConflict) {
 		t.Fatalf("reused key with changed speed error=%v",err)
 	}
 	latest, err := store.LatestAccountSpeedPolicy(context.Background(),token)
