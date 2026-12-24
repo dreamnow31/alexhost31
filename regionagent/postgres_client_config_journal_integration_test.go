@@ -163,3 +163,39 @@ func TestPostgresClientConfigurationJournalConcurrentSameOperationExecutesDelega
   t.Fatalf("concurrent identical operation invoked delegate %d times, want exactly once",got)
  }
 }
+
+
+type incompleteJournalTestAdapter struct { calls atomic.Int32 }
+
+func(a *incompleteJournalTestAdapter)Capabilities()[]AdapterCapability {
+ return []AdapterCapability{{Mode:"srtp-wrap-a",AdapterVersion:"test-1",Verified:true}}
+}
+func(a *incompleteJournalTestAdapter)Execute(context.Context,string,ClientConfigurationOperation)(ClientConfigurationOperationResult,error) {
+ a.calls.Add(1)
+ return ClientConfigurationOperationResult{Status:"",AdapterVersion:"test-1"},nil
+}
+
+func TestPostgresClientConfigurationJournalDoesNotCompleteIncompleteResult(t *testing.T) {
+ journal:=openRegionAgentJournalIntegration(t)
+ ctx:=context.Background()
+ configID:=journalUUID(int(time.Now().UnixNano()&0xffffff))
+ t.Cleanup(func(){
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_operations WHERE configuration_id=$1::uuid",configID)
+  _,_=journal.pool.Exec(context.Background(),"DELETE FROM region_agent_config_versions WHERE configuration_id=$1::uuid",configID)
+ })
+ in:=ClientConfigurationOperation{
+  OperationID:journalUUID(401),ConfigurationID:configID,
+  AccountID:journalUUID(402),DeviceID:journalUUID(403),
+  RegionID:"journal-incomplete-result-test",ProtocolMode:"srtp-wrap-a",ConfigVersion:1,
+ }
+ delegate:=&incompleteJournalTestAdapter{}
+ adapter:=&JournaledClientConfigurationAdapter{Journal:journal,Delegate:delegate}
+ if _,err:=adapter.Execute(ctx,"prepare",in);err==nil {
+  t.Fatal("incomplete delegate result unexpectedly completed the operation")
+ }
+ if got:=delegate.calls.Load();got!=1 { t.Fatalf("delegate calls=%d, want 1",got) }
+ if _,err:=adapter.Execute(ctx,"prepare",in);!errors.Is(err,ErrJournalOperationPending) {
+  t.Fatalf("retry error=%v, want ErrJournalOperationPending",err)
+ }
+ if got:=delegate.calls.Load();got!=1 { t.Fatalf("pending retry re-invoked delegate; calls=%d",got) }
+}
