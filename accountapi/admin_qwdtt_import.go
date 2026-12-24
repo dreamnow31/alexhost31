@@ -35,7 +35,7 @@ func qwdttImportNamespace(panelURL string) (string, error) {
 	}
 	namespace := "qwdtt+" + parsed.Scheme + "://" + parsed.Host + strings.TrimRight(parsed.EscapedPath(), "/")
 	if len(namespace) > 512 {
-		return nil, "", ErrWDTTImportSelectionInvalid
+		return "", ErrWDTTImportSelectionInvalid
 	}
 	return namespace, nil
 }
