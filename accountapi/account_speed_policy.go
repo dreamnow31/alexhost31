@@ -246,3 +246,28 @@ func (s *PostgresStore) RecordAccountSpeedPolicyRetry(ctx context.Context, opera
 	if err!=nil{return fmt.Errorf("record speed policy retry: %w",err)}
 	return nil
 }
+
+ 
+// NewHTTPHandlerWithAccountSpeedPolicy enables the authenticated account
+// speed-limit endpoint when a trusted regional agent client is supplied.
+func NewHTTPHandlerWithAccountSpeedPolicy(store AccountStore, cfg YooMoneyConfig, adminEnabled bool,
+	fingerprintKey []byte, cipher *RegistrationDeliveryCipher, limiter *SharedRateLimiter,
+	coordinator *RegionMoveCoordinator, agent RegionalAccountSpeedPolicyAgent) http.Handler {
+	var base http.Handler
+	if coordinator != nil {
+		base = NewHTTPHandlerWithRegionMoveAndSharedRateLimiter(store, cfg, adminEnabled, fingerprintKey, cipher, limiter, coordinator)
+	} else if _, ok := store.(*PostgresStore); ok {
+		base = NewHTTPHandlerWithSharedRateLimiter(store, cfg, adminEnabled, fingerprintKey, cipher, limiter)
+	} else if cipher != nil {
+		base = NewHTTPHandlerWithRegistration(store, cfg, adminEnabled, fingerprintKey, cipher)
+	} else {
+		base = NewHTTPHandlerWithAdminAndWDTTImport(store, cfg, adminEnabled, fingerprintKey)
+	}
+	api := &API{store: store, speedPolicyAgent: agent, limiter: newLoginLimiter()}
+	mux := http.NewServeMux()
+	if agent != nil {
+		mux.HandleFunc("POST /api/v1/account/speed-limit", api.setAccountSpeedPolicy)
+	}
+	mux.Handle("/", base)
+	return securityHeaders(mux)
+}
