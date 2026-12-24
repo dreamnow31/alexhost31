@@ -55,6 +55,8 @@ private sealed class AdminDialog {
     data class AssignPlan(val account: AdminConsoleAccount) : AdminDialog()
     data class EditSubscription(val account: AdminConsoleAccount) : AdminDialog()
     data class AssignAddon(val account: AdminConsoleAccount) : AdminDialog()
+    data class AccountAddons(val account: AdminConsoleAccount, val addons: List<AdminConsoleAccountAddon>) : AdminDialog()
+    data class ConfirmRevokeAddon(val account: AdminConsoleAccount, val addon: AdminConsoleAccountAddon) : AdminDialog()
     data object CreatePlan : AdminDialog()
     data class EditPlan(val plan: AdminConsolePlan) : AdminDialog()
     data object CreateAddon : AdminDialog()
@@ -175,6 +177,9 @@ fun AdminConsoleTab() {
                             onAssignPlan = { dialog = AdminDialog.AssignPlan(account) },
                             onEditSubscription = { dialog = AdminDialog.EditSubscription(account) },
                             onAssignAddon = { dialog = AdminDialog.AssignAddon(account) },
+                            onViewAddons = {
+                                runAction { dialog = AdminDialog.AccountAddons(account, api.listAccountAddons(account.id)) }
+                            },
                             onToggleActive = {
                                 runAction {
                                     api.updateAccount(account.id, active = !account.active)
@@ -291,6 +296,43 @@ fun AdminConsoleTab() {
                 }
             }
         )
+        is AdminDialog.AccountAddons -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("Услуги клиента: ${current.account.username}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (current.addons.isEmpty()) Text("Назначенных услуг пока нет.")
+                    current.addons.forEach { assigned ->
+                        Card {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(assigned.name, style = MaterialTheme.typography.titleSmall)
+                                Text("Статус: ${assigned.status} · ${formatRub(assigned.priceKopecks)} ₽")
+                                Text("Срок: ${assigned.startsAt} — ${assigned.endsAt ?: "без даты"}")
+                                OutlinedButton(
+                                    onClick = { dialog = AdminDialog.ConfirmRevokeAddon(current.account, assigned) },
+                                    enabled = !busy && assigned.status !in setOf("revoked", "cancelled")
+                                ) { Text("Отозвать услугу") }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { dialog = null }) { Text("Закрыть") } }
+        )
+        is AdminDialog.ConfirmRevokeAddon -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("Отозвать услугу?") },
+            text = { Text("Услуга «${current.addon.name}» будет отозвана у клиента ${current.account.username}.") },
+            confirmButton = {
+                Button(onClick = {
+                    runAction {
+                        api.revokeAddon(current.account.id, current.addon.id)
+                        dialog = AdminDialog.AccountAddons(current.account, api.listAccountAddons(current.account.id))
+                    }
+                }, enabled = !busy) { Text("Отозвать") }
+            },
+            dismissButton = { TextButton(onClick = { dialog = AdminDialog.AccountAddons(current.account, api.listAccountAddons(current.account.id)) }) { Text("Отмена") } }
+        )
         is AdminDialog.CreatePlan -> PlanEditorDialog(
             plan = null, onDismiss = { dialog = null },
             onSave = { plan -> runAction { api.createPlan(plan); plans = api.listPlans(); dialog = null } }
@@ -320,6 +362,7 @@ private fun AdminAccountCard(
     onAssignPlan: () -> Unit,
     onEditSubscription: () -> Unit,
     onAssignAddon: () -> Unit,
+    onViewAddons: () -> Unit,
     onToggleActive: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -339,7 +382,8 @@ private fun AdminAccountCard(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick = onPassword, enabled = !busy) { Text("Пароль") }
                 OutlinedButton(onClick = onEditSubscription, enabled = !busy && account.subscriptionId != null) { Text("Подписка") }
-                OutlinedButton(onClick = onAssignAddon, enabled = !busy) { Text("Услуга") }
+                OutlinedButton(onClick = onAssignAddon, enabled = !busy) { Text("Назначить услугу") }
+                OutlinedButton(onClick = onViewAddons, enabled = !busy) { Text("Услуги клиента") }
             }
             TextButton(onClick = onToggleActive, enabled = !busy) {
                 Text(if (account.active) "Отключить аккаунт" else "Включить аккаунт")
