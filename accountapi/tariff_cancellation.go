@@ -126,7 +126,7 @@ func (s *PostgresStore) CancelPendingTariffPurchase(token, purchaseID string) (T
 	if _, err = tx.Exec(`INSERT INTO account_audit_events
 		(id,account_id,actor_type,actor_id,event_type,event_data)
 		VALUES($1::uuid,$2::uuid,'account',$3,'tariff_purchase.cancelled',
-			jsonb_build_object('purchase_id',$4,'refund_kopecks',$5))`,
+			jsonb_build_object('purchase_id',$4::text,'refund_kopecks',$5::bigint))`,
 		auditID, accountID, accountID, purchase.ID, purchase.PriceKopecks,
 	); err != nil {
 		return TariffPurchase{}, fmt.Errorf("audit tariff cancellation: %w", err)
