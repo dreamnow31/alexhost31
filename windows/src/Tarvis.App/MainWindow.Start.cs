@@ -17,6 +17,38 @@ internal sealed partial class MainWindow
     private StackPanel? announcementItems;
     private DispatcherTimer? announcementRefreshTimer;
 
+    private static HashSet<long> LoadDismissedAnnouncementIds()
+    {
+        try
+        {
+            string? stored = Windows.Storage.ApplicationData.Current.LocalSettings.Values["managed-announcement-dismissed"] as string;
+            return (stored ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(value => long.TryParse(value, out var id) ? id : 0L)
+                .Where(id => id > 0)
+                .ToHashSet();
+        }
+        catch { return new HashSet<long>(); }
+    }
+
+    private static void SaveDismissedAnnouncementIds(HashSet<long> ids)
+    {
+        try
+        {
+            Windows.Storage.ApplicationData.Current.LocalSettings.Values["managed-announcement-dismissed"] =
+                string.Join(",", ids.OrderBy(id => id));
+        }
+        catch { /* Local persistence must never interrupt VPN operations. */ }
+    }
+
+    private async Task DismissAnnouncementAsync(long id)
+    {
+        if (id < 1) return;
+        var dismissed = LoadDismissedAnnouncementIds();
+        dismissed.Add(id);
+        SaveDismissedAnnouncementIds(dismissed);
+        await RefreshClientAnnouncementAsync();
+    }
+
     private async Task RefreshClientAnnouncementAsync()
     {
         if (closing || announcementCard == null || announcementItems == null) return;
@@ -24,8 +56,12 @@ internal sealed partial class MainWindow
         {
             var announcements = await remoteGateway.AnnouncementsAsync();
             if (closing || announcementCard == null || announcementItems == null) return;
+            var dismissed = LoadDismissedAnnouncementIds();
+            var visibleAnnouncements = announcements
+                .Where(item => item.Mandatory || !dismissed.Contains(item.Id))
+                .ToArray();
             announcementItems.Children.Clear();
-            foreach (var announcement in announcements)
+            foreach (var announcement in visibleAnnouncements)
             {
                 var item = new StackPanel { Spacing = 6 };
                 var label = Paragraph(announcement.Mandatory ? "Объявление · обязательное" : "Объявление");
@@ -36,11 +72,15 @@ internal sealed partial class MainWindow
                 title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
                 item.Children.Add(title);
                 item.Children.Add(Paragraph(announcement.Body));
+                var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
                 if (announcement.ActionUrl is { } actionUrl)
-                    item.Children.Add(Button("Подробнее", () => LaunchAnnouncementActionAsync(actionUrl)));
+                    actions.Children.Add(Button("Подробнее", () => LaunchAnnouncementActionAsync(actionUrl)));
+                if (!announcement.Mandatory && announcement.Id > 0)
+                    actions.Children.Add(Button("Скрыть", () => DismissAnnouncementAsync(announcement.Id)));
+                if (actions.Children.Count > 0) item.Children.Add(actions);
                 announcementItems.Children.Add(item);
             }
-            announcementCard.Visibility = announcements.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            announcementCard.Visibility = visibleAnnouncements.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
         catch
         {
