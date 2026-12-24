@@ -115,3 +115,18 @@ func TestBuildPreviewRequiresKnownExpirySemantics(t *testing.T) {
  if err!=nil{t.Fatal(err)}
  if p.Importable!=1||p.Users[0].ExpiryNeedsReview{t.Fatalf("explicit unlimited expiry was rejected: %+v",p)}
 }
+
+func TestBuildPreviewSanitizesControlCharactersInDisplayName(t *testing.T) {
+ active:=true
+ p,err:=BuildPreview([]User{{PasswordKey:"display-name",Comment:"Alice\n\x1b[31madmin",MaxDevices:1,Active:&active,ExpiresLabel:"бессрочно"}},testPolicy())
+ if err!=nil{t.Fatal(err)}
+ if p.Importable!=1{t.Fatalf("safe display name should remain importable: %+v",p)}
+ if strings.ContainsAny(p.Users[0].DisplayName,"\r\n\t\x1b"){t.Fatalf("control characters were not removed: %q",p.Users[0].DisplayName)}
+}
+
+func TestBuildPreviewRejectsControlCharactersInDeviceIDs(t *testing.T) {
+ active:=true
+ p,err:=BuildPreview([]User{{PasswordKey:"device-control",DeviceIDs:[]string{"device\nforged"},MaxDevices:2,Active:&active,ExpiresLabel:"бессрочно"}},testPolicy())
+ if err!=nil{t.Fatal(err)}
+ if p.Invalid!=1||p.Importable!=0{t.Fatalf("unsafe device identifier accepted: %+v",p)}
+}

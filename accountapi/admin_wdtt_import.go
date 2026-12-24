@@ -14,6 +14,7 @@ type WDTTImportUsernameChecker interface { ExistingAccountUsernames(context.Cont
 
 func(a *API)registerWDTTImportRoutes(m *http.ServeMux) {
  m.HandleFunc("GET /admin/import/wdtt",a.adminWDTTImportPage)
+ m.HandleFunc("GET /admin/import/qwdtt",a.adminWDTTImportPage)
  m.HandleFunc("GET /admin/import/wdtt/style.css",a.adminWDTTImportCSS)
  m.HandleFunc("GET /admin/import/wdtt/app.js",a.adminWDTTImportJS)
  m.Handle("POST /api/v1/admin/import/wdtt/preview",a.requireAdminPermission("clients.import.preview",http.HandlerFunc(a.adminPreviewWDTTImport)))

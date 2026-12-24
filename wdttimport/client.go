@@ -25,6 +25,11 @@ type usersResponse struct { Users []User `json:"users"` }
 type User struct {
  Password string `json:"password"` // WDTT masks this field in the API; never use it as an account key.
  PasswordKey string `json:"password_key"`
+ SourceSystem string `json:"-"`
+ SourceVersion string `json:"-"`
+ SourceVkHash string `json:"-"`
+ SourcePorts string `json:"-"`
+ SourceActiveDevices int `json:"-"`
  IsMain bool `json:"is_main"`
  Comment string `json:"comment"`
  DeviceIDs []string `json:"device_ids"`

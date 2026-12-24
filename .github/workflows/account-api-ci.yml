@@ -82,3 +82,34 @@ jobs:
           $count = [BitConverter]::ToUInt16($bytes, 4)
           if ($count -ne 8) { throw "Expected 8 ICO image entries, found $count." }
           Write-Host "Windows ICO verified with $count image entries."
+
+  postgres-import-integration:
+    name: PostgreSQL WDTT import transaction tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: alexhost31_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d alexhost31_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      ALEXHOST31_DATABASE_URL: postgres://postgres:postgres@localhost:5432/alexhost31_test?sslmode=disable
+      ALEXHOST31_TEST_POSTGRES_DSN: postgres://postgres:postgres@localhost:5432/alexhost31_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.12"
+          cache: true
+      - name: Apply PostgreSQL migrations to disposable CI database
+        run: go run ./cmd/account-migrate
+      - name: Verify WDTT import rollback, idempotency, duplicates and concurrency
+        run: go test ./accountapi -run '^TestPostgresWDTTImportTransactions$' -count=1 -v
