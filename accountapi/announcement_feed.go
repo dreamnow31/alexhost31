@@ -217,8 +217,10 @@ func (s *PostgresStore) ManagedAnnouncementAudit(id int64) ([]ManagedAnnouncemen
  events := make([]ManagedAnnouncementAuditEvent, 0)
  for rows.Next() {
   var event ManagedAnnouncementAuditEvent
+  var actor sql.NullString
   var before, after []byte
-  if err := rows.Scan(&event.ID,&event.AnnouncementID,&event.ActorID,&event.Action,&before,&after,&event.CreatedAt); err != nil { return nil, err }
+  if err := rows.Scan(&event.ID,&event.AnnouncementID,&actor,&event.Action,&before,&after,&event.CreatedAt); err != nil { return nil, err }
+  event.ActorID = actor.String
   event.Before = append(json.RawMessage(nil), before...)
   event.After = append(json.RawMessage(nil), after...)
   events = append(events,event)
