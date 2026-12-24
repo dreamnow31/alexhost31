@@ -3,6 +3,7 @@ package com.wdtt.plus
 object WdttDocument {
     const val MIME_TYPE = "application/vnd.wdtt.plus"
     const val FILE_EXTENSION = ".wdtt"
+    const val QWDTT_MIME_TYPE = "application/vnd.qwdtt"
 
     const val LEGACY_TRANSFER_MIME_TYPE = "application/vnd.wdtt.plus.transfer"
     const val LEGACY_CLIENT_MIME_TYPE = "application/vnd.wdtt.plus.client"
@@ -11,6 +12,7 @@ object WdttDocument {
         MIME_TYPE,
         LEGACY_TRANSFER_MIME_TYPE,
         LEGACY_CLIENT_MIME_TYPE,
+        QWDTT_MIME_TYPE,
         "application/json",
         "application/octet-stream",
         "text/plain",
