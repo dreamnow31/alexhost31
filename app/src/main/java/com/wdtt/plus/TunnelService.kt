@@ -619,6 +619,7 @@ class TunnelService : Service() {
     private var trustedWifiWaitingSsid = ""
     private var lastStartParams: TunnelParams? = null
     private val fallbackAttemptGate = VpnFallbackAttemptGate()
+    @Volatile private var fallbackPreferredProfile: Int? = null
     @Volatile private var fallbackInProgress = false
 
     override fun onCreate() {
@@ -683,7 +684,9 @@ class TunnelService : Service() {
                 // В том числе немедленно берём усиленные locks, если служба
                 // была запущена уже при погашенном экране.
                 reconcileBackgroundConnectionLocks()
-                if (!running && transition == TunnelTransition.IDLE && reason == TunnelStopReason.TransportLost) {
+                if (!running && transition == TunnelTransition.IDLE &&
+                    reason in setOf(TunnelStopReason.TransportLost, TunnelStopReason.StartFailed)
+                ) {
                     attemptAutomaticVpnFallback()
                 }
             }
@@ -1385,6 +1388,7 @@ class TunnelService : Service() {
         allowTeamsPendingRetry: Boolean = false,
     ) {
         if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(params.profileIndex)) return
+        if (!fallbackInProgress) fallbackPreferredProfile = null
         cancelTrustedWifiResumeRetry(resetCount = !fromTrustedWifiResume)
         trustedWifiResumeInProgress = fromTrustedWifiResume
         trustedWifiResumeStartedAt = if (fromTrustedWifiResume) System.currentTimeMillis() else 0L
@@ -1603,18 +1607,20 @@ class TunnelService : Service() {
      * service restoration starts with the user's choice again.
      */
     private fun attemptAutomaticVpnFallback() {
-        val preferred = connectionProfileIndex ?: return
-        val originalParams = lastStartParams ?: return
-        if (fallbackInProgress || preferred !in 1 until VPN_PROFILE_COUNT ||
-            normalizeTunnelMode(originalParams.mode) != TUNNEL_MODE_VPN
+        val activeProfile = connectionProfileIndex ?: return
+        val preferred = fallbackPreferredProfile ?: activeProfile
+        val activeParams = lastStartParams ?: return
+        val failureReason = TunnelManager.lastStopReason.value ?: return
+        if (fallbackInProgress || activeProfile !in 0 until VPN_PROFILE_COUNT ||
+            normalizeTunnelMode(activeParams.mode) != TUNNEL_MODE_VPN
         ) return
 
         val journal = TunnelAutomationRuntime.journal(applicationContext)
         val sessionState = journal.snapshot()
         if (!shouldAttemptVpnFallback(
-                activeProfile = preferred,
-                mode = originalParams.mode,
-                stopReason = TunnelManager.lastStopReason.value,
+                activeProfile = activeProfile,
+                mode = activeParams.mode,
+                stopReason = failureReason,
                 sessionConfirmed = sessionState.profile == preferred && sessionState.confirmed,
                 networkAvailable = hasAnyRealNetwork(),
                 stopRequested = requestedStopReason != null || stopSequenceJob?.isActive == true,
@@ -1622,12 +1628,21 @@ class TunnelService : Service() {
                 trustedWifiWaiting = trustedWifiWaiting,
                 captchaActive = TunnelManager.isCaptchaInProgress(),
                 vpnSlotYieldRequested = TunnelManager.vpnSlotYieldRequested.value,
-            ) || !fallbackAttemptGate.claim(sessionState.generation)
+            ) || sessionState.generation <= 0L
         ) return
 
         val expectedGeneration = sessionState.generation
+        // Mark the failed profile so a later failure cannot send the client back into a loop.
+        fallbackAttemptGate.claim(expectedGeneration, activeProfile)
         val expectedControlGeneration = startRequestGate.current()
+        val attemptedProfiles = fallbackAttemptGate.attemptedProfiles(expectedGeneration)
+        val failure = if (failureReason == TunnelStopReason.StartFailed) {
+            VpnFallbackFailure.START_FAILED
+        } else {
+            VpnFallbackFailure.TRANSPORT_LOST
+        }
         fallbackInProgress = true
+        fallbackPreferredProfile = preferred
         serviceScope.launch {
             try {
                 val candidates = withContext(Dispatchers.IO) {
@@ -1645,8 +1660,8 @@ class TunnelService : Service() {
                     return activeInstance === this@TunnelService &&
                         startRequestGate.isCurrent(expectedControlGeneration) &&
                         current.generation == expectedGeneration && current.profile == preferred &&
-                        connectionProfileIndex == preferred &&
-                        TunnelManager.lastStopReason.value == TunnelStopReason.TransportLost &&
+                        connectionProfileIndex == activeProfile &&
+                        TunnelManager.lastStopReason.value == failureReason &&
                         !TunnelManager.running.value && TunnelManager.transition.value == TunnelTransition.IDLE &&
                         requestedStopReason == null && !isTunnelPaused && !sleepPausedByPolicy &&
                         !trustedWifiWaiting && !TunnelManager.isCaptchaInProgress() &&
@@ -1658,14 +1673,16 @@ class TunnelService : Service() {
                     session = VpnFallbackSession(
                         generation = expectedGeneration,
                         preferredSlot = preferred,
-                        activeSlot = preferred,
+                        activeSlot = activeProfile,
+                        attemptedSlots = attemptedProfiles,
                         automaticIntent = sessionState.confirmed,
                     ),
-                    failure = VpnFallbackFailure.TRANSPORT_LOST,
+                    failure = failure,
                     configuredSlots = candidates.keys,
                     nowElapsedMs = SystemClock.elapsedRealtime(),
                 )
                 val target = (decision as? VpnFallbackDecision.Start)?.slot ?: return@launch
+                if (!fallbackAttemptGate.claim(expectedGeneration, target)) return@launch
                 val access = withContext(Dispatchers.IO) {
                     AccessLifecycleCoordinator.prepareStart(applicationContext, target)
                 }
@@ -1687,7 +1704,7 @@ class TunnelService : Service() {
                 lastStartParams = fallbackParams
                 TunnelManager.noteSystemLifecycleEvent(
                     "vpn_fallback",
-                    "Основной VPN-профиль $preferred потерял транспорт; запускаем резервный профиль VPN${target + 1}.",
+                    "Профиль VPN${activeProfile + 1} недоступен; переключаемся на резервный VPN${target + 1}.",
                 )
                 startTunnel(fallbackParams, restoreSessionTraffic = true)
             } catch (error: Exception) {

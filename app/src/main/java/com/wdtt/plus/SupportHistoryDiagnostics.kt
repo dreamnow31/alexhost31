@@ -170,7 +170,7 @@ internal fun supportStopReason(reason: TunnelStopReason): SupportAttemptReason =
     TunnelStopReason.VpnInterfaceLost -> SupportAttemptReason.VPN_EXTERNAL
     TunnelStopReason.NetworkRecoveryFailed, TunnelStopReason.WakeRecoveryFailed -> SupportAttemptReason.RESTORE_FAILED
     TunnelStopReason.CriticalError -> SupportAttemptReason.CRITICAL
-    TunnelStopReason.TransportLost -> SupportAttemptReason.RESTORE_FAILED
+    TunnelStopReason.TransportLost, TunnelStopReason.StartFailed -> SupportAttemptReason.RESTORE_FAILED
     TunnelStopReason.CaptchaCancelled -> SupportAttemptReason.CAPTCHA
     TunnelStopReason.TrustedWifi -> SupportAttemptReason.TRUSTED_WIFI
     TunnelStopReason.RestoreFailed -> SupportAttemptReason.RESTORE_FAILED
