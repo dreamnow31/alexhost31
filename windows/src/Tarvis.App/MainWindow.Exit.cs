@@ -17,7 +17,7 @@ internal sealed partial class MainWindow
         catch (Exception error)
         {
             FailureLog.Record(error, FailureArea.Operation, "application_error", new("Сохранить профиль перед обслуживанием", "Параметры профиля", profiles.SelectedSlot, "error"));
-            notice.Text = "Перед обслуживанием TARVIS сохраните или отмените несохранённые изменения профиля.";
+            notice.Text = "Перед обслуживанием AlexHost31 сохраните или отмените несохранённые изменения профиля.";
             tray?.NotifyConnectionProblem(notice.Text);
             return;
         }

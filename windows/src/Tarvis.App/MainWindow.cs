@@ -31,7 +31,7 @@ internal sealed partial class MainWindow : Window
     private readonly ComboBox mode = new() { Header = "Режим подключения", ItemsSource = new[] { "VPN · весь компьютер", "Прокси · HTTP и SOCKS5", "Прокси · SOCKS5", "Прокси · HTTP" }, SelectedIndex = 0 };
     private readonly CheckBox stream = new() { Content = "Только TURN TCP/TLS" };
     private readonly TextBox sni = new() { Header = "TLS SNI (необязательно)" };
-    private readonly TextBox import = new() { Header = "Ссылка TARVIS или выданная HTTPS-ссылка", PlaceholderText = "wdtt://connect?... или https://wdttplus.ru/c/...", AcceptsReturn = true, MaxLength = ConnectionLink.MaxInputChars };
+    private readonly TextBox import = new() { Header = "Ссылка AlexHost31 или выданная HTTPS-ссылка", PlaceholderText = "wdtt://connect?... или https://wdttplus.ru/c/...", AcceptsReturn = true, MaxLength = ConnectionLink.MaxInputChars };
     private readonly StackPanel body = new() { Spacing = 12, Padding = new Thickness(20, 18, 20, 20), HorizontalAlignment = HorizontalAlignment.Left };
     private readonly ScrollViewer contentScroll = new();
     private readonly List<Button> actionButtons = [];
@@ -54,7 +54,7 @@ internal sealed partial class MainWindow : Window
         if (backgroundStartup) startupVisibility = new(WinRT.Interop.WindowNative.GetWindowHandle(this));
         Closed += (_, _) => AllowForegroundPresentation();
         managed = new(vault, remoteGateway);
-        Title = "TARVIS · Windows";
+        Title = "AlexHost31 · Windows";
         try { profiles = vault.Load(); }
         catch { profiles = new(); notice.Text = "Хранилище профилей недоступно. Сохранение отключено до восстановления."; vaultAvailable = false; }
         InitializeInterfaceMode();

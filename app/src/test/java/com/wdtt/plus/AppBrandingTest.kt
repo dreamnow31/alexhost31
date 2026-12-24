@@ -8,7 +8,7 @@ class AppBrandingTest {
     @Test
     fun cachedUiMessageUsesCurrentBrandWithoutChangingItsDestination() {
         assertEquals(
-            "Откройте TARVIS: https://example.org/c/WDTT-Plus",
+            "Откройте AlexHost31: https://example.org/c/WDTT-Plus",
             localizeVkUiText("Откройте WDTT Plus: https://example.org/c/WDTT-Plus"),
         )
     }
@@ -20,7 +20,7 @@ class AppBrandingTest {
             "com.wdtt.plus wdtt-plus-transfer WDTT_MANAGED"
 
         assertEquals(
-            "TARVIS: TARVIS — https://github.com/Ivan4537/WDTT-Plus/releases " +
+            "AlexHost31: AlexHost31 — https://github.com/Ivan4537/WDTT-Plus/releases " +
                 "https://example.org/c/WDTT-Plus?label=WDTT-Plus wdtt://connect/WDTT-Plus " +
                 "com.wdtt.plus wdtt-plus-transfer WDTT_MANAGED",
             AppBranding.display(source),
@@ -29,15 +29,15 @@ class AppBrandingTest {
 
     @Test
     fun displayFormattingDoesNotRepeatOrChangeAnExistingCurrentName() {
-        val text = "TARVIS · профиль 2 · 192.168.1.1 · wdtt-server"
+        val text = "AlexHost31 · профиль 2 · 192.168.1.1 · wdtt-server"
         assertEquals(text, AppBranding.display(AppBranding.display(text)))
     }
 
     @Test
     fun nativeTransportErrorUsesCurrentDisplayName() {
-        assertEquals("Рабочий канал TARVIS ещё не готов.", AppBranding.display("Рабочий канал WDTT ещё не готов."))
-        assertEquals("Подключение TARVIS остановлено.", AppBranding.display("Подключение WDTT остановлено."))
-        assertEquals("Откройте TARVIS.", AppBranding.display("Откройте WDTT Plus."))
+        assertEquals("Рабочий канал AlexHost31 ещё не готов.", AppBranding.display("Рабочий канал WDTT ещё не готов."))
+        assertEquals("Подключение AlexHost31 остановлено.", AppBranding.display("Подключение WDTT остановлено."))
+        assertEquals("Откройте AlexHost31.", AppBranding.display("Откройте WDTT Plus."))
     }
 
     @Test

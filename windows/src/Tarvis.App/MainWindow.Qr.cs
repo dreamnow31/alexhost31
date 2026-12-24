@@ -32,7 +32,7 @@ internal sealed partial class MainWindow
         var dialog = Dialog("QR-код подключения", new ScrollViewer { Content = panel, MaxHeight = 540, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }, "Сохранить изображение", preferredWidth: 520);
         dialog.CloseButtonText = "Закрыть"; dialog.DefaultButton = ContentDialogButton.Primary;
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-        var picker = SavePicker("QrImages", "TARVIS-QR");
+        var picker = SavePicker("QrImages", "AlexHost31-QR");
         picker.FileTypeChoices.Add("PNG · для приложений", new List<string> { ".png" });
         picker.FileTypeChoices.Add("SVG · для печати", new List<string> { ".svg" });
         var file = await WithFilePickerAsync(async () => await picker.PickSaveFileAsync()); if (file == null) return;
@@ -50,7 +50,7 @@ internal sealed partial class MainWindow
         foreach (string extension in new[] { ".png", ".jpg", ".jpeg", ".bmp" }) picker.FileTypeFilter.Add(extension);
         var file = await WithFilePickerAsync(async () => await picker.PickSingleFileAsync()); if (file == null) return;
         if (Path.GetExtension(file.Path).Equals(".svg", StringComparison.OrdinalIgnoreCase))
-            throw new ProfileEditException("SVG предназначен для печати. Для чтения QR выберите PNG, JPEG или BMP. При сохранении QR в TARVIS используйте PNG.");
+            throw new ProfileEditException("SVG предназначен для печати. Для чтения QR выберите PNG, JPEG или BMP. При сохранении QR в AlexHost31 используйте PNG.");
         try { await ReadQrImageAsync(file.Path); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         { throw new ProfileEditException("Не удалось открыть изображение QR. Выберите исправный файл PNG, JPEG или BMP."); }

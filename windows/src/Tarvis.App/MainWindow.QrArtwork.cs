@@ -33,7 +33,7 @@ internal sealed partial class MainWindow
         image.Width = 280; image.Height = 280 * artwork.Aspect;
         image.Stretch = Stretch.Uniform; image.Source = artwork.Source;
         image.HorizontalAlignment = HorizontalAlignment.Center;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(image, "QR-код TARVIS");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(image, "QR-код AlexHost31");
     }
 
     private static async Task<QrArtwork> CreateQrArtworkAsync(string text)

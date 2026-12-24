@@ -1,0 +1,94 @@
+name: AlexHost31 CI
+
+on:
+  push:
+    branches:
+      - "feature/**"
+      - "fix/**"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alexhost31-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go-tests:
+    name: Go tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.12"
+          cache: true
+      - name: Run Go tests
+        run: go test ./...
+
+  android:
+    name: Android unit tests and debug build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.12"
+          cache: true
+      - name: Configure preinstalled Android SDK
+        run: |
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "/usr/local/lib/android/sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+      - name: Install Android SDK and NDK
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+      - name: Run Android tests and assemble debug APK
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+
+  windows:
+    name: Windows tests and x64 build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.12"
+          cache: true
+      - name: Build embedded Linux server operation helper
+        run: go build -o app/src/main/assets/server-operation ./server-update
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Test Core
+        shell: pwsh
+        run: |
+          dotnet test windows/tests/Tarvis.Core.Tests/Tarvis.Core.Tests.csproj -c Release --logger "trx;LogFileName=core-tests.trx" --verbosity normal
+          $testExitCode = $LASTEXITCODE
+          if ($testExitCode -ne 0) {
+            $trxFile = Get-ChildItem -Path windows/tests/Tarvis.Core.Tests/TestResults -Filter core-tests.trx -Recurse | Select-Object -First 1
+            if ($null -ne $trxFile) {
+              [xml]$trx = Get-Content $trxFile.FullName
+              $trx.TestRun.Results.UnitTestResult | Where-Object { $_.outcome -eq "Failed" } | ForEach-Object {
+                Write-Host "FAILED TEST: $($_.testName)"
+                Write-Host $_.Output.ErrorInfo.Message
+                Write-Host $_.Output.ErrorInfo.StackTrace
+              }
+            }
+            exit $testExitCode
+          }
+      - name: Test Protocol
+        run: dotnet test windows/tests/Tarvis.Protocol.Tests/Tarvis.Protocol.Tests.csproj -c Release
+      - name: Build Windows x64 application
+        run: dotnet build windows/src/Tarvis.App/Tarvis.App.csproj -c Release -p:RuntimeIdentifier=win-x64

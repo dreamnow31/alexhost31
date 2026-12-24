@@ -30,7 +30,7 @@ abstract class VerifyReleaseConfiguration : DefaultTask() {
             "Complete release signing credentials are required."
         }
         require(productionDomain.get()) {
-            "Release builds must use the production TARVIS domain."
+            "Release builds must use the configured production WDTT compatibility domain."
         }
         require(
             !releaseAuditRequired.get() ||
@@ -48,7 +48,7 @@ plugins {
 
 val appVersionName = "23"
 val appVersionCode = 23
-val releaseApkBaseName = "TARVIS"
+val releaseApkBaseName = "AlexHost31"
 
 val localProperties = Properties()
 val localPropertiesFile = rootProject.file("local.properties")
@@ -59,6 +59,10 @@ if (localPropertiesFile.exists()) {
 fun buildConfigString(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
+val alexHost31ApiBaseUrl = providers.gradleProperty("ALEXHOST31_API_BASE_URL")
+    .orElse("https://alexhost31.ru")
+    .get()
+    .trimEnd('/')
 val wdttPlusDomain = localProperties.getProperty("WDTT_PLUS_DOMAIN")
     ?.trim()
     ?.trimEnd('/')
@@ -110,8 +114,9 @@ android {
         buildConfigField("String", "MOD_RELEASE_DATE", "\"23.12.2026\"")
         buildConfigField("boolean", "TRANSPORT_DIAGNOSTICS", transportDiagnostics.toString())
         buildConfigField("String", "WDTT_PLUS_DOMAIN", buildConfigString(wdttPlusDomain))
+        buildConfigField("String", "ALEXHOST31_API_BASE_URL", buildConfigString(alexHost31ApiBaseUrl))
         manifestPlaceholders["wdttPlusDomain"] = wdttPlusDomain
-        manifestPlaceholders["appLabel"] = "TARVIS"
+        manifestPlaceholders["appLabel"] = "AlexHost31"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -150,7 +155,7 @@ android {
         getByName("debug") {
             applicationIdSuffix = ".preview"
             versionNameSuffix = "-preview"
-            manifestPlaceholders["appLabel"] = "TARVIS Preview"
+            manifestPlaceholders["appLabel"] = "AlexHost31 Preview"
             buildConfigField("boolean", "REMOTE_ACTION_PREVIEW", remoteActionPreview.toString())
         }
         getByName("release") {
@@ -171,7 +176,7 @@ android {
                 versionNameSuffix = "-preview-ui2"
             }
             manifestPlaceholders["appLabel"] =
-                if (localReleaseLike) "TARVIS" else "TARVIS Preview"
+                if (localReleaseLike) "AlexHost31" else "AlexHost31 Preview"
             buildConfigField("boolean", "REMOTE_ACTION_PREVIEW", (!localReleaseLike).toString())
             signingConfig = signingConfigs.getByName("release")
         }

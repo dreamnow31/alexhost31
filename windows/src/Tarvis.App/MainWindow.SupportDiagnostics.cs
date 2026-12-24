@@ -13,7 +13,7 @@ namespace Tarvis.App;
 internal sealed partial class MainWindow
 {
     private const string IssueChooser = "https://github.com/Ivan4537/WDTT-Plus/issues/new/choose";
-    private static string DiagnosticFileName(string kind) => "TARVIS_Windows_" + kind + "_" + DateTimeOffset.Now.ToString("dd.MM.yyyy_HH-mm-ss", CultureInfo.InvariantCulture);
+    private static string DiagnosticFileName(string kind) => "AlexHost31_Windows_" + kind + "_" + DateTimeOffset.Now.ToString("dd.MM.yyyy_HH-mm-ss", CultureInfo.InvariantCulture);
     private readonly TextBlock supportReportState = Paragraph("");
     private readonly StackPanel supportReportPreview = new() { Spacing = 8 };
     private readonly StackPanel serverDiagnosticResults = new() { Spacing = 12 };
@@ -184,7 +184,7 @@ internal sealed partial class MainWindow
         var connection = profiles.Profiles[slot].Connection;
         using var cancellation = new CancellationTokenSource(); serverCancellation = cancellation;
         serverDiagnosticSlot = slot; serverDiagnosticTarget = target;
-        serverDiagnosticText = null; serverDiagnosticResults.Children.Clear(); serverDiagnosticState.Text = "Проверяем систему и службу TARVIS…";
+        serverDiagnosticText = null; serverDiagnosticResults.Children.Clear(); serverDiagnosticState.Text = "Проверяем систему и службу AlexHost31…";
         try
         {
             var report = await new ServerDiagnostics(new SshDeployTransport(), new AdminClient(new SshAdminTransport()))
@@ -192,7 +192,7 @@ internal sealed partial class MainWindow
             cancellation.Token.ThrowIfCancellationRequested();
             if (closing || profiles.SelectedSlot != slot || !SameServerTarget(profiles.Profiles[slot].Server, target)) return;
             serverDiagnosticSlot = slot; serverDiagnosticTarget = target; serverDiagnosticText = report.Text(slot) +
-                "\nОтчёт создан приложением: TARVIS Windows " + ApplicationVersion + " от " + ApplicationReleaseDate +
+                "\nОтчёт создан приложением: AlexHost31 Windows " + ApplicationVersion + " от " + ApplicationReleaseDate +
                 "\nWindows: " + Environment.OSVersion.Version + "; архитектура приложения: " + RuntimeInformation.ProcessArchitecture;
             serverDiagnosticState.Text = (report.Items.Any(x => x.Warning) ? "Есть замечания" : "Проверка завершена") + " · " + report.CheckedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss");
             foreach (var item in report.Items)
