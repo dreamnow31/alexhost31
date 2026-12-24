@@ -127,7 +127,11 @@ func mapUser(u User,p ImportPolicy)(PreviewUser,error) {
  if u.Active==nil {item.Warnings=append(item.Warnings,"WDTT active status is missing; account requires review");item.Importable=false}
  if u.ExpiresAt>0 {expiry:=time.Unix(u.ExpiresAt,0).UTC();item.ExpiresAt=&expiry;if !expiry.After(p.Now){item.Active=false;item.Warnings=append(item.Warnings,"WDTT subscription has expired")}} else if label:=strings.TrimSpace(u.ExpiresLabel);label=="" {item.ExpiryNeedsReview=true;item.Importable=false;item.Warnings=append(item.Warnings,"WDTT expiry is missing; operator review is required")} else if !strings.EqualFold(label,"бессрочно")&&!strings.EqualFold(label,"never") {item.ExpiryNeedsReview=true;item.Importable=false;item.Warnings=append(item.Warnings,"human-readable expiry requires operator review")}
  item.DeviceIDs=uniqueIDs(u.DeviceIDs);item.BoundDevices=len(item.DeviceIDs)
- for _,deviceID:=range item.DeviceIDs {if len(deviceID)>128 {return PreviewUser{},errors.New("WDTT device identifier exceeds 128 bytes")}}
+ for _,deviceID:=range item.DeviceIDs {
+  if len(deviceID)>128||strings.IndexFunc(deviceID,func(r rune)bool{return r<0x20||r==0x7f})>=0 {
+   return PreviewUser{},errors.New("WDTT device identifier is invalid or exceeds 128 bytes")
+  }
+ }
  if u.DevicesBound>item.BoundDevices {item.Warnings=append(item.Warnings,"WDTT device count exceeds listed device IDs");item.BoundDevices=u.DevicesBound}
  if item.BoundDevices>item.SourceDeviceLimit {item.Warnings=append(item.Warnings,"bound devices exceed the WDTT device limit");item.Importable=false}
  if item.BoundDevices>IncludedDevices {item.BillableDevices=item.BoundDevices-IncludedDevices;item.ExtraDeviceMonthlyKopecks=int64(item.BillableDevices)*ExtraDeviceMonthlyKopecks}
@@ -136,7 +140,10 @@ func mapUser(u User,p ImportPolicy)(PreviewUser,error) {
  return item,nil
 }
 func sourceKey(v string,p ImportPolicy)string{m:=hmac.New(sha256.New,p.FingerprintKey);_,_=m.Write([]byte(p.SourceNamespace));_,_=m.Write([]byte{0});_,_=m.Write([]byte(v));return hex.EncodeToString(m.Sum(nil))}
-func safeName(v string)string{return truncate(strings.TrimSpace(v),100)}
+func safeName(v string)string{
+ v=strings.Map(func(r rune)rune{if r<0x20||r==0x7f{return ' '};return r},v)
+ return truncate(strings.TrimSpace(v),100)
+}
 func truncate(v string,n int)string{if len(v)<=n{return v};for n>0&&!isUTF8Boundary(v,n){n--};return v[:n]}
 func isUTF8Boundary(v string,n int)bool{return n>=len(v)||v[n]&0xc0!=0x80}
 func uniqueIDs(values []string)[]string{seen:=map[string]bool{};out:=make([]string,0,len(values));for _,v:=range values{v=strings.TrimSpace(v);if v!=""&&!seen[v]{seen[v]=true;out=append(out,v)}};return out}
