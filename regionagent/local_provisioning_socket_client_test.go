@@ -69,6 +69,43 @@ func TestLocalProvisioningSocketClientRequiresOperationIDOnSuccess(t *testing.T)
 	}
 }
 
+func TestLocalProvisioningSocketClientRejectsUnexpectedCommitState(t *testing.T) {
+	path := startProvisioningTestSocket(t, func(request LocalProvisioningRequest) LocalProvisioningResponse {
+		return LocalProvisioningResponse{Version: 1, OperationID: request.OperationID, State: "prepared", SpeedMbps: request.SpeedMbps}
+	})
+	_, err := (LocalProvisioningSocketClient{SocketPath: path}).Execute(context.Background(), validLocalProvisioningRequest(LocalProvisioningCommit))
+	if err == nil || !strings.Contains(err.Error(), "commit did not reach committed state") {
+		t.Fatalf("expected commit state rejection, got %v", err)
+	}
+}
+
+func TestLocalProvisioningSocketClientRejectsMismatchedSpeedResponse(t *testing.T) {
+	path := startProvisioningTestSocket(t, func(request LocalProvisioningRequest) LocalProvisioningResponse {
+		speed := 0.2
+		return LocalProvisioningResponse{Version: 1, OperationID: request.OperationID, State: "prepared", SpeedMbps: &speed}
+	})
+	_, err := (LocalProvisioningSocketClient{SocketPath: path}).Execute(context.Background(), validLocalProvisioningRequest(LocalProvisioningPrepare))
+	if err == nil || !strings.Contains(err.Error(), "speed mismatch") {
+		t.Fatalf("expected response speed mismatch, got %v", err)
+	}
+}
+
+func TestLocalProvisioningSocketClientRejectsNonCanonicalSocketPath(t *testing.T) {
+	request := validLocalProvisioningRequest(LocalProvisioningPrepare)
+	_, err := (LocalProvisioningSocketClient{SocketPath: filepath.Join(t.TempDir(), "..", "missing.sock")}).Execute(context.Background(), request)
+	if err == nil || !strings.Contains(err.Error(), "canonical absolute") {
+		t.Fatalf("expected canonical path validation, got %v", err)
+	}
+}
+
+func TestLocalProvisioningSocketClientRejectsControlCharacterIdentifiers(t *testing.T) {
+	request := validLocalProvisioningRequest(LocalProvisioningPrepare)
+	request.AccountID = "account\nid"
+	if err := validateLocalProvisioningClientRequest(request); err == nil {
+		t.Fatal("account ID containing a control character was accepted")
+	}
+}
+
 func TestLocalProvisioningSocketClientSurfacesDaemonError(t *testing.T) {
 	path := startProvisioningTestSocket(t, func(request LocalProvisioningRequest) LocalProvisioningResponse {
 		return LocalProvisioningResponse{Version: 1, OperationID: request.OperationID, State: "error", Code: "identity_mismatch", Message: "operation identity mismatch"}
