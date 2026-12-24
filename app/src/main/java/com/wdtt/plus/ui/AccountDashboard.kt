@@ -134,6 +134,8 @@ fun AccountDashboard(
             devicePolicy = null
             locations = null
             locationMessage = null
+            billingHistory = null
+            billingHistoryMessage = null
         }
     }
 
@@ -535,7 +537,12 @@ fun AccountDashboard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                billingHistory.isNullOrEmpty() -> Text(
+                billingHistory == null -> Text(
+                    "Загружаем историю операций…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                billingHistory.isEmpty() -> Text(
                     "Финансовых операций пока нет.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -841,7 +848,9 @@ internal fun billingHistoryStatusLabel(status: String): String = when (status.lo
 }
 
 internal fun formatBillingHistoryAmount(item: AccountBillingHistoryItem): String {
-    val amount = DecimalFormat("#,##0.00").format(kotlin.math.abs(item.amountKopecks) / 100.0)
+    val amountValue = java.math.BigDecimal.valueOf(item.amountKopecks).abs()
+        .divide(java.math.BigDecimal.valueOf(100))
+    val amount = DecimalFormat("#,##0.00").format(amountValue)
     val signedAmount = when {
         item.amountKopecks > 0 -> "+$amount"
         item.amountKopecks < 0 -> "-$amount"
