@@ -1,24 +1,41 @@
 # Local VPN-daemon provisioning interface
 
-Status: design contract; strict request-envelope parsing is implemented, but the socket interface and provisioning actions are not enabled.
+Status: opt-in local speed-policy socket is implemented; remote region-agent authentication and VPN peer provisioning remain blocked.
 
 This document defines the boundary required before the account API can provision a
 client on a region. It deliberately does not introduce a second writer for
 
 ## Implementation progress
 
-The repository now contains a strict, bounded JSON envelope parser in
-`server_local_provisioning_protocol.go`. It accepts protocol version 1 and
-only the `prepare`, `commit`, `abort`, and `status` action names; rejects
-unknown fields, trailing JSON values, unsupported versions/actions, invalid
-identifiers, and oversized bodies; and derives the request digest locally.
-Unit tests cover these validation boundaries.
+The daemon now has a narrow local Unix-domain socket for **account speed-policy
+updates only**:
 
-This is only the parser and contract groundwork. There is not yet a dedicated
-provisioning socket, reservation/commit implementation, startup recovery
-coordinator, region-agent authentication, or profile-grant delivery. No caller
-can provision a peer through this parser, and the central locations API remains
-discovery-only.
+- `server_local_provisioning_protocol.go` strictly parses a bounded JSON-line
+  envelope (version 1, account ID, device ID, operation ID, action and
+  `speed_mbps`). The request digest excludes the action so prepare/commit/
+  abort retries share one idempotency key, but it includes the exact speed.
+- `server_local_provisioning_socket.go` serves the socket only when started
+  with `--enable-local-provisioning`. For `/etc/wdtt`, the path is
+  `/run/wdtt/provisioning.sock`; for another config directory it is
+  `<config-dir>/provisioning.sock`. The socket is mode 0600 in a private
+  parent directory and accepts only a Linux Unix-socket peer whose UID matches
+  the daemon's effective UID. It never listens on TCP.
+- The durable journal stores the account/device binding, request digest and
+  requested Mbps. `prepare`, `commit`, `abort` and `status` are idempotent.
+  A commit applies the speed policy to every VPN access entry bound to that
+  central account, using the existing per-client token buckets; active
+  sessions update without a daemon restart. A crash during `committing` is
+  replayed at daemon startup.
+- New VPN access entries can be associated with an account by the privileged
+  admin create command using `--account-id` and optional `--device-id`.
+
+This is **not** a peer-creation or account-migration socket. It does not create
+WireGuard keys, allocate addresses, add/remove peers, issue profile grants or
+return credentials. A matching account/device binding must already exist in
+the daemon database. The central Account API still does not call this socket:
+there is no authenticated region-agent service/channel yet. Keep the flag off
+in production until the agent identity, service UID and authenticated central
+channel are configured and tested.
 
 `passwords.json`, a public listener on the VPN node, or a remote shell command
 that edits WireGuard state.
