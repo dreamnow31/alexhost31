@@ -568,7 +568,69 @@ func flushAccessTraffic() {
 		if down == 0 && up == 0 {
 			continue
 		}
-		_ = addTrafficLocked(item.identity.password, item.identity.isMain, down, up)
+		if db == nil || trafficOutbox == nil {
+			item.pendingDown.Add(down)
+			item.pendingUp.Add(up)
+			continue
+		}
+
+		sessionID := "admin"
+		generation := uint64(0)
+		var entry *PasswordEntry
+		if !item.identity.isMain {
+			entry = db.Passwords[item.identity.password]
+			if entry == nil || strings.TrimSpace(entry.TrafficSessionID) == "" {
+				item.pendingDown.Add(down)
+				item.pendingUp.Add(up)
+				log.Printf("[TRAFFIC] снимок сохранён не был: отсутствует идентификатор сессии клиента %s", maskPassword(item.identity.password))
+				continue
+			}
+			sessionID = entry.TrafficSessionID
+			generation = entry.TrafficGeneration
+		}
+
+		// The durable append happens before the local counters are changed. If
+		// the process exits at any later point, startup recovery replays by
+		// (session_id, sequence) and the database watermark prevents double apply.
+		snapshot, err := trafficOutbox.enqueue(sessionID, generation, down, up, time.Now())
+		if err != nil {
+			item.pendingDown.Add(down)
+			item.pendingUp.Add(up)
+			log.Printf("[TRAFFIC] не удалось записать снимок в локальную очередь: %v", err)
+			continue
+		}
+
+		if item.identity.isMain {
+			if snapshot.Sequence > db.AdminTrafficAppliedSequence {
+				if addTrafficLocked(item.identity.password, true, down, up) {
+					db.AdminTrafficAppliedSequence = snapshot.Sequence
+				}
+			}
+			continue
+		}
+		if snapshot.Sequence <= entry.TrafficAppliedSequence {
+			continue
+		}
+		if snapshot.Generation < entry.TrafficGeneration {
+			// A user reset happened after this sample was queued. Keep it in the
+			// resend outbox, but do not resurrect pre-reset local counters.
+			entry.TrafficAppliedSequence = snapshot.Sequence
+			atomic.StoreInt32(&dbTrafficDirty, 1)
+			continue
+		}
+		if snapshot.Generation > entry.TrafficGeneration {
+			log.Printf("[TRAFFIC] снимок из будущего поколения оставлен в очереди: %s", snapshot.ID)
+			continue
+		}
+		if addTrafficLocked(item.identity.password, false, down, up) {
+			entry.TrafficAppliedSequence = snapshot.Sequence
+		}
+	}
+	if atomic.LoadInt32(&dbTrafficDirty) == 1 {
+		if err := saveTrafficCheckpoint(); err != nil {
+			atomic.StoreInt32(&dbTrafficDirty, 1)
+			log.Printf("[TRAFFIC] контрольная точка сохранена не была; снимки остаются в очереди: %v", err)
+		}
 	}
 }
 
