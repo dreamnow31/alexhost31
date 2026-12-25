@@ -156,6 +156,35 @@ func TestPostgresTarvisImportStagingSchema(t *testing.T) {
 		t.Fatalf("staged client count=%d, want 1", count)
 	}
 
+    // Directional quota shape and counters are also enforced for direct SQL writers.
+    _, err = db.Exec(`
+        INSERT INTO tarvis_import_clients(
+            operation_id,client_index,source_record_sha256,source_status,
+            source_quota_mode,source_quota_bytes,state
+        ) VALUES($1::uuid,6,$2,'active','split',1000,'staged')
+    `, operationID, bytesOfLength32(10))
+    if err == nil {
+        t.Fatal("database accepted a total quota alongside split quota mode")
+    }
+    _, err = db.Exec(`
+        INSERT INTO tarvis_import_clients(
+            operation_id,client_index,source_record_sha256,source_status,
+            source_quota_mode,source_download_quota_bytes,state
+        ) VALUES($1::uuid,7,$2,'active','total',1000,'staged')
+    `, operationID, bytesOfLength32(11))
+    if err == nil {
+        t.Fatal("database accepted directional quotas in total quota mode")
+    }
+    _, err = db.Exec(`
+        INSERT INTO tarvis_import_clients(
+            operation_id,client_index,source_record_sha256,source_status,
+            source_download_traffic_bytes,state
+        ) VALUES($1::uuid,8,$2,'active',-1,'staged')
+    `, operationID, bytesOfLength32(12))
+    if err == nil {
+        t.Fatal("database accepted a negative directional traffic counter")
+    }
+
 	invalidDigest := []byte{1, 2, 3}
 	_, err = db.Exec(`
 		INSERT INTO tarvis_import_clients(

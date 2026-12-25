@@ -81,6 +81,25 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
         t.Fatalf("split quota staging lost directionality: down=%d up=%d mode=%q total=%+v downQuota=%+v upQuota=%+v",
             downTraffic, upTraffic, quotaMode, totalQuota, downQuota, upQuota)
     }
+
+    invalidCases := []struct {
+        name string
+        client TarvisImportStageClient
+    }{
+        {"split_with_total_quota", func() TarvisImportStageClient { c := splitClient; c.QuotaBytes = &quota; return c }()},
+        {"total_with_directional_quota", func() TarvisImportStageClient { c := req.Clients[0]; c.DownloadQuotaBytes = &downloadQuota; return c }()},
+        {"unknown_quota_mode", func() TarvisImportStageClient { c := req.Clients[0]; c.QuotaMode = "combined"; return c }()},
+        {"negative_download_traffic", func() TarvisImportStageClient { c := req.Clients[0]; c.DownloadTrafficBytes = -1; return c }()},
+        {"negative_upload_quota", func() TarvisImportStageClient { c := splitClient; negative := int64(-1); c.UploadQuotaBytes = &negative; return c }()},
+    }
+    for i, invalid := range invalidCases {
+        invalidRequest := req
+        invalidRequest.IdempotencyKey = fmt.Sprintf("tarvis-invalid-shape-%02d", i)
+        invalidRequest.Clients = []TarvisImportStageClient{invalid.client}
+        if _, stageErr := store.StageTarvisImport(token, invalidRequest); stageErr == nil {
+            t.Errorf("accepted invalid TARVIS quota/counter shape %q", invalid.name)
+        }
+    }
     zeroDigestRequest := req
     zeroDigestRequest.RequestSHA256 = [32]byte{}
     if _, err = store.StageTarvisImport(token, zeroDigestRequest); err == nil {
