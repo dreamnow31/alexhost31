@@ -453,18 +453,27 @@ internal class AccountApi(baseUrlOverride: String? = null) {
             )
         }
 
-        internal fun parseAccountDevices(json: JSONObject): AccountDevices = AccountDevices(
-            devices = buildList {
-                val items = json.optJSONArray("devices") ?: return@buildList
+        internal fun parseAccountDevices(json: JSONObject): AccountDevices {
+            val items = json.opt("devices") as? org.json.JSONArray
+                ?: throw IOException("Ответ устройств не содержит корректный список.")
+            if (items.length() > 500) throw IOException("Сервер вернул слишком много устройств.")
+            val includedDevices = json.accountRequiredInt("included_devices")
+            val maxDevices = json.accountRequiredInt("max_devices")
+            val extraDeviceMonthlyKopecks = json.accountRequiredLong("extra_device_monthly_kopecks")
+            if (includedDevices !in 0..100 || maxDevices !in 1..100 ||
+                includedDevices > maxDevices || extraDeviceMonthlyKopecks < 0L
+            ) {
+                throw IOException("Сервер вернул некорректные лимиты устройств.")
+            }
+            val devices = buildList {
                 for (index in 0 until items.length()) {
-                    val item = items.optJSONObject(index) ?: continue
+                    val item = items.optJSONObject(index)
+                        ?: throw IOException("Сервер вернул некорректное устройство.")
                     add(parseAccountDevice(item))
                 }
-            },
-            includedDevices = json.optInt("included_devices", 5),
-            maxDevices = json.optInt("max_devices", 50),
-            extraDeviceMonthlyKopecks = json.optLong("extra_device_monthly_kopecks", 2000),
-        )
+            }
+            return AccountDevices(devices, includedDevices, maxDevices, extraDeviceMonthlyKopecks)
+        }
 
         internal fun parseAccountBillingHistory(json: JSONObject): AccountBillingHistory =
             AccountBillingHistory(
@@ -492,15 +501,25 @@ internal class AccountApi(baseUrlOverride: String? = null) {
                 }
             )
 
-        internal fun parseAccountDevice(json: JSONObject): AccountDevice = AccountDevice(
-            id = json.optString("id"),
-            displayName = json.optString("display_name"),
-            platform = json.optString("platform"),
-            createdAt = json.optString("created_at"),
-            lastSeenAt = json.optString("last_seen_at").takeIf { it.isNotBlank() && it != "null" },
-            billingStatus = json.optString("billing_status"),
-            billingPeriodEndsAt = json.optString("billing_period_ends_at").takeIf { it.isNotBlank() && it != "null" },
-        )
+        internal fun parseAccountDevice(json: JSONObject): AccountDevice {
+            val id = json.accountRequiredString("id", 36)
+            if (!id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) {
+                throw IOException("Сервер вернул некорректный идентификатор устройства.")
+            }
+            val platform = json.accountRequiredString("platform", 16)
+            if (platform !in setOf("android", "windows", "ios", "other")) {
+                throw IOException("Сервер вернул неизвестную платформу устройства.")
+            }
+            return AccountDevice(
+                id = id,
+                displayName = json.accountRequiredString("display_name", 64),
+                platform = platform,
+                createdAt = json.accountRequiredString("created_at", 64),
+                lastSeenAt = json.accountOptionalString("last_seen_at", 64).takeIf { it.isNotBlank() },
+                billingStatus = json.accountRequiredString("billing_status", 32),
+                billingPeriodEndsAt = json.accountOptionalString("billing_period_ends_at", 64).takeIf { it.isNotBlank() },
+            )
+        }
 
         internal fun parseAccountPaymentIntent(json: JSONObject): AccountPaymentIntent = AccountPaymentIntent(
             id = json.optString("id"),
@@ -596,6 +615,18 @@ private fun JSONObject.accountOptionalString(name: String, maxLength: Int): Stri
         ?: throw IOException("Сервер вернул некорректное поле $name.")
     if (value.length > maxLength) throw IOException("Сервер вернул слишком длинное поле $name.")
     return value
+}
+
+private fun JSONObject.accountRequiredInt(name: String): Int =
+    accountOptionalInt(name) ?: throw IOException("Сервер не вернул поле $name.")
+
+private fun JSONObject.accountRequiredLong(name: String): Long {
+    if (!has(name) || isNull(name)) throw IOException("Сервер не вернул поле $name.")
+    return when (val value = opt(name)) {
+        is Int -> value.toLong()
+        is Long -> value
+        else -> throw IOException("Сервер вернул некорректное поле $name.")
+    }
 }
 
 private fun JSONObject.accountOptionalBoolean(name: String): Boolean? {
