@@ -26,6 +26,9 @@ type tarvisStageHTTPTestStore struct {
 	gotStatusToken string
 	gotOperationID string
 	statusCalls int
+	regionsResult []AdminImportRegion
+	regionsErr error
+	regionsCalls int
 }
 
 func (s *tarvisStageHTTPTestStore) IsAdminSession(string) (bool, error) {
@@ -44,6 +47,11 @@ func (s *tarvisStageHTTPTestStore) GetTarvisImportOperation(token, operationID s
 	s.gotStatusToken = token
 	s.gotOperationID = operationID
 	return s.statusResult, s.statusErr
+}
+
+func (s *tarvisStageHTTPTestStore) ListAdminImportRegions(string) ([]AdminImportRegion, error) {
+	s.regionsCalls++
+	return s.regionsResult, s.regionsErr
 }
 
 func tarvisStageTestHandler(store *tarvisStageHTTPTestStore) http.Handler {
@@ -351,5 +359,39 @@ func TestAdminGetTarvisImportStatusMapsNotFoundAndStorageErrors(t *testing.T) {
 				t.Fatalf("status=%d body=%s, want %d", rec.Code, rec.Body.String(), test.want)
 			}
 		})
+	}
+}
+
+
+func TestAdminListTarvisImportRegionsRequiresAdminAndReturnsEnabledTargets(t *testing.T) {
+	store := &tarvisStageHTTPTestStore{
+		adminAllowed: true,
+		regionsResult: []AdminImportRegion{{
+			ID: "de-1", Name: "Germany", CountryCode: "DE", City: "Frankfurt",
+			Status: "online", Maintenance: false,
+		}},
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/tarvis-import-regions", nil)
+	req.Header.Set("Authorization", "Bearer admin-token")
+	rec := httptest.NewRecorder()
+	tarvisStageTestHandler(store).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if store.regionsCalls != 1 || !strings.Contains(rec.Body.String(), "de-1") ||
+		!strings.Contains(rec.Body.String(), "Frankfurt") {
+		t.Fatalf("unexpected target-region response: calls=%d body=%s", store.regionsCalls, rec.Body.String())
+	}
+
+	store.adminAllowed = false
+	clientReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/tarvis-import-regions", nil)
+	clientReq.Header.Set("Authorization", "Bearer client-token")
+	clientRec := httptest.NewRecorder()
+	tarvisStageTestHandler(store).ServeHTTP(clientRec, clientReq)
+	if clientRec.Code != http.StatusForbidden {
+		t.Fatalf("client role status=%d, want 403", clientRec.Code)
+	}
+	if store.regionsCalls != 1 {
+		t.Fatal("region listing was called for a non-admin session")
 	}
 }
