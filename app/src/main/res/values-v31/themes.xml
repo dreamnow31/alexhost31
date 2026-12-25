@@ -8,6 +8,8 @@
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_alexhost31_adaptive</item>
     </style>
     <style name="Theme.WDTTClient.Control" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowNoTitle">true</item>
