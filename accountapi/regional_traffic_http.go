@@ -54,6 +54,7 @@ func (a *API) regionTrafficSnapshot(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"accepted": result.Accepted,
 		"duplicate": result.Duplicate,
+		"stale": result.Stale,
 		"sequence": result.Sequence,
 		"server_time": time.Now().UTC(),
 	})
