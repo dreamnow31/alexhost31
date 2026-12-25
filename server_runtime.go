@@ -23,13 +23,25 @@ const (
 )
 
 type accessIdentity struct {
-	id       string
-	password string
-	isMain   bool
+	id                string
+	password          string
+	isMain            bool
+	trafficSessionID  string
+	trafficGeneration uint64
 }
 
 func (i accessIdentity) valid() bool {
 	return i.id != "" && i.password != ""
+}
+
+// Runtime accumulators are generation-scoped. A reset can create a new
+// accumulator while already-open workers continue to report against the old
+// generation until they drain.
+func (i accessIdentity) runtimeKey() string {
+	if i.isMain {
+		return i.id
+	}
+	return fmt.Sprintf("%s:%s:%d", i.id, i.trafficSessionID, i.trafficGeneration)
 }
 
 type wrappedSession struct {
@@ -260,7 +272,8 @@ func configuredAccessRuntimeLimits() (int, float64) {
 }
 
 func (r *accessRuntimeRegistry) getOrCreateLocked(identity accessIdentity) *accessRuntime {
-	if item := r.items[identity.id]; item != nil {
+	key := identity.runtimeKey()
+	if item := r.items[key]; item != nil {
 		return item
 	}
 	bytesPerSecond := r.clientMbps * 1_000_000 / 8
@@ -277,7 +290,7 @@ func (r *accessRuntimeRegistry) getOrCreateLocked(identity accessIdentity) *acce
 		upload:   newTokenBucket(bytesPerSecond, burst),
 		download: newTokenBucket(bytesPerSecond, burst),
 	}
-	r.items[identity.id] = item
+	r.items[key] = item
 	return item
 }
 
