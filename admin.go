@@ -2277,7 +2277,7 @@ func adminCleanupOrphans(configDir string, loaded *Database, wgDev wgDevice, liv
 	return adminResponse{OK: true, Message: fmt.Sprintf("Удалено забытых устройств: %d", removed), Server: buildAdminServerInfo(configDir, loaded)}, nil
 }
 
-const maxPendingTrafficGenerations = 64
+const maxPendingTrafficGenerations = 32
 
 func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error) {
 	for _, entry := range loaded.Passwords {
