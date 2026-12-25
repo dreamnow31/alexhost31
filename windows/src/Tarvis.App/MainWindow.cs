@@ -295,9 +295,9 @@ internal sealed partial class MainWindow : Window
         if (problem.Length > 0)
         {
             connectionNotices.Release();
-            string activeMessage = replaceActive && previous?.Slot is >= 0 and < 3
-                ? $" Подключение «{profiles.Profiles[previous.Slot.Value].DisplayName}» продолжает работу."
-                : "";
+            string activeMessage = "";
+            if (replaceActive && previous?.Slot is int previousSlot && previousSlot >= 0 && previousSlot < 3)
+                activeMessage = $" Подключение «{profiles.Profiles[previousSlot].DisplayName}» продолжает работу.";
             ShowConnectionNotice(new($"Профиль «{profiles.Profiles[slot].DisplayName}» выбран для настройки.{activeMessage} {problem}", "warning"));
             SetCorrection(new("Настроить профиль", profiles.Profiles[slot].Managed ? "Доступ и хеши" : "Параметры профиля"), slot);
             return;
