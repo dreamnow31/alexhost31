@@ -38,6 +38,8 @@ type AdminPassword struct {
  Ports string `json:"ports"`
  Status string `json:"status"`
  ExpiresAt int64 `json:"expires_at"`
+ DownBytes int64 `json:"down_bytes"`
+ UpBytes int64 `json:"up_bytes"`
 }
 type AdminServer struct {
  PublicIP string `json:"public_ip"`
@@ -71,6 +73,8 @@ type AccountResponse struct {
  PublicIP string `json:"public_ip,omitempty"`
  ExpiresAt int64 `json:"expires_at"`
  Status string `json:"status"`
+ DownBytes int64 `json:"down_bytes"`
+ UpBytes int64 `json:"up_bytes"`
 }
 type accountActionRequest struct { AccountRef string `json:"account_ref"` }
 
@@ -180,7 +184,8 @@ func(h *Handler)accountDetails(ctx context.Context,accountRef string)(AccountRes
 func(h *Handler)accountDetailsLocked(ctx context.Context,accountRef,password string)(AccountResponse,error){
  result,e:=h.executor.Execute(ctx,[]string{"details",password});if e!=nil{return AccountResponse{},e}
  if result.Password==nil{return AccountResponse{},errors.New("regional admin response omitted client")}
- response:=AccountResponse{AccountRef:accountRef,ClientPassword:password,Ports:result.Password.Ports,ExpiresAt:result.Password.ExpiresAt,Status:result.Password.Status}
+ if result.Password.DownBytes < 0 || result.Password.UpBytes < 0 { return AccountResponse{}, errors.New("regional admin returned negative traffic counters") }
+ response:=AccountResponse{AccountRef:accountRef,ClientPassword:password,Ports:result.Password.Ports,ExpiresAt:result.Password.ExpiresAt,Status:result.Password.Status,DownBytes:result.Password.DownBytes,UpBytes:result.Password.UpBytes}
  if result.Server!=nil{response.PublicIP=result.Server.EffectivePublicIP;if response.PublicIP==""{response.PublicIP=result.Server.PublicIP}}
  return response,nil
 }
