@@ -829,9 +829,13 @@ fun AccountDashboard(
                                 "Локальная сессия удалена, но сервер не подтвердил выход. При следующем запросе потребуется повторный вход."
                         } catch (error: Exception) {
                             if (error is CancellationException) throw error
-                            errorMessage = "Не удалось безопасно очистить сохранённую сессию. Повторите выход."
+                            if (shouldContinueAccountRefresh(accessToken, token.orEmpty())) {
+                                errorMessage = "Не удалось безопасно очистить сохранённую сессию. Повторите выход."
+                            }
                         } finally {
-                            isBusy = false
+                            if (shouldFinishAccountDashboardLoad(accessToken, token.orEmpty())) {
+                                isBusy = false
+                            }
                         }
                     }
                 },
