@@ -269,12 +269,23 @@ class MainActivity : ComponentActivity() {
      * generation makes a later explicit disconnect invalidate this queued start.
      */
     private fun maybeStartFirstLaunchVpn() {
-        if (intent.action != Intent.ACTION_MAIN ||
-            !intent.hasCategory(Intent.CATEGORY_LAUNCHER)
-        ) return
+        val isLauncherLaunch = intent.action == Intent.ACTION_MAIN &&
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+        if (!isLauncherLaunch) return
         lifecycleScope.launch {
             val prefs = getSharedPreferences("first_launch_connection", MODE_PRIVATE)
-            if (prefs.getBoolean("vpn1_attempted", false)) return@launch
+            val isUpdatedInstall = runCatching {
+                packageManager.getPackageInfo(packageName, 0).let { info ->
+                    info.lastUpdateTime > info.firstInstallTime
+                }
+            }.getOrDefault(true)
+            if (!shouldAttemptFirstLaunchVpn(
+                    isLauncherLaunch = isLauncherLaunch,
+                    isUpdatedInstall = isUpdatedInstall,
+                    alreadyAttempted = prefs.getBoolean("vpn1_attempted", false),
+                )
+            ) return@launch
+
             val start = withContext(Dispatchers.IO) {
                 buildTunnelStartIntentFromSettings(this@MainActivity, 0)
             } ?: return@launch
