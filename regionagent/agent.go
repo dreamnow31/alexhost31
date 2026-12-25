@@ -23,6 +23,7 @@ import (
 
 const passwordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"
 var accountRefPattern = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+var trafficSessionIDPattern = regexp.MustCompile("^[A-Za-z0-9_-]{20,64}$")
 
 type Config struct {
  RegionID string
@@ -38,6 +39,10 @@ type AdminPassword struct {
  Ports string `json:"ports"`
  Status string `json:"status"`
  ExpiresAt int64 `json:"expires_at"`
+ DownBytes int64 `json:"down_bytes"`
+ UpBytes int64 `json:"up_bytes"`
+ TrafficGeneration int64 `json:"traffic_generation"`
+ TrafficSessionID string `json:"traffic_session_id"`
 }
 type AdminServer struct {
  PublicIP string `json:"public_ip"`
@@ -64,6 +69,15 @@ type ProvisionRequest struct {
  AccountRef string `json:"account_ref"`
  ExpiresAt int64 `json:"expires_at"`
 }
+type AccountTrafficSnapshot struct {
+ AccountRef string `json:"account_ref"`
+ TrafficSessionID string `json:"traffic_session_id"`
+ CounterGeneration int64 `json:"counter_generation"`
+ UploadedBytes int64 `json:"uploaded_bytes"`
+ DownloadedBytes int64 `json:"downloaded_bytes"`
+ ObservedAt time.Time `json:"observed_at"`
+}
+
 type AccountResponse struct {
  AccountRef string `json:"account_ref"`
  ClientPassword string `json:"client_password"`
@@ -111,6 +125,7 @@ func NewHandler(cfg Config, executor AdminExecutor)(http.Handler,error){
  mux.HandleFunc("POST /v1/accounts/deactivate",h.deactivate)
  mux.HandleFunc("POST /v1/accounts/activate",h.activate)
  mux.HandleFunc("GET /v1/accounts/{accountRef}/connection",h.connection)
+ mux.HandleFunc("GET /v1/accounts/{accountRef}/traffic",h.traffic)
  mux.HandleFunc("POST /v1/configurations/{configurationID}/{operation}",h.clientConfigurationOperation)
  return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   if r.URL.Path!="/healthz"{
@@ -156,6 +171,32 @@ func(h *Handler)connection(w http.ResponseWriter,r *http.Request){
  result,e:=h.accountDetails(r.Context(),accountRef)
  if e!=nil{writeError(w,http.StatusNotFound,"regional account not found");return}
  writeJSON(w,http.StatusOK,result)
+}
+func(h *Handler)traffic(w http.ResponseWriter,r *http.Request){
+ accountRef:=r.PathValue("accountRef")
+ if !validAccountRef(accountRef){writeError(w,http.StatusBadRequest,"invalid account reference");return}
+ result,e:=h.accountTraffic(r.Context(),accountRef)
+ if e!=nil{writeError(w,http.StatusNotFound,"regional traffic snapshot unavailable");return}
+ writeJSON(w,http.StatusOK,result)
+}
+func(h *Handler)accountTraffic(ctx context.Context,accountRef string)(AccountTrafficSnapshot,error){
+ password:=deriveClientPassword(h.cfg.AccountKey,accountRef)
+ h.mu.Lock();defer h.mu.Unlock()
+ result,e:=h.executor.Execute(ctx,[]string{"details",password})
+ if e!=nil{return AccountTrafficSnapshot{},e}
+ if result.Password==nil{return AccountTrafficSnapshot{},errors.New("regional admin response omitted client")}
+ entry:=result.Password
+ if !trafficSessionIDPattern.MatchString(entry.TrafficSessionID)||entry.TrafficGeneration<0||entry.DownBytes<0||entry.UpBytes<0{
+  return AccountTrafficSnapshot{},errors.New("regional admin response has invalid traffic counters")
+ }
+ return AccountTrafficSnapshot{
+  AccountRef:accountRef,
+  TrafficSessionID:entry.TrafficSessionID,
+  CounterGeneration:entry.TrafficGeneration,
+  UploadedBytes:entry.UpBytes,
+  DownloadedBytes:entry.DownBytes,
+  ObservedAt:time.Now().UTC(),
+ },nil
 }
 func(h *Handler)ensureAccount(ctx context.Context,accountRef string,expiresAt int64)(AccountResponse,error){
  password:=deriveClientPassword(h.cfg.AccountKey,accountRef)
