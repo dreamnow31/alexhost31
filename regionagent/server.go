@@ -1,7 +1,6 @@
 package regionagent
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -44,6 +43,10 @@ func NewHandler(config HandlerConfig) (*Handler, error) {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		h.write(w, http.StatusMethodNotAllowed, Response{OK: false, Code: "method_not_allowed"})
+		return
+	}
+	if r.URL.RawQuery != "" || r.URL.Fragment != "" {
+		h.write(w, http.StatusBadRequest, Response{OK: false, Code: "invalid_request_target"})
 		return
 	}
 	action, ok := actionForPath(r.URL.Path)
@@ -165,4 +168,3 @@ func statusForLocalCode(code string) int {
 }
 
 var _ http.Handler = (*Handler)(nil)
-var _ = context.Canceled
