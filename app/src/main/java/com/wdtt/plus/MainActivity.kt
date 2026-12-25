@@ -220,7 +220,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private val remoteDocumentRequests = ConcurrentHashMap.newKeySet<String>()
-        @Volatile private var preferredVpnAutoStartAttempted = false
+        private val preferredVpnAutoStartGate = PreferredVpnAutoStartGate()
         var activeActivities = 0
         var isForeground: Boolean
             get() = activeActivities > 0
@@ -304,13 +304,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun claimPreferredVpnAutoStartForProcess(): Boolean =
-        synchronized(MainActivity::class.java) {
-            if (preferredVpnAutoStartAttempted) false
-            else {
-                preferredVpnAutoStartAttempted = true
-                true
-            }
-        }
+        preferredVpnAutoStartGate.claim()
 
     override fun onStop() {
         super.onStop()
