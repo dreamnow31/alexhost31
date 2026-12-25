@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -100,6 +101,10 @@ func validatePrivateListenAddress(value string) error {
 	host, port, err := net.SplitHostPort(value)
 	if err != nil || host == "" || port == "" {
 		return errors.New("region-agent listen address must be an explicit private IP:port")
+	}
+	portNumber, err := strconv.Atoi(port)
+	if err != nil || portNumber < 1 || portNumber > 65535 {
+		return errors.New("region-agent listen port must be 1..65535")
 	}
 	ip := net.ParseIP(host)
 	if ip == nil || (!ip.IsPrivate() && !ip.IsLoopback()) || ip.IsUnspecified() || ip.IsMulticast() {
