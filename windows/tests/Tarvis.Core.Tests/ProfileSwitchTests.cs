@@ -61,6 +61,27 @@ public sealed class ProfileSwitchTests
     public void AManualConnectCanStartInTheExpectedIdleState(string state) =>
         Assert.True(ProfileSwitch.CanReplace(Expected(), Current(state, mode: ""), false));
 
+    [Theory]
+    [InlineData("disconnected")]
+    [InlineData("error")]
+    [InlineData("vpn_conflict")]
+    [InlineData("hash_check_complete")]
+    public void ExplicitProfileSelectionStartsWhenRuntimeIsIdle(string state)
+    {
+        Assert.True(ProfileSwitch.ShouldConnectAfterSelection(Current(state, mode: "", slot: null), 2, requested: true));
+        Assert.False(ProfileSwitch.ShouldConnectAfterSelection(Current(state, mode: "", slot: null), 2, requested: false));
+    }
+
+    [Fact]
+    public void ExplicitProfileSelectionReplacesAnActiveDifferentProfileButNotTheSameSlot()
+    {
+        Assert.True(ProfileSwitch.ShouldConnectAfterSelection(Current(slot: 0), 2, requested: true));
+        Assert.False(ProfileSwitch.ShouldConnectAfterSelection(Current(slot: 2), 2, requested: true));
+        Assert.False(ProfileSwitch.ShouldConnectAfterSelection(Current("checking_hashes", slot: 0), 2, requested: true));
+        Assert.False(ProfileSwitch.ShouldConnectAfterSelection(Current("other_user_active", slot: null), 2, requested: true));
+        Assert.False(ProfileSwitch.ShouldConnectAfterSelection(Current(), 3, requested: true));
+    }
+
     [Fact] public void MissingOrInvalidIdentityFailsClosed()
     {
         Assert.False(ProfileSwitch.CanReplace(new(Guid.Empty, 7), Current(), true));
