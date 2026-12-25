@@ -47,7 +47,7 @@ A report represents a cumulative counter snapshot for one immutable dataplane se
 - `session_id`: a fresh unpredictable identifier whenever the underlying counter source resets or the peer is recreated
 - `sequence`: positive, strictly increasing within a session
 - `observed_at`: UTC timestamp from the regional agent
-- `received_bytes` and `transmitted_bytes`: non-negative cumulative payload-byte counters
+- `uploaded_bytes` and `downloaded_bytes`: non-negative cumulative counters measured at a declared dataplane boundary. The adapter reports the boundary and whether protocol/tunnel overhead is included; it must not label tunnel-datagram bytes as application payload.
 - `counter_epoch` or source generation, if the dataplane provides one
 
 The report must be authenticated and integrity-protected in transit. The central API must not trust the agent's wall clock for ordering; ordering is based on session identity and sequence. A replay of the same (region, configuration, session, sequence) with identical counters is a no-op. Reuse of that key with different values is a conflict and must be rejected and audited. A lower sequence is stale and must not reduce totals. A new session is accepted only through an authenticated configuration/peer lifecycle event or explicit reconciliation that establishes the reset boundary; it must not silently reset the accumulated total.
@@ -56,7 +56,7 @@ The agent should report frequently enough to bound unpaid exposure, but batching
 
 ## Counter semantics and aggregation
 
-Use integer bytes end-to-end. Define direction once and keep it consistent: `received_bytes` means payload received by the VPN server from the device (customer upload); `transmitted_bytes` means payload sent by the VPN server to the device (customer download). If a selected dataplane reports the opposite perspective, its adapter must normalize before reporting.
+Use integer bytes end-to-end. Define direction once and keep it consistent: `uploaded_bytes` means bytes sent by the client into the VPN dataplane; `downloaded_bytes` means bytes delivered by the VPN dataplane to the client. The current WDTT counters observe successful WireGuard datagrams at the server boundary, so they include tunnel/protocol overhead and are not decrypted application-payload measurements. Declare this as the counter scope and retain it consistently for a configuration generation. If a selected dataplane reports the opposite perspective, its adapter must normalize before reporting. Unless an administrator explicitly configures a different policy, billable bytes are the checked sum of upload and download deltas.
 
 For each session, central ingestion computes deltas from the previous accepted cumulative snapshot. Deltas must be non-negative and checked for integer overflow. Session totals are accumulated into immutable usage entries keyed by the report identity; no floating-point arithmetic is used for bytes or money.
 
