@@ -518,6 +518,37 @@ fun SettingsTabContent(
     val savedCaptchaMode = profileSnapshot.captchaMode
     val savedCaptchaMethod = profileSnapshot.captchaSolveMethod
     val activeProfile = profileSnapshot.profileIndex
+    val interfaceRole by settingsStore.interfaceRole.collectAsStateWithLifecycle("")
+    if (activeProfile == 0 && interfaceRole == "user") {
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "VPN1",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            ) {
+                Text(
+                    "Бесплатно",
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                "Параметры VPN1 защищены и доступны только администратору. Вы можете пользоваться бесплатным профилем, но не изменять его настройки.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
     val teamsMode = profileSnapshot.vkTeamsEnabled
     val profileNames = profileSnapshot.profileNames
     val wdttLinkMode = profileSnapshot.linkMode
