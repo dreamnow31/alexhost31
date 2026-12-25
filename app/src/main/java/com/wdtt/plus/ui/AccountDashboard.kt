@@ -340,15 +340,16 @@ fun AccountDashboard(
                     Text("Обновить")
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryTile(
-                    "Баланс",
-                    summary?.balanceRub?.let { "${DecimalFormat("#,##0.00").format(it)} ₽" } ?: "—",
-                    Icons.Filled.AccountBalanceWallet,
-                    Modifier.weight(1f),
-                )
-                SummaryTile("Тариф", summary?.planName ?: "—", Icons.Filled.Info, Modifier.weight(1f))
-            }
+            SummaryPair(
+                first = {
+                    SummaryTile(
+                        "Баланс",
+                        summary?.balanceRub?.let { "${DecimalFormat("#,##0.00").format(it)} ₽" } ?: "—",
+                        Icons.Filled.AccountBalanceWallet,
+                    )
+                },
+                second = { SummaryTile("Тариф", summary?.planName ?: "—", Icons.Filled.Info) },
+            )
             Card(
                         shape = MaterialTheme.shapes.large,
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
@@ -392,21 +393,22 @@ fun AccountDashboard(
                     Text("Зачисление произойдёт только после подтверждения платежа сервером YooMoney. Возврат из браузера не считается оплатой.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryTile("Подписка", summary?.subscriptionStatus ?: "—", Icons.Filled.Lock, Modifier.weight(1f))
-                SummaryTile("Осталось дней", summary?.remainingDays?.toString() ?: "—", Icons.Filled.Info, Modifier.weight(1f))
-            }
+            SummaryPair(
+                first = { SummaryTile("Подписка", summary?.subscriptionStatus ?: "—", Icons.Filled.Lock) },
+                second = { SummaryTile("Осталось дней", summary?.remainingDays?.toString() ?: "—", Icons.Filled.Info) },
+            )
             val used = summary?.trafficUsedBytes
             val quota = summary?.trafficQuotaBytes
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryTile(
-                    "Трафик",
-                    if (used != null && quota != null) "${formatBytes(used)} / ${formatBytes(quota)}" else "—",
-                    Icons.Filled.Info,
-                    Modifier.weight(1f),
-                )
-                SummaryTile("Ping", summary?.pingMs?.let { "$it мс" } ?: "—", Icons.Filled.Refresh, Modifier.weight(1f))
-            }
+            SummaryPair(
+                first = {
+                    SummaryTile(
+                        "Трафик",
+                        if (used != null && quota != null) "${formatBytes(used)} / ${formatBytes(quota)}" else "—",
+                        Icons.Filled.Info,
+                    )
+                },
+                second = { SummaryTile("Ping", summary?.pingMs?.let { "$it мс" } ?: "—", Icons.Filled.Refresh) },
+            )
             SummaryTile(
                 "Устройства",
                 "${summary?.deviceCount ?: devices.size} / ${devicePolicy?.maxDevices ?: 50}",
@@ -935,28 +937,82 @@ private fun PendingTariffCard(
 @Composable
 private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_alexhost31_brand),
-                contentDescription = "AlexHost31",
-                modifier = Modifier.size(54.dp),
-                tint = androidx.compose.ui.graphics.Color.Unspecified,
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("AlexHost31", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Личный кабинет", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val statusLabel = if (connected) "ВЫ ВОШЛИ" else "ГОСТЬ"
+            if (maxWidth < 380.dp) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_alexhost31_brand),
+                            contentDescription = "AlexHost31",
+                            modifier = Modifier.size(48.dp),
+                            tint = androidx.compose.ui.graphics.Color.Unspecified,
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("AlexHost31", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("Личный кабинет", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Text(
+                        statusLabel,
+                        modifier = Modifier.align(Alignment.End),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_alexhost31_brand),
+                        contentDescription = "AlexHost31",
+                        modifier = Modifier.size(54.dp),
+                        tint = androidx.compose.ui.graphics.Color.Unspecified,
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("AlexHost31", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Личный кабинет", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(
+                        statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
-            Text(
-                if (connected) "ВЫ ВОШЛИ" else "ГОСТЬ",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryPair(
+    first: @Composable () -> Unit,
+    second: @Composable () -> Unit,
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 420.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                first()
+                second()
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { first() }
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { second() }
+            }
         }
     }
 }
