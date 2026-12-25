@@ -82,6 +82,6 @@ Migration `007_tarvis_import_staging.sql` now adds durable, non-secret PostgreSQ
 - Database constraints enforce administrator-scoped idempotency, digest lengths, supported states, format versions, client-count bounds and non-negative counters.
 - Recovery indexes cover non-terminal operations. No backup bytes, passwords, private keys, WireGuard profiles, temporary credentials or raw source client identifiers are stored.
 
-A PostgreSQL integration test applies the relevant migrations in an isolated schema and verifies successful staging, duplicate idempotency rejection, digest-length validation and non-negative traffic constraints.
+A PostgreSQL integration test applies the relevant migrations in an isolated schema and verifies successful staging, duplicate idempotency rejection, digest-length validation and non-negative traffic constraints. The Account API package also now contains a pure, unit-tested monotonic operation-state transition graph; same-state retries are idempotent and terminal states cannot be reopened.
 
 **This is schema groundwork only.** No TARVIS HTTP route, account creation, subscription assignment, region-agent call, peer allocation or temporary-password delivery is implemented by this change. Those remain blocked on the authenticated provisioning transport and the complete transaction/recovery workflow described above.
