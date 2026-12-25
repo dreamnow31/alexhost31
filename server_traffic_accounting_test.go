@@ -86,3 +86,36 @@ func TestEnsureTrafficSessionIDsBackfillsOnceAndPreservesExistingIDs(t *testing.
 		t.Fatal("nil database must be rejected")
 	}
 }
+
+
+func TestFlushAccessTrafficRetainsDeltaWhenCredentialIsMissing(t *testing.T) {
+	previousDB := db
+	previousRuntimes := accessRuntimes
+	previousDirty := atomic.LoadInt32(&dbTrafficDirty)
+	t.Cleanup(func() {
+		db = previousDB
+		accessRuntimes = previousRuntimes
+		atomic.StoreInt32(&dbTrafficDirty, previousDirty)
+	})
+
+	db = &Database{Passwords: make(map[string]*PasswordEntry)}
+	accessRuntimes = newAccessRuntimeRegistry()
+	runtime := &accessRuntime{
+		identity: accessIdentity{id: "pass:missing", password: "missing-client"},
+	}
+	runtime.pendingDown.Store(1200)
+	runtime.pendingUp.Store(3400)
+	accessRuntimes.items[runtime.identity.id] = runtime
+
+	flushAccessTraffic()
+
+	if got := runtime.pendingDown.Load(); got != 1200 {
+		t.Fatalf("pending download bytes = %d, want 1200", got)
+	}
+	if got := runtime.pendingUp.Load(); got != 3400 {
+		t.Fatalf("pending upload bytes = %d, want 3400", got)
+	}
+	if atomic.LoadInt32(&dbTrafficDirty) != 0 {
+		t.Fatal("rejected traffic must not mark the database dirty")
+	}
+}
