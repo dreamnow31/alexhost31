@@ -6,8 +6,8 @@
     android:viewportHeight="108">
     <!-- Monochrome shield-and-lock mark, safely inset for notification and tile masks. -->
     <group
-        android:scaleX="0.68"
-        android:scaleY="0.68"
+        android:scaleX="0.66"
+        android:scaleY="0.66"
         android:pivotX="54"
         android:pivotY="54">
         <path
