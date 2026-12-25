@@ -12,7 +12,7 @@ Status: public documentation and source review only. No live OK.ru or DION API c
 
 The official Graph/Bot API supports sending messages and describes a `CALL` attachment as metadata about an audio/video call. Its documentation explicitly says that creating this attachment through Bot API is not supported. The reviewed public API material does not document a public call-room creation or media-participant API.
 
-There is, however, a useful **chat control-plane API**: `POST graph.user.messages` can add and remove members of an OK chat. AlexHost31 could optionally use an OK group chat to manage membership or distribute DION invite links. That would make OK.ru a messaging/invitation channel only; DION would still host the actual audio/video conference.
+There is, however, a useful **chat control-plane API**: `POST graph.user.messages` documents the `add_members` and `remove_member` operations for an OK chat. AlexHost31 could optionally use an OK group chat to manage membership or distribute DION invite links. That would make OK.ru a messaging/invitation channel only; DION would still host the actual audio/video conference.
 
 The current OK developer guidance also marks the old app-registration instructions as outdated and directs new games/mini-apps to VK Mini Apps. In addition, the OK platform rules state that apps published on the OK platform must not function as video chats or messengers. That restriction applies to apps published within OK; it is separate from the API limitation for an independently distributed AlexHost31 app.
 
