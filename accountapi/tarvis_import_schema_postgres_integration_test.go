@@ -213,6 +213,15 @@ func TestPostgresTarvisImportStagingSchema(t *testing.T) {
 	}
 
 	_, err = db.Exec(`
+		INSERT INTO tarvis_import_clients(
+			operation_id,client_index,source_record_sha256,source_status,state,failure_code
+		) VALUES($1::uuid,5,$2,'active','staged','region_unavailable')
+	`, operationID, bytesOfLength32(9))
+	if err == nil {
+		t.Fatal("database accepted a client failure code on a non-failure state")
+	}
+
+	_, err = db.Exec(`
 		INSERT INTO tarvis_import_operations(
 			operation_id,admin_actor_id,target_region_id,idempotency_key,request_sha256,
 			source_format_version,state,client_count,completed_at
