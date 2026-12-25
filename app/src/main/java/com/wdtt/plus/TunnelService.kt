@@ -731,7 +731,7 @@ class TunnelService : Service() {
                     releaseBackgroundConnectionLocks()
                     Log.w(
                         "TunnelService",
-                        "Android остановил интерфейс TARVIS; уступаем VPN-слот без автоматического восстановления."
+                        "Android остановил интерфейс AlexHost31; уступаем VPN-слот без автоматического восстановления."
                     )
                     stopTunnel(TunnelManager.vpnSlotYieldStopReason)
                 }
@@ -782,7 +782,7 @@ class TunnelService : Service() {
                 }
                 Log.w(
                     "TunnelService",
-                    "Android передал VPN-слот другому приложению; немедленно завершаем TARVIS."
+                    "Android передал VPN-слот другому приложению; немедленно завершаем AlexHost31."
                 )
                 stopTunnel(TunnelStopReason.VpnSlotTransferred)
                 return START_NOT_STICKY
@@ -2490,7 +2490,7 @@ class TunnelService : Service() {
                 delay(300L)
                 TunnelManager.reportConnectionIssue(
                     "Доверенная сеть не применена",
-                    "Для TARVIS включён системный режим «Всегда включённый VPN». Отключите его в настройках Android, если хотите использовать сети без VPN.",
+                    "Для AlexHost31 включён системный режим «Всегда включённый VPN». Отключите его в настройках Android, если хотите использовать сети без VPN.",
                     isError = false
                 )
             }
@@ -2767,7 +2767,7 @@ class TunnelService : Service() {
             }
             val params = lastStartParams ?: buildTunnelParamsFromSettings(applicationContext)
             if (params == null) {
-                val status = "Не удалось прочитать профиль VPN. Откройте TARVIS."
+                val status = "Не удалось прочитать профиль VPN. Откройте AlexHost31."
                 releaseTrustedWifiTransitionWakeLock()
                 TunnelManager.noteTrustedWifiEvent(
                     "resume_profile",
@@ -2796,7 +2796,7 @@ class TunnelService : Service() {
                 params.profileIndex,
             )
             if (refreshedParams == null) {
-                val status = "Не удалось прочитать обновлённый профиль VPN. Откройте TARVIS."
+                val status = "Не удалось прочитать обновлённый профиль VPN. Откройте AlexHost31."
                 releaseTrustedWifiTransitionWakeLock()
                 TunnelManager.noteTrustedWifiEvent(
                     "resume_profile_refresh",
@@ -3684,7 +3684,7 @@ class TunnelService : Service() {
                 ) {
                     Log.w(
                         "TunnelService",
-                        "Внешняя остановка VPN подтверждена; TARVIS не будет повторно занимать VPN-слот."
+                        "Внешняя остановка VPN подтверждена; AlexHost31 не будет повторно занимать VPN-слот."
                     )
                     stopTunnel(TunnelManager.vpnSlotYieldStopReason)
                     break
