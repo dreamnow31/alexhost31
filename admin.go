@@ -773,15 +773,21 @@ func handleAdminSocketConn(conn net.Conn, configDir string, wgDev wgDevice) {
 }
 
 func executeLiveAdminRequest(configDir string, request adminRequest, wgDev wgDevice) (adminResponse, error) {
-	if isServerBackupAdminCommand(request.Args) {
-		if err := checkpointAccessTraffic(); err != nil {
-			return adminResponse{}, fmt.Errorf("не удалось сохранить трафик перед резервной копией: %w", err)
-		}
-	}
 	dbMutex.Lock()
 	if strings.TrimSpace(request.MainPassword) == "" || db == nil || db.MainPassword != request.MainPassword {
 		dbMutex.Unlock()
 		return adminResponse{}, errors.New("главный пароль администратора не совпадает")
+	}
+	if isServerBackupAdminCommand(request.Args) {
+		dbMutex.Unlock()
+		if err := checkpointAccessTraffic(); err != nil {
+			return adminResponse{}, fmt.Errorf("не удалось сохранить трафик перед резервной копией: %w", err)
+		}
+		dbMutex.Lock()
+		if db == nil || db.MainPassword != request.MainPassword {
+			dbMutex.Unlock()
+			return adminResponse{}, errors.New("главный пароль администратора изменился во время подготовки резервной копии")
+		}
 	}
 	if isServerBackupAdminCommand(request.Args) {
 		// Backup files can be large and live on a slow VPS disk. Keep their I/O
