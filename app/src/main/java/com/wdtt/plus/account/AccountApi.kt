@@ -581,11 +581,13 @@ internal class AccountSessionStore(context: Context) {
             var plaintext: ByteArray? = null
             try {
                 require(bytes.size > IV_LENGTH)
-                iv = bytes.copyOfRange(0, IV_LENGTH)
-                encrypted = bytes.copyOfRange(IV_LENGTH, bytes.size)
+                val ivBytes = bytes.copyOfRange(0, IV_LENGTH)
+                val encryptedBytes = bytes.copyOfRange(IV_LENGTH, bytes.size)
+                iv = ivBytes
+                encrypted = encryptedBytes
                 val cipher = Cipher.getInstance(TRANSFORMATION)
-                cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
-                plaintext = cipher.doFinal(encrypted)
+                cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, ivBytes))
+                plaintext = cipher.doFinal(encryptedBytes)
                 plaintext.toString(Charsets.UTF_8).takeIf { it.isNotBlank() }
             } finally {
                 bytes.fill(0)
