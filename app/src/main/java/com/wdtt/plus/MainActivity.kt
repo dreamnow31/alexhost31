@@ -195,6 +195,8 @@ class MainActivity : ComponentActivity() {
     private var wdttConnectFlow by mutableStateOf<WdttConnectFlow?>(null)
     private var pendingAdminTransfer by mutableStateOf<String?>(null)
     private var connectActionJob: Job? = null
+    private var launcherAutoConnectAttempted = false
+    private var launcherAutoConnectInFlight = false
     private lateinit var settingsStore: SettingsStore
     private var externalIntentConsumed = false
     @Volatile
@@ -260,44 +262,61 @@ class MainActivity : ComponentActivity() {
                 alreadyScheduledProfiles = profiles,
             )
         }
-        maybeStartFirstLaunchVpn()
+        maybeStartLauncherAutoConnect()
     }
 
     /**
-     * First-install convenience: attempt VPN1 once after its configuration exists.
-     * The control activity still owns Android's VPN consent flow. A captured journal
-     * generation makes a later explicit disconnect invalidate this queued start.
+     * On each explicit launcher process start, connect the persisted profile selection.
+     * A fresh profile store selects VPN1 (slot 0); later selections survive app restarts.
+     * The journal's manual-disconnect marker prevents an explicit user stop from being
+     * undone on the next launch. The control activity still owns VPN consent and start.
      */
-    private fun maybeStartFirstLaunchVpn() {
+    private fun maybeStartLauncherAutoConnect() {
         val isLauncherLaunch = intent.action == Intent.ACTION_MAIN &&
             intent.hasCategory(Intent.CATEGORY_LAUNCHER)
-        if (!isLauncherLaunch) return
+        if (!isLauncherLaunch || launcherAutoConnectAttempted || launcherAutoConnectInFlight) return
+        launcherAutoConnectInFlight = true
         lifecycleScope.launch {
-            val prefs = getSharedPreferences("first_launch_connection", MODE_PRIVATE)
-            val isUpdatedInstall = runCatching {
-                packageManager.getPackageInfo(packageName, 0).let { info ->
-                    info.lastUpdateTime > info.firstInstallTime
+            try {
+                val journal = TunnelAutomationRuntime.journal(applicationContext)
+                var state = journal.snapshot()
+                if (!shouldAttemptLauncherAutoConnect(
+                        isLauncherLaunch = isLauncherLaunch,
+                        alreadyAttemptedThisProcess = launcherAutoConnectAttempted,
+                        manualDisconnectSuppressed = state.manualDisconnectSuppressed,
+                    )
+                ) {
+                    if (state.manualDisconnectSuppressed) launcherAutoConnectAttempted = true
+                    return@launch
                 }
-            }.getOrDefault(true)
-            if (!shouldAttemptFirstLaunchVpn(
-                    isLauncherLaunch = isLauncherLaunch,
-                    isUpdatedInstall = isUpdatedInstall,
-                    alreadyAttempted = prefs.getBoolean("vpn1_attempted", false),
-                )
-            ) return@launch
 
-            val start = withContext(Dispatchers.IO) {
-                buildTunnelStartIntentFromSettings(this@MainActivity, 0)
-            } ?: return@launch
-            val journal = TunnelAutomationRuntime.journal(applicationContext)
-            val generation = journal.snapshot().generation
-            if (!prefs.edit().putBoolean("vpn1_attempted", true).commit()) return@launch
-            startActivity(
-                Intent(this@MainActivity, TunnelControlActivity::class.java)
-                    .setAction(ACTION_TUNNEL_CONNECT)
-                    .putExtra(TUNNEL_PROFILE_INDEX_EXTRA, 0)
-                    .putExtra(EXTRA_CONTROL_GENERATION, generation)
-            )
+                val selectedProfile = withContext(Dispatchers.IO) {
+                    settingsStore.activeProfile.first().coerceIn(0, VPN_PROFILE_COUNT - 1)
+                }
+                val start = withContext(Dispatchers.IO) {
+                    buildTunnelStartIntentFromSettings(this@MainActivity, selectedProfile)
+                } ?: return@launch
+
+                state = journal.snapshot()
+                if (state.manualDisconnectSuppressed) {
+                    launcherAutoConnectAttempted = true
+                    return@launch
+                }
+                val latestSelection = withContext(Dispatchers.IO) {
+                    settingsStore.activeProfile.first().coerceIn(0, VPN_PROFILE_COUNT - 1)
+                }
+                if (latestSelection != selectedProfile) return@launch
+
+                launcherAutoConnectAttempted = true
+                startActivity(
+                    Intent(this@MainActivity, TunnelControlActivity::class.java)
+                        .setAction(ACTION_TUNNEL_CONNECT)
+                        .putExtra(TUNNEL_PROFILE_INDEX_EXTRA, selectedProfile)
+                        .putExtra(EXTRA_CONTROL_GENERATION, state.generation)
+                )
+            } finally {
+                launcherAutoConnectInFlight = false
+            }
         }
     }
 
