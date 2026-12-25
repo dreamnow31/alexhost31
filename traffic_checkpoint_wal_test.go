@@ -296,3 +296,21 @@ func TestRecoverTrafficCheckpointWALRemovesAlreadyPersistedSnapshot(t *testing.T
 		t.Fatalf("already persisted WAL was not removed, stat error=%v", err)
 	}
 }
+
+func TestAccessRuntimeRegistrySeparatesTrafficGenerations(t *testing.T) {
+	registry := newAccessRuntimeRegistry()
+	oldIdentity := accessIdentity{
+		id: "pass:fixture", password: "same-password",
+		trafficSessionID: trafficWALTestSessionID, trafficGeneration: 0,
+	}
+	newIdentity := oldIdentity
+	newIdentity.trafficGeneration = 1
+
+	registry.mu.Lock()
+	oldRuntime := registry.getOrCreateLocked(oldIdentity)
+	newRuntime := registry.getOrCreateLocked(newIdentity)
+	registry.mu.Unlock()
+
+	if oldRuntime == newRuntime { t.Fatal("traffic generations shared a runtime accumulator") }
+	if len(registry.items) != 2 { t.Fatalf("runtime count=%d, want 2", len(registry.items)) }
+}
