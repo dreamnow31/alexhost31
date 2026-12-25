@@ -421,7 +421,7 @@ func TestAdminSocketAppliesClientChangesWithoutRestart(t *testing.T) {
 	if db.Passwords[password].TrafficGeneration != 8 {
 		t.Fatalf("traffic reset did not advance generation: %d", db.Passwords[password].TrafficGeneration)
 	}
-	resetDetails := request("details", password)
+	resetDetails := request("details", "--password", password)
 	if resetDetails.Password == nil || resetDetails.Password.TrafficGeneration != 8 {
 		t.Fatalf("admin details did not expose the new traffic generation: %#v", resetDetails.Password)
 	}
