@@ -1,5 +1,6 @@
 -- Authenticated, idempotent regional cumulative traffic snapshots.
--- This records trusted usage snapshots only; it does not debit balances or update traffic_usage.
+-- This stores raw trusted snapshots. The application aggregates accepted deltas into traffic_usage
+-- in the same transaction; this schema does not debit balances or alter subscription state.
 
 CREATE TABLE IF NOT EXISTS regional_traffic_sessions (
     region_id TEXT NOT NULL REFERENCES regions(id) ON DELETE RESTRICT,
