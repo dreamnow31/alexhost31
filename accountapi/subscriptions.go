@@ -51,7 +51,8 @@ func (s *PostgresStore) ListAccountTariffs(token string) (AccountTariffs, error)
     err := s.db.QueryRow(`SELECT a.id::text FROM account_sessions x
         JOIN accounts a ON a.id=x.account_id
         WHERE x.token_hash=$1 AND x.revoked_at IS NULL AND x.expires_at>now() AND a.is_active=TRUE`, hash[:]).Scan(&accountID)
-    if err != nil { return AccountTariffs{}, errors.New("invalid or expired session") }
+    if errors.Is(err, sql.ErrNoRows) { return AccountTariffs{}, ErrAccountSessionInvalid }
+    if err != nil { return AccountTariffs{}, fmt.Errorf("validate account subscriptions session: %w", err) }
 
     result := AccountTariffs{Subscriptions: make([]AccountSubscription,0), PendingPurchases: make([]TariffPurchase,0), PurchaseHistory: make([]TariffPurchase,0)}
     rows, err := s.db.Query(`SELECT s.id::text,s.plan_id,COALESCE(s.plan_name_snapshot,p.name),
