@@ -657,19 +657,25 @@ func TestGlobalDeviceLimitCountsLegacyAdminDevicesMissingFromDeviceMap(t *testin
 		AdminProfile: AdminProfileEntry{
 			DeviceIDs: []string{"client-device-a", "legacy-owner-device"},
 		},
+		Passwords: map[string]*PasswordEntry{
+			"legacy-client-password": {DeviceID: "legacy-client-device"},
+		},
 		Devices: map[string]*ClientDevice{
 			"client-device-a": {DeviceID: "client-device-a"},
 			"client-device-b": {DeviceID: "client-device-b"},
 		},
 	}
-	if got := registeredDeviceCount(loaded); got != 3 {
-		t.Fatalf("legacy owner device was omitted from registered count: got %d want 3", got)
+	if got := registeredDeviceCount(loaded); got != 4 {
+		t.Fatalf("legacy owner/client devices were omitted from registered count: got %d want 4", got)
 	}
-	if info := buildAdminServerInfo(t.TempDir(), loaded); info.RegisteredDeviceCount != 3 {
-		t.Fatalf("admin response omitted legacy owner device: got %d want 3", info.RegisteredDeviceCount)
+	if info := buildAdminServerInfo(t.TempDir(), loaded); info.RegisteredDeviceCount != 4 {
+		t.Fatalf("admin response omitted legacy devices: got %d want 4", info.RegisteredDeviceCount)
 	}
 	if deviceLimitReached(loaded, "legacy-owner-device") {
 		t.Fatal("a known legacy owner device must reconnect even when its device record is missing")
+	}
+	if deviceLimitReached(loaded, "legacy-client-device") {
+		t.Fatal("a client-bound legacy device must reconnect even when its device record is missing")
 	}
 	if !deviceLimitReached(loaded, "new-client-device") {
 		t.Fatal("legacy owner devices must consume a global device slot")
