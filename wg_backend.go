@@ -77,11 +77,11 @@ func (d *kernelWGDevice) IpcGet() (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	output, err := runCmd("wg", "show", d.iface, "dump")
+	output, err := runCmd("wg", "show", d.iface, "allowed-ips")
 	if err != nil {
-		return "", fmt.Errorf("inspect kernel WireGuard peers: %s", output)
+		return "", fmt.Errorf("inspect kernel WireGuard peer allowed IPs: %s", output)
 	}
-	return wireGuardDumpToIPC(output)
+	return wireGuardAllowedIPsToIPC(output)
 }
 
 // wgDeviceInspector is optional so a backend without a verified read-back
@@ -90,41 +90,34 @@ type wgDeviceInspector interface {
 	IpcGet() (string, error)
 }
 
-// wireGuardDumpToIPC converts the public, non-secret columns from
-// "wg show <iface> dump" into the peer subset of WireGuard's IPC format.
-// Private and preshared keys are deliberately never copied into the result.
-func wireGuardDumpToIPC(dump string) (string, error) {
-	lines := strings.Split(strings.TrimSpace(dump), "\n")
-	if len(lines) == 0 || strings.TrimSpace(lines[0]) == "" {
-		return "", errors.New("WireGuard dump is empty")
-	}
-	interfaceFields := strings.Split(lines[0], "\t")
-	if len(interfaceFields) < 4 {
-		return "", errors.New("WireGuard dump has an invalid interface row")
+// wireGuardAllowedIPsToIPC converts the non-secret output of
+// "wg show <iface> allowed-ips" into the peer subset of WireGuard IPC.
+// Unlike "wg show dump", this command never exposes the server private key.
+func wireGuardAllowedIPsToIPC(output string) (string, error) {
+	trimmed := strings.TrimSpace(output)
+	if trimmed == "" {
+		return "", nil
 	}
 
 	var result strings.Builder
-	for lineIndex, line := range lines[1:] {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		fields := strings.Split(line, "\t")
-		if len(fields) < 8 {
-			return "", fmt.Errorf("WireGuard dump peer row %d has %d fields", lineIndex+1, len(fields))
+	for lineIndex, line := range strings.Split(trimmed, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			return "", fmt.Errorf("WireGuard allowed-ips row %d has %d fields", lineIndex+1, len(fields))
 		}
 		publicHex, err := wireGuardBase64ToHex(fields[0])
 		if err != nil {
-			return "", fmt.Errorf("WireGuard dump peer row %d public key: %w", lineIndex+1, err)
+			return "", fmt.Errorf("WireGuard allowed-ips row %d public key: %w", lineIndex+1, err)
 		}
 		result.WriteString("public_key=")
 		result.WriteString(publicHex)
 		result.WriteByte('\n')
-		allowedIPs := strings.TrimSpace(fields[3])
+		allowedIPs := strings.Join(fields[1:], "")
 		if allowedIPs != "" && allowedIPs != "(none)" {
 			for _, allowedIP := range strings.Split(allowedIPs, ",") {
 				allowedIP = strings.TrimSpace(allowedIP)
 				if allowedIP == "" {
-					return "", fmt.Errorf("WireGuard dump peer row %d has an empty allowed IP", lineIndex+1)
+					return "", fmt.Errorf("WireGuard allowed-ips row %d has an empty allowed IP", lineIndex+1)
 				}
 				result.WriteString("allowed_ip=")
 				result.WriteString(allowedIP)
