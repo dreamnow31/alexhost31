@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 )
@@ -26,6 +27,8 @@ type ProvisioningOperation struct {
 	AccountID    string                     `json:"account_id"`
 	DeviceID     string                     `json:"device_id"`
 	RequestDigest string                    `json:"request_digest"`
+	ReservedIP    string                     `json:"reserved_ip,omitempty"`
+	DevicePublicKey string                   `json:"device_public_key,omitempty"`
 	State        ProvisioningOperationState  `json:"state"`
 	CreatedAt    int64                      `json:"created_at"`
 	UpdatedAt    int64                      `json:"updated_at"`
@@ -36,6 +39,8 @@ type ProvisioningOperationRequest struct {
 	AccountID     string
 	DeviceID      string
 	RequestDigest string
+	ReservedIP string
+	DevicePublicKey string
 }
 
 // provisioningJournal is deliberately a small persistence primitive. Its
@@ -84,6 +89,8 @@ func (j *provisioningJournal) prepare(request ProvisioningOperationRequest, now 
 		AccountID: request.AccountID,
 		DeviceID: request.DeviceID,
 		RequestDigest: strings.ToLower(request.RequestDigest),
+		ReservedIP: request.ReservedIP,
+		DevicePublicKey: request.DevicePublicKey,
 		State: ProvisioningOperationPrepared,
 		CreatedAt: now.Unix(),
 		UpdatedAt: now.Unix(),
@@ -148,6 +155,21 @@ func validateProvisioningOperationRequest(request ProvisioningOperationRequest) 
 	}
 	if _, err := hex.DecodeString(request.RequestDigest); err != nil {
 		return errors.New("invalid provisioning request digest")
+	}
+	if (request.ReservedIP == "") != (request.DevicePublicKey == "") {
+		return errors.New("incomplete provisioning reservation metadata")
+	}
+	if request.ReservedIP != "" {
+		ip := net.ParseIP(request.ReservedIP).To4()
+		if ip == nil || ip[0] != 10 || ip[1] != 66 || ip[2] != 66 || ip[3] < 2 || ip[3] > 250 {
+			return errors.New("invalid provisioning reserved IP")
+		}
+		if len(request.DevicePublicKey) > 64 {
+			return errors.New("invalid provisioning device public key")
+		}
+		if _, err := b64ToHex(request.DevicePublicKey); err != nil {
+			return errors.New("invalid provisioning device public key")
+		}
 	}
 	return nil
 }
