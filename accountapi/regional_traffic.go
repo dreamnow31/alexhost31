@@ -99,8 +99,9 @@ func (s *PostgresStore) RecordRegionalTrafficSnapshot(ctx context.Context, regio
 	// snapshots. Disabling a region prevents new account/session associations;
 	// token rotation or removal revokes ingestion credentials.
 	var expected []byte
-	err = tx.QueryRowContext(ctx, `SELECT agent_token_hash FROM regions
-		WHERE id=$1 FOR SHARE`, regionID).Scan(&expected)
+	var regionEnabled bool
+	err = tx.QueryRowContext(ctx, `SELECT agent_token_hash,is_enabled FROM regions
+		WHERE id=$1 FOR SHARE`, regionID).Scan(&expected,&regionEnabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RegionalTrafficSnapshotResult{}, ErrRegionNotFound
 	}
@@ -119,6 +120,9 @@ func (s *PostgresStore) RecordRegionalTrafficSnapshot(ctx context.Context, regio
 		WHERE region_id=$1 AND traffic_session_id=$2 FOR UPDATE`,
 		regionID, in.TrafficSessionID).Scan(&accountID, &storedRemoteRef)
 	if errors.Is(err, sql.ErrNoRows) {
+		if !regionEnabled {
+			return RegionalTrafficSnapshotResult{}, ErrRegionNotFound
+		}
 		// First association requires a server-owned binding. Client requests
 		// cannot provide an account ID or create this mapping.
 		err = tx.QueryRowContext(ctx, `SELECT account_id::text FROM vpn_account_bindings
