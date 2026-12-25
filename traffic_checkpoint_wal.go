@@ -240,6 +240,7 @@ func removeTrafficCheckpointWAL(path string) error {
 }
 
 var removeTrafficCheckpointWALFile = removeTrafficCheckpointWAL
+var trafficWALAfterDurableHook func()
 
 func findTrafficWALTargetLocked(record trafficCheckpointWALRecord) (trafficWALTarget, error) {
 	if db == nil { return trafficWALTarget{}, errors.New("traffic WAL database is unavailable") }
@@ -590,6 +591,9 @@ func checkpointTrafficWAL() error {
 			markTrafficCheckpointDirty()
 			trafficWALUnavailable.Store(true)
 			return fmt.Errorf("persist traffic WAL before database checkpoint: %w", err)
+		}
+		if trafficWALAfterDurableHook != nil {
+			trafficWALAfterDurableHook()
 		}
 		// The WAL is now fsynced. Only now subtract the captured deltas, so a
 		// process crash between reading counters and durable WAL replacement
