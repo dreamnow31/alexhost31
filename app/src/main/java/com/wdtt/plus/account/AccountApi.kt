@@ -557,7 +557,13 @@ internal class AccountSessionStore(context: Context) {
      * that received the 401. Token writes and all clear operations use the same lock.
      */
     fun clearIfAccessTokenMatches(expectedToken: String): Boolean = synchronized(sessionLock) {
-        if (!isExpectedAccountSession(readEncrypted(TOKEN_KEY), expectedToken)) return@synchronized false
+        val storedToken = readEncrypted(TOKEN_KEY)
+        // A missing token means another logout/corruption path already removed it;
+        // it is safe to finish clearing this expired in-memory session. A different
+        // non-null token belongs to a newer login and must never be touched.
+        if (storedToken != null && !isExpectedAccountSession(storedToken, expectedToken)) {
+            return@synchronized false
+        }
         clearLocked()
         true
     }
