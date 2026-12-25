@@ -465,7 +465,16 @@ func pruneIdleTrafficRuntimes() {
 		if !item.identity.isMain && !item.disconnectedAt.IsZero() && db != nil {
 			if entry := db.Passwords[item.identity.password]; entry != nil &&
 				entry.TrafficSessionID == item.identity.trafficSessionID {
-				continue
+				keep := entry.TrafficGeneration == item.identity.trafficGeneration
+				if !keep {
+					for _, history := range entry.TrafficHistory {
+						if history.Generation == item.identity.trafficGeneration {
+							keep = true
+							break
+						}
+					}
+				}
+				if keep { continue }
 			}
 		}
 		delete(accessRuntimes.items, key)
