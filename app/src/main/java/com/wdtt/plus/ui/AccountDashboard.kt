@@ -802,7 +802,9 @@ fun AccountDashboard(
                                 clearSession = {
                                     withContext(Dispatchers.IO) { sessionStore.clear() }
                                 },
-                            )
+                                isCurrentSession = { shouldContinueAccountRefresh(accessToken, token.orEmpty()) },
+                            ) ?: return@launch
+                            if (!shouldContinueAccountRefresh(accessToken, token.orEmpty())) return@launch
                             accessToken = null
                             isDashboardLoading = false
                             summary = null
@@ -1189,7 +1191,8 @@ internal suspend fun performAccountLogout(
     token: String?,
     logout: suspend (String) -> Unit,
     clearSession: suspend () -> Unit,
-): Boolean {
+    isCurrentSession: () -> Boolean = { true },
+): Boolean? {
     var serverConfirmed = token == null
     var cancellation: CancellationException? = null
     if (token != null) {
@@ -1203,6 +1206,11 @@ internal suspend fun performAccountLogout(
         }
     }
 
+    // A logout response from an old account must never revoke a newer login.
+    if (!isCurrentSession()) {
+        cancellation?.let { throw it }
+        return null
+    }
     // Local revocation must finish even if the screen coroutine is cancelled.
     withContext(NonCancellable) { clearSession() }
     cancellation?.let { throw it }
