@@ -282,6 +282,8 @@ func AcknowledgeTrafficGeneration(ctx context.Context,executor AdminExecutor,acc
   "--password="+password,
   "--session-id="+snapshot.TrafficSessionID,
   "--generation="+strconv.FormatInt(snapshot.CounterGeneration,10),
+  "--uploaded-bytes="+strconv.FormatInt(snapshot.UploadedBytes,10),
+  "--downloaded-bytes="+strconv.FormatInt(snapshot.DownloadedBytes,10),
  })
  return err
 }
