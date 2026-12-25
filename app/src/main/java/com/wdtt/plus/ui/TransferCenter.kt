@@ -192,6 +192,7 @@ fun TransferCenterDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var qrData by remember { mutableStateOf<Pair<String, Bitmap>?>(null) }
     var adminAction by remember { mutableStateOf<AdminExportAction?>(null) }
+    var showWdttImportWizard by remember { mutableStateOf(false) }
     val profileNames by settingsStore.profileNames.collectAsStateWithLifecycle(initialValue = emptyList())
     val activeProfileLabel = vpnProfileDisplayName(activeProfile, profileNames)
     val transferState by remember(settingsStore, activeProfile) {
@@ -318,6 +319,13 @@ fun TransferCenterDialog(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            OutlinedButton(
+                onClick = { showWdttImportWizard = true },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Импорт пользователей WDTT")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { adminAction = AdminExportAction.Qr },
@@ -342,6 +350,10 @@ fun TransferCenterDialog(
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
         if (busy) Text("Подготавливаю…", style = MaterialTheme.typography.bodySmall)
+    }
+
+    if (showWdttImportWizard) {
+        WdttImportWizardDialog(onDismiss = { showWdttImportWizard = false })
     }
 
     adminAction?.let { action ->
