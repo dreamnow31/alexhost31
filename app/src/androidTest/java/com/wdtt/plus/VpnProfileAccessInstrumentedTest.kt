@@ -56,6 +56,8 @@ class VpnProfileAccessInstrumentedTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = SettingsStore(context)
         val previousRole = store.interfaceRole.first()
+        val previousActiveProfile = store.activeProfile.first()
+        store.saveActiveProfile(0)
         val before = store.tunnelProfileSnapshot(0)
         try {
             store.saveInterfaceRole("user")
@@ -92,6 +94,7 @@ class VpnProfileAccessInstrumentedTest {
                 listenPort = before.listenPort,
             )
             store.saveInterfaceRole(previousRole)
+            store.saveActiveProfile(previousActiveProfile)
         }
     }
 
@@ -100,6 +103,8 @@ class VpnProfileAccessInstrumentedTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = SettingsStore(context)
         val previousRole = store.interfaceRole.first()
+        val previousActiveProfile = store.activeProfile.first()
+        store.saveActiveProfile(0)
         val before = store.tunnelProfileSnapshot(0)
         val link = "wdtt://example.com:56000:56001:9000:secure-password:validHash123"
         try {
@@ -119,6 +124,7 @@ class VpnProfileAccessInstrumentedTest {
             store.saveWdttLink(before.link)
             store.saveWdttLinkMode(before.linkMode)
             store.saveInterfaceRole(previousRole)
+            store.saveActiveProfile(previousActiveProfile)
         }
     }
 
