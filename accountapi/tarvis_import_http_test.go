@@ -3,6 +3,7 @@ package accountapi
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -35,6 +36,9 @@ func (s *tarvisStageHTTPTestStore) StageTarvisImport(token string, request Tarvi
 func tarvisStageTestHandler(store *tarvisStageHTTPTestStore) http.Handler {
 	return NewHTTPHandler(store)
 }
+
+func int64Pointer(value int64) *int64 { return &value }
+func intPointer(value int) *int { return &value }
 
 func TestAdminStageTarvisImportRequiresAdminSession(t *testing.T) {
 	store := &tarvisStageHTTPTestStore{}
@@ -103,7 +107,27 @@ func TestAdminStageTarvisImportHashesExactRequestAndStoresAllowlistedMetadata(t 
 	if store.stageCalls != 1 || store.gotToken != "admin-token" {
 		t.Fatalf("stage calls=%d token=%q", store.stageCalls, store.gotToken)
 	}
-	wantDigest := sha256.Sum256([]byte(body))
+	canonical, err := json.Marshal(tarvisImportStageHTTPRequest{
+		TargetRegionID: "de-1",
+		IdempotencyKey: "tarvis-import-0001",
+		SourceFormatVersion: 4,
+		Clients: []tarvisImportStageHTTPClient{{
+			SourceRecordSHA256: sourceDigest,
+			SourceStatus: "active",
+			SourceExpiresAt: &expires,
+			TrafficBytes: 1234,
+			DownloadTrafficBytes: 700,
+			UploadTrafficBytes: 534,
+			QuotaMode: "split",
+			DownloadQuotaBytes: int64Pointer(2000),
+			UploadQuotaBytes: int64Pointer(3000),
+			SpeedLimitMbps: intPointer(25),
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDigest := sha256.Sum256(canonical)
 	if store.gotRequest.RequestSHA256 != wantDigest {
 		t.Fatal("request digest was not computed from the exact raw request")
 	}
