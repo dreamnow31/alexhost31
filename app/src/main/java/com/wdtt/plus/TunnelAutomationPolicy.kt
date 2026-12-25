@@ -179,3 +179,28 @@ internal fun tunnelControlDecision(
             TunnelControlDecision.NO_OP
         } else TunnelControlDecision.STOP
 }
+
+/** Select VPN1 only after an unexpected failure of a non-default profile. */
+internal fun fallbackProfileAfterUnexpectedStop(
+    reason: TunnelStopReason,
+    activeProfile: Int?,
+): Int? {
+    if (activeProfile == null || activeProfile !in 1 until VPN_PROFILE_COUNT) return null
+    return when (reason) {
+        TunnelStopReason.NetworkRecoveryFailed,
+        TunnelStopReason.WakeRecoveryFailed,
+        TunnelStopReason.CriticalError,
+        TunnelStopReason.RestoreFailed,
+        TunnelStopReason.ServiceDestroyed,
+        TunnelStopReason.VpnInterfaceLost -> 0
+        TunnelStopReason.User,
+        TunnelStopReason.Shortcut,
+        TunnelStopReason.ProxyCapturedByVpn,
+        TunnelStopReason.VpnSlotTransferred,
+        TunnelStopReason.VpnStoppedExternally,
+        TunnelStopReason.VpnSlotUnavailable,
+        TunnelStopReason.CaptchaCancelled,
+        TunnelStopReason.TrustedWifi,
+        TunnelStopReason.AccessExpired -> null
+    }
+}
