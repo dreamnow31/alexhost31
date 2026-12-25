@@ -154,7 +154,7 @@ fun AdminConsoleTab() {
             OutlinedButton(onClick = { refresh() }, enabled = !busy) { Text("Обновить") }
         }
         ScrollableTabRow(selectedTabIndex = section) {
-            listOf("Клиенты", "Тарифы", "Доп. услуги").forEachIndexed { index, label ->
+            listOf("Клиенты", "Тарифы", "Доп. услуги", "Импорт TARVIS").forEachIndexed { index, label ->
                 Tab(selected = section == index, onClick = { section = index }, text = { Text(label) })
             }
         }
@@ -211,7 +211,7 @@ fun AdminConsoleTab() {
                     }
                 }
             }
-            else -> {
+            2 -> {
                 Button(onClick = { dialog = AdminDialog.CreateAddon }, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
                     Text("Создать дополнительную услугу")
                 }
@@ -231,6 +231,7 @@ fun AdminConsoleTab() {
                     }
                 }
             }
+            else -> TarvisImportTab()
         }
     }
 
