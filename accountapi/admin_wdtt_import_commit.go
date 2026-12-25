@@ -49,10 +49,11 @@ func(a *API)adminCommitWDTTImport(w http.ResponseWriter,r *http.Request) {
    target.Username=override.Username
    target.TargetDeviceLimit=override.TargetDeviceLimit
    target.QuotaBytes=override.QuotaBytes
-   if override.ExpiresAt=="" {
+   if override.ExpiresAt==nil {writeError(w,http.StatusBadRequest,"missing per-account expiry override");return}
+   if *override.ExpiresAt=="" {
     target.ExpiresAt=nil
    } else {
-    expiry,parseErr:=time.Parse(time.RFC3339,override.ExpiresAt)
+    expiry,parseErr:=time.Parse(time.RFC3339,*override.ExpiresAt)
     if parseErr!=nil {writeError(w,http.StatusBadRequest,"invalid per-account expiry override");return}
     expiry=expiry.UTC()
     target.ExpiresAt=&expiry
