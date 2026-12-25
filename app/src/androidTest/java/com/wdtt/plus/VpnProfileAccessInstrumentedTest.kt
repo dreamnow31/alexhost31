@@ -1,0 +1,61 @@
+package com.wdtt.plus
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class VpnProfileAccessInstrumentedTest {
+    @Test
+    fun selectedProfilePersistsAcrossSettingsStoreInstances() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = SettingsStore(context)
+        val previous = store.activeProfile.first()
+        try {
+            store.saveActiveProfile(2)
+            assertEquals(2, SettingsStore(context).activeProfile.first())
+        } finally {
+            store.saveActiveProfile(previous)
+        }
+    }
+
+    @Test
+    fun userRoleCannotRenameVpn1ButAdministratorCan() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = SettingsStore(context)
+        val previousRole = store.interfaceRole.first()
+        val previousNames = store.profileNames.first()
+        try {
+            store.saveInterfaceRole("user")
+            store.saveProfileName(0, "Пользовательское имя")
+            assertEquals(previousNames[0], store.profileNames.first()[0])
+
+            store.saveProfileName(1, "Профиль пользователя")
+            assertEquals("Профиль пользователя", store.profileNames.first()[1])
+
+            store.saveInterfaceRole("admin")
+            store.saveProfileName(0, "VPN1 администратора")
+            assertEquals("VPN1 администратора", store.profileNames.first()[0])
+        } finally {
+            store.saveInterfaceRole("admin")
+            store.saveProfileName(0, previousNames[0])
+            store.saveProfileName(1, previousNames[1])
+            store.saveInterfaceRole(previousRole)
+        }
+    }
+
+    @Test
+    fun accessPolicyProtectsOnlyVpn1ForUserRole() {
+        assertFalse(canEditVpnProfile(0, "user"))
+        assertTrue(canEditVpnProfile(1, "user"))
+        assertTrue(canEditVpnProfile(2, "user"))
+        assertTrue(canEditVpnProfile(0, "admin"))
+    }
+}
