@@ -26,6 +26,53 @@ func TestValidateWDTTImportCommit(t *testing.T) {
  for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){v:=base;v.SelectedSourceKeys=append([]string(nil),base.SelectedSourceKeys...);tc.mutate(&v);if err:=validateWDTTImportCommit(v);err==nil{t.Fatal("invalid commit request accepted")}})}
 }
 
+func TestValidateWDTTImportCommitPerRecordOverrides(t *testing.T) {
+	validKey := strings.Repeat("a", 64)
+	base := WDTTImportCommitRequest{
+		PanelURL: "https://wdtt.example/wdtt",
+		Username: "admin",
+		Password: "secret",
+		PlanID: "personal",
+		IdempotencyKey: "wdtt-import-batch-0001",
+		SelectedSourceKeys: []string{validKey},
+		UserOverrides: []WDTTImportUserOverride{{
+			SourceFingerprint: validKey,
+			Username: "alex_wdtt_123",
+			PlanID: "personal",
+			ExpiresAt: "2027-01-01T00:00:00Z",
+			TargetDeviceLimit: 10,
+			QuotaBytes: 0,
+		}},
+	}
+	if err := validateWDTTImportCommit(base); err != nil {
+		t.Fatalf("valid per-record override rejected: %v", err)
+	}
+	cases := []struct {
+		name string
+		mutate func(*WDTTImportCommitRequest)
+	}{
+		{"missing override", func(v *WDTTImportCommitRequest) { v.UserOverrides = nil }},
+		{"wrong fingerprint", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].SourceFingerprint = strings.Repeat("b", 64) }},
+		{"invalid username", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].Username = "bad username" }},
+		{"invalid plan", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].PlanID = "../main" }},
+		{"invalid expiry", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].ExpiresAt = "tomorrow" }},
+		{"invalid device limit", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].TargetDeviceLimit = 0 }},
+		{"negative quota", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].QuotaBytes = -1 }},
+		{"duplicate override", func(v *WDTTImportCommitRequest) { v.UserOverrides = append(v.UserOverrides, v.UserOverrides[0]) }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			v := base
+			v.SelectedSourceKeys = append([]string(nil), base.SelectedSourceKeys...)
+			v.UserOverrides = append([]WDTTImportUserOverride(nil), base.UserOverrides...)
+			tc.mutate(&v)
+			if err := validateWDTTImportCommit(v); err == nil {
+				t.Fatal("invalid per-record override accepted")
+			}
+		})
+	}
+}
+
 func TestWDTTImportCommitIsSuperAdminOnly(t *testing.T) {
  store:=&testAdminStore{identity:AdminIdentity{ID:"admin-1",Email:"support@example.com",Role:"support_readonly"}}
  handler:=NewHTTPHandlerWithAdminAndWDTTImport(store,YooMoneyConfig{},true,[]byte(strings.Repeat("k",32)))
