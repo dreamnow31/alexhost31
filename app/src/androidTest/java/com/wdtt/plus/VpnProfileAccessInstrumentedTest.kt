@@ -177,6 +177,34 @@ class VpnProfileAccessInstrumentedTest {
     }
 
     @Test
+    fun userRoleCannotMaterializeVpn1WdttLinkIntoEditableTunnelFields() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = SettingsStore(context)
+        val previousRole = store.interfaceRole.first()
+        val previousActiveProfile = store.activeProfile.first()
+        val link = "wdtt://example.com:56000:56001:9000:secure-password:validHash123"
+        store.saveActiveProfile(0)
+        try {
+            // Prepare the link while acting as administrator, then verify the
+            // transaction rechecks the role at the moment it materializes it.
+            store.saveInterfaceRole("admin")
+            store.saveWdttLink(link)
+            store.saveWdttLinkMode(true)
+            val before = store.tunnelProfileSnapshot(0)
+
+            store.saveInterfaceRole("user")
+            assertEquals(null, store.materializeActiveLinkProfile())
+            assertEquals(before, store.tunnelProfileSnapshot(0))
+        } finally {
+            store.saveInterfaceRole("admin")
+            store.saveWdttLinkMode(false)
+            store.saveWdttLink("")
+            store.saveInterfaceRole(previousRole)
+            store.saveActiveProfile(previousActiveProfile)
+        }
+    }
+
+    @Test
     fun accessPolicyProtectsOnlyVpn1ForUserRole() {
         assertFalse(canEditVpnProfile(0, "user"))
         assertTrue(canEditVpnProfile(1, "user"))
