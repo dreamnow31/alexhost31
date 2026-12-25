@@ -50,7 +50,7 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 	if strings.TrimSpace(request.TargetRegionID) == "" || len(request.TargetRegionID) > 64 {
 		return TarvisImportOperation{}, errors.New("invalid TARVIS target region")
 	}
-	if len(request.IdempotencyKey) < 8 || len(request.IdempotencyKey) > 128 || strings.TrimSpace(request.IdempotencyKey) != request.IdempotencyKey {
+	if !validTarvisIdempotencyKey(request.IdempotencyKey) {
 		return TarvisImportOperation{}, errors.New("invalid TARVIS idempotency key")
 	}
 	if request.SourceFormatVersion < 2 || request.SourceFormatVersion > 4 {
@@ -115,16 +115,42 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 	if err != nil {
 		return TarvisImportOperation{}, err
 	}
-	_, err = tx.Exec(`
+	var insertedOperationID string
+	err = tx.QueryRow(`
 		INSERT INTO tarvis_import_operations(
 			operation_id, admin_actor_id, target_region_id, idempotency_key, request_sha256,
 			source_format_version, state, client_count
 		) VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,'staged',$7)
+		ON CONFLICT (admin_actor_id, idempotency_key) DO NOTHING
+		RETURNING operation_id::text
 	`, operationID, actorID, request.TargetRegionID, request.IdempotencyKey,
-		request.RequestSHA256[:], request.SourceFormatVersion, len(request.Clients))
+		request.RequestSHA256[:], request.SourceFormatVersion, len(request.Clients)).Scan(&insertedOperationID)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Another request won the unique-key race. ON CONFLICT waits for its
+		// transaction; this statement then reads the committed winner.
+		err = tx.QueryRow(`
+			SELECT operation_id::text, target_region_id, state, client_count,
+			       created_at, updated_at, completed_at, request_sha256
+			FROM tarvis_import_operations
+			WHERE admin_actor_id=$1::uuid AND idempotency_key=$2
+			FOR UPDATE
+		`, actorID, request.IdempotencyKey).Scan(
+			&existing.OperationID, &existing.TargetRegionID, &existing.State, &existing.ClientCount,
+			&existing.CreatedAt, &existing.UpdatedAt, &existing.CompletedAt, &existingDigest,
+		)
+		if err != nil {
+			return TarvisImportOperation{}, fmt.Errorf("load concurrent TARVIS idempotency winner: %w", err)
+		}
+		if len(existingDigest) != len(request.RequestSHA256) ||
+			subtle.ConstantTimeCompare(existingDigest, request.RequestSHA256[:]) != 1 {
+			return TarvisImportOperation{}, ErrTarvisImportIdempotencyConflict
+		}
+		return existing, nil
+	}
 	if err != nil {
 		return TarvisImportOperation{}, fmt.Errorf("insert TARVIS import operation: %w", err)
 	}
+	operationID = insertedOperationID
 
 	for index, client := range request.Clients {
 		_, err = tx.Exec(`
@@ -162,7 +188,7 @@ func (s *PostgresStore) TransitionTarvisImportOperation(token, operationID strin
 	if !isCanonicalUUID(operationID) || !validTarvisImportState(next) {
 		return TarvisImportOperation{}, errors.New("invalid TARVIS operation ID or state")
 	}
-	if len(failureCode) > 64 || strings.ContainsAny(failureCode, "\r\n") {
+	if !validTarvisFailureCode(failureCode) {
 		return TarvisImportOperation{}, errors.New("invalid TARVIS failure code")
 	}
 	tx, err := s.db.Begin()
@@ -218,4 +244,37 @@ func (s *PostgresStore) TransitionTarvisImportOperation(token, operationID strin
 		}
 	}
 	return operation, nil
+}
+
+ 
+// Idempotency keys are opaque identifiers, not free-form text.
+func validTarvisIdempotencyKey(value string) bool {
+	if len(value) < 8 || len(value) > 128 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+			(ch >= '0' && ch <= '9') || ch == '.' || ch == '_' || ch == ':' || ch == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// Failure codes are safe, machine-readable identifiers only.
+func validTarvisFailureCode(value string) bool {
+	if value == "" {
+		return true
+	}
+	if len(value) > 64 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-') {
+			return false
+		}
+	}
+	return true
 }
