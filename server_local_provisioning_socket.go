@@ -10,7 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -208,7 +208,5 @@ func writeLocalProvisioningResponse(writer io.Writer, response localProvisioning
 }
 
 func logLocalProvisioningSocketError(code string) {
-	if runtime.GOOS == "linux" {
-		log.Printf("[PROVISIONING] local socket: %s", code)
-	}
+	log.Printf("[PROVISIONING] local socket: %s", code)
 }
