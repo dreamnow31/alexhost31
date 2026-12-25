@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"crypto/curve25519"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -68,6 +70,10 @@ func validateProvisioningRecoveryState(database *Database) error {
 		publicKey, err := base64.StdEncoding.DecodeString(device.PubKey)
 		if err != nil || len(publicKey) != 32 {
 			return fmt.Errorf("provisioning operation %q has an invalid public key record", operation.OperationID)
+		}
+		derivedPublicKey, err := curve25519.X25519(privateKey, curve25519.Basepoint)
+		if err != nil || !bytes.Equal(derivedPublicKey, publicKey) {
+			return fmt.Errorf("provisioning operation %q has a mismatched WireGuard key pair", operation.OperationID)
 		}
 		if _, exists := ownerDevices[operation.DeviceID]; exists {
 			return fmt.Errorf("provisioning operation %q conflicts with an owner device binding", operation.OperationID)
