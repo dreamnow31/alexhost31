@@ -169,8 +169,10 @@ func TestFileRegionAgentCredentialsRequirePrivateFiles(t *testing.T) {
 	if _, err := loader.Load("de-1"); err == nil {
 		t.Fatal("group/world-readable private key was accepted")
 	}
-	if _, err := loader.Load("../de-1"); err == nil {
-		t.Fatal("path traversal region ID was accepted")
+	for _, invalidID := range []string{"../de-1", "..", "."} {
+		if _, err := loader.Load(invalidID); err == nil {
+			t.Fatalf("path traversal region ID %q was accepted", invalidID)
+		}
 	}
 }
 
