@@ -103,7 +103,7 @@ func (s *PostgresStore) RecordRegionalTrafficSample(ctx context.Context, sample 
 		ON CONFLICT (binding_id) DO UPDATE SET
 			billing_down_bytes=EXCLUDED.billing_down_bytes,
 			billing_up_bytes=EXCLUDED.billing_up_bytes,
-			observed_at=EXCLUDED.observed_at`,
+			observed_at=GREATEST(account_region_traffic_counters.observed_at, EXCLUDED.observed_at)`,
 		sample.BindingID, sample.AccountID, sample.RegionID, sample.RemoteAccountRef,
 		sample.BillingDownBytes, sample.BillingUpBytes, observedAt)
 	if err != nil {
