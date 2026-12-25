@@ -40,6 +40,7 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
  m.HandleFunc("POST /api/v1/account/devices",a.registerDevice)
  m.HandleFunc("DELETE /api/v1/account/devices/{deviceID}",a.revokeDevice)
  m.HandleFunc("POST /api/v1/account/payments/yoomoney",a.createYooMoneyPayment)
+ m.HandleFunc("POST /api/v1/payments/yoomoney",a.createYooMoneyPayment)
  m.HandleFunc("POST /api/v1/payments/yoomoney/notify",a.yooMoneyNotification)
  return securityHeaders(m)
 }
