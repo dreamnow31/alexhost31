@@ -8,6 +8,7 @@ import (
  "errors"
  "fmt"
  "regexp"
+ "sort"
  "strings"
  "time"
 
@@ -340,6 +341,7 @@ func (s *PostgresStore) ImportWDTTAccounts(ctx context.Context, namespace, planI
 	for id := range usedPlanIDs {
 		planIDsUsed = append(planIDsUsed, id)
 	}
+	sort.Strings(planIDsUsed)
 	if err = insertAdminAudit(tx, actor, requestID, "wdtt_import.completed", "wdtt_import_batch", batchID, map[string]any{
 		"source_namespace": namespace,
 		"source_version": "1.5.76",
