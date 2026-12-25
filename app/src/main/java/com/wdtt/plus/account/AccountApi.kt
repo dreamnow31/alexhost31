@@ -607,11 +607,13 @@ internal class AccountSessionStore(context: Context) {
         try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-            iv = cipher.iv
-            encrypted = cipher.doFinal(plaintext)
-            combined = ByteArray(iv.size + encrypted.size).also { payload ->
-                iv.copyInto(payload, destinationOffset = 0)
-                encrypted.copyInto(payload, destinationOffset = iv.size)
+            val cipherIv = cipher.iv
+            val cipherText = cipher.doFinal(plaintext)
+            iv = cipherIv
+            encrypted = cipherText
+            combined = ByteArray(cipherIv.size + cipherText.size).also { payload ->
+                cipherIv.copyInto(payload, destinationOffset = 0)
+                cipherText.copyInto(payload, destinationOffset = cipherIv.size)
             }
             check(
                 preferences.edit().putString(
