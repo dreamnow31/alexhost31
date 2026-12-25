@@ -241,8 +241,14 @@ func createBotClient(
 			return "", nil, fmt.Errorf("не удалось добавить WRAP-ключ: %w", err)
 		}
 	}
+	sessionID, err := newTrafficSessionID()
+	if err != nil {
+		serverWrapKeys.RemovePassword(password)
+		return "", nil, err
+	}
 	entry := &PasswordEntry{
-		Limits:        limits,
+		TrafficSessionID: sessionID,
+		Limits:           limits,
 		ExpiresAt:     expiresAt,
 		Label:         normalizePasswordLabel(label),
 		VkHash:        normalizedHash,
