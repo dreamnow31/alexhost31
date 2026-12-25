@@ -391,6 +391,23 @@ class AccountApiTest {
     }
 
     @Test
+    fun logoutUsesDocumentedAuthenticatedRouteAndAcceptsNoContent() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(204))
+        server.start()
+        try {
+            AccountApi(server.url("/").toString()).logout("session-token")
+            val request = server.takeRequest()
+            assertEquals("/api/v1/auth/logout", request.path)
+            assertEquals("POST", request.method)
+            assertEquals("Bearer session-token", request.getHeader("Authorization"))
+            assertEquals("{}", request.body.readUtf8())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun loginUsesDocumentedRouteAndReturnsAccessToken() = runBlocking {
         val server = MockWebServer()
         server.enqueue(
