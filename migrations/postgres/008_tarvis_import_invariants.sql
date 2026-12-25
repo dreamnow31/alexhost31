@@ -31,3 +31,7 @@ ALTER TABLE tarvis_import_clients
 ALTER TABLE tarvis_import_operations
     ADD CONSTRAINT tarvis_import_failure_code_state_chk
         CHECK (failure_code IS NULL OR state IN ('compensation_required', 'rolled_back', 'failed'));
+
+ALTER TABLE tarvis_import_clients
+    ADD CONSTRAINT tarvis_import_client_failure_code_state_chk
+        CHECK (failure_code IS NULL OR state IN ('compensation_required', 'rolled_back', 'failed'));
