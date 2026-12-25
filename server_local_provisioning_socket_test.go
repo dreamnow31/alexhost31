@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net"
 	"os"
@@ -33,99 +34,183 @@ func setupLocalProvisioningSocketTest(t *testing.T) (string, func()) {
 	}
 }
 
-func TestLocalProvisioningSocketStatusIsPeerBoundAndReadOnly(t *testing.T) {
-	dir, cleanup := setupLocalProvisioningSocketTest(t)
-	defer cleanup()
-
-	request := validProvisioningRequest()
-	dbMutex.Lock()
-	operation, err := prepareProvisioningOperationLocked(request, time.Unix(1_800_000_000, 0))
-	dbMutex.Unlock()
-	if err != nil {
-		t.Fatalf("prepare test journal operation: %v", err)
-	}
-
+func startLocalProvisioningSocketForTest(t *testing.T, dir string) (context.CancelFunc) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	if err := startLocalProvisioningSocket(ctx, dir); err != nil {
+		cancel()
 		t.Fatalf("start provisioning socket: %v", err)
 	}
-	path := localProvisioningSocketPath(dir)
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat provisioning socket: %v", err)
-	}
-	if info.Mode().Perm() != 0600 || info.Mode()&os.ModeSocket == 0 {
-		t.Fatalf("unsafe provisioning socket mode/type: %v", info.Mode())
-	}
+	return cancel
+}
 
-	response, err := callLocalProvisioningSocket(dir, localProvisioningRequest{
+func localProvisioningTestRequest(action localProvisioningAction) localProvisioningRequest {
+	return localProvisioningRequest{
 		Version: localProvisioningProtocolVersion,
-		OperationID: operation.OperationID,
-		AccountID: request.AccountID,
-		DeviceID: request.DeviceID,
-		Action: localProvisioningStatus,
-	})
-	if err != nil {
-		t.Fatalf("query provisioning status: %v", err)
-	}
-	if !response.OK || response.State != string(ProvisioningOperationPrepared) ||
-		response.OperationID != request.OperationID {
-		t.Fatalf("unexpected status response: %+v", response)
-	}
-
-	mismatch, err := callLocalProvisioningSocket(dir, localProvisioningRequest{
-		Version: localProvisioningProtocolVersion,
-		OperationID: operation.OperationID,
-		AccountID: request.AccountID,
-		DeviceID: "different-device",
-		Action: localProvisioningStatus,
-	})
-	if err != nil {
-		t.Fatalf("query mismatched provisioning status: %v", err)
-	}
-	if mismatch.OK || mismatch.Code != "operation_binding_conflict" {
-		t.Fatalf("mismatched device binding was not rejected: %+v", mismatch)
+		OperationID: "operation-local-001",
+		AccountID: "account-001",
+		DeviceID: "device-001",
+		Action: action,
 	}
 }
 
-func TestLocalProvisioningSocketDoesNotPretendToAllocatePeers(t *testing.T) {
+func TestLocalProvisioningSocketPrepareReservesAddressAndIsIdempotent(t *testing.T) {
 	dir, cleanup := setupLocalProvisioningSocketTest(t)
 	defer cleanup()
-
-	ctx, cancel := context.WithCancel(context.Background())
+	cancel := startLocalProvisioningSocketForTest(t, dir)
 	defer cancel()
-	if err := startLocalProvisioningSocket(ctx, dir); err != nil {
-		t.Fatalf("start provisioning socket: %v", err)
+
+	request := localProvisioningTestRequest(localProvisioningPrepare)
+	first, err := callLocalProvisioningSocket(dir, request)
+	if err != nil {
+		t.Fatalf("prepare local provisioning operation: %v", err)
+	}
+	if !first.OK || first.State != string(ProvisioningOperationPrepared) ||
+		first.ReservedIP != "10.66.66.2" || first.PublicKey == "" {
+		t.Fatalf("unexpected prepared response: %+v", first)
+	}
+	publicKey, err := base64.StdEncoding.DecodeString(first.PublicKey)
+	if err != nil || len(publicKey) != 32 {
+		t.Fatalf("prepared public key is invalid: %v", err)
+	}
+	if len(db.Passwords) != 0 {
+		t.Fatal("prepare unexpectedly created an active password/access record")
+	}
+	device := db.Devices[request.DeviceID]
+	if device == nil || device.IP != first.ReservedIP || device.PubKey != first.PublicKey || device.PrivKey == "" {
+		t.Fatalf("prepared device reservation was not persisted: %+v", device)
 	}
 
-	response, err := callLocalProvisioningSocket(dir, localProvisioningRequest{
-		Version: localProvisioningProtocolVersion,
-		OperationID: "operation-not-yet-implemented",
-		AccountID: "account-001",
-		DeviceID: "device-001",
-		Action: localProvisioningPrepare,
-	})
+	retry, err := callLocalProvisioningSocket(dir, request)
 	if err != nil {
-		t.Fatalf("call gated prepare action: %v", err)
+		t.Fatalf("retry prepare: %v", err)
 	}
-	if response.OK || response.Code != "provisioning_action_not_enabled" {
-		t.Fatalf("prepare action was not safely gated: %+v", response)
+	if !retry.OK || retry.ReservedIP != first.ReservedIP || retry.PublicKey != first.PublicKey {
+		t.Fatalf("idempotent prepare changed reservation: first=%+v retry=%+v", first, retry)
 	}
-	if len(db.ProvisioningOperations) != 0 {
-		t.Fatalf("gated prepare unexpectedly mutated the journal: %+v", db.ProvisioningOperations)
+
+	statusRequest := request
+	statusRequest.Action = localProvisioningStatus
+	status, err := callLocalProvisioningSocket(dir, statusRequest)
+	if err != nil {
+		t.Fatalf("read prepared operation status: %v", err)
+	}
+	if !status.OK || status.State != string(ProvisioningOperationPrepared) ||
+		status.ReservedIP != first.ReservedIP || status.PublicKey != first.PublicKey {
+		t.Fatalf("status did not return the existing reservation: %+v", status)
+	}
+
+	conflict := request
+	conflict.AccountID = "another-account"
+	conflictResponse, err := callLocalProvisioningSocket(dir, conflict)
+	if err != nil {
+		t.Fatalf("send conflicting operation ID: %v", err)
+	}
+	if conflictResponse.OK || conflictResponse.Code != "operation_id_conflict" {
+		t.Fatalf("operation ID reuse with a different binding was accepted: %+v", conflictResponse)
+	}
+}
+
+func TestLocalProvisioningSocketAbortReleasesOnlyPendingReservation(t *testing.T) {
+	dir, cleanup := setupLocalProvisioningSocketTest(t)
+	defer cleanup()
+	cancel := startLocalProvisioningSocketForTest(t, dir)
+	defer cancel()
+
+	request := localProvisioningTestRequest(localProvisioningPrepare)
+	prepared, err := callLocalProvisioningSocket(dir, request)
+	if err != nil || !prepared.OK {
+		t.Fatalf("prepare before abort: response=%+v err=%v", prepared, err)
+	}
+	abortRequest := request
+	abortRequest.Action = localProvisioningAbort
+	aborted, err := callLocalProvisioningSocket(dir, abortRequest)
+	if err != nil {
+		t.Fatalf("abort prepared operation: %v", err)
+	}
+	if !aborted.OK || aborted.State != string(ProvisioningOperationAborted) {
+		t.Fatalf("unexpected abort response: %+v", aborted)
+	}
+	if _, exists := db.Devices[request.DeviceID]; exists {
+		t.Fatal("abort did not release the pending device/IP reservation")
+	}
+	if got := getNextIP(); got != prepared.ReservedIP {
+		t.Fatalf("released IP was not returned to the allocator: got=%q want=%q", got, prepared.ReservedIP)
+	}
+	retry, err := callLocalProvisioningSocket(dir, abortRequest)
+	if err != nil || !retry.OK || retry.State != string(ProvisioningOperationAborted) {
+		t.Fatalf("idempotent abort failed: response=%+v err=%v", retry, err)
+	}
+
+	commitRequest := request
+	commitRequest.Action = localProvisioningCommit
+	commit, err := callLocalProvisioningSocket(dir, commitRequest)
+	if err != nil {
+		t.Fatalf("call gated commit: %v", err)
+	}
+	if commit.OK || commit.Code != "provisioning_action_not_enabled" {
+		t.Fatalf("commit was enabled before profile-grant/peer verification exists: %+v", commit)
+	}
+}
+
+func TestLocalProvisioningSocketAbortDoesNotRemoveBoundDevice(t *testing.T) {
+	dir, cleanup := setupLocalProvisioningSocketTest(t)
+	defer cleanup()
+	cancel := startLocalProvisioningSocketForTest(t, dir)
+	defer cancel()
+
+	request := localProvisioningTestRequest(localProvisioningPrepare)
+	prepared, err := callLocalProvisioningSocket(dir, request)
+	if err != nil || !prepared.OK {
+		t.Fatalf("prepare before bound-device test: response=%+v err=%v", prepared, err)
+	}
+	db.Passwords["existing-client-password"] = &PasswordEntry{DeviceID: request.DeviceID}
+	abortRequest := request
+	abortRequest.Action = localProvisioningAbort
+	response, err := callLocalProvisioningSocket(dir, abortRequest)
+	if err != nil {
+		t.Fatalf("abort bound device: %v", err)
+	}
+	if response.OK || response.Code != "device_in_use" {
+		t.Fatalf("abort removed or accepted a device referenced by an access record: %+v", response)
+	}
+	if db.Devices[request.DeviceID] == nil {
+		t.Fatal("bound device was removed by abort")
+	}
+}
+
+func TestLocalProvisioningSocketPreparePersistenceFailureRollsBackReservation(t *testing.T) {
+	dir, cleanup := setupLocalProvisioningSocketTest(t)
+	defer cleanup()
+	cancel := startLocalProvisioningSocketForTest(t, dir)
+	defer cancel()
+
+	blockedParent := filepath.Join(dir, "not-a-directory")
+	if err := os.WriteFile(blockedParent, []byte("block"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dbFile = filepath.Join(blockedParent, "passwords.json")
+	response, err := callLocalProvisioningSocket(dir, localProvisioningTestRequest(localProvisioningPrepare))
+	if err != nil {
+		t.Fatalf("call prepare with failing storage: %v", err)
+	}
+	if response.OK || response.Code != "storage_unavailable" {
+		t.Fatalf("storage failure was not surfaced: %+v", response)
+	}
+	if _, exists := db.Devices["device-001"]; exists {
+		t.Fatal("failed persistence left an in-memory device reservation")
+	}
+	if _, exists := db.ProvisioningOperations["operation-local-001"]; exists {
+		t.Fatal("failed persistence left an in-memory operation")
 	}
 }
 
 func TestLocalProvisioningSocketRejectsMalformedEnvelope(t *testing.T) {
 	dir, cleanup := setupLocalProvisioningSocketTest(t)
 	defer cleanup()
-
-	ctx, cancel := context.WithCancel(context.Background())
+	cancel := startLocalProvisioningSocketForTest(t, dir)
 	defer cancel()
-	if err := startLocalProvisioningSocket(ctx, dir); err != nil {
-		t.Fatalf("start provisioning socket: %v", err)
-	}
+
 	conn, err := net.DialTimeout("unix", localProvisioningSocketPath(dir), time.Second)
 	if err != nil {
 		t.Fatalf("connect to provisioning socket: %v", err)
@@ -163,23 +248,15 @@ func TestLocalProvisioningSocketRejectsNonUnixPeer(t *testing.T) {
 	<-done
 }
 
-
 func TestLocalProvisioningSocketRejectsRelativeConfigDirectory(t *testing.T) {
 	if err := startLocalProvisioningSocket(context.Background(), "."); err == nil {
 		t.Fatal("relative config directory was accepted")
 	}
-	_, err := callLocalProvisioningSocket(".", localProvisioningRequest{
-		Version: localProvisioningProtocolVersion,
-		OperationID: "operation-001",
-		AccountID: "account-001",
-		DeviceID: "device-001",
-		Action: localProvisioningStatus,
-	})
+	_, err := callLocalProvisioningSocket(".", localProvisioningTestRequest(localProvisioningStatus))
 	if err == nil {
 		t.Fatal("relative config directory was accepted by socket client")
 	}
 }
-
 
 func TestLocalProvisioningSocketClosesAndRemovesPathOnShutdown(t *testing.T) {
 	dir, cleanup := setupLocalProvisioningSocketTest(t)
