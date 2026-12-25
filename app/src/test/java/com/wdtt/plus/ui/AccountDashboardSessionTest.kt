@@ -83,7 +83,7 @@ class AccountDashboardSessionTest {
                 // Simulate a new login winning the race after isCurrentSession()
                 // but before the durable compare-and-clear acquires its lock.
                 storedToken = "new-session"
-                if (canInvalidateAccountSession(storedToken, "old-session")) {
+                if (canClearAccountSession(storedToken, "old-session")) {
                     storedToken = null
                     localSessionCleared = true
                     true
