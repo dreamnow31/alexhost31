@@ -27,7 +27,7 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     cfg, err := pgx.ParseConfig(dsn); if err != nil { t.Fatal(err) }
     cfg.RuntimeParams["search_path"] = schema + ",public"
     db := stdlib.OpenDB(*cfg); defer db.Close()
-    for _, migration := range []string{"001_account_core.sql", "002_regions_and_account_moves.sql", "005_account_region_entitlements.sql", "006_admin_roles_addons.sql", "007_tarvis_import_staging.sql", "008_tarvis_import_invariants.sql"} {
+    for _, migration := range []string{"001_account_core.sql", "002_regions_and_account_moves.sql", "005_account_region_entitlements.sql", "006_admin_roles_addons.sql", "007_tarvis_import_staging.sql", "008_tarvis_import_invariants.sql", "009_tarvis_import_directional_traffic.sql"} {
         raw, e := os.ReadFile(filepath.Join("..", "migrations", "postgres", migration)); if e != nil { t.Fatal(e) }
         var lines []string
         for _, line := range strings.Split(string(raw), "\n") { if !strings.HasPrefix(strings.TrimSpace(line), "--") { lines = append(lines, line) } }
@@ -48,6 +48,39 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     quota := int64(1000000); speed := 25
     req.Clients = []TarvisImportStageClient{{SourceRecordSHA256:source, SourceStatus:"active", TrafficBytes:1234, QuotaBytes:&quota, SpeedLimitMbps:&speed}}
     store := &PostgresStore{db:db}
+
+    // Directional counters and split quotas must survive staging without flattening.
+    splitRequest := req
+    splitRequest.IdempotencyKey = "tarvis-split-quota-0001"
+    copy(splitRequest.RequestSHA256[:], tarvisStoreTestBytes32(11))
+    downloadQuota := int64(2_000_000)
+    splitClient := req.Clients[0]
+    splitClient.TrafficBytes = 579
+    splitClient.DownloadTrafficBytes = 123
+    splitClient.UploadTrafficBytes = 456
+    splitClient.QuotaMode = "split"
+    splitClient.QuotaBytes = nil
+    splitClient.DownloadQuotaBytes = &downloadQuota
+    splitClient.UploadQuotaBytes = nil // unlimited upload quota is meaningful in split mode
+    splitRequest.Clients = []TarvisImportStageClient{splitClient}
+    splitOperation, splitErr := store.StageTarvisImport(token, splitRequest)
+    if splitErr != nil { t.Fatalf("stage split quota client: %v", splitErr) }
+    var downTraffic, upTraffic int64
+    var quotaMode string
+    var downQuota sql.NullInt64
+    var upQuota sql.NullInt64
+    var totalQuota sql.NullInt64
+    if err = db.QueryRow(\`SELECT source_download_traffic_bytes, source_upload_traffic_bytes,
+        source_quota_mode, source_quota_bytes, source_download_quota_bytes, source_upload_quota_bytes
+        FROM tarvis_import_clients WHERE operation_id=$1::uuid AND client_index=0\`,
+        splitOperation.OperationID).Scan(&downTraffic, &upTraffic, &quotaMode, &totalQuota, &downQuota, &upQuota); err != nil {
+        t.Fatal(err)
+    }
+    if downTraffic != 123 || upTraffic != 456 || quotaMode != "split" ||
+        totalQuota.Valid || !downQuota.Valid || downQuota.Int64 != downloadQuota || upQuota.Valid {
+        t.Fatalf("split quota staging lost directionality: down=%d up=%d mode=%q total=%+v downQuota=%+v upQuota=%+v",
+            downTraffic, upTraffic, quotaMode, totalQuota, downQuota, upQuota)
+    }
     zeroDigestRequest := req
     zeroDigestRequest.RequestSHA256 = [32]byte{}
     if _, err = store.StageTarvisImport(token, zeroDigestRequest); err == nil {
