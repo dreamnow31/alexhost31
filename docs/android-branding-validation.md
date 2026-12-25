@@ -5,7 +5,7 @@
 - Source artwork: `docs/icon-sources/alexhost31_anime_icon.jpg`.
 - `generate_icon_assets.py` creates the drawable copy `ic_alexhost31_anime_brand.jpg` and an adaptive foreground wrapper with 22dp insets on a 108dp canvas. The resulting 64dp artwork area follows the generator's Android mask-safe sizing.
 - Adaptive launcher and round launcher use the same anime foreground, the shared AlexHost31 navy background, and the monochrome WDTT mark from `wdtt_plus_monochrome.svg`.
-- The same anime source is used in the account dashboard brand header.
+- The account dashboard keeps the compact AlexHost31 shield mark for a crisp in-app identity; the anime artwork is reserved for launcher and splash branding.
 
 ## Splash and system surfaces
 
@@ -16,7 +16,7 @@
 
 ## Appearance defaults and compatibility
 
-- Fresh installs use the dark `Anime Aero` appearance: midnight-blue surfaces, neon-blue primary accents, translucent light-blue card treatments and restrained glow. The `anime-aero` palette has matching light/dark schemes with WCAG AA contrast regression coverage.
+- Fresh installs use the dark `Anime Aero` appearance: midnight-blue surfaces, neon-blue primary accents, translucent light-blue card treatments and restrained glow. The personal cabinet uses lightly translucent cards with fine blue outlines; effects remain subtle so text stays readable. The `anime-aero` palette has matching light/dark schemes with WCAG AA contrast regression coverage.
 - Android system dynamic color is off on fresh installs so Android 12+ does not replace the AlexHost31 brand palette; users can still enable it explicitly, and saved preferences are preserved.
 - The system, light and dark appearance controls remain available; The previous `indigo` appearance remains available as «Стандартная»; `bright`, `forest` and `espresso` remain selectable alternatives.
 - Theme mode, dynamic-color preference and palette continue to be stored in Android DataStore, so a user's selection survives process restarts and app updates.
