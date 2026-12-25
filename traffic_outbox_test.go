@@ -165,3 +165,52 @@ func TestTrafficOutboxReplaysAfterDatabaseCheckpointFailureExactlyOnce(t *testin
 		t.Fatalf("outbox was not acknowledged after durable database save: stat err=%v", err)
 	}
 }
+
+
+func TestTrafficOutboxSkipsSnapshotAlreadyCommittedToDatabase(t *testing.T) {
+	previousDB, previousFile := db, dbFile
+	previousDirty := atomic.LoadInt32(&dbTrafficDirty)
+	t.Cleanup(func() {
+		db, dbFile = previousDB, previousFile
+		atomic.StoreInt32(&dbTrafficDirty, previousDirty)
+	})
+
+	dir := t.TempDir()
+	dbFile = filepath.Join(dir, "passwords.json")
+	db = &Database{
+		MainPassword: "owner-secret",
+		Passwords: map[string]*PasswordEntry{
+			"client-secret": {
+				TrafficSessionID:        "session-committed",
+				TrafficSnapshotSequence: 1,
+				DownBytes:               700,
+				UpBytes:                 900,
+			},
+		},
+		Devices: make(map[string]*ClientDevice),
+	}
+	if err := persistDatabaseFile(dbFile, db); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := newTrafficSnapshot("session-committed", false, 1, 700, 900)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := persistTrafficOutbox(trafficOutboxPath(), trafficOutbox{Snapshots: []trafficSnapshot{snapshot}}); err != nil {
+		t.Fatal(err)
+	}
+
+	dbMutex.Lock()
+	err = applyTrafficOutboxLocked()
+	dbMutex.Unlock()
+	if err != nil {
+		t.Fatalf("acknowledge already committed snapshot: %v", err)
+	}
+	entry := db.Passwords["client-secret"]
+	if entry.DownBytes != 700 || entry.UpBytes != 900 || entry.TrafficSnapshotSequence != 1 {
+		t.Fatalf("already committed snapshot was applied twice: %#v", entry)
+	}
+	if _, err := os.Stat(trafficOutboxPath()); !os.IsNotExist(err) {
+		t.Fatalf("committed snapshot was not removed from outbox: %v", err)
+	}
+}
