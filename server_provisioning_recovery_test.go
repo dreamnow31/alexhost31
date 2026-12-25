@@ -81,10 +81,19 @@ func TestValidateProvisioningRecoveryStateRejectsDuplicatePreparedReservations(t
 	database := validPreparedRecoveryDatabase()
 	second := database.ProvisioningOperations["operation-001"]
 	second.OperationID, second.AccountID, second.DeviceID = "operation-002", "account-002", "device-002"
+	secondPrivateKey := make([]byte, 32)
+	for i := range secondPrivateKey {
+		secondPrivateKey[i] = byte(200 - i)
+	}
+	secondPublicKey, err := curve25519.X25519(secondPrivateKey, curve25519.Basepoint)
+	if err != nil {
+		t.Fatalf("derive second test public key: %v", err)
+	}
+	second.DevicePublicKey = base64.StdEncoding.EncodeToString(secondPublicKey)
 	database.ProvisioningOperations[second.OperationID] = second
 	database.Devices[second.DeviceID] = &ClientDevice{
 		DeviceID: second.DeviceID, IP: second.ReservedIP,
-		PrivKey: base64.StdEncoding.EncodeToString(make([]byte, 32)), PubKey: second.DevicePublicKey,
+		PrivKey: base64.StdEncoding.EncodeToString(secondPrivateKey), PubKey: second.DevicePublicKey,
 	}
 	if err := validateProvisioningRecoveryState(database); err == nil || !strings.Contains(err.Error(), "same address") {
 		t.Fatalf("duplicate reservation error = %v", err)
