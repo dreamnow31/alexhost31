@@ -59,6 +59,7 @@ class TarvisImportPreviewParserTest {
         val result = TarvisImportPreviewParser.parse(backup(database()), 1_800_000_000L)
 
         assertEquals("legacy.example.test", result.sourceHost)
+        assertEquals(4, result.sourceFormatVersion)
         assertEquals(2, result.clients.size)
         assertEquals(1, result.activeCount)
         assertEquals(0, result.expiredCount)
