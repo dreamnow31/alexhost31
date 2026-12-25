@@ -27,7 +27,7 @@ class AccountDashboardSessionTest {
         val result = performAccountLogout(
             token = "old-session",
             logout = { activeToken = "new-session" },
-            clearSession = { localSessionCleared = true },
+            clearSession = { localSessionCleared = true; true },
             isCurrentSession = { activeToken == "old-session" },
         )
 
@@ -58,6 +58,34 @@ class AccountDashboardSessionTest {
     }
 
     @Test
+    fun logoutDoesNotClearANewSessionWrittenAfterTheInitialCurrentSessionCheck() = runBlocking {
+        var storedToken: String? = "old-session"
+        var localSessionCleared = false
+
+        val result = performAccountLogout(
+            token = "old-session",
+            logout = { },
+            clearSession = {
+                // Simulate a new login winning the race after isCurrentSession()
+                // but before the durable compare-and-clear acquires its lock.
+                storedToken = "new-session"
+                if (canInvalidateAccountSession(storedToken, "old-session")) {
+                    storedToken = null
+                    localSessionCleared = true
+                    true
+                } else {
+                    false
+                }
+            },
+            isCurrentSession = { storedToken == "old-session" },
+        )
+
+        assertNull(result)
+        assertFalse(localSessionCleared)
+        assertTrue(storedToken == "new-session")
+    }
+
+    @Test
     fun currentLogoutStillClearsTheLocalSession() = runBlocking {
         var activeToken: String? = "current-session"
         var localSessionCleared = false
@@ -65,7 +93,7 @@ class AccountDashboardSessionTest {
         val result = performAccountLogout(
             token = "current-session",
             logout = { },
-            clearSession = { localSessionCleared = true; activeToken = null },
+            clearSession = { localSessionCleared = true; activeToken = null; true },
             isCurrentSession = { activeToken == "current-session" },
         )
 
