@@ -137,7 +137,8 @@ func TestPostgresWDTTImportIntegrationAppliesPerRecordOverridesAtomically(t *tes
 		t.Fatal(err)
 	}
 	if metadata["source_username"] != sourceUsername || metadata["effective_username"] != targetUsername ||
-		metadata["effective_plan_id"] != overridePlanID {
+		metadata["effective_plan_id"] != overridePlanID || metadata["source_quota_bytes"] != float64(5_000_000_000) ||
+		metadata["traffic_used_bytes"] != float64(123_456) {
 		t.Fatalf("source/effective audit metadata missing: %+v", metadata)
 	}
 	if metadata["requires_device_reenrollment"] != true {
