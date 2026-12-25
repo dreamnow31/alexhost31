@@ -34,6 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate Android icon generator syntax
+        run: python3 -m py_compile generate_icon_assets.py
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
