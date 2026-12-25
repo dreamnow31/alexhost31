@@ -62,6 +62,8 @@ func TestTrafficOutboxPersistsCoalescesAndAcknowledgesExactSnapshots(t *testing.
 	}
 	if acked,err:=reopened.Ack(pending[1]);err!=nil||!acked{t.Fatalf("reset acknowledgement acked=%v err=%v",acked,err)}
 	if len(reopened.Pending())!=1{t.Fatalf("old generation pending was lost: %+v",reopened.Pending())}
+	if !reopened.IsAcknowledged(reset){t.Fatal("durably acknowledged reset generation was not recognized")}
+	if reopened.IsAcknowledged(first){t.Fatal("superseded old snapshot was incorrectly marked acknowledged")}
 
 	if acked,err:=reopened.Ack(pending[0]);err!=nil||!acked{t.Fatalf("current acknowledgement acked=%v err=%v",acked,err)}
 	next:=second
