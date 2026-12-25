@@ -2188,6 +2188,7 @@ class SettingsStore(context: Context) {
     suspend fun recordProfileServerInstallation(profile: Int, host: String, sshPort: Int, present: Boolean) {
         require(profile in 0 until VPN_PROFILE_COUNT && host.isNotBlank() && sshPort in 1..65535)
         dataStore.edit { prefs ->
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(DEPLOY_INSTALLATION_PRESENT, profile)] = present
             prefs[getProfileKey(DEPLOY_INSTALLATION_HOST, profile)] = host.trim()
             prefs[getProfileKey(DEPLOY_INSTALLATION_SSH_PORT, profile)] = sshPort
@@ -4031,7 +4032,8 @@ class SettingsStore(context: Context) {
         require(VkJoinLink.isValidHash(cleanedHash)) { "VK-хеш имеет неверный формат" }
         var result = VkHashInsertResult(slot = 1, hash = cleanedHash, previousHash = "")
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             val hashesKey = getProfileKey(VK_HASHES, profile)
             val nextSlotKey = getProfileKey(VK_HASH_NEXT_SLOT, profile)
             val slots = parseVkHashSlots(prefs[hashesKey] ?: "")
@@ -4328,6 +4330,7 @@ class SettingsStore(context: Context) {
         dataStore.edit { prefs ->
             val profile = profileIndex?.coerceIn(0, VPN_PROFILE_COUNT - 1)
                 ?: (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             val key = getProfileKey(
                 if (whitelist) WHITELIST_ADDRESSES else BLACKLIST_ADDRESSES,
                 profile,
@@ -4353,6 +4356,7 @@ class SettingsStore(context: Context) {
         dataStore.edit { prefs ->
             val profile = profileIndex?.coerceIn(0, VPN_PROFILE_COUNT - 1)
                 ?: (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             val key = getProfileKey(
                 if (whitelist) WHITELIST_ADDRESSES else BLACKLIST_ADDRESSES,
                 profile,
@@ -4678,7 +4682,8 @@ class SettingsStore(context: Context) {
 
     suspend fun saveCaptchaMode(mode: String) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(CAPTCHA_MODE, profile)] = mode
         }
     }
@@ -4702,14 +4707,16 @@ class SettingsStore(context: Context) {
 
     suspend fun saveCaptchaSolveMethod(method: String) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(CAPTCHA_SOLVE_METHOD, profile)] = method
         }
     }
 
     suspend fun saveWbvCaptchaSolveMethod(method: String) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(CAPTCHA_WBV_SOLVE_METHOD, profile)] = method
             if (prefs[getProfileKey(CAPTCHA_MODE, profile)] == "wv") {
                 prefs[getProfileKey(CAPTCHA_SOLVE_METHOD, profile)] = method
@@ -4722,6 +4729,7 @@ class SettingsStore(context: Context) {
         dataStore.edit { prefs ->
             val profile = profileIndex?.coerceIn(0, VPN_PROFILE_COUNT - 1)
                 ?: (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(IS_WHITELIST, profile)] = enabled
         }
     }
