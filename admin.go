@@ -773,7 +773,7 @@ func handleAdminSocketConn(conn net.Conn, configDir string, wgDev wgDevice) {
 }
 
 func executeLiveAdminRequest(configDir string, request adminRequest, wgDev wgDevice) (adminResponse, error) {
-	if serverBackupCommandNeedsDatabaseSnapshot(request.Args) {
+	if isServerBackupAdminCommand(request.Args) {
 		if err := checkpointAccessTraffic(); err != nil {
 			return adminResponse{}, fmt.Errorf("не удалось сохранить трафик перед резервной копией: %w", err)
 		}
