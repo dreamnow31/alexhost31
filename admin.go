@@ -2082,6 +2082,11 @@ func adminUpdateSettings(configDir string, loaded *Database, args []string) (adm
 	if err != nil {
 		return adminResponse{}, err
 	}
+	previousDNS := loaded.DNS
+	previousMaxPasswords := loaded.MaxPasswords
+	previousMaxDevices := loaded.MaxDevices
+	previousDefaultPorts := loaded.DefaultPorts
+	previousPublicIP := loaded.PublicIP
 	loaded.DNS = normalizedDNS
 	loaded.MaxPasswords = *limit
 	if *deviceLimit != -1 {
@@ -2090,6 +2095,11 @@ func adminUpdateSettings(configDir string, loaded *Database, args []string) (adm
 	loaded.DefaultPorts = normalizedPorts
 	loaded.PublicIP = normalizedPublic
 	if err := saveAdminDB(configDir, loaded); err != nil {
+		loaded.DNS = previousDNS
+		loaded.MaxPasswords = previousMaxPasswords
+		loaded.MaxDevices = previousMaxDevices
+		loaded.DefaultPorts = previousDefaultPorts
+		loaded.PublicIP = previousPublicIP
 		return adminResponse{}, err
 	}
 	return adminResponse{OK: true, Message: "Настройки сервера обновлены", Server: buildAdminServerInfo(configDir, loaded)}, nil
