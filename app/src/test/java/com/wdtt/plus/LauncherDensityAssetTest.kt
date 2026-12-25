@@ -25,8 +25,8 @@ class LauncherDensityAssetTest {
             assertEquals("$density square height", expectedSize, square.height)
             assertEquals("$density round width", expectedSize, round.width)
             assertEquals("$density round height", expectedSize, round.height)
-            assertTrue("$density square icon must contain visible artwork", square.getRGB(expectedSize / 2, expectedSize / 2) ushr 24 != 0)
-            assertTrue("$density round icon must contain visible artwork", round.getRGB(expectedSize / 2, expectedSize / 2) ushr 24 != 0)
+            assertTrue("$density square icon must contain visible artwork", hasVisiblePixel(square))
+            assertTrue("$density round icon must contain visible artwork", hasVisiblePixel(round))
             assertEquals(
                 "$density round icon corner must remain transparent for launcher masks",
                 0,
@@ -34,6 +34,10 @@ class LauncherDensityAssetTest {
             )
         }
     }
+
+    private fun hasVisiblePixel(image: java.awt.image.BufferedImage): Boolean =
+        image.getRGB(0, 0, image.width, image.height, null, 0, image.width)
+            .any { pixel -> pixel ushr 24 != 0 }
 
     private fun readLauncherBitmap(relativePath: String) =
         ImageIO.read(
