@@ -106,8 +106,9 @@ func TestPostgresRegionalTrafficIntegrationIdempotencyAndGeneration(t *testing.T
 	stale.Sequence = 3
 	stale.UploadedBytes = 190
 	stale.DownloadedBytes = 425
-	if _, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, stale); !errors.Is(err, ErrRegionalTrafficStale) {
-		t.Fatalf("unseen lower sequence error=%v", err)
+	staleResult, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, stale)
+	if err != nil || !staleResult.Accepted || !staleResult.Stale || staleResult.Sequence != 4 {
+		t.Fatalf("unseen lower sequence acknowledgement=%+v err=%v", staleResult, err)
 	}
 	decreasing := gap
 	decreasing.Sequence = 5
