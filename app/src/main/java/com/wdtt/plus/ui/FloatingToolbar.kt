@@ -1217,9 +1217,7 @@ fun PaletteCircle(
     val isSelected = paletteId == selectedId
     Box(
         modifier = Modifier
-            .size(30.dp)
-            .clip(CircleShape)
-            .background(Color(colorHex))
+            .size(48.dp)
             .remoteCompactFocus(CircleShape)
             .clickable { onClick(paletteId) }
             .semantics {
@@ -1233,10 +1231,18 @@ fun PaletteCircle(
                 }
                 role = Role.RadioButton
                 selected = isSelected
-            }
-            .then(
-                if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                else Modifier
-            )
-    )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(Color(colorHex))
+                .then(
+                    if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                    else Modifier
+                )
+        )
+    }
 }
