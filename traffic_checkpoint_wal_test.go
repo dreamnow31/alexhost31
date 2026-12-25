@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -445,5 +446,50 @@ func TestReadTrafficCheckpointWALRejectsPartialFilesAndSymlinks(t *testing.T) {
 	}
 	if _, err := readTrafficCheckpointWAL(dir); err == nil {
 		t.Fatal("directory was accepted as a WAL file")
+	}
+}
+
+func TestTrafficCheckpointWALCleanupFailureSurvivesRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "passwords.json")
+	item := withTrafficWALTestFixture(t, path, 0, nil, false)
+	item.pendingDown.Store(3)
+	item.pendingUp.Store(4)
+
+	originalRemove := removeTrafficCheckpointWALFile
+	removeTrafficCheckpointWALFile = func(string) error { return errors.New("injected WAL cleanup failure") }
+	defer func() { removeTrafficCheckpointWALFile = originalRemove }()
+
+	if err := checkpointTrafficWAL(); err != nil { t.Fatalf("checkpoint with cleanup failure: %v", err) }
+	if !trafficWALUnavailable.Load() { t.Fatal("cleanup failure did not enable traffic backpressure") }
+	if trafficWALState == nil || trafficWALPersistedSequence != 1 {
+		t.Fatalf("durable checkpoint state=%+v persisted=%d", trafficWALState, trafficWALPersistedSequence)
+	}
+	persisted, err := loadDatabaseFile(path)
+	if err != nil { t.Fatal(err) }
+	if persisted.Passwords["wal-test-client"].DownBytes != 3 || persisted.Passwords["wal-test-client"].UpBytes != 4 {
+		t.Fatalf("database checkpoint counters=%+v", persisted.Passwords["wal-test-client"])
+	}
+
+	// Simulate restart with the database checkpoint already durable but the
+	// stale WAL file still present because cleanup failed.
+	db = persisted
+	trafficWALState = nil
+	trafficWALPersistedSequence = 0
+	if err := recoverTrafficCheckpointWAL(); err != nil { t.Fatalf("recovery with cleanup still unavailable: %v", err) }
+	if !trafficWALUnavailable.Load() { t.Fatal("restart did not preserve backpressure while stale WAL remained") }
+	if db.Passwords["wal-test-client"].DownBytes != 3 || db.Passwords["wal-test-client"].UpBytes != 4 {
+		t.Fatalf("stale WAL was replayed twice: %+v", db.Passwords["wal-test-client"])
+	}
+
+	removeTrafficCheckpointWALFile = originalRemove
+	if err := recoverTrafficCheckpointWAL(); err != nil { t.Fatalf("cleanup retry after restart: %v", err) }
+	if trafficWALUnavailable.Load() || trafficWALState != nil {
+		t.Fatalf("WAL cleanup retry state unavailable=%v state=%+v", trafficWALUnavailable.Load(), trafficWALState)
+	}
+	if _, err := os.Stat(trafficCheckpointWALPath()); !os.IsNotExist(err) {
+		t.Fatalf("stale WAL was not removed after recovery: %v", err)
+	}
+	if db.Passwords["wal-test-client"].DownBytes != 3 || db.Passwords["wal-test-client"].UpBytes != 4 {
+		t.Fatalf("cleanup retry changed persisted counters: %+v", db.Passwords["wal-test-client"])
 	}
 }
