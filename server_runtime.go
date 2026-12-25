@@ -232,19 +232,29 @@ var accessRuntimes = newAccessRuntimeRegistry()
 func (r *accessRuntimeRegistry) clientConnectionSnapshot(password, deviceID string, now time.Time) (string, int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	item := r.items["pass:"+wrapKeyID(password)]
-	if item == nil || item.identity.isMain || item.identity.password != password {
-		return "offline", 0
-	}
-	for worker := range item.workers {
-		if !worker.retired.Load() && (worker.deviceID == "" || worker.deviceID == deviceID) {
-			return "online", now.Unix()
+	id := "pass:" + wrapKeyID(password)
+	var latestDisconnected time.Time
+	found := false
+	for _, item := range r.items {
+		if item == nil || item.identity.id != id || item.identity.isMain || item.identity.password != password {
+			continue
+		}
+		found = true
+		for worker := range item.workers {
+			if !worker.retired.Load() && (worker.deviceID == "" || worker.deviceID == deviceID) {
+				return "online", now.Unix()
+			}
+		}
+		if !item.disconnectedAt.IsZero() &&
+			(item.clientSession.deviceID == "" || item.clientSession.deviceID == deviceID) &&
+			item.disconnectedAt.After(latestDisconnected) {
+			latestDisconnected = item.disconnectedAt
 		}
 	}
-	if !item.disconnectedAt.IsZero() && (item.clientSession.deviceID == "" || item.clientSession.deviceID == deviceID) {
-		return "offline", item.disconnectedAt.Unix()
+	if !found || latestDisconnected.IsZero() {
+		return "offline", 0
 	}
-	return "offline", 0
+	return "offline", latestDisconnected.Unix()
 }
 
 func configureAccessRuntime(maxWorkers int, clientMbps float64) {
@@ -309,11 +319,11 @@ func acquireAccessWorkerSession(
 	accessRuntimes.mu.Lock()
 	item := accessRuntimes.getOrCreateLocked(identity)
 	activeForCurrentSession := item.activeWorkers
-	if !identity.isMain && item.clientSession.session != "" {
+	if !identity.isMain {
 		activeForCurrentSession = 0
-		for worker := range item.workers {
-			if worker.session == item.clientSession.session && !worker.retired.Load() {
-				activeForCurrentSession++
+		for _, candidate := range accessRuntimes.items {
+			if candidate != nil && candidate.identity.id == identity.id {
+				activeForCurrentSession += candidate.activeWorkers
 			}
 		}
 	}
