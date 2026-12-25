@@ -24,7 +24,7 @@ func TestRegionalAccountAgentHTTPClientLifecycleContract(t *testing.T) {
 			if request.AccountRef != accountRef || request.ExpiresAt != expires.Unix() { t.Fatalf("unexpected provision request: %+v", request) }
 			_ = json.NewEncoder(w).Encode(regionalAccountResponse{AccountRef: accountRef, ClientPassword: "secret-is-not-returned", Ports: "443", PublicIP: "203.0.113.10", ExpiresAt: expires.Unix(), Status: "active", DownBytes: 12345, UpBytes: 6789, BillingDownBytes: 11111, BillingUpBytes: 22222})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/accounts/"+accountRef+"/connection":
-			_ = json.NewEncoder(w).Encode(regionalAccountResponse{AccountRef: accountRef, ClientPassword: "secret-is-not-returned", Ports: "443", ExpiresAt: expires.Unix(), Status: "active", DownBytes: 12345, UpBytes: 6789})
+			_ = json.NewEncoder(w).Encode(regionalAccountResponse{AccountRef: accountRef, ClientPassword: "secret-is-not-returned", Ports: "443", ExpiresAt: expires.Unix(), Status: "active", DownBytes: 12345, UpBytes: 6789, BillingDownBytes: 11111, BillingUpBytes: 22222})
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/accounts/deactivate":
 			var request regionalAccountRequest
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil { t.Fatal(err) }
