@@ -53,6 +53,10 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 	if !validTarvisIdempotencyKey(request.IdempotencyKey) {
 		return TarvisImportOperation{}, errors.New("invalid TARVIS idempotency key")
 	}
+	var zeroRequestDigest [32]byte
+	if subtle.ConstantTimeCompare(request.RequestSHA256[:], zeroRequestDigest[:]) == 1 {
+		return TarvisImportOperation{}, errors.New("invalid TARVIS request digest")
+	}
 	if request.SourceFormatVersion < 2 || request.SourceFormatVersion > 4 {
 		return TarvisImportOperation{}, errors.New("unsupported TARVIS source format version")
 	}
