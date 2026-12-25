@@ -278,6 +278,9 @@ class AdminConsoleApi(context: Context) {
         require(targetRegionId.isNotBlank() && idempotencyKey.isNotBlank())
         val clients = JSONArray()
         preview.clients.forEach { client ->
+            require(client.sourceRecordSha256.matches(Regex("^[0-9a-f]{64}$"))) {
+                "Некорректный отпечаток записи TARVIS."
+            }
             val totalTraffic = Math.addExact(client.downBytes, client.upBytes)
             val item = JSONObject()
                 .put("source_record_sha256", client.sourceRecordSha256)
