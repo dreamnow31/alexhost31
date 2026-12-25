@@ -1143,7 +1143,6 @@ private fun PendingTariffCard(
     }
 }
 
-@Composable
 internal fun accountDeviceCountLabel(
     summaryDeviceCount: Int?,
     loadedDeviceCount: Int?,
@@ -1152,6 +1151,8 @@ internal fun accountDeviceCountLabel(
     val current = summaryDeviceCount ?: loadedDeviceCount
     return "${current?.toString() ?: "—"} / ${maxDevices?.toString() ?: "—"}"
 }
+
+@Composable
 private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Row(
