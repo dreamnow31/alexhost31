@@ -31,6 +31,7 @@ type TrafficObservation struct {
 	UploadedBytes int64
 	DownloadedBytes int64
 	ObservedAt time.Time
+	Finalized bool
 }
 
 type TrafficSnapshot struct {
@@ -41,6 +42,7 @@ type TrafficSnapshot struct {
 	UploadedBytes int64 `json:"uploaded_bytes"`
 	DownloadedBytes int64 `json:"downloaded_bytes"`
 	ObservedAt time.Time `json:"observed_at"`
+	Finalized bool `json:"-"`
 }
 
 type trafficOutboxStream struct {
@@ -152,7 +154,7 @@ func (o *TrafficOutbox) Observe(in TrafficObservation) (bool,error) {
 		next=trafficOutboxStream{
 			RemoteAccountRef:in.RemoteAccountRef,TrafficSessionID:in.TrafficSessionID,
 			CounterGeneration:in.CounterGeneration,Sequence:1,
-			UploadedBytes:in.UploadedBytes,DownloadedBytes:in.DownloadedBytes,
+			UploadedBytes:in.UploadedBytes,DownloadedBytes:in.DownloadedBytes,Finalized:in.Finalized,
 		}
 	} else {
 		if in.UploadedBytes<old.UploadedBytes||in.DownloadedBytes<old.DownloadedBytes{return false,ErrTrafficOutboxRollback}
@@ -161,11 +163,12 @@ func (o *TrafficOutbox) Observe(in TrafficObservation) (bool,error) {
 		next.Sequence++
 		next.UploadedBytes=in.UploadedBytes
 		next.DownloadedBytes=in.DownloadedBytes
+		if in.Finalized { next.Finalized=true }
 	}
 	next.Pending=&TrafficSnapshot{
 		RemoteAccountRef:in.RemoteAccountRef,TrafficSessionID:in.TrafficSessionID,
 		CounterGeneration:in.CounterGeneration,Sequence:next.Sequence,
-		UploadedBytes:in.UploadedBytes,DownloadedBytes:in.DownloadedBytes,ObservedAt:in.ObservedAt.UTC(),
+		UploadedBytes:in.UploadedBytes,DownloadedBytes:in.DownloadedBytes,ObservedAt:in.ObservedAt.UTC(),Finalized:next.Finalized,
 	}
 	o.state.Streams[key]=next
 	if err:=o.persistLocked();err!=nil{
@@ -191,7 +194,7 @@ func (o *TrafficOutbox) Pending() []TrafficSnapshot {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	result:=make([]TrafficSnapshot,0)
-	for _,stream:=range o.state.Streams{if stream.Pending!=nil{result=append(result,*stream.Pending)}}
+	for _,stream:=range o.state.Streams{if stream.Pending!=nil{snapshot:=*stream.Pending;snapshot.Finalized=stream.Finalized;result=append(result,snapshot)}}
 	sort.Slice(result,func(i,j int)bool{
 		a,b:=result[i],result[j]
 		if a.RemoteAccountRef!=b.RemoteAccountRef{return a.RemoteAccountRef<b.RemoteAccountRef}
