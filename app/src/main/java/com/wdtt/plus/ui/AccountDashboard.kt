@@ -107,6 +107,7 @@ fun AccountDashboard(
     val sessionStore = remember { AccountSessionStore(context) }
     var accessToken by remember { mutableStateOf<String?>(null) }
     var isSessionLoading by remember { mutableStateOf(true) }
+    var isDashboardLoading by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<AccountSummary?>(null) }
     var tariffs by remember { mutableStateOf<AccountTariffs?>(null) }
     var plans by remember { mutableStateOf<List<AccountPlan>>(emptyList()) }
@@ -134,6 +135,7 @@ fun AccountDashboard(
         if (error is AccountApiException && error.httpStatusCode == 401) {
             withContext(Dispatchers.IO) { sessionStore.clear() }
             accessToken = null
+            isDashboardLoading = false
             summary = null
             tariffs = null
             plans = emptyList()
@@ -198,23 +200,28 @@ fun AccountDashboard(
     }
 
     LaunchedEffect(accessToken) {
-        val token = accessToken ?: return@LaunchedEffect
-        if (withContext(Dispatchers.IO) { sessionStore.readDeviceId() } == null) {
-            val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
-                ?.takeIf { it.length >= 16 }
-            if (deviceKey != null) {
-                val registered = try {
-                    api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" })
-                } catch (error: Exception) {
-                    if (error is CancellationException) throw error
-                    null
-                }
-                if (registered != null) {
-                    withContext(Dispatchers.IO) { sessionStore.writeDeviceId(registered.id) }
+        val token = accessToken
+        if (token == null) {
+            isDashboardLoading = false
+            return@LaunchedEffect
+        }
+        isDashboardLoading = true
+        try {
+            if (withContext(Dispatchers.IO) { sessionStore.readDeviceId() } == null) {
+                val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                    ?.takeIf { it.length >= 16 }
+                if (deviceKey != null) {
+                    val registered = try {
+                        api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" })
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        null
+                    }
+                    if (registered != null) {
+                        withContext(Dispatchers.IO) { sessionStore.writeDeviceId(registered.id) }
+                    }
                 }
             }
-        }
-        try {
             val accountData = Triple(api.summary(token), api.tariffs(token), api.catalog())
             val accountDevices = api.devices(token)
             val (accountSummary, accountTariffs, planCatalog) = accountData
@@ -227,6 +234,9 @@ fun AccountDashboard(
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             handleAccountError(error, "Не удалось загрузить данные кабинета.")
+        } finally {
+            // Do not let an older request hide the loading state of a newer session.
+            if (accessToken == token || accessToken == null) isDashboardLoading = false
         }
     }
 
@@ -355,6 +365,20 @@ fun AccountDashboard(
                     Text("Обновить")
                 }
             }
+            if (isDashboardLoading) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text(
+                        "Загружаем данные личного кабинета…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SummaryTile(
                     "Баланс",
@@ -430,7 +454,11 @@ fun AccountDashboard(
 
             AccountSectionHeading("Мои устройства", "Управление устройствами и доступом к VPN")
             if (devices.isEmpty()) {
-                Text("Список устройств пуст или пока недоступен.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (isDashboardLoading) "Загружаем список устройств…" else "Список устройств пуст или пока недоступен.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             } else {
                 devices.forEach { device ->
                     Card(
@@ -534,7 +562,11 @@ fun AccountDashboard(
             AccountSectionHeading("Активные тарифы", "Текущие подписки и автопродление")
             val activeTariffs = tariffs?.subscriptions.orEmpty()
             if (activeTariffs.isEmpty()) {
-                Text("Активные подписки не найдены.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (isDashboardLoading) "Загружаем активные подписки…" else "Активные подписки не найдены.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             } else {
                 activeTariffs.forEach { subscription ->
                     SubscriptionCard(
@@ -560,7 +592,11 @@ fun AccountDashboard(
             AccountSectionHeading("Ожидают активации", "Предоплаченные тарифы")
             val pendingPurchases = tariffs?.pendingActivation.orEmpty()
             if (pendingPurchases.isEmpty()) {
-                Text("Предоплаченных тарифов в очереди нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (isDashboardLoading) "Загружаем предоплаченные тарифы…" else "Предоплаченных тарифов в очереди нет.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             } else {
                 pendingPurchases.forEach { purchase ->
                     PendingTariffCard(
@@ -587,7 +623,11 @@ fun AccountDashboard(
             }
             AccountSectionHeading("Каталог тарифов", "Выберите подходящий план обслуживания")
             if (plans.isEmpty()) {
-                Text("Публичные тарифы пока не опубликованы.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (isDashboardLoading) "Загружаем каталог тарифов…" else "Публичные тарифы пока не опубликованы.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             } else {
                 plans.forEach { plan ->
                     Card(
@@ -611,7 +651,11 @@ fun AccountDashboard(
             AccountSectionHeading("История покупок", "Все приобретённые тарифы")
             val purchaseHistory = tariffs?.purchaseHistory.orEmpty()
             if (purchaseHistory.isEmpty()) {
-                Text("Покупок пока нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (isDashboardLoading) "Загружаем историю покупок…" else "Покупок пока нет.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             } else {
                 purchaseHistory.forEach { purchase ->
                     Card(
@@ -691,6 +735,7 @@ fun AccountDashboard(
                                 },
                             )
                             accessToken = null
+                            isDashboardLoading = false
                             summary = null
                             tariffs = null
                             selectedDeviceToRevoke = null
