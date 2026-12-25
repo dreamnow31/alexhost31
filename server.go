@@ -1182,14 +1182,20 @@ func expiredPasswordJanitor(ctx context.Context, wgDev wgDevice) {
 func syncPersistedPeersToWG(_ wgDevice) {
 	dbMutex.Lock()
 	defer dbMutex.Unlock()
+	activeDeviceIDs := make(map[string]bool)
+	for _, entry := range db.Passwords {
+		if entry != nil && entry.DeviceID != "" {
+			activeDeviceIDs[entry.DeviceID] = true
+		}
+	}
 	count := 0
-	for _, dev := range db.Devices {
-		if dev.PubKey != "" && dev.IP != "" {
+	for deviceID, dev := range db.Devices {
+		if activeDeviceIDs[deviceID] && dev != nil && dev.PubKey != "" && dev.IP != "" {
 			count++
 		}
 	}
 	if count > 0 {
-		log.Printf("[WG] Сохранённых устройств: %d; peer'ы добавятся при новом GETCONF", count)
+		log.Printf("[WG] Сохранённых активных устройств: %d; peer'ы добавятся при новом GETCONF", count)
 	}
 }
 
