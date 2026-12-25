@@ -4327,10 +4327,12 @@ class SettingsStore(context: Context) {
         profileIndex: Int? = null,
     ): List<VpnAddressRule> {
         val normalized = normalizeVpnAddressRules(rawValue)
+        var applied = false
         dataStore.edit { prefs ->
             val profile = profileIndex?.coerceIn(0, VPN_PROFILE_COUNT - 1)
                 ?: (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
             if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
+            applied = true
             val key = getProfileKey(
                 if (whitelist) WHITELIST_ADDRESSES else BLACKLIST_ADDRESSES,
                 profile,
@@ -4345,7 +4347,7 @@ class SettingsStore(context: Context) {
                 prefs[key] = encodeVpnAddressRules(rules)
             }
         }
-        return normalized
+        return if (applied) normalized else emptyList()
     }
 
     internal suspend fun removeVpnAddressRule(
