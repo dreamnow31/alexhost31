@@ -704,6 +704,11 @@ fun AccountDashboard(
                             billingHistory = null
                             billingHistoryMessage = null
                             password = ""
+                            // Rotate request keys at the account boundary so a later
+                            // login cannot reuse a payment or purchase idempotency key.
+                            paymentIdempotencyKey = UUID.randomUUID().toString()
+                            immediatePurchaseKey = UUID.randomUUID().toString()
+                            prepaidPurchaseKey = UUID.randomUUID().toString()
                             errorMessage = if (serverConfirmed) null else
                                 "Локальная сессия удалена, но сервер не подтвердил выход. При следующем запросе потребуется повторный вход."
                         } catch (error: Exception) {
