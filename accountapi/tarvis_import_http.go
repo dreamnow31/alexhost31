@@ -123,7 +123,7 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrTarvisImportRegionUnavailable):
 		writeError(w, http.StatusConflict, "target region is unavailable")
 		return
-	case errors.Is(err, ErrInvalidAccountSession):
+	case errors.Is(err, ErrInvalidAccountSession) || (err != nil && err.Error() == "administrator session required"):
 		writeError(w, http.StatusUnauthorized, "administrator session expired or revoked")
 		return
 	case err != nil:
