@@ -90,6 +90,10 @@ The repository identifies a **PolyForm Noncommercial 1.0.0** license; its publis
 8. Keep an audit trail of room and invite metadata without recording bearer invite URLs, access tokens or certificate material.
 9. Open the DION link through the supported Android/Windows browser or application handoff. Validate the real mobile/desktop join experience before promising an embedded call UI.
 
+## Alternative if DION access is unavailable
+
+If AlexHost31 needs to own the media plane rather than use a DION organization, evaluate a standard self-hosted WebRTC SFU (for example, LiveKit, Janus, mediasoup or a Pion-based service). AlexHost31 would then own signaling, room/member authorization, moderator roles and media routing. This is a legitimate conference architecture, but it requires a separate design for TURN reachability, SFU capacity, TLS, abuse controls, recording/retention policy, observability and multi-region scaling. It should not be implemented as a covert VPN tunnel inside a call.
+
 ## Required sandbox validation before implementation is enabled
 
 - Obtain a DION test organization, mTLS client certificate and integration token from DION's administrator.
