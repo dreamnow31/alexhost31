@@ -119,6 +119,36 @@ class TarvisImportPreviewParserTest {
     }
 
     @Test
+    fun manifestCountsDeviceRecordsRatherThanBoundDevices() {
+        val json = JSONObject(database())
+        json.getJSONObject("devices").put("orphan-device", JSONObject().put("name", "Old device"))
+        val payload = JSONObject(backup(json.toString())).put("device_count", 1)
+
+        val result = TarvisImportPreviewParser.parse(payload.toString(), 1_800_000_000L)
+        assertEquals(2, result.clients.size)
+    }
+
+    @Test
+    fun rejectsOversizedAndMalformedClientHistory() {
+        val invalidDate = JSONObject(database())
+        invalidDate.getJSONObject("passwords").getJSONObject("legacy-vpn-key-secret-1")
+            .put("traffic", org.json.JSONArray().put(JSONObject().put("date", "yesterday")
+                .put("down_bytes", 1).put("up_bytes", 1)))
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidDate.toString()), 1_800_000_000L)
+        }
+
+        val oversizedHistory = JSONObject(database())
+        val history = org.json.JSONArray()
+        repeat(51) { history.put(JSONObject()) }
+        oversizedHistory.getJSONObject("passwords").getJSONObject("legacy-vpn-key-secret-1")
+            .put("bind_history", history)
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(oversizedHistory.toString()), 1_800_000_000L)
+        }
+    }
+
+    @Test
     fun rejectsInvalidBackupTimestampAndSourceHost() {
         val invalidTimestamp = JSONObject(backup(database())).put("created_at", "yesterday")
         assertThrows(IllegalArgumentException::class.java) {
