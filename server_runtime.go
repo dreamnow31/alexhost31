@@ -322,13 +322,12 @@ func acquireAccessWorkerSession(
 	accessRuntimes.mu.Lock()
 	item := accessRuntimes.getOrCreateLocked(identity)
 	activeForCurrentSession := item.activeWorkers
-	if !identity.isMain {
+	if !identity.isMain && item.clientSession.session != "" {
 		activeForCurrentSession = 0
-		for _, candidate := range accessRuntimes.items {
-			if candidate == nil { continue }
-			sameCredential := identity.trafficSessionID != "" && candidate.identity.trafficSessionID == identity.trafficSessionID
-			if identity.trafficSessionID == "" { sameCredential = candidate.identity.id == identity.id }
-			if sameCredential { activeForCurrentSession += candidate.activeWorkers }
+		for worker := range item.workers {
+			if worker.session == item.clientSession.session && !worker.retired.Load() {
+				activeForCurrentSession++
+			}
 		}
 	}
 	if !identity.isMain && accessRuntimes.maxWorkers > 0 && activeForCurrentSession >= accessRuntimes.maxWorkers {
