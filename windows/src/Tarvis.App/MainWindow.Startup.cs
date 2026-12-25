@@ -97,13 +97,16 @@ internal sealed partial class MainWindow
         AppWindow.Hide();
         EnsureTray();
         RefreshUiState();
-        QueueAutomaticStartup();
+        QueueAutomaticStartup(background: true);
     }
-    private void QueueAutomaticStartup()
+    internal void StartForUserLaunch() => QueueAutomaticStartup(background: false);
+
+    private void QueueAutomaticStartup(bool background)
     {
         if (automaticStartupQueued) return;
         automaticStartupQueued = true;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () => await RunAutomaticStartupAsync());
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+            async () => await RunAutomaticStartupAsync(background));
     }
     private void CancelAutomaticStartup()
     {
@@ -111,7 +114,7 @@ internal sealed partial class MainWindow
         pendingStartupNotification = null;
         automaticStartupCancellation?.Cancel();
     }
-    private async Task RunAutomaticStartupAsync()
+    private async Task RunAutomaticStartupAsync(bool background)
     {
         if (closing || exitPending || automaticStartupCancelledByUser) return;
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(3));
@@ -121,42 +124,50 @@ internal sealed partial class MainWindow
         bool waitingForNetwork = false;
         try
         {
-            if (!StartupRegistration.Enabled || !startupPreferencesAvailable) return;
-            var preferences = startupPreferencesStore!.Load();
+            if (background && (!StartupRegistration.Enabled || !startupPreferencesAvailable)) return;
+            var preferences = background ? startupPreferencesStore!.Load() : startupPreferences;
             var saved = vault.Load();
-            int? target = preferences.Target(saved);
+            int? target = preferences.TargetForLaunch(saved, backgroundStartup: background);
             // A shutdown receipt is one-shot, even if this process is interrupted.
-            if (preferences.Resume != null)
+            if (background && preferences.Resume != null)
             {
                 startupPreferences = preferences with { Resume = null };
-                startupPreferencesStore.Save(startupPreferences);
+                startupPreferencesStore!.Save(startupPreferences);
             }
             if (target == null) return;
             slot = target.Value;
             saved = StartupPreferences.AtSlot(saved, slot);
             string problem = AutomaticStartupProfile.Problem(saved);
             if (problem.Length > 0) { StartupNotice(new(false, "profile_incomplete", problem), slot); return; }
-            if (!preferences.MatchesResume(saved, slot))
+            if (background && !preferences.MatchesResume(saved, slot))
             { StartupNotice(new(false, "profile_changed", "Сохранённый профиль изменился после завершения Windows. Откройте TARVIS и подключитесь вручную."), slot); return; }
             string identity = AutomaticStartupProfile.Identity(saved);
             bool Current()
             {
-                if (closing || exitPending || automaticStartupCancelledByUser || !StartupRegistration.Enabled) return false;
+                if (closing || exitPending || automaticStartupCancelledByUser ||
+                    background && (!StartupRegistration.Enabled || !startupPreferencesAvailable)) return false;
                 var now = vault.Load();
-                var currentSettings = startupPreferencesStore!.Load();
-                if (currentSettings.Mode != preferences.Mode || currentSettings.ProfileSlot != preferences.ProfileSlot) return false;
-                if (preferences.Mode == StartupConnectionMode.Always && preferences.ProfileSlot == null && now.SelectedSlot != slot) return false;
+                if (background)
+                {
+                    var currentSettings = startupPreferencesStore!.Load();
+                    if (currentSettings.Mode != preferences.Mode || currentSettings.ProfileSlot != preferences.ProfileSlot) return false;
+                    if (preferences.Mode == StartupConnectionMode.Always && preferences.ProfileSlot == null && now.SelectedSlot != slot) return false;
+                }
+                else if (now.SelectedSlot != slot) return false;
                 now = StartupPreferences.AtSlot(now, slot);
                 return AutomaticStartupProfile.Problem(now).Length == 0 && AutomaticStartupProfile.Identity(now) == identity;
             }
-            // Explorer may still be initializing at logon. Do not start an
-            // uncontrollable connection without a tray presence.
-            for (int attempt = 0; tray == null && attempt < 15; attempt++)
+            // Explorer may still be initializing at logon. A background start
+            // must have a tray presence; an interactive launch already has a window.
+            if (background)
             {
-                cancellation.Token.ThrowIfCancellationRequested(); EnsureTray();
-                if (tray == null) await Task.Delay(1000, cancellation.Token);
+                for (int attempt = 0; tray == null && attempt < 15; attempt++)
+                {
+                    cancellation.Token.ThrowIfCancellationRequested(); EnsureTray();
+                    if (tray == null) await Task.Delay(1000, cancellation.Token);
+                }
+                if (tray == null) { StartupNotice(new(false, "tray_unavailable", "Не удалось подготовить значок приложения. Откройте TARVIS и подключитесь вручную."), slot); return; }
             }
-            if (tray == null) { StartupNotice(new(false, "tray_unavailable", "Не удалось подготовить значок приложения. Откройте TARVIS и подключитесь вручную."), slot); return; }
             // Wait for a local network without generating probe traffic or repeating a start.
             waitingForNetwork = !System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable();
             while (!System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable())
