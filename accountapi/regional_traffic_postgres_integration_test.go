@@ -156,6 +156,17 @@ func TestPostgresRegionalTrafficIntegrationIdempotencyAndGeneration(t *testing.T
 	if err := store.db.QueryRow("SELECT count(*) FROM regional_traffic_streams WHERE region_id=$1", fixture.regionID).Scan(&streamCount); err != nil { t.Fatal(err) }
 	if err := store.db.QueryRow("SELECT count(*) FROM regional_traffic_snapshots WHERE region_id=$1", fixture.regionID).Scan(&snapshotCount); err != nil { t.Fatal(err) }
 	if streamCount != 3 || snapshotCount != 6 { t.Fatalf("streams=%d snapshots=%d, want 3 and 6", streamCount, snapshotCount) }
+	periodStart := time.Date(observed.Year(), observed.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+	var used int64
+	if err := store.db.QueryRow("SELECT bytes_used FROM traffic_usage WHERE account_id=$1::uuid AND period_start=$2::date", fixture.accountID, periodStart).Scan(&used); err != nil {
+		t.Fatal(err)
+	}
+	// 350 initial + 230 + 70 coalesced + 200 late old generation + 30
+	// skipped-generation snapshot. Duplicate, stale, reset-zero and rejected
+	// decreasing snapshots contribute no additional usage.
+	if used != 880 {
+		t.Fatalf("monthly traffic usage = %d bytes, want 880", used)
+	}
 }
 
 func TestPostgresRegionalTrafficIntegrationRejectsUnauthorizedAndUnboundReports(t *testing.T) {
