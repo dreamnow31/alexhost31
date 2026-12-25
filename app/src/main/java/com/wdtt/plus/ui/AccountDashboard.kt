@@ -46,6 +46,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
+import com.wdtt.plus.R
 import androidx.compose.ui.platform.LocalContext
 import android.provider.Settings
 import android.os.Build
@@ -220,16 +222,11 @@ fun AccountDashboard(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Личный кабинет", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("AlexHost31", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-            Text(
-                if (accessToken == null) "Войдите, чтобы увидеть баланс, подписку и устройства."
-                else "Аккаунт подключён. Данные загружаются с сервера.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        AccountBrandHeader(
+            subtitle = if (accessToken == null) "Безопасный доступ к вашему аккаунту"
+                else "Управление подпиской и VPN",
+            connected = accessToken != null,
+        )
 
         if (isSessionLoading) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -339,7 +336,15 @@ fun AccountDashboard(
                     Text("Обновить")
                 }
             }
-            SummaryTile("Баланс", summary?.balanceRub?.let { "${DecimalFormat("#,##0.00").format(it)} ₽" } ?: "—", Icons.Filled.AccountBalanceWallet)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SummaryTile(
+                    "Баланс",
+                    summary?.balanceRub?.let { "${DecimalFormat("#,##0.00").format(it)} ₽" } ?: "—",
+                    Icons.Filled.AccountBalanceWallet,
+                    Modifier.weight(1f),
+                )
+                SummaryTile("Тариф", summary?.planName ?: "—", Icons.Filled.Info, Modifier.weight(1f))
+            }
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Пополнение баланса", fontWeight = FontWeight.SemiBold)
@@ -379,13 +384,21 @@ fun AccountDashboard(
                     Text("Зачисление произойдёт только после подтверждения платежа сервером YooMoney. Возврат из браузера не считается оплатой.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            SummaryTile("Тариф", summary?.planName ?: "—", Icons.Filled.Info)
-            SummaryTile("Подписка", summary?.subscriptionStatus ?: "—", Icons.Filled.Info)
-            SummaryTile("Осталось дней", summary?.remainingDays?.toString() ?: "—", Icons.Filled.Info)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SummaryTile("Подписка", summary?.subscriptionStatus ?: "—", Icons.Filled.Lock, Modifier.weight(1f))
+                SummaryTile("Осталось дней", summary?.remainingDays?.toString() ?: "—", Icons.Filled.Info, Modifier.weight(1f))
+            }
             val used = summary?.trafficUsedBytes
             val quota = summary?.trafficQuotaBytes
-            SummaryTile("Трафик", if (used != null && quota != null) "${formatBytes(used)} / ${formatBytes(quota)}" else "—", Icons.Filled.Info)
-            SummaryTile("Ping", summary?.pingMs?.let { "$it мс" } ?: "—", Icons.Filled.Info)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SummaryTile(
+                    "Трафик",
+                    if (used != null && quota != null) "${formatBytes(used)} / ${formatBytes(quota)}" else "—",
+                    Icons.Filled.Info,
+                    Modifier.weight(1f),
+                )
+                SummaryTile("Ping", summary?.pingMs?.let { "$it мс" } ?: "—", Icons.Filled.Refresh, Modifier.weight(1f))
+            }
             SummaryTile(
                 "Устройства",
                 "${summary?.deviceCount ?: devices.size} / ${devicePolicy?.maxDevices ?: 50}",
@@ -864,17 +877,52 @@ private fun PendingTariffCard(
 }
 
 @Composable
-private fun SummaryTile(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+@Composable
+private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Row(
-            Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Icon(
+                painter = painterResource(R.drawable.ic_alexhost31_brand),
+                contentDescription = "AlexHost31",
+                modifier = Modifier.size(54.dp),
+                tint = androidx.compose.ui.graphics.Color.Unspecified,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("AlexHost31", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Личный кабинет", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(
+                if (connected) "ONLINE" else "ACCOUNT",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryTile(
+    title: String,
+    value: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
         }
     }
