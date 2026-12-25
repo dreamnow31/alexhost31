@@ -281,6 +281,24 @@ class TunnelAutomationPolicyTest {
         assertNull(fallbackProfileAfterUnexpectedStop(TunnelStopReason.NetworkRecoveryFailed, null))
     }
 
+    @Test fun `fallback requires a previously running tunnel`() {
+        assertNull(
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.NetworkRecoveryFailed,
+                2,
+                wasRunning = false,
+            ),
+        )
+        assertEquals(
+            0,
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.NetworkRecoveryFailed,
+                2,
+                wasRunning = true,
+            ),
+        )
+    }
+
     @Test fun `manual stop VPN slot transfer pause and access end never trigger fallback`() {
         val excluded = listOf(
             TunnelStopReason.User,
