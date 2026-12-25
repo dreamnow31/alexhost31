@@ -131,13 +131,12 @@ fun AccountDashboard(
     val scope = rememberCoroutineScope()
 
     suspend fun handleAccountError(error: Throwable, fallback: String, requestToken: String?) {
-        if (error is AccountApiException && error.httpStatusCode == 401) {
-            // Login failures have no authenticated request token. For authenticated
-            // requests, the durable token comparison and clear are one atomic operation.
-            val tokenWasCleared = requestToken?.let { expectedToken ->
-                withContext(Dispatchers.IO) { sessionStore.clearIfAccessTokenMatches(expectedToken) } &&
-                    accessToken == expectedToken
-            } ?: false
+        if (error is AccountApiException && error.httpStatusCode == 401 && requestToken != null) {
+            // The durable token comparison and clear are one atomic operation.
+            // A stale response must not clear credentials or overwrite newer UI state.
+            val tokenWasCleared =
+                withContext(Dispatchers.IO) { sessionStore.clearIfAccessTokenMatches(requestToken) } &&
+                    accessToken == requestToken
             if (!tokenWasCleared) return
             accessToken = null
             isDashboardLoading = false
