@@ -2,6 +2,8 @@ package regionagent
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,6 +61,7 @@ type trafficOutboxStream struct {
 type trafficOutboxDiskState struct {
 	Version int `json:"version"`
 	Streams map[string]trafficOutboxStream `json:"streams"`
+	Checksum string `json:"checksum,omitempty"`
 }
 
 type TrafficOutbox struct {
@@ -94,6 +97,23 @@ func OpenTrafficOutbox(path string) (*TrafficOutbox, error) {
 	var trailing any
 	if err:=decoder.Decode(&trailing);err!=io.EOF{return nil,ErrTrafficOutboxInvalid}
 	if err:=validateTrafficOutboxState(outbox.state);err!=nil{return nil,err}
+	legacyChecksum := outbox.state.Checksum == ""
+	if !legacyChecksum && outbox.state.Checksum != trafficOutboxChecksum(outbox.state) {
+		return nil, ErrTrafficOutboxInvalid
+	}
+	for key, stream := range outbox.state.Streams {
+		if stream.Pending != nil {
+			pending := *stream.Pending
+			pending.Finalized = stream.Finalized
+			stream.Pending = &pending
+			outbox.state.Streams[key] = stream
+		}
+	}
+	if legacyChecksum {
+		if err := outbox.persistLocked(); err != nil {
+			return nil, fmt.Errorf("upgrade traffic outbox integrity checksum: %w", err)
+		}
+	}
 	return outbox,nil
 }
 
@@ -195,7 +215,7 @@ func (o *TrafficOutbox) IsAcknowledged(in TrafficObservation) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	stream,ok:=o.state.Streams[trafficOutboxKey(in.RemoteAccountRef,in.TrafficSessionID,in.CounterGeneration)]
-	return ok&&stream.Pending==nil&&stream.UploadedBytes==in.UploadedBytes&&stream.DownloadedBytes==in.DownloadedBytes
+	return ok&&stream.Pending==nil&&stream.UploadedBytes==in.UploadedBytes&&stream.DownloadedBytes==in.DownloadedBytes&&(!in.Finalized||stream.Finalized)
 }
 
 func (o *TrafficOutbox) Pending() []TrafficSnapshot {
@@ -236,10 +256,21 @@ func (o *TrafficOutbox) Ack(snapshot TrafficSnapshot) (bool,error) {
 func sameTrafficSnapshot(a,b TrafficSnapshot)bool{
 	return a.RemoteAccountRef==b.RemoteAccountRef&&a.TrafficSessionID==b.TrafficSessionID&&
 		a.CounterGeneration==b.CounterGeneration&&a.Sequence==b.Sequence&&
-		a.UploadedBytes==b.UploadedBytes&&a.DownloadedBytes==b.DownloadedBytes&&a.ObservedAt.Equal(b.ObservedAt)
+		a.UploadedBytes==b.UploadedBytes&&a.DownloadedBytes==b.DownloadedBytes&&a.ObservedAt.Equal(b.ObservedAt)&&a.Finalized==b.Finalized
+}
+
+func trafficOutboxChecksum(state trafficOutboxDiskState) string {
+	payload := struct {
+		Version int `json:"version"`
+		Streams map[string]trafficOutboxStream `json:"streams"`
+	}{Version: state.Version, Streams: state.Streams}
+	data, _ := json.Marshal(payload)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 func (o *TrafficOutbox) persistLocked() error {
+	o.state.Checksum = trafficOutboxChecksum(o.state)
 	data,err:=json.MarshalIndent(o.state,"","  ")
 	if err!=nil{return err}
 	if len(data)>maxTrafficOutboxBytes{return ErrTrafficOutboxInvalid}
