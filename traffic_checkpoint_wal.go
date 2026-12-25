@@ -230,8 +230,7 @@ func writeTrafficCheckpointWAL(path string, wal *trafficCheckpointWAL) error {
 
 func removeTrafficCheckpointWAL(path string) error {
 	if path == "" { return errors.New("traffic WAL path is empty") }
-	if err := os.Remove(path); err != nil {
-		if errors.Is(err, os.ErrNotExist) { return nil }
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove traffic WAL: %w", err)
 	}
 	if err := syncDirectory(filepath.Dir(path)); err != nil {
@@ -412,7 +411,7 @@ func recoverTrafficCheckpointWAL() error {
 	if wal.Sequence <= db.TrafficWALSequence {
 		if err := removeTrafficCheckpointWAL(path); err != nil {
 			log.Printf("[TRAFFIC] подтверждённый WAL ожидает удаления: %v", err)
-			trafficWALUnavailable.Store(false)
+			trafficWALUnavailable.Store(true)
 			return nil
 		}
 		trafficWALState = nil
@@ -473,8 +472,12 @@ func checkpointTrafficWAL() error {
 	if db == nil { return errors.New("database is unavailable for traffic checkpoint") }
 	path := trafficCheckpointWALPath()
 	if trafficWALState != nil && trafficWALState.Sequence <= trafficWALPersistedSequence {
-		if err := removeTrafficCheckpointWAL(path); err != nil { return err }
+		if err := removeTrafficCheckpointWAL(path); err != nil {
+			trafficWALUnavailable.Store(true)
+			return err
+		}
 		trafficWALState = nil
+		trafficWALUnavailable.Store(false)
 	}
 
 	drainedItems := make([]*accessRuntime, 0, len(items))
@@ -589,6 +592,7 @@ func checkpointTrafficWAL() error {
 	if trafficWALState != nil && trafficWALState.Sequence <= trafficWALPersistedSequence {
 		if err := removeTrafficCheckpointWAL(path); err != nil {
 			log.Printf("[TRAFFIC] контрольная точка сохранена, WAL ожидает удаления: %v", err)
+			trafficWALUnavailable.Store(true)
 		} else {
 			trafficWALState = nil
 		}
