@@ -1,8 +1,5 @@
 package com.wdtt.plus
 
-/** Bright appearance used on a fresh install unless the user chooses another mode. */
-internal const val DEFAULT_THEME_MODE = "light"
-
 import android.os.Build
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -24,6 +21,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+
+/** Bright appearance used on a fresh install unless the user chooses another mode. */
+internal const val DEFAULT_THEME_MODE = "light"
 
 // ═══ Inter Font Family ═══
 val InterFontFamily = FontFamily(
