@@ -68,3 +68,7 @@ References:
 
 This document records static source findings, not a claim that AlexHost31 is
 currently compatible with any of these modes.
+
+## Related provider assessment
+
+For the current OK.ru and DION conference-room API findings, see [OK.ru and DION conference integration assessment](okru-dion-conference-integration-assessment.md).
