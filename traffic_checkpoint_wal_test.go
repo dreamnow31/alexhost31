@@ -16,6 +16,7 @@ func withTrafficWALTestFixture(t *testing.T, path string, generation uint64, his
 	oldDB, oldDBFile, oldRegistry := db, dbFile, accessRuntimes
 	oldDirty := atomic.LoadInt32(&dbTrafficDirty)
 	oldWAL, oldPersisted := trafficWALState, trafficWALPersistedSequence
+	oldUnavailable := trafficWALUnavailable.Load()
 
 	dbFile = path
 	db = &Database{
@@ -55,6 +56,7 @@ func withTrafficWALTestFixture(t *testing.T, path string, generation uint64, his
 		db, dbFile, accessRuntimes = oldDB, oldDBFile, oldRegistry
 		atomic.StoreInt32(&dbTrafficDirty, oldDirty)
 		trafficWALState, trafficWALPersistedSequence = oldWAL, oldPersisted
+		trafficWALUnavailable.Store(oldUnavailable)
 	})
 	return item
 }
@@ -167,6 +169,14 @@ func TestCheckpointTrafficWALRestoresPendingDeltasWhenWALWriteFails(t *testing.T
 	if trafficWALState != nil || db.TrafficWALSequence != 0 {
 		t.Fatalf("failed WAL write advanced state: state=%+v sequence=%d", trafficWALState, db.TrafficWALSequence)
 	}
+	if !trafficWALUnavailable.Load() { t.Fatal("failed WAL write must enable traffic backpressure") }
+	if _, _, _, ok := acquireAccessWorkerSession(item.identity, nil); ok {
+		t.Fatal("new worker was accepted while WAL storage was unavailable")
+	}
+	if err := os.Remove(blocker); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(dbFile), 0700); err != nil { t.Fatal(err) }
+	if err := checkpointTrafficWAL(); err != nil { t.Fatalf("checkpoint retry after storage recovery: %v", err) }
+	if trafficWALUnavailable.Load() { t.Fatal("successful WAL persistence did not clear traffic backpressure") }
 }
 
 func TestCheckpointTrafficWALAppliesLateGenerationToHistory(t *testing.T) {
