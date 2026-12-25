@@ -7,10 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
-	"log"
 	"strings"
 	"sync"
 	"time"
@@ -136,7 +136,7 @@ func callLocalProvisioningSocket(configDir string, request localProvisioningRequ
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		return localProvisioningResponse{}, errors.New("local provisioning response contains trailing data")
 	}
-	if response.Version != localProvisioningProtocolVersion || response.OperationID != "" && response.OperationID != request.OperationID {
+	if response.Version != localProvisioningProtocolVersion || (response.OperationID != "" && response.OperationID != request.OperationID) {
 		return localProvisioningResponse{}, errors.New("local provisioning response version or operation ID mismatch")
 	}
 	return response, nil
