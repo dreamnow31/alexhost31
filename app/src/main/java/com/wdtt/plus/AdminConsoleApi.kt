@@ -6,7 +6,6 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -281,7 +280,7 @@ class AdminConsoleApi(context: Context) {
         preview.clients.forEach { client ->
             val totalTraffic = Math.addExact(client.downBytes, client.upBytes)
             val item = JSONObject()
-                .put("source_record_sha256", tarvisSourceRecordDigest(client))
+                .put("source_record_sha256", client.sourceRecordSha256)
                 .put("source_label", client.label)
                 .put("source_status", client.accessStatus)
                 .put("source_expires_at", client.expiresAtUnix?.let { Instant.ofEpochSecond(it).toString() } ?: JSONObject.NULL)
@@ -332,27 +331,6 @@ class AdminConsoleApi(context: Context) {
             failureCode = response.optString("failure_code").takeIf { it.isNotBlank() && it != "null" },
             clients = parsedClients,
         )
-    }
-
-    private fun tarvisSourceRecordDigest(client: TarvisImportPreviewClient): String {
-        val fields = listOf(
-            client.label,
-            client.accessStatus,
-            client.expiresAtUnix?.toString().orEmpty(),
-            client.neverExpires.toString(),
-            client.downBytes.toString(),
-            client.upBytes.toString(),
-            client.quotaMode,
-            client.quotaBytes?.toString().orEmpty(),
-            client.downloadQuotaBytes?.toString().orEmpty(),
-            client.uploadQuotaBytes?.toString().orEmpty(),
-            client.downloadKbps.toString(),
-            client.uploadKbps.toString(),
-        )
-        val canonical = fields.joinToString(separator = "") { "${it.length}:$it;" }
-        return MessageDigest.getInstance("SHA-256")
-            .digest(canonical.toByteArray(StandardCharsets.UTF_8))
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
     private fun request(method: String, path: String, body: JSONObject? = null): JSONObject {
