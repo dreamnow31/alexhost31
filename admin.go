@@ -365,15 +365,19 @@ func readAdminPasswordLine(reader io.Reader) (string, error) {
 }
 
 func executeAdminCommand(configDir string, loaded *Database, rest []string, wgDev wgDevice, live bool) (adminResponse, error) {
+	return executeAdminCommandWithDBLockState(configDir, loaded, rest, wgDev, live, false)
+}
+
+func executeAdminCommandWithDBLockState(configDir string, loaded *Database, rest []string, wgDev wgDevice, live, dbLocked bool) (adminResponse, error) {
 	unlock, err := guardAdminCommand(configDir, rest)
 	if err != nil {
 		return adminResponse{}, err
 	}
 	defer unlock()
-	return executeAdminCommandGuarded(configDir, loaded, rest, wgDev, live)
+	return executeAdminCommandGuarded(configDir, loaded, rest, wgDev, live, dbLocked)
 }
 
-func executeAdminCommandGuarded(configDir string, loaded *Database, rest []string, wgDev wgDevice, live bool) (adminResponse, error) {
+func executeAdminCommandGuarded(configDir string, loaded *Database, rest []string, wgDev wgDevice, live, dbLocked bool) (adminResponse, error) {
 	var response adminResponse
 	var err error
 	snapshot := captureAdminLiveSnapshot(loaded, rest)
@@ -462,7 +466,7 @@ func executeAdminCommandGuarded(configDir string, loaded *Database, rest []strin
 	case "reset-traffic":
 		response, err = adminResetTraffic(configDir, loaded)
 	case "ack-traffic-generation":
-		response, err = adminAcknowledgeTrafficGeneration(configDir, loaded, rest[1:])
+		response, err = adminAcknowledgeTrafficGeneration(configDir, loaded, rest[1:], dbLocked)
 	case "merge-client-traffic":
 		response, err = adminMergeClientTraffic(configDir, loaded, rest[1:])
 	case "backup-status", "backup-list":
@@ -796,7 +800,7 @@ func executeLiveAdminRequest(configDir string, request adminRequest, wgDev wgDev
 		return adminSafeInspect(configDir, request.Args[1:])
 	}
 	defer dbMutex.Unlock()
-	return executeAdminCommand(configDir, db, request.Args, wgDev, true)
+	return executeAdminCommandWithDBLockState(configDir, db, request.Args, wgDev, true, true)
 }
 
 func isServerBackupAdminCommand(args []string) bool {
@@ -2381,7 +2385,7 @@ func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error
 	return adminResponse{OK: true, Message: "Счётчики трафика сброшены", Server: buildAdminServerInfo(configDir, loaded)}, nil
 }
 
-func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args []string) (adminResponse, error) {
+func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args []string, dbLocked bool) (adminResponse, error) {
 	fs := flag.NewFlagSet("ack-traffic-generation", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	password := fs.String("password", "", "пароль клиента")
@@ -2393,7 +2397,13 @@ func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args 
 	if passwordValue==""||!validTrafficSessionID(sessionValue)||*generation==^uint64(0){
 		return adminResponse{},errors.New("invalid traffic generation acknowledgement")
 	}
-	if trafficGenerationHasUndrainedRuntime(sessionValue, *generation) {
+	undrained := false
+	if dbLocked {
+		undrained = trafficGenerationHasUndrainedRuntimeLocked(sessionValue, *generation)
+	} else {
+		undrained = trafficGenerationHasUndrainedRuntime(sessionValue, *generation)
+	}
+	if undrained {
 		return adminResponse{}, errors.New("traffic generation still has active local runtimes or uncheckpointed WAL; retry acknowledgement after drain")
 	}
 	key:=trafficCredentialHistoryKey(passwordValue)
