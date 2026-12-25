@@ -53,3 +53,21 @@ This PR adds the agent binary and API contract, but does not install or start it
 The central account database treats a subscription with `ends_at IS NULL` as perpetual. The migration journal snapshots this value: finite expiries remain fixed for the duration of a move, while a perpetual subscription is sent to the agent as `expires_at: 0`. The WDTT account representation uses zero expiry for a non-expiring credential; the agent passes `--expires-at=0` to its configured admin executor and verifies that the returned account still has zero expiry. Negative timestamps and expired finite timestamps are rejected.
 
 Before staging activation, verify that the installed WDTT admin executor supports setting an existing account's expiry to zero and creating a new account with zero expiry. The automated agent tests validate the command contract using a fake executor; they do not prove compatibility with a live WDTT binary.
+
+
+## Server-authoritative traffic reporting
+
+When `ALEXHOST31_CENTRAL_API_URL` and `ALEXHOST31_REGION_ID` are configured, the agent periodically:
+1. fetches the region's server-owned account binding references from the authenticated central API;
+2. runs one read-only WDTT admin `list` operation and selects only credentials derived from those account references;
+3. records cumulative tunnel counters with the credential's stable `traffic_session_id` and `traffic_generation`;
+4. persists the newest cumulative snapshot in a private local outbox before attempting delivery;
+5. retries pending snapshots until the central API acknowledges the exact sequence, an idempotent duplicate, or a superseded stale sequence.
+
+The outbox is stored at `ALEXHOST31_REGION_AGENT_STATE_DIR/traffic-outbox.json`; the default is `/var/lib/alexhost31-region-agent/traffic-outbox.json`. The systemd unit provisions this as a private `StateDirectory` (mode 0700), and the outbox file is mode 0600. Set `ALEXHOST31_REGION_AGENT_STATE_DIR` only when using a different persistent, private directory. Do not place it on ephemeral storage.
+
+Outbox snapshots are cumulative and coalesced only within the same account, credential session and counter generation. Acknowledgements remove only the exact pending snapshot; an acknowledgement for an older in-flight sequence cannot erase a newer coalesced snapshot. Pending reports from earlier reset generations and recreated credentials remain separate until acknowledged.
+
+The reporting path uses server-side WDTT counters. `uploaded_bytes` maps to client-to-VPN bytes (`UpBytes`); `downloaded_bytes` maps to VPN-to-client bytes (`DownBytes`). These counters include WireGuard/tunnel overhead and are account-level aggregates when the legacy region adapter shares one credential per account. They are not per-device application payload.
+
+Reporting is ingestion-only: it does not change subscription state, access eligibility, balances, or billing. The local WDTT traffic counters are checkpointed periodically; traffic still resident only in memory before the WDTT checkpoint can be lost on abrupt process/host failure. The outbox protects snapshots after the regional agent observes and durably records them.
