@@ -2403,10 +2403,13 @@ func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args 
 	password := fs.String("password", "", "пароль клиента")
 	sessionID := fs.String("session-id", "", "идентификатор сессии трафика")
 	generation := fs.Uint64("generation", ^uint64(0), "подтверждённое поколение счётчиков")
+	uploadedBytes := fs.Int64("uploaded-bytes", -1, "подтверждённый объём отдачи")
+	downloadedBytes := fs.Int64("downloaded-bytes", -1, "подтверждённый объём скачивания")
 	if err := fs.Parse(args); err != nil { return adminResponse{}, err }
 	passwordValue:=strings.TrimSpace(*password)
 	sessionValue:=strings.TrimSpace(*sessionID)
-	if passwordValue==""||!validTrafficSessionID(sessionValue)||*generation==^uint64(0){
+	if passwordValue==""||!validTrafficSessionID(sessionValue)||*generation==^uint64(0)||
+		((*uploadedBytes < 0) != (*downloadedBytes < 0)) {
 		return adminResponse{},errors.New("invalid traffic generation acknowledgement")
 	}
 	undrained := false
@@ -2421,6 +2424,11 @@ func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args 
 	key:=trafficCredentialHistoryKey(passwordValue)
 	if entry:=loaded.Passwords[passwordValue];entry!=nil&&entry.TrafficSessionID==sessionValue{
 		previous:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
+		if *uploadedBytes >= 0 {
+			if err := validateTrafficGenerationAcknowledgementCounters(entry.TrafficHistory, *generation, *uploadedBytes, *downloadedBytes); err != nil {
+				return adminResponse{}, err
+			}
+		}
 		updated,removed:=removeTrafficGeneration(entry.TrafficHistory,*generation)
 		if !removed{return adminResponse{OK:true,Message:"Traffic generation was already acknowledged"},nil}
 		entry.TrafficHistory=updated
@@ -2432,6 +2440,11 @@ func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args 
 		return adminResponse{OK:true,Message:"Traffic generation acknowledgement is no longer applicable"},nil
 	}
 	previous:=append([]TrafficGenerationSnapshot(nil),tombstone.TrafficHistory...)
+	if *uploadedBytes >= 0 {
+		if err := validateTrafficGenerationAcknowledgementCounters(tombstone.TrafficHistory, *generation, *uploadedBytes, *downloadedBytes); err != nil {
+			return adminResponse{}, err
+		}
+	}
 	updated,removed:=removeTrafficGeneration(tombstone.TrafficHistory,*generation)
 	if !removed{return adminResponse{OK:true,Message:"Traffic generation was already acknowledged"},nil}
 	if len(updated)==0{delete(loaded.DeletedTraffic,key)}else{tombstone.TrafficHistory=updated;loaded.DeletedTraffic[key]=tombstone}
@@ -2441,6 +2454,18 @@ func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args 
 		return adminResponse{},err
 	}
 	return adminResponse{OK:true,Message:"Deleted traffic generation acknowledged"},nil
+}
+
+func validateTrafficGenerationAcknowledgementCounters(history []TrafficGenerationSnapshot, generation uint64, uploadedBytes, downloadedBytes int64) error {
+	for _, item := range history {
+		if item.Generation != generation { continue }
+		if item.UpBytes != uploadedBytes || item.DownBytes != downloadedBytes {
+			return errors.New("traffic generation counters changed after the central snapshot; resend the latest cumulative snapshot before acknowledgement")
+		}
+		return nil
+	}
+	// Missing history is an idempotent acknowledgement retry: it was already removed.
+	return nil
 }
 
 func removeTrafficGeneration(history []TrafficGenerationSnapshot,generation uint64)([]TrafficGenerationSnapshot,bool){
