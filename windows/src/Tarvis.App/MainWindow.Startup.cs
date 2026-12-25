@@ -187,7 +187,20 @@ internal sealed partial class MainWindow
                 {
                     try
                     {
-                        var reply = await connectionCommands.SendAsync(new() { Operation = "connect_if_idle", Start = start, ExpectedRuntime = expected }, token);
+                        // Background startup must carry the same validated local fallback
+                        // profiles as an interactive VPN connect; otherwise a preferred
+                        // secondary profile could start but have no VPN1 failover path.
+                        var fallbackStore = StartupPreferences.AtSlot(vault.Load(), slot);
+                        var fallbacks = start.Mode == "vpn" && !start.ManagedProfile
+                            ? BuildVpnFallbacks(fallbackStore, start.Slot)
+                            : null;
+                        var reply = await connectionCommands.SendAsync(new()
+                        {
+                            Operation = "connect_if_current",
+                            Start = start,
+                            ExpectedRuntime = expected,
+                            Fallbacks = fallbacks,
+                        }, token);
                         token.ThrowIfCancellationRequested();
                         if (!closing) Update(reply, connectionReply: true); return reply;
                     }
