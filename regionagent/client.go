@@ -72,11 +72,23 @@ func NewClient(config ClientConfig) (*Client, error) {
 	if timeout > 30*time.Second {
 		return nil, errors.New("region-agent HTTP timeout exceeds 30 seconds")
 	}
+	expectedServerSPIFFE := "spiffe://alexhost31/region/" + config.RegionID
 	tlsConfig := &tls.Config{
 		MinVersion: tls.VersionTLS13,
 		ServerName: config.ServerName,
 		RootCAs: roots,
 		Certificates: []tls.Certificate{certificate},
+		VerifyConnection: func(state tls.ConnectionState) error {
+			if len(state.VerifiedChains) == 0 || len(state.PeerCertificates) == 0 {
+				return errors.New("region-agent server certificate was not verified")
+			}
+			for _, identity := range state.PeerCertificates[0].URIs {
+				if identity != nil && identity.String() == expectedServerSPIFFE {
+					return nil
+				}
+			}
+			return errors.New("region-agent server SPIFFE identity does not match configured region")
+		},
 	}
 	transport := &http.Transport{
 		Proxy: nil,
