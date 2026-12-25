@@ -289,7 +289,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settingsStore = remember { this@MainActivity.settingsStore }
-            val themeMode by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = "system")
+            val themeMode by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = DEFAULT_THEME_MODE)
             val savedDynamicColor by settingsStore.dynamicColorUiSetting.collectAsStateWithLifecycle()
             val dynamicColorSetting = com.wdtt.plus.ui.rememberImmediateSetting(settingsStore,
                 savedDynamicColor ?: SavedUiSetting(false, 0L))
