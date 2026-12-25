@@ -952,7 +952,7 @@ private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_alexhost31_brand),
+                            painter = painterResource(R.drawable.ic_alexhost31_anime_brand),
                             contentDescription = "AlexHost31",
                             modifier = Modifier.size(48.dp),
                             tint = androidx.compose.ui.graphics.Color.Unspecified,
@@ -978,7 +978,7 @@ private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_alexhost31_brand),
+                        painter = painterResource(R.drawable.ic_alexhost31_anime_brand),
                         contentDescription = "AlexHost31",
                         modifier = Modifier.size(54.dp),
                         tint = androidx.compose.ui.graphics.Color.Unspecified,
