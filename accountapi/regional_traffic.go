@@ -91,7 +91,8 @@ func regionalTrafficDigest(regionID string, in RegionalTrafficSnapshot) ([32]byt
 // RecordRegionalTrafficSnapshot authenticates the region and binds each
 // credential lifecycle to one central account. Each reset generation has an
 // independent monotonic sequence so delayed snapshots from an older generation
-// remain deliverable after a reset. This method never bills or updates usage.
+// remain deliverable after a reset. This method records metered usage atomically
+// but never debits a balance or activates a billing action.
 func (s *PostgresStore) RecordRegionalTrafficSnapshot(ctx context.Context, regionID, token string, in RegionalTrafficSnapshot) (RegionalTrafficSnapshotResult, error) {
 	if s == nil || s.db == nil || !regionIDPattern.MatchString(regionID) {
 		return RegionalTrafficSnapshotResult{}, ErrRegionNotFound
