@@ -510,7 +510,7 @@ class TunnelService : Service() {
             if (TunnelManager.nativeProfileForLogout()?.let { it != profile.index } == true) return@withContext false
             com.wdtt.plus.vk.VkAuthorizedLogout.blockTransport(profile.index)
             TunnelManager.noteSystemLifecycleEvent("vk_logout_stopping", "Выход из ВК: останавливаем подключение этого профиля и отменяем восстановление.")
-            if (service != null) service.stopTunnel(TunnelStopReason.User)
+            if (service != null) service.stopTunnel(TunnelStopReason.User, manual = true)
             else {
                 TunnelAutomationRuntime.journal(app).stop(manual = true)
                 TunnelAutomationRuntime.cancelRestart(app)
@@ -875,8 +875,10 @@ class TunnelService : Service() {
                 )
                 requestTunnelStart(params)
             }
-            "STOP" -> stopTunnel(if (intent.getBooleanExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, false))
-                TunnelStopReason.Shortcut else TunnelStopReason.User)
+            "STOP" -> stopTunnel(
+                if (intent.getBooleanExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, false)) TunnelStopReason.Shortcut else TunnelStopReason.User,
+                manual = true,
+            )
             "DEPLOY_START" -> {
                 val notification = createNotification("Установка на сервер...", "DEPLOY_CANCEL", "Отменить")
                 startPersistentForeground(notification)
@@ -1435,12 +1437,15 @@ class TunnelService : Service() {
         schedulePeriodicRestart()
     }
 
-    private fun stopTunnel(reason: TunnelStopReason = TunnelStopReason.User) {
+    private fun stopTunnel(
+        reason: TunnelStopReason = TunnelStopReason.User,
+        manual: Boolean = false,
+    ) {
         // Capture the active session before stop cleanup clears the selected profile.
         val wasRunningBeforeStop = TunnelManager.running.value
         val profileBeforeStop = connectionProfileIndex ?: TunnelManager.activeTunnelProfile.value
         bootRestoreGeneration = null
-        TunnelAutomationRuntime.journal(applicationContext).stop(manual = reason == TunnelStopReason.User)
+        TunnelAutomationRuntime.journal(applicationContext).stop(manual = manual)
         TunnelAutomationRuntime.cancelRestart(applicationContext)
         periodicRestartJob?.cancel()
         releaseBackgroundConnectionLocks()
