@@ -153,6 +153,25 @@ func TestLocalProvisioningSocketAbortReleasesOnlyPendingReservation(t *testing.T
 	}
 }
 
+func TestLocalProvisioningSocketPrepareRejectsExistingAccessBinding(t *testing.T) {
+	dir, cleanup := setupLocalProvisioningSocketTest(t)
+	defer cleanup()
+	cancel := startLocalProvisioningSocketForTest(t, dir)
+	defer cancel()
+
+	db.Passwords["existing-client-password"] = &PasswordEntry{DeviceID: "device-001"}
+	response, err := callLocalProvisioningSocket(dir, localProvisioningTestRequest(localProvisioningPrepare))
+	if err != nil {
+		t.Fatalf("prepare device already referenced by access: %v", err)
+	}
+	if response.OK || response.Code != "device_already_exists" {
+		t.Fatalf("prepare accepted a device already bound to an access record: %+v", response)
+	}
+	if _, exists := db.Devices["device-001"]; exists {
+		t.Fatal("prepare created a device record for an existing access binding")
+	}
+}
+
 func TestLocalProvisioningSocketAbortDoesNotRemoveBoundDevice(t *testing.T) {
 	dir, cleanup := setupLocalProvisioningSocketTest(t)
 	defer cleanup()
