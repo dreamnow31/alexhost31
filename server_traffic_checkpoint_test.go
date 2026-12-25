@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -73,7 +72,7 @@ func TestCheckpointAccessTrafficKeepsDirtyFlagAfterStorageFailure(t *testing.T) 
 	if err == nil {
 		t.Fatal("checkpoint unexpectedly succeeded below a regular file")
 	}
-	if !atomic.CompareAndSwapInt32(&dbTrafficDirty, 1, 1) {
+	if atomic.LoadInt32(&dbTrafficDirty) != 1 {
 		t.Fatal("failed checkpoint cleared the dirty flag")
 	}
 	if item.pendingDown.Load() != 0 || item.pendingUp.Load() != 0 {
@@ -87,9 +86,5 @@ func TestCheckpointAccessTrafficKeepsDirtyFlagAfterStorageFailure(t *testing.T) 
 func TestTrafficCheckpointIntervalBoundsInMemoryWindow(t *testing.T) {
 	if trafficCheckpointInterval <= 0 || trafficCheckpointInterval > time.Second {
 		t.Fatalf("traffic checkpoint interval = %s, want (0, 1s]", trafficCheckpointInterval)
-	}
-	if errors.Is(nil, nil) {
-		// Keep the standard errors import used for a stable, explicit test
-		// dependency check without introducing a custom error fixture.
 	}
 }
