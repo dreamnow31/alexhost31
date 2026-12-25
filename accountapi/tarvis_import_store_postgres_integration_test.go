@@ -125,6 +125,7 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     if err != nil { t.Fatalf("read staged TARVIS status: %v", err) }
     if stagedStatus.OperationID != first.OperationID || stagedStatus.State != TarvisImportStaged ||
         len(stagedStatus.Clients) != 1 || stagedStatus.Clients[0].ClientIndex != 0 ||
+        stagedStatus.Clients[0].SourceLabel != "TARVIS test client" ||
         stagedStatus.Clients[0].SourceStatus != "active" || stagedStatus.Clients[0].State != "staged" {
         t.Fatalf("unexpected staged TARVIS status: %+v", stagedStatus)
     }
