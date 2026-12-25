@@ -19,6 +19,7 @@ type Handler struct {
 	regionID string
 	expectedClientSPIFFE string
 	executor LocalExecutor
+	slots chan struct{}
 }
 
 func NewHandler(config HandlerConfig) (*Handler, error) {
@@ -37,10 +38,18 @@ func NewHandler(config HandlerConfig) (*Handler, error) {
 		regionID: config.RegionID,
 		expectedClientSPIFFE: config.ExpectedClientSPIFFE,
 		executor: config.Executor,
+		slots: make(chan struct{}, 16),
 	}, nil
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	select {
+	case h.slots <- struct{}{}:
+		defer func() { <-h.slots }()
+	default:
+		h.write(w, http.StatusServiceUnavailable, Response{OK: false, Code: "busy"})
+		return
+	}
 	if r.Method != http.MethodPost {
 		h.write(w, http.StatusMethodNotAllowed, Response{OK: false, Code: "method_not_allowed"})
 		return
