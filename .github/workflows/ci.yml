@@ -13,8 +13,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: alexhost31-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep every commit's checks running; newer pushes must not cancel useful validation.
+  group: alexhost31-ci-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   go-tests:
