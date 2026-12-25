@@ -77,6 +77,39 @@ func TestValidateProvisioningRecoveryStateFailsClosedForInconsistentReservation(
 	}
 }
 
+func TestValidateProvisioningRecoveryStateRejectsPreparedReservationCollisionsWithExistingDevices(t *testing.T) {
+	tests := []struct {
+		name string
+		device *ClientDevice
+		want string
+	}{
+		{
+			name: "reserved address already assigned",
+			device: &ClientDevice{DeviceID: "existing-device", IP: "10.66.66.42", PubKey: base64.StdEncoding.EncodeToString(make([]byte, 32))},
+			want: "address is already assigned",
+		},
+		{
+			name: "public key already assigned",
+			device: func() *ClientDevice {
+				privateKey := make([]byte, 32)
+				for i := range privateKey { privateKey[i] = byte(i + 1) }
+				publicKey, _ := curve25519.X25519(privateKey, curve25519.Basepoint)
+				return &ClientDevice{DeviceID: "existing-device", IP: "10.66.66.43", PubKey: base64.StdEncoding.EncodeToString(publicKey)}
+			}(),
+			want: "public key is already assigned",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			database := validPreparedRecoveryDatabase()
+			database.Devices[test.device.DeviceID] = test.device
+			if err := validateProvisioningRecoveryState(database); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("validation error = %v, want containing %q", err, test.want)
+			}
+		})
+	}
+}
+
 func TestValidateProvisioningRecoveryStateRejectsDuplicatePreparedReservations(t *testing.T) {
 	database := validPreparedRecoveryDatabase()
 	second := database.ProvisioningOperations["operation-001"]
