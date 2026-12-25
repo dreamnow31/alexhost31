@@ -18,6 +18,8 @@ func withTrafficWALTestFixture(t *testing.T, path string, generation uint64, his
 	oldDirty := atomic.LoadInt32(&dbTrafficDirty)
 	oldWAL, oldPersisted := trafficWALState, trafficWALPersistedSequence
 	oldUnavailable := trafficWALUnavailable.Load()
+	oldRemove := removeTrafficCheckpointWALFile
+	oldAfterDurable := trafficWALAfterDurableHook
 
 	dbFile = path
 	db = &Database{
@@ -53,12 +55,16 @@ func withTrafficWALTestFixture(t *testing.T, path string, generation uint64, his
 	trafficWALState = nil
 	trafficWALPersistedSequence = db.TrafficWALSequence
 	trafficWALUnavailable.Store(false)
+	removeTrafficCheckpointWALFile = removeTrafficCheckpointWAL
+	trafficWALAfterDurableHook = nil
 
 	t.Cleanup(func() {
 		db, dbFile, accessRuntimes = oldDB, oldDBFile, oldRegistry
 		atomic.StoreInt32(&dbTrafficDirty, oldDirty)
 		trafficWALState, trafficWALPersistedSequence = oldWAL, oldPersisted
 		trafficWALUnavailable.Store(oldUnavailable)
+		removeTrafficCheckpointWALFile = oldRemove
+		trafficWALAfterDurableHook = oldAfterDurable
 	})
 	return item
 }
