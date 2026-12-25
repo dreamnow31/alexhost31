@@ -359,6 +359,7 @@ type Database struct {
 	Passwords      map[string]*PasswordEntry  `json:"passwords"`
 	Devices        map[string]*ClientDevice   `json:"devices"`
 	DeletedTraffic map[string]DeletedTrafficCredential `json:"deleted_traffic,omitempty"`
+	TrafficWALSequence uint64 `json:"traffic_wal_sequence,omitempty"`
 }
 
 type deviceInfoPayload struct {
@@ -542,7 +543,16 @@ func zeroBytes(b []byte) {
 	}
 }
 
+type trafficIdentityMetadata struct {
+	SessionID string
+	Generation uint64
+}
+
 func (s *wrapKeyStore) SetPasswords(mainPassword string, generated []string) error {
+	return s.SetPasswordsWithTrafficMetadata(mainPassword, generated, nil)
+}
+
+func (s *wrapKeyStore) SetPasswordsWithTrafficMetadata(mainPassword string, generated []string, metadata map[string]trafficIdentityMetadata) error {
 	next := make([]wrapKeyEntry, 0, len(generated)+1)
 	seen := make(map[string]struct{}, len(generated)+1)
 
@@ -552,7 +562,7 @@ func (s *wrapKeyStore) SetPasswords(mainPassword string, generated []string) err
 			return err
 		}
 		next = append(next, wrapKeyEntry{
-			identity: accessIdentity{id: "main", password: mainPassword, isMain: true},
+			identity: accessIdentity{id: "main", password: mainPassword, isMain: true, trafficSessionID: "admin"},
 			key:      key,
 		})
 		seen["main"] = struct{}{}
@@ -573,8 +583,19 @@ func (s *wrapKeyStore) SetPasswords(mainPassword string, generated []string) err
 			}
 			return err
 		}
+		identity := accessIdentity{id: id, password: password}
+		if metadata != nil {
+			meta, ok := metadata[password]
+			if !ok || !validTrafficSessionID(meta.SessionID) {
+				zeroBytes(key)
+				for _, entry := range next { zeroBytes(entry.key) }
+				return fmt.Errorf("missing valid traffic session identity for credential %s", id)
+			}
+			identity.trafficSessionID = meta.SessionID
+			identity.trafficGeneration = meta.Generation
+		}
 		next = append(next, wrapKeyEntry{
-			identity: accessIdentity{id: id, password: password},
+			identity: identity,
 			key:      key,
 		})
 		seen[id] = struct{}{}
@@ -592,6 +613,10 @@ func (s *wrapKeyStore) SetPasswords(mainPassword string, generated []string) err
 }
 
 func (s *wrapKeyStore) AddPassword(password string) error {
+	return s.AddPasswordWithTrafficMetadata(password, "", 0)
+}
+
+func (s *wrapKeyStore) AddPasswordWithTrafficMetadata(password, sessionID string, generation uint64) error {
 	key, err := deriveWrapKey(password)
 	if err != nil {
 		return err
@@ -607,7 +632,7 @@ func (s *wrapKeyStore) AddPassword(password string) error {
 		}
 	}
 	s.entries = append(s.entries, wrapKeyEntry{
-		identity: accessIdentity{id: id, password: password},
+		identity: accessIdentity{id: id, password: password, trafficSessionID: sessionID, trafficGeneration: generation},
 		key:      key,
 	})
 	return nil
@@ -658,12 +683,14 @@ func (s *wrapKeyStore) Unwrap(raw, dst []byte) ([]byte, accessIdentity, int, err
 
 func refreshWrapKeysFromDBLocked() error {
 	passwords := make([]string, 0, len(db.Passwords))
+	metadata := make(map[string]trafficIdentityMetadata, len(db.Passwords))
 	for password, entry := range db.Passwords {
 		if entry != nil && !entry.IsDeactivated && !isPasswordPurgeable(entry) {
 			passwords = append(passwords, password)
+			metadata[password] = trafficIdentityMetadata{SessionID: entry.TrafficSessionID, Generation: entry.TrafficGeneration}
 		}
 	}
-	return serverWrapKeys.SetPasswords(db.MainPassword, passwords)
+	return serverWrapKeys.SetPasswordsWithTrafficMetadata(db.MainPassword, passwords, metadata)
 }
 
 func rememberAdminDeviceID(profile *AdminProfileEntry, deviceID string) bool {
@@ -786,6 +813,9 @@ func initDB(dir, mainPass, adminID, botToken, dnsValue string) error {
 	setServerPublicIPOverride(db.PublicIP)
 	if err := saveDB(); err != nil {
 		return err
+	}
+	if err := recoverTrafficCheckpointWAL(); err != nil {
+		return fmt.Errorf("восстановление локального журнала трафика: %w", err)
 	}
 	if err := refreshWrapKeysFromDBLocked(); err != nil {
 		return fmt.Errorf("инициализация ключей обёртки: %w", err)
