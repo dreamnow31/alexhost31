@@ -38,6 +38,10 @@ import com.wdtt.plus.TarvisImportPreviewParser
 import com.wdtt.plus.WdttTransferCodec
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -117,7 +121,7 @@ fun TarvisImportTab() {
                             preview = withContext(Dispatchers.IO) {
                                 val encryptedBytes = readBoundedDocument(context, uri)
                                 try {
-                                    val encryptedDocument = encryptedBytes.toString(Charsets.UTF_8)
+                                    val encryptedDocument = decodeTarvisUtf8Strict(encryptedBytes)
                                     val decrypted = WdttTransferCodec.decryptServerBackup(encryptedDocument, secret)
                                     TarvisImportPreviewParser.parse(
                                         decrypted,
@@ -249,6 +253,16 @@ internal fun readBoundedTarvisStream(input: InputStream): ByteArray {
         buffer.fill(0)
         output.wipe()
     }
+}
+
+internal fun decodeTarvisUtf8Strict(bytes: ByteArray): String = try {
+    StandardCharsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes))
+        .toString()
+} catch (_: CharacterCodingException) {
+    throw IllegalArgumentException("Файл резервной копии содержит некорректный UTF-8.")
 }
 
 internal fun formatImportBytes(value: Long): String = when {
