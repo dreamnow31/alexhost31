@@ -80,6 +80,7 @@ class QuickToggleTileService : TileService() {
             val running = TunnelManager.running.value
             val trustedWifiWaiting = TrustedWifiManager.state.value.waiting
             if (running || trustedWifiWaiting) {
+                MainActivity.suppressPreferredVpnAutoStartForProcess()
                 startService(Intent(this, TunnelService::class.java).apply { action = "STOP" })
                 return
             }
@@ -94,6 +95,7 @@ class QuickToggleTileService : TileService() {
                 when (action) {
                 TunnelToggleAction.STOP -> {
                     // Состояние плитки изменится после фактической остановки службы.
+                    MainActivity.suppressPreferredVpnAutoStartForProcess()
                     startService(
                         Intent(this@QuickToggleTileService, TunnelService::class.java)
                             .setAction("STOP")
