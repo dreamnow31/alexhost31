@@ -71,3 +71,6 @@ Outbox snapshots are cumulative and coalesced only within the same account, cred
 The reporting path uses server-side WDTT counters. `uploaded_bytes` maps to client-to-VPN bytes (`UpBytes`); `downloaded_bytes` maps to VPN-to-client bytes (`DownBytes`). These counters include WireGuard/tunnel overhead and are account-level aggregates when the legacy region adapter shares one credential per account. They are not per-device application payload.
 
 Reporting is ingestion-only: it does not change subscription state, access eligibility, balances, or billing. The local WDTT traffic counters are checkpointed periodically; traffic still resident only in memory before the WDTT checkpoint can be lost on abrupt process/host failure. The outbox protects snapshots after the regional agent observes and durably records them.
+
+
+**Binding-retention requirement:** keep the server-owned region/account binding row until the first traffic snapshot for each credential session has been accepted centrally. That first accepted snapshot creates the immutable session-to-account mapping. After that association exists, the region binding may be disabled or removed; the central binding-discovery endpoint continues returning the historical session reference so the agent can flush final counters.
