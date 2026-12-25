@@ -2,6 +2,7 @@ package accountapi
 
 import (
 	"crypto/sha256"
+	"errors"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -196,7 +197,7 @@ func TestAdminStageTarvisImportMapsStorageErrors(t *testing.T) {
 	}{
 		{name: "idempotency conflict", err: ErrTarvisImportIdempotencyConflict, want: http.StatusConflict},
 		{name: "region unavailable", err: ErrTarvisImportRegionUnavailable, want: http.StatusConflict},
-		{name: "invalid session", err: ErrInvalidAccountSession, want: http.StatusUnauthorized},
+		{name: "invalid session", err: errors.New("administrator session required"), want: http.StatusUnauthorized},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
