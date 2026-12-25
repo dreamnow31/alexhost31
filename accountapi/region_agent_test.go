@@ -181,6 +181,9 @@ func TestFileRegionAgentCredentialsRejectSymlinkAndInsecureDirectory(t *testing.
 	if err := os.Chmod(root, 0700); err != nil { t.Fatal(err) }
 	regionDir := filepath.Join(root, "de-1")
 	if err := os.Mkdir(regionDir, 0700); err != nil { t.Fatal(err) }
+	for _, name := range []string{"client.crt", "ca.pem"} {
+		if err := os.WriteFile(filepath.Join(regionDir, name), []byte(name), 0644); err != nil { t.Fatal(err) }
+	}
 	target := filepath.Join(regionDir, "real.key")
 	if err := os.WriteFile(target, []byte("secret"), 0600); err != nil { t.Fatal(err) }
 	if err := os.Symlink(target, filepath.Join(regionDir, "client.key")); err != nil { t.Fatal(err) }
