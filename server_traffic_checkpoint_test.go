@@ -31,6 +31,9 @@ func withTrafficCheckpointFixture(t *testing.T, dbPath string) (*accessRuntime, 
 	item.pendingUp.Store(5678)
 	accessRuntimes.items[item.identity.runtimeKey()] = item
 	atomic.StoreInt32(&dbTrafficDirty, 0)
+	trafficWALState = nil
+	trafficWALPersistedSequence = 0
+	trafficWALUnavailable.Store(false)
 	return item, func() {
 		db, dbFile, accessRuntimes = oldDB, oldDBFile, oldRegistry
 		atomic.StoreInt32(&dbTrafficDirty, oldDirty)
