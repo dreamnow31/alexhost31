@@ -35,6 +35,7 @@ func createRegionalTrafficIntegrationFixture(t *testing.T, store *PostgresStore)
 	t.Cleanup(func() {
 		_, _ = store.db.Exec("DELETE FROM regional_traffic_snapshots WHERE region_id=$1", fixture.regionID)
 		_, _ = store.db.Exec("DELETE FROM regional_traffic_streams WHERE region_id=$1", fixture.regionID)
+		_, _ = store.db.Exec("DELETE FROM regional_traffic_sessions WHERE region_id=$1", fixture.regionID)
 		_, _ = store.db.Exec("DELETE FROM vpn_account_bindings WHERE account_id=$1::uuid", fixture.accountID)
 		_, _ = store.db.Exec("DELETE FROM regions WHERE id=$1", fixture.regionID)
 		_, _ = store.db.Exec("DELETE FROM accounts WHERE id=$1::uuid", fixture.accountID)
@@ -102,17 +103,33 @@ func TestPostgresRegionalTrafficIntegrationIdempotencyAndGeneration(t *testing.T
 	}
 	oldRetry, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, second)
 	if err != nil || !oldRetry.Duplicate { t.Fatalf("old generation exact retry result=%+v err=%v", oldRetry, err) }
+	// A delayed report from the previous generation remains deliverable
+	// after the reset generation has already been accepted centrally.
+	lateOldGeneration := second
+	lateOldGeneration.Sequence = 3
+	lateOldGeneration.UploadedBytes = 200
+	lateOldGeneration.DownloadedBytes = 500
+	lateOldGeneration.ObservedAt = observed.Add(30*time.Second)
+	if result, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, lateOldGeneration); err != nil || !result.Accepted {
+		t.Fatalf("late previous-generation snapshot result=%+v err=%v", result, err)
+	}
+
+	// A coalesced outbox can legitimately report a generation after multiple
+	// resets; each generation has an independent sequence stream.
 	skippedGeneration := reset
 	skippedGeneration.CounterGeneration = 3
-	skippedGeneration.Sequence = 1
-	if _, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, skippedGeneration); !errors.Is(err, ErrRegionalTrafficStale) {
-		t.Fatalf("skipped generation error=%v", err)
+	skippedGeneration.Sequence = 4
+	skippedGeneration.UploadedBytes = 10
+	skippedGeneration.DownloadedBytes = 20
+	skippedGeneration.ObservedAt = observed.Add(40*time.Second)
+	if result, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, skippedGeneration); err != nil || !result.Accepted {
+		t.Fatalf("coalesced later generation result=%+v err=%v", result, err)
 	}
 
 	var streamCount, snapshotCount int
 	if err := store.db.QueryRow("SELECT count(*) FROM regional_traffic_streams WHERE region_id=$1", fixture.regionID).Scan(&streamCount); err != nil { t.Fatal(err) }
 	if err := store.db.QueryRow("SELECT count(*) FROM regional_traffic_snapshots WHERE region_id=$1", fixture.regionID).Scan(&snapshotCount); err != nil { t.Fatal(err) }
-	if streamCount != 1 || snapshotCount != 3 { t.Fatalf("streams=%d snapshots=%d, want 1 and 3", streamCount, snapshotCount) }
+	if streamCount != 3 || snapshotCount != 5 { t.Fatalf("streams=%d snapshots=%d, want 3 and 5", streamCount, snapshotCount) }
 }
 
 func TestPostgresRegionalTrafficIntegrationRejectsUnauthorizedAndUnboundReports(t *testing.T) {
