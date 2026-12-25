@@ -32,6 +32,17 @@ func TestPostgresTrafficIntegrationAccumulatesRegionalCounterDeltas(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	planID := "traffic-plan-" + strings.ReplaceAll(regionSuffix, "-", "")
+	subscriptionID, err := newUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rateVersion int64
+	if err := store.db.QueryRow(`UPDATE traffic_billing_settings
+		SET enabled=TRUE, price_per_gb_kopecks=5000, version=version+1, updated_at=now()
+		WHERE id=1 RETURNING version`).Scan(&rateVersion); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := store.db.Exec(`INSERT INTO regions(id,display_name,country_code,api_base_url,is_enabled)
 		VALUES($1,'Traffic test region','DE','https://region.invalid',TRUE)`, regionID); err != nil {
 		t.Fatal(err)
@@ -42,10 +53,13 @@ func TestPostgresTrafficIntegrationAccumulatesRegionalCounterDeltas(t *testing.T
 	}
 	t.Cleanup(func() {
 		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM traffic_usage WHERE account_id=$1::uuid", accountID)
+		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM account_traffic_billable_usage WHERE account_id=$1::uuid", accountID)
+		_, _ = store.db.ExecContext(context.Background(), "UPDATE traffic_billing_settings SET enabled=FALSE, price_per_gb_kopecks=0, version=version+1, updated_at=now() WHERE id=1")
 		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM account_audit_events WHERE account_id=$1::uuid", accountID)
 		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM account_ledger WHERE account_id=$1::uuid", accountID)
 		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM payments WHERE account_id=$1::uuid", accountID)
 		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM subscriptions WHERE account_id=$1::uuid", accountID)
+		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM plans WHERE id=$1", planID)
 		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM account_devices WHERE account_id=$1::uuid", accountID)
 		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM account_sessions WHERE account_id=$1::uuid", accountID)
 		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM vpn_account_bindings WHERE id=$1::uuid", bindingID)
@@ -74,6 +88,16 @@ func TestPostgresTrafficIntegrationAccumulatesRegionalCounterDeltas(t *testing.T
 		t.Fatalf("repeated sample delta=%+v, want zero", repeated)
 	}
 
+	if _, err := store.db.Exec(`INSERT INTO plans(id,name,monthly_price_kopecks)
+		VALUES($1,'Traffic billing integration test',1000)`, planID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`INSERT INTO subscriptions(id,account_id,plan_id,status,starts_at,ends_at)
+		VALUES($1::uuid,$2::uuid,$3,'active',$4,$5)`,
+		subscriptionID, accountID, planID, observedAt.Add(-time.Hour), observedAt.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
 	sample.BillingDownBytes = 150
 	sample.BillingUpBytes = 250
 	sample.ObservedAt = observedAt.Add(time.Minute)
@@ -85,7 +109,7 @@ func TestPostgresTrafficIntegrationAccumulatesRegionalCounterDeltas(t *testing.T
 		t.Fatalf("incremental sample delta=%+v, want 50/50/100", next)
 	}
 
-	periodStart := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	periodStart := time.Date(observedAt.Year(), observedAt.Month(), 1, 0, 0, 0, 0, time.UTC)
 	var bytesUsed int64
 	if err := store.db.QueryRow("SELECT bytes_used FROM traffic_usage WHERE account_id=$1::uuid AND period_start=$2::date", accountID, periodStart).Scan(&bytesUsed); err != nil {
 		t.Fatal(err)
@@ -94,6 +118,14 @@ func TestPostgresTrafficIntegrationAccumulatesRegionalCounterDeltas(t *testing.T
 		t.Fatalf("monthly bytes_used=%d, want 400", bytesUsed)
 	}
 
+	if _, err := store.db.Exec("UPDATE subscriptions SET status='expired' WHERE id=$1::uuid", subscriptionID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.QueryRow(`UPDATE traffic_billing_settings
+		SET enabled=TRUE, price_per_gb_kopecks=7500, version=version+1, updated_at=now()
+		WHERE id=1 RETURNING version`).Scan(&rateVersion); err != nil {
+		t.Fatal(err)
+	}
 	sample.BillingDownBytes = 175
 	sample.BillingUpBytes = 275
 	sample.ObservedAt = observedAt.Add(2 * time.Minute)
@@ -131,6 +163,18 @@ func TestPostgresTrafficIntegrationAccumulatesRegionalCounterDeltas(t *testing.T
 	}
 	if bytesUsed != 450 {
 		t.Fatalf("monthly bytes_used after concurrent samples=%d, want 450", bytesUsed)
+	}
+	var billableAtOldRate, billableAtNewRate int64
+	if err := store.db.QueryRow(`SELECT bytes_used FROM account_traffic_billable_usage
+		WHERE account_id=$1::uuid AND period_start=$2::date AND settings_version=2`, accountID, periodStart).Scan(&billableAtOldRate); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.QueryRow(`SELECT bytes_used FROM account_traffic_billable_usage
+		WHERE account_id=$1::uuid AND period_start=$2::date AND settings_version=$3`, accountID, periodStart, rateVersion).Scan(&billableAtNewRate); err != nil {
+		t.Fatal(err)
+	}
+	if billableAtOldRate != 300 || billableAtNewRate != 50 {
+		t.Fatalf("billable usage by rate version=%d/%d, want 300/50", billableAtOldRate, billableAtNewRate)
 	}
 
 	sample.BillingDownBytes = 174
