@@ -339,7 +339,7 @@ func TestAccessRuntimeRegistrySeparatesTrafficGenerations(t *testing.T) {
 }
 
 func TestAdminTrafficGenerationAckRejectsStaleCumulativeCounters(t *testing.T) {
-	_, _ = withTrafficWALTestFixture(t)
+	withTrafficWALTestFixture(t, filepath.Join(t.TempDir(), "passwords.json"), 0, nil, false)
 	configDir := t.TempDir()
 	sessionID := "QwErTy0123456789_-AbCd"
 	loaded := &Database{
@@ -379,7 +379,7 @@ func TestAdminTrafficGenerationAckRejectsStaleCumulativeCounters(t *testing.T) {
 }
 
 func TestPruneIdleTrafficRuntimesPreservesOnlyRetainedGenerationStatus(t *testing.T) {
-	_, _ = withTrafficWALTestFixture(t)
+	withTrafficWALTestFixture(t, filepath.Join(t.TempDir(), "passwords.json"), 0, nil, false)
 	sessionID := trafficWALTestSessionID
 	password := "wal-test-client"
 	db.Passwords[password].TrafficGeneration = 2
