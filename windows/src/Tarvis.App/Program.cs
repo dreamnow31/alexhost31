@@ -65,6 +65,7 @@ public sealed partial class DesktopApp : Application
         {
             window.Activate();
             window.AcceptActivation(instance.GetActivatedEventArgs());
+            window.StartForUserLaunch();
         }
     }
 }

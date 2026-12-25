@@ -96,6 +96,25 @@ internal sealed partial class MainWindow
         });
     }
 
+    private void SetManualDisconnectSuppressed(bool suppressed)
+    {
+        if (!startupPreferencesAvailable) return;
+        try
+        {
+            var next = startupPreferencesStore!.Load() with { ManualDisconnectSuppressed = suppressed };
+            startupPreferencesStore.Save(next);
+            startupPreferences = next;
+            RefreshStartupControls();
+        }
+        catch (Exception error)
+        {
+            startupPreferencesAvailable = false;
+            FailureLog.Record(error, FailureArea.Operation, "application_error",
+                new("Сохранить ручное отключение", "Автоподключение", null, "error"));
+            notice.Text = "Не удалось сохранить состояние ручного отключения. Автоподключение приостановлено.";
+        }
+    }
+
     private void ClearStartupResume()
     {
         sessionEndState.Query(null, applicationOnly: true);
@@ -181,7 +200,9 @@ internal sealed partial class MainWindow
         for (int slot = 0; slot < startupProfile.Items.Count; slot++)
             if (startupProfile.Items[slot] is ComboBoxItem item && !Equals(item.Content, profiles.Profiles[slot].DisplayName)) item.Content = profiles.Profiles[slot].DisplayName;
         string problem = "";
-        if (startupEnabled && always && vaultAvailable)
+        if (startupPreferences.ManualDisconnectSuppressed)
+            problem = "Автоподключение приостановлено после ручного отключения. Подключитесь вручную, чтобы возобновить его.";
+        else if (startupEnabled && always && vaultAvailable)
         {
             try { problem = AutomaticStartupProfile.Problem(StartupPreferences.AtSlot(profiles, startupPreferences.ProfileSlot ?? profiles.SelectedSlot)); }
             catch { problem = "Проверьте сохранённые настройки выбранного профиля."; }

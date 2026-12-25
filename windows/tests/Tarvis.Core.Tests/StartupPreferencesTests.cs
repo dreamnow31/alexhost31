@@ -54,10 +54,26 @@ public sealed class StartupPreferencesTests : IDisposable
         Assert.False(restore.MatchesResume(store, 0)); Assert.False(restore.MatchesResume(store, 2));
     }
     [Fact]
+    public void InteractiveLaunchUsesPersistedSelectionWhileBackgroundLaunchHonorsAutostartMode()
+    {
+        var store = Profiles();
+        Assert.Equal(2, new StartupPreferences { Mode = StartupConnectionMode.None }.TargetForLaunch(store, backgroundStartup: false));
+        Assert.Null(new StartupPreferences { Mode = StartupConnectionMode.None }.TargetForLaunch(store, backgroundStartup: true));
+        Assert.Null(new StartupPreferences { Mode = StartupConnectionMode.Restore }.TargetForLaunch(store, backgroundStartup: true));
+        Assert.Equal(1, new StartupPreferences { Mode = StartupConnectionMode.Always, ProfileSlot = 1 }
+            .TargetForLaunch(store, backgroundStartup: true));
+        store.SelectedSlot = 0;
+        Assert.Equal(0, new StartupPreferences().TargetForLaunch(store, backgroundStartup: false));
+        var manuallyStopped = new StartupPreferences { Mode = StartupConnectionMode.Always, ProfileSlot = 1, ManualDisconnectSuppressed = true };
+        Assert.Null(manuallyStopped.Target(store));
+        Assert.Null(manuallyStopped.TargetForLaunch(store, backgroundStartup: false));
+        Assert.Null(manuallyStopped.TargetForLaunch(store, backgroundStartup: true));
+    }
+    [Fact]
     public void ProtectedSettingsRoundTripAndConsumedReceiptStaysConsumedAcrossRestart()
     {
         var value = new StartupPreferences { Mode = StartupConnectionMode.Restore, ProfileSlot = 1,
-            Resume = new(0, new string('a', 64), 123) };
+            Resume = new(0, new string('a', 64), 123), ManualDisconnectSuppressed = true };
         Store.Save(value); Assert.Equal(value, Store.Load());
         Assert.DoesNotContain("Identity", Encoding.UTF8.GetString(File.ReadAllBytes(FilePath)));
         Store.Save(Store.Load() with { Resume = null }); Assert.Null(Store.Load().Resume);

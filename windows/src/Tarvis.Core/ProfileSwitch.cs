@@ -12,6 +12,13 @@ public static class ProfileSwitch
     public static bool ShouldReconnect(ServiceSnapshot? value, int selectedSlot) =>
         selectedSlot is >= 0 and < 3 && HasConnection(value) && value!.Slot != selectedSlot;
 
+    // A user-selected profile is an explicit connection intent even when the
+    // runtime is currently idle. Diagnostic/interaction states remain guarded.
+    public static bool ShouldConnectAfterSelection(ServiceSnapshot? value, int selectedSlot, bool requested) =>
+        requested && selectedSlot is >= 0 and < 3 &&
+        (ShouldReconnect(value, selectedSlot) ||
+         value == null || value.State is "disconnected" or "error" or "vpn_conflict" or "hash_check_complete");
+
     // Evaluated by the service while holding its stop/start gate. Readiness and
     // telemetry may change without replacing the operation; a stop, new start
     // or service restart must invalidate a prepared replacement.
