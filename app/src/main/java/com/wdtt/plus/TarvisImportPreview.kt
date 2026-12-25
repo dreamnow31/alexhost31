@@ -82,7 +82,7 @@ object TarvisImportPreviewParser {
         }
         val expectedClients = backup.optInt("password_count", -1)
         val expectedDevices = backup.optInt("device_count", -1)
-        require(expectedClients in 0..MAX_CLIENTS && expectedDevices in 0..2048) {
+        require(expectedClients in 1..MAX_CLIENTS && expectedDevices in 0..2048) {
             "Счётчики резервной копии TARVIS некорректны."
         }
         require(backup.optString("owner_profile_source").let { it.isBlank() || it == "server" }) {
