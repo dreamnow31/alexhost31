@@ -15,6 +15,7 @@ internal sealed partial class MainWindow
     private readonly StackPanel accountCatalog = new() { Spacing = 8 };
     private readonly StackPanel accountHistory = new() { Spacing = 6 };
     private readonly StackPanel accountSummary = new() { Spacing = 6 };
+    private readonly Dictionary<string, string> pendingTariffPurchaseKeys = new(StringComparer.Ordinal);
     private string? accountToken;
     private long accountRequestGeneration;
 
@@ -37,11 +38,11 @@ internal sealed partial class MainWindow
             accountContent.Children.Add(accountSummary);
             accountContent.Children.Add(new TextBlock { Text = "Активные тарифы", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             accountContent.Children.Add(accountSubscriptions);
-            accountContent.Children.Add(new TextBlock { Text = "Ожидают активации", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            accountContent.Children.Add(new TextBlock { Text = "Ожидают активации · очередь FIFO", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             accountContent.Children.Add(accountPending);
             accountContent.Children.Add(new TextBlock { Text = "Каталог тарифов", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             accountContent.Children.Add(accountCatalog);
-            accountContent.Children.Add(new TextBlock { Text = "История покупок", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            accountContent.Children.Add(new TextBlock { Text = "История покупок тарифов", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             accountContent.Children.Add(accountHistory);
             _ = RefreshAccountCabinetAsync();
         }
@@ -73,6 +74,7 @@ internal sealed partial class MainWindow
             finally { accountSession.Clear(); accountToken = null; }
         }
         else { accountSession.Clear(); accountToken = null; }
+        pendingTariffPurchaseKeys.Clear();
         BuildAccountCabinetPage();
         ShowSuccess("Вы вышли из личного кабинета.");
     }
@@ -95,17 +97,31 @@ internal sealed partial class MainWindow
             if (!IsCurrentRequest()) return;
             accountSummary.Children.Clear();
             accountSummary.Children.Add(new TextBlock { Text = $"Баланс: {(summary.BalanceRub is { } balance ? balance.ToString("N2") + " ₽" : "—")}", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-            accountSummary.Children.Add(new TextBlock { Text = $"Тариф: {summary.PlanName ?? "—"} · Устройств: {summary.DeviceCount?.ToString() ?? "—"}" });
+            accountSummary.Children.Add(new TextBlock { Text = $"Тариф в сводке: {summary.PlanName ?? "—"} · Устройств: {summary.DeviceCount?.ToString() ?? "—"}" });
             accountSummary.Children.Add(new TextBlock { Text = $"Трафик: {FormatTraffic(summary.TrafficUsedBytes)} / {FormatTraffic(summary.TrafficQuotaBytes)}" });
+
             accountSubscriptions.Children.Clear();
-            if (tariffs.Subscriptions.Count == 0) accountSubscriptions.Children.Add(new TextBlock { Text = "Активных подписок пока нет." });
+            if (tariffs.Subscriptions.Count == 0)
+                accountSubscriptions.Children.Add(new TextBlock { Text = "Активных подписок пока нет." });
             foreach (var subscription in tariffs.Subscriptions)
             {
                 var cardBody = new StackPanel { Spacing = 5 };
                 var card = new Border { Padding = new Thickness(10), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = cardBody };
-                cardBody.Children.Add(new TextBlock { Text = subscription.PlanName + " · " + subscription.Status, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-                cardBody.Children.Add(new TextBlock { Text = $"До: {subscription.EndsAt?.ToLocalTime().ToString("g") ?? "без указанной даты"} · Цена: {subscription.PriceKopecks / 100m:N2} ₽" });
-                var renew = new ToggleSwitch { Header = "Автопродление", IsOn = subscription.AutoRenew };
+                cardBody.Children.Add(new TextBlock
+                {
+                    Text = subscription.PlanName + " · " + AccountTariffPresentation.SubscriptionStatus(subscription.Status),
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+                });
+                cardBody.Children.Add(new TextBlock { Text = $"Начало: {subscription.StartsAt.ToLocalTime():g}" });
+                cardBody.Children.Add(new TextBlock { Text = $"Окончание: {subscription.EndsAt?.ToLocalTime().ToString("g") ?? "не указано"} · Цена: {subscription.PriceKopecks / 100m:N2} ₽ / месяц" });
+                var renew = new ToggleSwitch
+                {
+                    Header = "Автопродление",
+                    IsOn = subscription.AutoRenew,
+                    IsEnabled = AccountTariffPresentation.CanChangeAutoRenew(subscription.Status)
+                };
+                if (!renew.IsEnabled)
+                    cardBody.Children.Add(new TextBlock { Text = "Автопродление недоступно для этого состояния подписки.", Opacity = .7 });
                 renew.Toggled += async (_, _) => await RunAsync(async () =>
                 {
                     using var client = CreateAccountApi();
@@ -115,27 +131,69 @@ internal sealed partial class MainWindow
                 cardBody.Children.Add(renew);
                 accountSubscriptions.Children.Add(card);
             }
+
             accountPending.Children.Clear();
-            if (tariffs.PendingActivation.Count == 0) accountPending.Children.Add(new TextBlock { Text = "Предоплаченных тарифов нет." });
-            foreach (var purchase in tariffs.PendingActivation)
+            if (tariffs.PendingActivation.Count == 0)
+                accountPending.Children.Add(new TextBlock { Text = "Предоплаченных тарифов нет." });
+            for (int index = 0; index < tariffs.PendingActivation.Count; index++)
             {
-                accountPending.Children.Add(new TextBlock { Text = $"{purchase.PlanName} · {purchase.PriceKopecks / 100m:N2} ₽ · {purchase.PurchasedAt.ToLocalTime():g}" });
-                accountPending.Children.Add(Button("Активировать", () => ActivateAccountPurchaseAsync(purchase), "Активировать следующий тариф в очереди."));
-                accountPending.Children.Add(Button("Отменить и вернуть деньги", () => CancelAccountPurchaseAsync(purchase),
+                var purchase = tariffs.PendingActivation[index];
+                var cardBody = new StackPanel { Spacing = 5 };
+                var card = new Border { Padding = new Thickness(10), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = cardBody };
+                cardBody.Children.Add(new TextBlock
+                {
+                    Text = $"{index + 1}. {purchase.PlanName} · {AccountTariffPresentation.PurchaseStatus(purchase.Status)}",
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+                });
+                cardBody.Children.Add(new TextBlock { Text = $"Куплен: {purchase.PurchasedAt.ToLocalTime():g} · Сумма: {purchase.PriceKopecks / 100m:N2} ₽" });
+                if (index == 0)
+                {
+                    cardBody.Children.Add(Button("Активировать следующий тариф", () => ActivateAccountPurchaseAsync(purchase),
+                        "Активировать первый ожидающий тариф. Порядок активации проверяет сервер."));
+                }
+                else
+                {
+                    cardBody.Children.Add(new TextBlock { Text = "Сначала активируйте или отмените предыдущую покупку в очереди.", Opacity = .75 });
+                }
+                cardBody.Children.Add(Button("Отменить и вернуть деньги", () => CancelAccountPurchaseAsync(purchase),
                     "Отменить ожидающий тариф и вернуть списанную сумму на баланс."));
+                accountPending.Children.Add(card);
             }
+
             accountHistory.Children.Clear();
-            if (tariffs.PurchaseHistory.Count == 0) accountHistory.Children.Add(new TextBlock { Text = "Покупок пока нет." });
+            if (tariffs.PurchaseHistory.Count == 0)
+                accountHistory.Children.Add(new TextBlock { Text = "Покупок тарифов пока нет." });
             foreach (var purchase in tariffs.PurchaseHistory)
-                accountHistory.Children.Add(new TextBlock { Text = $"{purchase.PurchasedAt.ToLocalTime():g} · {purchase.PlanName} · {purchase.PriceKopecks / 100m:N2} ₽ · {purchase.Status}" });
+            {
+                var details = purchase.ActivatedAt is { } activated
+                    ? $" · Активирован: {activated.ToLocalTime():g}"
+                    : "";
+                accountHistory.Children.Add(new TextBlock
+                {
+                    Text = $"{purchase.PurchasedAt.ToLocalTime():g} · {purchase.PlanName} · {purchase.PriceKopecks / 100m:N2} ₽ · {AccountTariffPresentation.PurchaseStatus(purchase.Status)}{details}",
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+
             accountCatalog.Children.Clear();
-            if (catalog.Count == 0) accountCatalog.Children.Add(new TextBlock { Text = "Публичные тарифы пока не опубликованы." });
+            if (catalog.Count == 0)
+                accountCatalog.Children.Add(new TextBlock { Text = "Публичные тарифы пока не опубликованы." });
             foreach (var plan in catalog)
             {
                 var cardBody = new StackPanel { Spacing = 5 };
                 var card = new Border { Padding = new Thickness(10), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Child = cardBody };
                 cardBody.Children.Add(new TextBlock { Text = plan.Name, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-                cardBody.Children.Add(new TextBlock { Text = plan.PriceOnRequest ? "Цена по запросу" : $"{plan.MonthlyPriceKopecks / 100m:N2} ₽ / месяц · {plan.IncludedDevices} устройств включено" });
+                cardBody.Children.Add(new TextBlock
+                {
+                    Text = plan.PriceOnRequest
+                        ? "Цена по запросу"
+                        : $"{plan.MonthlyPriceKopecks / 100m:N2} ₽ / {AccountTariffPresentation.BillingInterval(plan.BillingInterval)}"
+                });
+                cardBody.Children.Add(new TextBlock { Text = $"Устройства: {plan.IncludedDevices} включено · максимум {plan.MaxDevices}" });
+                if (plan.ExtraDeviceMonthlyKopecks > 0)
+                    cardBody.Children.Add(new TextBlock { Text = $"Дополнительное устройство: {plan.ExtraDeviceMonthlyKopecks / 100m:N2} ₽ / месяц" });
+                if (plan.MaxMembers > 1)
+                    cardBody.Children.Add(new TextBlock { Text = $"Участников аккаунта: до {plan.MaxMembers}" });
                 if (!plan.PriceOnRequest && plan.MonthlyPriceKopecks > 0)
                 {
                     cardBody.Children.Add(Button("Купить и активировать", () => PurchaseAccountPlanAsync(plan, true)));
@@ -143,7 +201,7 @@ internal sealed partial class MainWindow
                 }
                 accountCatalog.Children.Add(card);
             }
-            accountStatus.Text = "Данные обновлены.";
+            accountStatus.Text = "Данные обновлены. История выше содержит покупки тарифов; платежи пополнения баланса в неё не входят.";
         }
         catch (Exception error) { if (IsCurrentRequest()) accountStatus.Text = "Не удалось обновить кабинет: " + error.Message; }
     }
@@ -152,8 +210,17 @@ internal sealed partial class MainWindow
     {
         string intent = activateNow ? "Списать стоимость с баланса и активировать тариф сразу?" : "Списать стоимость с баланса и добавить тариф в очередь?";
         if (!await ConfirmAsync("Покупка тарифа", $"{plan.Name}. Стоимость: {plan.MonthlyPriceKopecks / 100m:N2} ₽. {intent}", "Подтвердить покупку")) return;
+
+        string operationKey = plan.Id + (activateNow ? ":activate" : ":prepaid");
+        if (!pendingTariffPurchaseKeys.TryGetValue(operationKey, out var idempotencyKey))
+        {
+            idempotencyKey = Guid.NewGuid().ToString("D");
+            pendingTariffPurchaseKeys[operationKey] = idempotencyKey;
+        }
+
         using var api = CreateAccountApi();
-        await api.PurchaseTariffAsync(accountToken!, plan.Id, Guid.NewGuid().ToString("D"), activateNow);
+        await api.PurchaseTariffAsync(accountToken!, plan.Id, idempotencyKey, activateNow);
+        pendingTariffPurchaseKeys.Remove(operationKey);
         await RefreshAccountCabinetAsync();
         ShowSuccess(activateNow ? "Покупка выполнена и тариф активирован." : "Покупка выполнена. Тариф добавлен в очередь.");
     }
