@@ -182,6 +182,8 @@ func TestAdminClientStateMovesTrafficAndBindingHistoryExactlyOnce(t *testing.T) 
 			password: {
 				DownBytes: 8192,
 				UpBytes:   4096,
+				BillingDownBytes: 16384,
+				BillingUpBytes: 8192,
 				Traffic: []TrafficBucket{
 					{Date: today, DownBytes: 8192, UpBytes: 4096},
 				},
@@ -230,6 +232,9 @@ func TestAdminClientStateMovesTrafficAndBindingHistoryExactlyOnce(t *testing.T) 
 	entry := target.Passwords[password]
 	if entry.DownBytes != 8192 || entry.UpBytes != 4096 {
 		t.Fatalf("traffic totals changed during import: %#v", entry)
+	}
+	if entry.BillingDownBytes != 16384 || entry.BillingUpBytes != 8192 {
+		t.Fatalf("billing counters changed during import: %#v", entry)
 	}
 	if !reflect.DeepEqual(entry.Traffic, source.Passwords[password].Traffic) {
 		t.Fatalf("daily traffic history was not preserved: %#v", entry.Traffic)
