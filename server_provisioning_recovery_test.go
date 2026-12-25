@@ -1,7 +1,7 @@
 package main
 
 import (
-	"crypto/curve25519"
+	"golang.org/x/crypto/curve25519"
 	"encoding/base64"
 	"strings"
 	"testing"
