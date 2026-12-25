@@ -48,6 +48,16 @@ A prepared reservation is durable but is not usable VPN access. This boundary
 prevents an address/key reservation from being misrepresented as a committed
 peer. The central locations API remains discovery-only.
 
+The WireGuard backend now has a fail-closed read-back helper for peer
+verification. The kernel backend reads `wg show <iface> dump` and converts
+only public peer keys and allowed IPs into the non-secret subset of WireGuard
+IPC; private and preshared keys are not copied. Verification requires one exact
+public-key match and exactly the expected single `/32` allowed IP. A backend
+that does not implement read-back inspection returns an explicit unsupported
+error. This helper is covered by Go unit tests but is not yet wired into
+`commit`; commit and automatic recovery remain disabled until the full
+persist/apply/verify/compensate sequence is implemented and tested.
+
 `passwords.json`, a public listener on the VPN node, or a remote shell command
 that edits WireGuard state.
 
