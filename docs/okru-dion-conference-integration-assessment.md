@@ -79,7 +79,7 @@ The repository identifies a **PolyForm Noncommercial 1.0.0** license; its publis
 
 ## Proposed AlexHost31 architecture for ordinary rooms
 
-1. Add a backend-only DION provider adapter. Keep the mTLS certificate and IAPI token in deployment secret storage.
+1. Add a backend-only DION provider adapter in or alongside the existing `accountapi` service. Reuse its admin authorization, CSRF protection and server-rendered admin UI patterns. Keep the mTLS certificate and IAPI token in deployment secret storage.
 2. Add an AlexHost31 room record containing the internal room ID, DION event ID/slug, owner, security settings, creation status and timestamps.
 3. Expose authenticated AlexHost31 endpoints for room creation, room details, invite creation/revocation, registered-member allowlist management and session reporting.
 4. Enforce AlexHost31 RBAC: only authorized room admins can create/delete rooms, invite users, add/remove allowlist members or change security settings.
