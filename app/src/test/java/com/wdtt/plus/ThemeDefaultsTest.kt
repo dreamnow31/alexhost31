@@ -41,6 +41,7 @@ class ThemeDefaultsTest {
             )
         }
     }
+
     @Test
     fun animeAeroPaletteTextAndActionColorsMeetWcagAaContrast() {
         listOf(false, true).forEach { isDark ->
@@ -144,7 +145,7 @@ class ThemeDefaultsTest {
     }
 
     @Test
-    fun themeMigrationUsesBrightDefaultsForFreshInstallWithoutPreferences() {
+    fun themeMigrationUsesAnimeAeroDefaultsForFreshInstallWithoutPreferences() {
         val prefs = mutablePreferencesOf()
         SettingsStore.initializeThemePreferenceDefaults(
             prefs,
@@ -155,5 +156,4 @@ class ThemeDefaultsTest {
         assertEquals("anime-aero", values["theme_palette"])
         assertEquals(false, values["is_dynamic_color"])
     }
-
 }
