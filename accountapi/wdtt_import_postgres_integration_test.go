@@ -22,6 +22,12 @@ func TestPostgresWDTTImportIntegrationAppliesPerRecordOverridesAtomically(t *tes
 	}
 	compact := strings.ReplaceAll(adminID, "-", "")
 	adminEmail := "wdtt-admin-" + compact + "@example.test"
+	defaultPlanID := "wdtt_default_" + compact[:12]
+	overridePlanID := "wdtt_override_" + compact[:12]
+	sourceNamespace := "https://wdtt.example/import/" + compact
+	sourceFingerprint := strings.Repeat("a", 64)
+	sourceUsername := "wdtt_source_" + compact[:12]
+	targetUsername := "wdtt_target_" + compact[:12]
 	t.Cleanup(func() {
 		_, _ = store.db.Exec(`DELETE FROM account_audit_events WHERE account_id IN (SELECT account_id FROM wdtt_import_records WHERE source_namespace=$1)`, sourceNamespace)
 		_, _ = store.db.Exec(`DELETE FROM wdtt_import_records WHERE source_namespace=$1`, sourceNamespace)
@@ -43,8 +49,6 @@ func TestPostgresWDTTImportIntegrationAppliesPerRecordOverridesAtomically(t *tes
 	); err != nil {
 		t.Fatal(err)
 	}
-	defaultPlanID := "wdtt_default_" + compact[:12]
-	overridePlanID := "wdtt_override_" + compact[:12]
 	for _, planID := range []string{defaultPlanID, overridePlanID} {
 		if _, err := store.db.ExecContext(ctx,
 			`INSERT INTO plans(id,name,monthly_price_kopecks,included_devices,max_devices,extra_device_monthly_kopecks,is_active) VALUES($1,$2,0,5,50,2000,TRUE)`,
@@ -53,12 +57,8 @@ func TestPostgresWDTTImportIntegrationAppliesPerRecordOverridesAtomically(t *tes
 			t.Fatal(err)
 		}
 	}
-	sourceNamespace := "https://wdtt.example/import/" + compact
-	sourceFingerprint := strings.Repeat("a", 64)
 	sourceExpiry := time.Now().UTC().Add(30 * 24 * time.Hour).Truncate(time.Second)
 	targetExpiry := time.Now().UTC().Add(90 * 24 * time.Hour).Truncate(time.Second)
-	sourceUsername := "wdtt_source_" + compact[:12]
-	targetUsername := "wdtt_target_" + compact[:12]
 	source := wdttimport.PreviewUser{
 		SourceKey: sourceFingerprint,
 		Username: sourceUsername,
