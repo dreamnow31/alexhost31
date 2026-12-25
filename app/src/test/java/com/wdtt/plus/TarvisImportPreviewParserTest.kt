@@ -125,6 +125,33 @@ class TarvisImportPreviewParserTest {
     }
 
     @Test
+    fun rejectsMalformedNumericAndBooleanClientFields() {
+        val invalidCounter = JSONObject(database())
+        invalidCounter.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-1")
+            .put("down_bytes", "not-a-number")
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidCounter.toString()), 1_800_000_000L)
+        }
+
+        val invalidExpiry = JSONObject(database())
+        invalidExpiry.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-1")
+            .put("expires_at", "never")
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidExpiry.toString()), 1_800_000_000L)
+        }
+
+        val invalidFlag = JSONObject(database())
+        invalidFlag.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-2")
+            .put("is_deactivated", "yes")
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidFlag.toString()), 1_800_000_000L)
+        }
+    }
+
+    @Test
     fun rejectsManifestCountMismatchAndMissingRequiredDatabaseFields() {
         val wrongCount = JSONObject(backup(database())).put("password_count", 1)
         assertThrows(IllegalArgumentException::class.java) {
