@@ -198,6 +198,29 @@ func(h *Handler)accountTraffic(ctx context.Context,accountRef string)(AccountTra
   ObservedAt:time.Now().UTC(),
  },nil
 }
+// ReadAccountTrafficSnapshot reads trusted counters from the local WDTT admin
+// interface. The derived client password is used only for the local details
+// command and is never included in the returned observation.
+func ReadAccountTrafficSnapshot(ctx context.Context, executor AdminExecutor, accountKey []byte, accountRef string) (TrafficObservation,error) {
+ if executor==nil||len(accountKey)<32||!validAccountRef(accountRef){return TrafficObservation{},errors.New("invalid regional traffic read request")}
+ password:=deriveClientPassword(accountKey,accountRef)
+ result,err:=executor.Execute(ctx,[]string{"details",password})
+ if err!=nil{return TrafficObservation{},err}
+ if result.Password==nil{return TrafficObservation{},errors.New("regional admin response omitted client")}
+ entry:=result.Password
+ if !trafficSessionIDPattern.MatchString(entry.TrafficSessionID)||entry.TrafficGeneration<0||entry.DownBytes<0||entry.UpBytes<0{
+  return TrafficObservation{},errors.New("regional admin response has invalid traffic counters")
+ }
+ return TrafficObservation{
+  RemoteAccountRef:accountRef,
+  TrafficSessionID:entry.TrafficSessionID,
+  CounterGeneration:entry.TrafficGeneration,
+  UploadedBytes:entry.UpBytes,
+  DownloadedBytes:entry.DownBytes,
+  ObservedAt:time.Now().UTC(),
+ },nil
+}
+
 func(h *Handler)ensureAccount(ctx context.Context,accountRef string,expiresAt int64)(AccountResponse,error){
  password:=deriveClientPassword(h.cfg.AccountKey,accountRef)
  h.mu.Lock();defer h.mu.Unlock()
