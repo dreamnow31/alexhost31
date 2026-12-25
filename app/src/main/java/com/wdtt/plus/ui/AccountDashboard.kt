@@ -1241,10 +1241,10 @@ private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
 }
 
 internal fun accountHeaderUsesCompactLayout(widthDp: Float, fontScale: Float = 1f): Boolean =
-    widthDp < 380f * fontScale.coerceAtLeast(1f)
+    widthDp < (380f * fontScale.coerceAtLeast(1f)).toInt().toFloat()
 
 internal fun accountSummaryUsesSingleColumn(widthDp: Float, fontScale: Float = 1f): Boolean =
-    widthDp < 420f * fontScale.coerceAtLeast(1f)
+    widthDp < (420f * fontScale.coerceAtLeast(1f)).toInt().toFloat()
 
 @Composable
 private fun AccountSummaryPair(
