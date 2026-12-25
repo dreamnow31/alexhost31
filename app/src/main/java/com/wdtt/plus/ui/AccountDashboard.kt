@@ -405,9 +405,9 @@ fun AccountDashboard(
                                     handleAccountError(error, "Ошибка обновления.")
                                 }
                             } finally {
-                                // This is the only manual refresh allowed while isBusy is true;
-                                // always release the shared UI gate, even if its session expired.
-                                isBusy = false
+                                // Release this request's gate for its own session, or after that
+                                // session expires, without unlocking a newer account's request.
+                                if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false
                             }
                         }
                     },
@@ -479,7 +479,7 @@ fun AccountDashboard(
                                 if (shouldContinueAccountRefresh(accessToken, token)) {
                                     handleAccountError(error, "Не удалось создать платёж.")
                                 }
-                            } finally { isBusy = false }
+                            } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text("Перейти к оплате") }
                     Text("Зачисление произойдёт только после подтверждения платежа сервером YooMoney. Возврат из браузера не считается оплатой.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -644,7 +644,7 @@ fun AccountDashboard(
                                     if (shouldContinueAccountRefresh(accessToken, token)) {
                                         handleAccountError(error, "Не удалось изменить автопродление.")
                                     }
-                                } finally { isBusy = false }
+                                } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                             }
                         },
                     )
@@ -683,7 +683,7 @@ fun AccountDashboard(
                                     if (shouldContinueAccountRefresh(accessToken, token)) {
                                         handleAccountError(error, "Не удалось активировать тариф.")
                                     }
-                                } finally { isBusy = false }
+                                } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                             }
                         },
                         onCancel = { selectedCancellation = purchase },
@@ -867,7 +867,7 @@ fun AccountDashboard(
                                 if (shouldContinueAccountRefresh(accessToken, token)) {
                                     handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
                                 }
-                            } finally { isBusy = false }
+                            } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                         }
                     }) { Text("Сразу") }
                     Button(enabled = !isBusy, onClick = {
@@ -893,7 +893,7 @@ fun AccountDashboard(
                                 if (shouldContinueAccountRefresh(accessToken, token)) {
                                     handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
                                 }
-                            } finally { isBusy = false }
+                            } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                         }
                     }) { Text("Впрок") }
                 }
@@ -954,7 +954,7 @@ fun AccountDashboard(
                                     if (shouldContinueAccountRefresh(accessToken, token)) {
                                         handleAccountError(error, "Не удалось получить подтверждение отмены. Возможно, сервер уже выполнил возврат. Повторите запрос: повторная отмена безопасна и не создаст второй возврат.")
                                     }
-                                } finally { isBusy = false }
+                                } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                             }
                         },
                     ) { Text("Отменить и вернуть деньги") }
@@ -1018,7 +1018,7 @@ fun AccountDashboard(
                                         handleAccountError(error, "Не удалось подтвердить отключение устройства.")
                                     }
                                 } finally {
-                                    isBusy = false
+                                    if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false
                                 }
                             }
                         },
