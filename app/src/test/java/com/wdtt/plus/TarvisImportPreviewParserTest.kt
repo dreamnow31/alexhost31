@@ -224,6 +224,29 @@ class TarvisImportPreviewParserTest {
     }
 
     @Test
+    fun rejectsCoercedTrafficHistoryValues() {
+        val invalidCounter = JSONObject(database())
+        invalidCounter.getJSONObject("passwords").getJSONObject("legacy-vpn-key-secret-1")
+            .put("traffic", org.json.JSONArray().put(JSONObject()
+                .put("date", "2026-12-25")
+                .put("down_bytes", "12")
+                .put("up_bytes", 4)))
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidCounter.toString()), 1_800_000_000L)
+        }
+
+        val invalidDate = JSONObject(database())
+        invalidDate.getJSONObject("passwords").getJSONObject("legacy-vpn-key-secret-1")
+            .put("traffic", org.json.JSONArray().put(JSONObject()
+                .put("date", 20261225)
+                .put("down_bytes", 12)
+                .put("up_bytes", 4)))
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidDate.toString()), 1_800_000_000L)
+        }
+    }
+
+    @Test
     fun rejectsInvalidBackupTimestampAndSourceHost() {
         val invalidTimestamp = JSONObject(backup(database())).put("created_at", "yesterday")
         assertThrows(IllegalArgumentException::class.java) {
