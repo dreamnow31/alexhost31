@@ -2056,14 +2056,16 @@ class SettingsStore(context: Context) {
 
     suspend fun saveFingerprint(fingerprint: String) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(SELECTED_FINGERPRINT, profile)] = fingerprint
         }
     }
 
     suspend fun saveActiveClientIds(clientIds: String) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(ACTIVE_CLIENT_IDS, profile)] = clientIds
         }
     }
@@ -2084,7 +2086,8 @@ class SettingsStore(context: Context) {
         require(isValidVkClientId(normalizedId)) { "Client ID должен состоять из цифр" }
         require(normalizedSecret.isNotBlank()) { "Client secret не может быть пустым" }
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(CUSTOM_VK_CLIENT_ID, profile)] = normalizedId
             prefs.putSecret(
                 CUSTOM_VK_CLIENT_SECRET_ENCRYPTED,
@@ -3635,7 +3638,8 @@ class SettingsStore(context: Context) {
 
     suspend fun saveWorkersPerHash(workersPerHash: Int) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(WORKERS_PER_HASH, profile)] = workersPerHash.coerceIn(1, 128)
         }
     }
@@ -4067,14 +4071,16 @@ class SettingsStore(context: Context) {
 
     suspend fun saveManualPortsEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(MANUAL_PORTS_ENABLED, profile)] = enabled
         }
     }
 
     suspend fun savePorts(serverDtlsPort: Int, serverWgPort: Int, listenPort: Int) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(SERVER_DTLS_PORT, profile)] = serverDtlsPort
             prefs[getProfileKey(SERVER_WG_PORT, profile)] = serverWgPort
             prefs[getProfileKey(LISTEN_PORT, profile)] = listenPort
@@ -4083,7 +4089,8 @@ class SettingsStore(context: Context) {
 
     suspend fun saveUserAgent(ua: String) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(USER_AGENT, profile)] = ua
         }
     }
@@ -4427,6 +4434,7 @@ class SettingsStore(context: Context) {
         dataStore.edit { prefs ->
             savedProfile = profileIndex?.coerceIn(0, VPN_PROFILE_COUNT - 1)
                 ?: (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(savedProfile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(VPN_DNS_SELECTION, savedProfile)] = selection
             if (customServers.isEmpty()) {
                 prefs.remove(getProfileKey(VPN_DNS_CUSTOM, savedProfile))
@@ -4444,7 +4452,8 @@ class SettingsStore(context: Context) {
     
     suspend fun saveDetailedLogs(enabled: Boolean) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(DETAILED_LOGS, profile)] = enabled
         }
     }
@@ -4489,7 +4498,8 @@ class SettingsStore(context: Context) {
     // ═══ Сохранение секретов деплоя ═══
     suspend fun saveDeploySecrets(mainPass: String, adminId: String, botToken: String, sshPort: String) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs.putSecret(DEPLOY_MAIN_PASSWORD_ENCRYPTED, DEPLOY_MAIN_PASSWORD, mainPass, profile)
             prefs.putSecret(DEPLOY_ADMIN_ID_ENCRYPTED, DEPLOY_ADMIN_ID, adminId, profile)
             prefs.putSecret(DEPLOY_BOT_TOKEN_ENCRYPTED, DEPLOY_BOT_TOKEN, botToken, profile)
@@ -4508,7 +4518,8 @@ class SettingsStore(context: Context) {
         password: String = "",
     ) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(PROXY_MODE, profile)] = normalizeTunnelMode(mode)
             prefs[getProfileKey(PROXY_MODE_ACTIVATED, profile)] = true
             prefs[getProfileKey(PROXY_HOST, profile)] = SOCKS5_LOOPBACK_HOST
