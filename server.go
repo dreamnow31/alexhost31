@@ -625,8 +625,10 @@ func (s *wrapKeyStore) AddPasswordWithTrafficMetadata(password, sessionID string
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, entry := range s.entries {
-		if entry.identity.id == id {
+	for i := range s.entries {
+		if s.entries[i].identity.id == id {
+			s.entries[i].identity.trafficSessionID = sessionID
+			s.entries[i].identity.trafficGeneration = generation
 			zeroBytes(key)
 			return nil
 		}
