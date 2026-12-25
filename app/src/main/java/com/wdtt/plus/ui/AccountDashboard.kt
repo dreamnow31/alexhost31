@@ -424,7 +424,6 @@ fun AccountDashboard(
                     }
                 }
             }
-            AccountSectionHeading("Локации VPN", "Доступность серверов и состояние регионов")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
