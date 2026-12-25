@@ -9,7 +9,7 @@ This checklist is the acceptance record for the VPN1, account/session, server-ca
 | VPN profile access | JVM tests for `canEditVpnProfile` | User role cannot edit VPN1; admin can; VPN2/VPN3 remain editable |
 | Selected profile persistence | Android emulator instrumentation test | A selected profile survives a new SettingsStore instance/process boundary |
 | Global device cap | Go unit tests | Limit 1–3000 is validated; shared capacity spans accounts; existing devices reconnect at capacity |
-| Admin settings | Go unit tests | Invalid values are rejected; successful changes persist; settings revision changes; old clients preserve the existing cap |
+| Admin settings | Go unit tests | Invalid values are rejected; successful changes persist; failed writes roll back in-memory state; settings revision changes; old clients preserve the existing cap |
 | Android build | Gradle unit tests + debug build | `:app:testDebugUnitTest` and `:app:assembleDebug` pass |
 | Emulator | `:app:connectedDebugAndroidTest` | DataStore profile persistence and VPN1 access rules pass on API 34 emulator |
 | Windows | .NET build and core/protocol tests | Startup profile restoration and fallback candidate tests pass |
