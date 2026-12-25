@@ -124,8 +124,8 @@ internal sealed partial class MainWindow
         bool waitingForNetwork = false;
         try
         {
-            if (background && (!StartupRegistration.Enabled || !startupPreferencesAvailable)) return;
-            var preferences = background ? startupPreferencesStore!.Load() : startupPreferences;
+            if (!startupPreferencesAvailable || background && !StartupRegistration.Enabled) return;
+            var preferences = startupPreferencesStore!.Load();
             var saved = vault.Load();
             int? target = preferences.TargetForLaunch(saved, backgroundStartup: background);
             // A shutdown receipt is one-shot, even if this process is interrupted.
@@ -145,11 +145,12 @@ internal sealed partial class MainWindow
             bool Current()
             {
                 if (closing || exitPending || automaticStartupCancelledByUser ||
-                    background && (!StartupRegistration.Enabled || !startupPreferencesAvailable)) return false;
+                    !startupPreferencesAvailable || background && !StartupRegistration.Enabled) return false;
                 var now = vault.Load();
+                var currentSettings = startupPreferencesStore!.Load();
+                if (currentSettings.ManualDisconnectSuppressed) return false;
                 if (background)
                 {
-                    var currentSettings = startupPreferencesStore!.Load();
                     if (currentSettings.Mode != preferences.Mode || currentSettings.ProfileSlot != preferences.ProfileSlot) return false;
                     if (preferences.Mode == StartupConnectionMode.Always && preferences.ProfileSlot == null && now.SelectedSlot != slot) return false;
                 }
