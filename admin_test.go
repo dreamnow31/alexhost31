@@ -651,6 +651,28 @@ func TestAdminCreateRejectsPasswordConflicts(t *testing.T) {
 }
 
 
+func TestGlobalDeviceLimitCountsLegacyAdminDevicesMissingFromDeviceMap(t *testing.T) {
+	loaded := &Database{
+		MaxDevices: 2,
+		AdminProfile: AdminProfileEntry{
+			DeviceIDs: []string{"legacy-owner-device"},
+		},
+		Devices: map[string]*ClientDevice{
+			"client-device-a": {DeviceID: "client-device-a"},
+			"client-device-b": {DeviceID: "client-device-b"},
+		},
+	}
+	if got := registeredDeviceCount(loaded); got != 3 {
+		t.Fatalf("legacy owner device was omitted from registered count: got %d want 3", got)
+	}
+	if deviceLimitReached(loaded, "legacy-owner-device") {
+		t.Fatal("a known legacy owner device must reconnect even when its device record is missing")
+	}
+	if !deviceLimitReached(loaded, "new-client-device") {
+		t.Fatal("legacy owner devices must consume a global device slot")
+	}
+}
+
 func TestGlobalDeviceLimitCountsAllAccountsAndAllowsKnownDeviceReconnect(t *testing.T) {
 	loaded := &Database{
 		MaxDevices: 2,
