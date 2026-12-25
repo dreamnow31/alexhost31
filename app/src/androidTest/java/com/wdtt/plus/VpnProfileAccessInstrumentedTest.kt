@@ -96,6 +96,33 @@ class VpnProfileAccessInstrumentedTest {
     }
 
     @Test
+    fun userRoleCannotReplaceVpn1ThroughWdttLinkWriters() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = SettingsStore(context)
+        val previousRole = store.interfaceRole.first()
+        val before = store.tunnelProfileSnapshot(0)
+        val link = "wdtt://example.com:56000:56001:9000:secure-password:validHash123"
+        try {
+            store.saveInterfaceRole("user")
+            store.saveWdttLink(link)
+            store.saveWdttLinkMode(true)
+            val plan = WdttDeepLinkApplyPlan(
+                link = link,
+                targetProfile = 0,
+                requiresConfirmation = true,
+                storeAsLink = true,
+            )
+            assertEquals(null, store.applyWdttDeepLink(plan))
+            assertEquals(before, store.tunnelProfileSnapshot(0))
+        } finally {
+            store.saveInterfaceRole("admin")
+            store.saveWdttLink(before.link)
+            store.saveWdttLinkMode(before.linkMode)
+            store.saveInterfaceRole(previousRole)
+        }
+    }
+
+    @Test
     fun accessPolicyProtectsOnlyVpn1ForUserRole() {
         assertFalse(canEditVpnProfile(0, "user"))
         assertTrue(canEditVpnProfile(1, "user"))
