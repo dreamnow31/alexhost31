@@ -581,6 +581,19 @@ class TransferCodecTest {
             assertTrue(error.message.orEmpty().contains("слишком большие"))
         }
     }
+    @Test
+    fun encryptedServerBackupRejectsGzipExpansionBeyondPlaintextLimit() {
+        val password = "decompression-limit-password".toCharArray()
+        try {
+            val encrypted = legacyV1ServerBackup("x".repeat(16_000_001), password)
+            assertThrows(IllegalArgumentException::class.java) {
+                WdttTransferCodec.decryptServerBackup(encrypted, password)
+            }
+        } finally {
+            password.fill('\u0000')
+        }
+    }
+
     private fun legacyV1ServerBackup(plain: String, password: CharArray): String =
         legacyV1ServerBackupBytes(plain.toByteArray(StandardCharsets.UTF_8), password)
 
