@@ -35,6 +35,7 @@ type RegionalTrafficSnapshot struct {
 type RegionalTrafficSnapshotResult struct {
 	Accepted  bool  `json:"accepted"`
 	Duplicate bool  `json:"duplicate"`
+	Stale     bool  `json:"stale"`
 	Sequence  int64 `json:"sequence"`
 }
 
@@ -191,7 +192,10 @@ func (s *PostgresStore) RecordRegionalTrafficSnapshot(ctx context.Context, regio
 		return RegionalTrafficSnapshotResult{}, fmt.Errorf("check regional traffic replay: %w", err)
 	}
 	if in.Sequence <= sequence {
-		return RegionalTrafficSnapshotResult{}, ErrRegionalTrafficStale
+		if err := tx.Commit(); err != nil {
+			return RegionalTrafficSnapshotResult{}, fmt.Errorf("commit stale regional traffic acknowledgement: %w", err)
+		}
+		return RegionalTrafficSnapshotResult{Accepted: true, Stale: true, Sequence: sequence}, nil
 	}
 	if in.UploadedBytes < uploaded || in.DownloadedBytes < downloaded {
 		return RegionalTrafficSnapshotResult{}, ErrRegionalTrafficConflict
