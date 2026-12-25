@@ -88,7 +88,7 @@ type AccountResponse struct {
 }
 type accountActionRequest struct { AccountRef string `json:"account_ref"` }
 
-const AgentVersion = "1.1.0"
+const AgentVersion = "1.2.0"
 const ContractVersion = "2"
 
 type CapabilityResponse struct {
