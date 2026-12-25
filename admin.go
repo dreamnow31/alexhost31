@@ -2524,12 +2524,12 @@ func cleanupExpiredPasswordsManuallyAdminAt(loaded *Database, nowUnix int64) int
 
 func archiveTrafficBeforeCredentialDeletion(loaded *Database,password string,entry *PasswordEntry,nowUnix int64) bool {
 	if loaded==nil||entry==nil{return true}
-	if entry.DownBytes<0||entry.UpBytes<0{return false}
+	if entry.TrafficGeneration>maxCentralTrafficGeneration||entry.DownBytes<0||entry.UpBytes<0{return false}
 	if len(entry.TrafficHistory)==0&&entry.DownBytes==0&&entry.UpBytes==0{return true}
 	if !validTrafficSessionID(entry.TrafficSessionID){return false}
 	history:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
 	for _,pending:=range history {
-		if pending.Generation>=entry.TrafficGeneration||pending.DownBytes<0||pending.UpBytes<0||pending.ObservedAt<=0{return false}
+		if pending.Generation>=entry.TrafficGeneration||pending.Generation>maxCentralTrafficGeneration||pending.DownBytes<0||pending.UpBytes<0||pending.ObservedAt<=0{return false}
 	}
 	if entry.DownBytes>0||entry.UpBytes>0 {
 		if len(history)>=maxPendingTrafficGenerations{return false}
