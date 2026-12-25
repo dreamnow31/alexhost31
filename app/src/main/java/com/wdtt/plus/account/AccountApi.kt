@@ -528,35 +528,35 @@ internal class AccountApiException(
 internal class AccountSessionStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences("alexhost31_account_session", Context.MODE_PRIVATE)
-    private val sessionLock = Any()
+    // Shared by every store instance in this process so a stale 401 cannot race
+    // a login performed by another composition or activity.
+    fun readAccessToken(): String? = synchronized(SESSION_LOCK) { readEncrypted(TOKEN_KEY) }
 
-    fun readAccessToken(): String? = synchronized(sessionLock) { readEncrypted(TOKEN_KEY) }
-
-    fun writeAccessToken(token: String) = synchronized(sessionLock) {
+    fun writeAccessToken(token: String) = synchronized(SESSION_LOCK) {
         require(token.isNotBlank())
         writeEncrypted(TOKEN_KEY, token)
     }
 
-    fun readDeviceId(): String? = synchronized(sessionLock) { readEncrypted(DEVICE_ID_KEY) }
+    fun readDeviceId(): String? = synchronized(SESSION_LOCK) { readEncrypted(DEVICE_ID_KEY) }
 
-    fun writeDeviceId(deviceId: String) = synchronized(sessionLock) {
+    fun writeDeviceId(deviceId: String) = synchronized(SESSION_LOCK) {
         require(deviceId.matches(Regex("[0-9a-fA-F-]{36}")))
         writeEncrypted(DEVICE_ID_KEY, deviceId)
     }
 
-    fun clearDeviceId() = synchronized(sessionLock) {
+    fun clearDeviceId() = synchronized(SESSION_LOCK) {
         check(preferences.edit().remove(DEVICE_ID_KEY).commit()) {
             "Не удалось сохранить состояние отключённого устройства."
         }
     }
 
-    fun clear() = synchronized(sessionLock) { clearLocked() }
+    fun clear() = synchronized(SESSION_LOCK) { clearLocked() }
 
     /**
      * Atomically clears the durable session only if it still belongs to the request
      * that received the 401. Token writes and all clear operations use the same lock.
      */
-    fun clearIfAccessTokenMatches(expectedToken: String?): Boolean = synchronized(sessionLock) {
+    fun clearIfAccessTokenMatches(expectedToken: String?): Boolean = synchronized(SESSION_LOCK) {
         val storedToken = readEncrypted(TOKEN_KEY)
         // For a token-backed request, a missing token means another logout/corruption
         // path already removed it. For a tokenless logout, only an actually empty
@@ -616,6 +616,7 @@ internal class AccountSessionStore(context: Context) {
     }
 
     private companion object {
+        val SESSION_LOCK = Any()
         const val TOKEN_KEY = "encrypted_access_token"
         const val DEVICE_ID_KEY = "encrypted_registered_device_id"
         const val KEY_ALIAS = "alexhost31.account.session.v1"
