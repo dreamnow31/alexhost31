@@ -51,6 +51,7 @@ func withTrafficWALTestFixture(t *testing.T, path string, generation uint64, his
 	atomic.StoreInt32(&dbTrafficDirty, 0)
 	trafficWALState = nil
 	trafficWALPersistedSequence = db.TrafficWALSequence
+	trafficWALUnavailable.Store(false)
 
 	t.Cleanup(func() {
 		db, dbFile, accessRuntimes = oldDB, oldDBFile, oldRegistry
