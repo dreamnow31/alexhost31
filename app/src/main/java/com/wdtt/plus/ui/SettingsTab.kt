@@ -159,6 +159,7 @@ import com.wdtt.plus.RemoteUiActionLauncher
 import com.wdtt.plus.R
 import com.wdtt.plus.RT_MASQUE_CONFIG_FILE_NAME
 import com.wdtt.plus.SettingsStore
+import com.wdtt.plus.canEditVpnProfile
 import com.wdtt.plus.TunnelManager
 import com.wdtt.plus.TunnelService
 import com.wdtt.plus.TunnelStopCoordinator
@@ -519,7 +520,7 @@ fun SettingsTabContent(
     val savedCaptchaMethod = profileSnapshot.captchaSolveMethod
     val activeProfile = profileSnapshot.profileIndex
     val interfaceRole by settingsStore.interfaceRole.collectAsStateWithLifecycle("")
-    if (activeProfile == 0 && interfaceRole == "user") {
+    if (!canEditVpnProfile(activeProfile, interfaceRole)) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
