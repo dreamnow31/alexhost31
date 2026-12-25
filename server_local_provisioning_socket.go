@@ -109,6 +109,13 @@ func callLocalProvisioningSocket(configDir string, request localProvisioningRequ
 	if err := json.NewEncoder(conn).Encode(request); err != nil {
 		return localProvisioningResponse{}, fmt.Errorf("write local provisioning request: %w", err)
 	}
+	unixConn, ok := conn.(*net.UnixConn)
+	if !ok {
+		return localProvisioningResponse{}, errors.New("local provisioning transport is not a Unix socket")
+	}
+	if err := unixConn.CloseWrite(); err != nil {
+		return localProvisioningResponse{}, fmt.Errorf("finish local provisioning request: %w", err)
+	}
 	data, err := io.ReadAll(io.LimitReader(conn, localProvisioningResponseMaxBytes+1))
 	if err != nil {
 		return localProvisioningResponse{}, fmt.Errorf("read local provisioning response: %w", err)
