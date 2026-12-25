@@ -31,7 +31,7 @@ class AccountLogoutTest {
         val confirmed = performAccountLogout(
             token = "expired-or-offline-token",
             logout = { throw IOException("network unavailable") },
-            clearSession = { cleared = true },
+            clearSession = { cleared = true; true },
         )
 
         assertTrue(confirmed == false)
@@ -45,7 +45,7 @@ class AccountLogoutTest {
             performAccountLogout(
                 token = "session-token",
                 logout = { throw CancellationException("screen closed") },
-                clearSession = { cleared = true },
+                clearSession = { cleared = true; true },
             )
         }.exceptionOrNull()
 
@@ -60,10 +60,10 @@ class AccountLogoutTest {
         val confirmed = performAccountLogout(
             token = null,
             logout = { throw AssertionError("logout API must not be called without a token") },
-            clearSession = { cleared = true },
+            clearSession = { cleared = true; true },
         )
 
-        assertTrue(confirmed)
+        assertTrue(confirmed == true)
         assertTrue(cleared)
     }
 }
