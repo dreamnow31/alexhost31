@@ -394,6 +394,9 @@ func (s *PostgresStore) GetTarvisImportOperation(token, operationID string) (Tar
 	if err = rows.Err(); err != nil {
 		return TarvisImportOperationStatus{}, fmt.Errorf("iterate TARVIS client statuses: %w", err)
 	}
+	if err = rows.Close(); err != nil {
+		return TarvisImportOperationStatus{}, fmt.Errorf("close TARVIS client status rows: %w", err)
+	}
 	if err = tx.Commit(); err != nil {
 		return TarvisImportOperationStatus{}, fmt.Errorf("commit TARVIS status read: %w", err)
 	}
