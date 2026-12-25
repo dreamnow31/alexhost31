@@ -223,6 +223,12 @@ internal fun tunnelControlDecision(
 }
 
 /** Select VPN1 only after an unexpected failure of a non-default profile. */
+internal fun shouldSuppressPreferredVpnAutoStartForStopReason(reason: TunnelStopReason): Boolean =
+    reason == TunnelStopReason.User ||
+        reason == TunnelStopReason.Shortcut ||
+        reason == TunnelStopReason.VpnStoppedExternally ||
+        reason == TunnelStopReason.VpnSlotTransferred
+
 internal fun fallbackProfileAfterUnexpectedStop(
     reason: TunnelStopReason,
     activeProfile: Int?,
