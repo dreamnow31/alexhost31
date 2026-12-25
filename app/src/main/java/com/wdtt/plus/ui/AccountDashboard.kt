@@ -215,7 +215,9 @@ fun AccountDashboard(
         }
         isDashboardLoading = true
         try {
-            if (withContext(Dispatchers.IO) { sessionStore.readDeviceId() } == null) {
+            val currentDeviceId = withContext(Dispatchers.IO) { sessionStore.readDeviceId() }
+            if (!shouldContinueAccountRefresh(accessToken, token)) return@LaunchedEffect
+            if (currentDeviceId == null) {
                 val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
                     ?.takeIf { it.length >= 16 }
                 if (deviceKey != null) {
@@ -225,23 +227,36 @@ fun AccountDashboard(
                         if (error is CancellationException) throw error
                         null
                     }
+                    if (!shouldContinueAccountRefresh(accessToken, token)) return@LaunchedEffect
                     if (registered != null) {
                         withContext(Dispatchers.IO) { sessionStore.writeDeviceId(registered.id) }
+                        if (!shouldContinueAccountRefresh(accessToken, token)) return@LaunchedEffect
                     }
                 }
             }
-            val accountData = Triple(api.summary(token), api.tariffs(token), api.catalog())
+            val accountSummary = api.summary(token)
+            if (!shouldContinueAccountRefresh(accessToken, token)) return@LaunchedEffect
+            val accountTariffs = api.tariffs(token)
+            if (!shouldContinueAccountRefresh(accessToken, token)) return@LaunchedEffect
+            val planCatalog = api.catalog()
+            if (!shouldContinueAccountRefresh(accessToken, token)) return@LaunchedEffect
             val accountDevices = api.devices(token)
-            val (accountSummary, accountTariffs, planCatalog) = accountData
-            summary = accountSummary; tariffs = accountTariffs; plans = planCatalog
-            devices = accountDevices.devices; devicePolicy = accountDevices; errorMessage = null
+            if (!shouldContinueAccountRefresh(accessToken, token)) return@LaunchedEffect
+            summary = accountSummary
+            tariffs = accountTariffs
+            plans = planCatalog
+            devices = accountDevices.devices
+            devicePolicy = accountDevices
+            errorMessage = null
             refreshLocations(token)
             if (shouldContinueAccountRefresh(accessToken, token)) {
                 refreshBillingHistory(token)
             }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            handleAccountError(error, "Не удалось загрузить данные кабинета.")
+            if (shouldContinueAccountRefresh(accessToken, token)) {
+                handleAccountError(error, "Не удалось загрузить данные кабинета.")
+            }
         } finally {
             // Do not let an older request hide the loading state of a newer session.
             if (shouldFinishAccountDashboardLoad(accessToken, token)) isDashboardLoading = false
