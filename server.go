@@ -258,8 +258,10 @@ type PasswordEntry struct {
 	DeviceID       string                     `json:"device_id"`             // пусто = ещё не привязан
 	ExpiresAt      int64                      `json:"expires_at"`            // unix timestamp
 	PurgeAfter     int64                      `json:"purge_after,omitempty"` // 0 = retain until explicit deletion
-	DownBytes      int64                      `json:"down_bytes"`            // скачано клиентом
-	UpBytes        int64                      `json:"up_bytes"`              // отдано клиентом
+	DownBytes      int64                      `json:"down_bytes"`            // сбрасываемая статистика
+	UpBytes        int64                      `json:"up_bytes"`              // сбрасываемая статистика
+	BillingDownBytes int64                    `json:"billing_down_bytes,omitempty"` // монотонный счётчик для биллинга
+	BillingUpBytes int64                      `json:"billing_up_bytes,omitempty"` // монотонный счётчик для биллинга
 	Traffic        []TrafficBucket            `json:"traffic,omitempty"`
 	TrafficImports map[string]TrafficImport   `json:"traffic_imports,omitempty"`
 	Label          string                     `json:"label,omitempty"`
@@ -1219,6 +1221,25 @@ func pruneTrafficBuckets(buckets []TrafficBucket, now time.Time) []TrafficBucket
 	return buckets[:write]
 }
 
+func addBillingTrafficCounters(entry *PasswordEntry, downBytes, upBytes int64) bool {
+	if entry == nil || downBytes < 0 || upBytes < 0 ||
+		entry.BillingDownBytes < 0 || entry.BillingDownBytes > maxClientCounterBytes ||
+		entry.BillingUpBytes < 0 || entry.BillingUpBytes > maxClientCounterBytes {
+		return false
+	}
+	if downBytes >= maxClientCounterBytes-entry.BillingDownBytes {
+		entry.BillingDownBytes = maxClientCounterBytes
+	} else {
+		entry.BillingDownBytes += downBytes
+	}
+	if upBytes >= maxClientCounterBytes-entry.BillingUpBytes {
+		entry.BillingUpBytes = maxClientCounterBytes
+	} else {
+		entry.BillingUpBytes += upBytes
+	}
+	return true
+}
+
 func addTrafficLocked(password string, isMainPassword bool, downBytes, upBytes int64) bool {
 	if password == "" {
 		return true
@@ -1233,6 +1254,9 @@ func addTrafficLocked(password string, isMainPassword bool, downBytes, upBytes i
 	}
 	entry, ok := db.Passwords[password]
 	if !ok || entry == nil || isPasswordExpired(entry) || entry.IsDeactivated {
+		return false
+	}
+	if !addBillingTrafficCounters(entry, downBytes, upBytes) {
 		return false
 	}
 	entry.DownBytes += downBytes

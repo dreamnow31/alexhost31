@@ -22,9 +22,9 @@ func TestRegionalAccountAgentHTTPClientLifecycleContract(t *testing.T) {
 			var request regionalAccountRequest
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil { t.Fatal(err) }
 			if request.AccountRef != accountRef || request.ExpiresAt != expires.Unix() { t.Fatalf("unexpected provision request: %+v", request) }
-			_ = json.NewEncoder(w).Encode(regionalAccountResponse{AccountRef: accountRef, ClientPassword: "secret-is-not-returned", Ports: "443", PublicIP: "203.0.113.10", ExpiresAt: expires.Unix(), Status: "active"})
+			_ = json.NewEncoder(w).Encode(regionalAccountResponse{AccountRef: accountRef, ClientPassword: "secret-is-not-returned", Ports: "443", PublicIP: "203.0.113.10", ExpiresAt: expires.Unix(), Status: "active", DownBytes: 12345, UpBytes: 6789, BillingDownBytes: 11111, BillingUpBytes: 22222})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/accounts/"+accountRef+"/connection":
-			_ = json.NewEncoder(w).Encode(regionalAccountResponse{AccountRef: accountRef, ClientPassword: "secret-is-not-returned", Ports: "443", ExpiresAt: expires.Unix(), Status: "active"})
+			_ = json.NewEncoder(w).Encode(regionalAccountResponse{AccountRef: accountRef, ClientPassword: "secret-is-not-returned", Ports: "443", ExpiresAt: expires.Unix(), Status: "active", DownBytes: 12345, UpBytes: 6789, BillingDownBytes: 11111, BillingUpBytes: 22222})
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/accounts/deactivate":
 			var request regionalAccountRequest
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil { t.Fatal(err) }
@@ -44,9 +44,13 @@ func TestRegionalAccountAgentHTTPClientLifecycleContract(t *testing.T) {
 	provisioned, err := client.ProvisionAccount(context.Background(), "de-frankfurt", accountRef, expires)
 	if err != nil { t.Fatal(err) }
 	if provisioned.Status != "active" || provisioned.Ports != "443" || provisioned.AccountRef != accountRef { t.Fatalf("unexpected provision result: %+v", provisioned) }
+	if provisioned.DownBytes != 12345 || provisioned.UpBytes != 6789 { t.Fatalf("unexpected provision traffic counters: %+v", provisioned) }
+	if provisioned.BillingDownBytes != 11111 || provisioned.BillingUpBytes != 22222 { t.Fatalf("unexpected billing traffic counters: %+v", provisioned) }
 	if strings.Contains(provisioned.Ports, "secret-is-not-returned") { t.Fatal("credential leaked into public status") }
 	connected, err := client.AccountStatus(context.Background(), "de-frankfurt", accountRef)
 	if err != nil || connected.Status != "active" { t.Fatalf("account status=%+v err=%v", connected, err) }
+	if connected.DownBytes != 12345 || connected.UpBytes != 6789 { t.Fatalf("unexpected account traffic counters: %+v", connected) }
+	if connected.BillingDownBytes != 11111 || connected.BillingUpBytes != 22222 { t.Fatalf("unexpected billing traffic counters: %+v", connected) }
 	if err := client.SetAccountActive(context.Background(), "de-frankfurt", accountRef, false); err != nil { t.Fatal(err) }
 	if err := client.SetAccountActive(context.Background(), "de-frankfurt", accountRef, true); err != nil { t.Fatal(err) }
 }
@@ -107,4 +111,24 @@ func TestRegionalAccountAgentSupportsPerpetualExpiry(t *testing.T) {
 	verified,err:=client.AccountStatus(context.Background(),"de-frankfurt",accountRef)
 	if err!=nil { t.Fatal(err) }
 	if !verified.ExpiresAt.IsZero() { t.Fatalf("verified perpetual expiry must remain zero: %v",verified.ExpiresAt) }
+}
+
+func TestRegionalAccountAgentRejectsNegativeTrafficCounters(t *testing.T) {
+	const token = "tttttttttttttttttttttttttttttttt"
+	const accountRef = "123e4567-e89b-12d3-a456-426614174000"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(regionalAccountResponse{
+			AccountRef: accountRef, ClientPassword: "secret", Ports: "443",
+			Status: "active", DownBytes: 0, UpBytes: 0, BillingDownBytes: -1, BillingUpBytes: 0,
+		})
+	}))
+	defer server.Close()
+	client := &RegionalAccountAgentHTTPClient{
+		Resolver: staticRegionalResolver{target: RegionalAgentTarget{BaseURL: server.URL, BearerToken: token}},
+		HTTPClient: server.Client(),
+	}
+	if _, err := client.AccountStatus(context.Background(), "de-frankfurt", accountRef); err == nil {
+		t.Fatal("negative regional traffic counter was accepted")
+	}
 }

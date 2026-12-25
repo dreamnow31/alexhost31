@@ -182,6 +182,8 @@ func TestAdminClientStateMovesTrafficAndBindingHistoryExactlyOnce(t *testing.T) 
 			password: {
 				DownBytes: 8192,
 				UpBytes:   4096,
+				BillingDownBytes: 16384,
+				BillingUpBytes: 8192,
 				Traffic: []TrafficBucket{
 					{Date: today, DownBytes: 8192, UpBytes: 4096},
 				},
@@ -203,6 +205,9 @@ func TestAdminClientStateMovesTrafficAndBindingHistoryExactlyOnce(t *testing.T) 
 	)
 	if err != nil || exported.ClientState == nil {
 		t.Fatalf("export-client-state failed: response=%#v error=%v", exported, err)
+	}
+	if exported.Password == nil || exported.Password.BillingDownBytes != 16384 || exported.Password.BillingUpBytes != 8192 {
+		t.Fatalf("admin account details omitted billing counters: %#v", exported.Password)
 	}
 	raw, err := json.Marshal(exported.ClientState)
 	if err != nil {
@@ -230,6 +235,9 @@ func TestAdminClientStateMovesTrafficAndBindingHistoryExactlyOnce(t *testing.T) 
 	entry := target.Passwords[password]
 	if entry.DownBytes != 8192 || entry.UpBytes != 4096 {
 		t.Fatalf("traffic totals changed during import: %#v", entry)
+	}
+	if entry.BillingDownBytes != 16384 || entry.BillingUpBytes != 8192 {
+		t.Fatalf("billing counters changed during import: %#v", entry)
 	}
 	if !reflect.DeepEqual(entry.Traffic, source.Passwords[password].Traffic) {
 		t.Fatalf("daily traffic history was not preserved: %#v", entry.Traffic)
@@ -397,6 +405,8 @@ func TestAdminSocketAppliesClientChangesWithoutRestart(t *testing.T) {
 	db.Passwords[password].DeviceID = "phone"
 	db.Passwords[password].DownBytes = 1024
 	db.Passwords[password].UpBytes = 2048
+	db.Passwords[password].BillingDownBytes = 8192
+	db.Passwords[password].BillingUpBytes = 4096
 	if err := saveAdminDB(configDir, db); err != nil {
 		dbMutex.Unlock()
 		t.Fatal(err)
@@ -417,6 +427,9 @@ func TestAdminSocketAppliesClientChangesWithoutRestart(t *testing.T) {
 	if db.Passwords[password].DownBytes != 0 || db.Passwords[password].UpBytes != 0 {
 		t.Fatal("traffic counters were not reset")
 	}
+	if db.Passwords[password].BillingDownBytes != 8192 || db.Passwords[password].BillingUpBytes != 4096 {
+		t.Fatal("billing counters must survive statistics reset")
+	}
 	request(
 		"merge-client-traffic",
 		"--password", password,
@@ -433,6 +446,9 @@ func TestAdminSocketAppliesClientChangesWithoutRestart(t *testing.T) {
 	)
 	if db.Passwords[password].DownBytes != 3072 || db.Passwords[password].UpBytes != 4096 {
 		t.Fatal("traffic import must be applied exactly once")
+	}
+	if db.Passwords[password].BillingDownBytes != 11264 || db.Passwords[password].BillingUpBytes != 8192 {
+		t.Fatal("imported traffic must be included exactly once in billing counters")
 	}
 
 	request("deactivate", "--password", password)
