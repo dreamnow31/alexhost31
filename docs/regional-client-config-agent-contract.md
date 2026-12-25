@@ -2,7 +2,7 @@
 
 ## Status and scope
 
-This document defines the next regional-agent contract for automatic per-account/per-device VK TURN Proxy-compatible provisioning. It is an implementation boundary, not a claim that the existing WDTT account agent already supports these protocols.
+This document defines the target regional-agent contract for automatic per-account/per-device VK TURN Proxy-compatible provisioning. The currently implemented HTTP boundary is contract version 2, but it is only a metadata-only dispatch shell: the production command installs no per-device adapter, does not return VPN configuration secrets, and cannot provision a usable client profile.
 
 The current `regionagent` provisions a legacy WDTT account/password. That credential is not a per-device VK TURN Proxy credential and MUST NOT be returned as if it were one. No protocol mode is enabled until its adapter is implemented and verified against the exact upstream client contract.
 
@@ -18,15 +18,14 @@ The current `regionagent` provisions a legacy WDTT account/password. That creden
 
 ## Versioned API
 
-All endpoints are under `/v1/client-configurations`. Every mutation requires:
+Contract version 2 reports `contract_version: "2"` from `GET /v1/capabilities`. The implemented operation route is `POST /v1/configurations/{configuration_id}/{operation}`, where `operation` is one of `prepare`, `validate`, `activate`, `deactivate`, `revoke` or `status`. Every operation requires:
 - `operation_id`: stable UUID, reused for retries of the same logical operation;
 - `configuration_id`: central UUID;
 - `account_id`, `device_id`: central UUIDs;
 - `config_version`: positive monotonically increasing integer;
 - `protocol_mode`: one of the explicitly supported values;
-- `adapter_contract_version`: versioned contract string.
 
-The agent must reject unknown fields, oversized bodies, malformed identifiers, expired requests and unsupported contract versions. Responses include a stable machine-readable `code`; do not echo request secrets.
+The implemented handler rejects unknown fields, oversized bodies, malformed identifiers and unsupported operations. Its success response contains operation/configuration/version/status/adapter metadata only. Error responses are deliberately non-secret. Adapter-specific contract negotiation and secret-bearing profile delivery remain future work.
 
 ### Capability handshake
 
@@ -39,21 +38,15 @@ Example response (metadata only):
 ```json
 {
   "region_id": "eu-central-1",
-  "agent_version": "1.0.0",
-  "contract_version": "1",
-  "protocols": [
-    {
-      "mode": "srtp-wrap-a",
-      "adapter_version": "0.1.0",
-      "verified": false
-    }
-  ]
+  "agent_version": "1.1.0",
+  "contract_version": "2",
+  "protocols": []
 }
 ```
 
 ### Prepare / provision
 
-`POST /v1/client-configurations/prepare`
+`POST /v1/configurations/{configuration_id}/prepare`
 
 Creates or retrieves an idempotent, inactive regional resource for the exact account/device/configuration tuple. The adapter generates a unique device-bound identity; it MUST NOT derive/reuse the legacy WDTT account password or share credentials across devices.
 
@@ -63,25 +56,25 @@ Response states: `prepared`, `already_prepared`, `pending`. A prepared resource 
 
 ### Validate
 
-`POST /v1/client-configurations/validate`
+`POST /v1/configurations/{configuration_id}/validate`
 
 Validates that the prepared regional resource exists, is bound to the exact account/device/configuration/version, is not expired or revoked, and can be activated. The protocol adapter must validate its own serialization and required fields. The central service additionally validates the final upstream-compatible payload against a mode-specific schema before activation.
 
 ### Activate
 
-`POST /v1/client-configurations/activate`
+`POST /v1/configurations/{configuration_id}/activate`
 
 Activates only a previously prepared and validated resource. Requires the same identity tuple and version. An older version must never overwrite a newer active version. Repeated activation is idempotent. Return metadata and a success state; do not return secret material again unless the central service explicitly requests a one-time result for the original idempotent operation.
 
 ### Deactivate / revoke
 
-`POST /v1/client-configurations/deactivate` stops use temporarily but retains the resource for a safe handover where supported.
+`POST /v1/configurations/{configuration_id}/deactivate` stops use temporarily but retains the resource for a safe handover where supported.
 
-`POST /v1/client-configurations/revoke` permanently invalidates the credential at the regional service. Revocation is idempotent and monotonic: a revoked configuration cannot be reactivated. A new configuration requires a new configuration ID and credential.
+`POST /v1/configurations/{configuration_id}/revoke` permanently invalidates the credential at the regional service. Revocation is idempotent and monotonic: a revoked configuration cannot be reactivated. A new configuration requires a new configuration ID and credential.
 
 ### Status
 
-`GET /v1/client-configurations/{configuration_id}` returns metadata only: status, tuple identifiers, mode, version, adapter version, expiry and last outcome code. Never return private material from status/list endpoints.
+`POST /v1/configurations/{configuration_id}/status` returns metadata only: status, tuple identifiers, mode, version, adapter version, expiry and last outcome code. Never return private material from status/list endpoints.
 
 ## Lifecycle and failure rules
 
@@ -136,3 +129,10 @@ Supported mode identifiers are `legacy`, `srtp`, `srtp-wrap`, `srtp-wrap-a`, `sr
 ## Rollout boundary
 
 This contract does not enable any mode, change the existing WDTT account agent behavior, run migrations, or deploy to a region. Implementation must be added behind disabled-by-default region capabilities. No production VPS, DNS, customer account or deployed client is modified by this specification.
+
+
+## Contract version 2 implementation boundary
+
+The current Go implementation uses the route and metadata envelope described above. It deliberately requires an injected `ClientConfigurationAdapter`; without one, the production `cmd/region-agent` advertises an empty `protocols` array and returns HTTP 501 for configuration operations. A configured adapter must advertise the requested mode as verified and return the same adapter version in its operation result.
+
+The current adapter result type contains only `status` and `adapter_version`. It cannot deliver a VPN profile or private material. The future lifecycle described above therefore remains a target specification, not an available feature. In particular, do not enable account transfer, endpoint switching, or customer profile delivery until the adapter contract supports protected one-time secret delivery, encrypted central persistence, exact upstream conformance tests, and isolated end-to-end provisioning/revocation tests.
