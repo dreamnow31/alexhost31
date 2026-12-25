@@ -1693,6 +1693,12 @@ func main() {
 	if err := initDB(*configDir, *mainPass, *adminID, *botToken, *dnsValue); err != nil {
 		log.Fatalf("[DB] Безопасный запуск остановлен: %v", err)
 	}
+	dbMutex.Lock()
+	recoveryErr := validateProvisioningRecoveryState(db)
+	dbMutex.Unlock()
+	if recoveryErr != nil {
+		log.Fatalf("[PROVISIONING] Безопасное восстановление требует проверки оператора: %v", recoveryErr)
+	}
 
 	keys, err := loadOrGenerateKeys(*configDir)
 	if err != nil {
