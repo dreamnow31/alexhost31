@@ -322,9 +322,10 @@ func acquireAccessWorkerSession(
 	if !identity.isMain {
 		activeForCurrentSession = 0
 		for _, candidate := range accessRuntimes.items {
-			if candidate != nil && candidate.identity.trafficSessionID == identity.trafficSessionID {
-				activeForCurrentSession += candidate.activeWorkers
-			}
+			if candidate == nil { continue }
+			sameCredential := identity.trafficSessionID != "" && candidate.identity.trafficSessionID == identity.trafficSessionID
+			if identity.trafficSessionID == "" { sameCredential = candidate.identity.id == identity.id }
+			if sameCredential { activeForCurrentSession += candidate.activeWorkers }
 		}
 	}
 	if !identity.isMain && accessRuntimes.maxWorkers > 0 && activeForCurrentSession >= accessRuntimes.maxWorkers {
