@@ -187,22 +187,34 @@ private fun TarvisImportClientCard(client: TarvisImportPreviewClient) {
     }
 }
 
+private class WipingByteArrayOutputStream : ByteArrayOutputStream() {
+    fun wipe() {
+        buf.fill(0)
+        reset()
+    }
+}
+
 private fun readBoundedDocument(context: Context, uri: Uri): ByteArray {
     val input = context.contentResolver.openInputStream(uri)
         ?: throw IllegalArgumentException("Не удалось открыть выбранный файл.")
-    input.use { stream ->
-        val output = ByteArrayOutputStream()
-        val buffer = ByteArray(16 * 1024)
-        var total = 0
-        while (true) {
-            val count = stream.read(buffer)
-            if (count < 0) break
-            total += count
-            require(total in 1..MAX_TARVIS_FILE_BYTES) { "Файл резервной копии слишком большой." }
-            output.write(buffer, 0, count)
+    val output = WipingByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    try {
+        input.use { stream ->
+            var total = 0
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total in 1..MAX_TARVIS_FILE_BYTES) { "Файл резервной копии слишком большой." }
+                output.write(buffer, 0, count)
+            }
+            return output.toByteArray()
         }
+    } finally {
+        // Clear both reusable read storage and the stream's internal copy on every exit path.
         buffer.fill(0)
-        return output.toByteArray()
+        output.wipe()
     }
 }
 
