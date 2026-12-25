@@ -6,12 +6,14 @@ internal enum class BootRestoreMode(val storedValue: Int) {
     OFF(0), PREVIOUS(1), ALWAYS(2);
 }
 
-/** Only a fresh launcher start may consume the one-time VPN1 auto-connect. */
-internal fun shouldAttemptFirstLaunchVpn(
+/** Only a fresh process launcher start with no active tunnel may auto-connect. */
+internal fun shouldAttemptPreferredVpnOnProcessLaunch(
     isLauncherLaunch: Boolean,
-    isUpdatedInstall: Boolean,
-    alreadyAttempted: Boolean,
-): Boolean = isLauncherLaunch && !isUpdatedInstall && !alreadyAttempted
+    alreadyAttemptedInProcess: Boolean,
+    hasActiveTunnel: Boolean,
+    selectedProfile: Int,
+): Boolean = isLauncherLaunch && !alreadyAttemptedInProcess && !hasActiveTunnel &&
+    selectedProfile in 0 until VPN_PROFILE_COUNT
 
 internal fun resolveBootRestoreMode(value: Int?, legacyEnabled: Boolean): BootRestoreMode =
     if (value == null) {
