@@ -578,6 +578,8 @@ func trafficGenerationHasUndrainedRuntime(sessionID string, generation uint64) b
 		}
 	}
 	accessRuntimes.mu.Unlock()
+	dbMutex.Lock()
+	defer dbMutex.Unlock()
 	if trafficWALState != nil && trafficWALState.Sequence > trafficWALPersistedSequence {
 		for _, record := range trafficWALState.Records {
 			if record.SessionID == sessionID && record.Generation == generation { return true }
