@@ -26,6 +26,31 @@ import androidx.core.view.WindowCompat
 internal const val DEFAULT_THEME_MODE = "light"
 internal const val DEFAULT_THEME_PALETTE = "bright"
 internal const val DEFAULT_DYNAMIC_COLOR = false
+internal const val LEGACY_DEFAULT_THEME_MODE = "system"
+internal const val LEGACY_DEFAULT_THEME_PALETTE = "indigo"
+
+internal data class ThemePreferenceDefaults(
+    val mode: String,
+    val palette: String,
+    val dynamicColor: Boolean,
+)
+
+internal fun resolveThemePreferenceDefaults(
+    isExistingInstall: Boolean,
+    supportsDynamicColor: Boolean,
+): ThemePreferenceDefaults = if (isExistingInstall) {
+    ThemePreferenceDefaults(
+        mode = LEGACY_DEFAULT_THEME_MODE,
+        palette = LEGACY_DEFAULT_THEME_PALETTE,
+        dynamicColor = supportsDynamicColor,
+    )
+} else {
+    ThemePreferenceDefaults(
+        mode = DEFAULT_THEME_MODE,
+        palette = DEFAULT_THEME_PALETTE,
+        dynamicColor = DEFAULT_DYNAMIC_COLOR,
+    )
+}
 
 // ═══ Inter Font Family ═══
 val InterFontFamily = FontFamily(
