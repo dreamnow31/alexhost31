@@ -1232,9 +1232,12 @@ func addTrafficLocked(password string, isMainPassword bool, downBytes, upBytes i
 		return true
 	}
 	entry, ok := db.Passwords[password]
-	if !ok || entry == nil || isPasswordExpired(entry) || entry.IsDeactivated {
+	if !ok || entry == nil {
 		return false
 	}
+	// Traffic already accepted by the live data path remains billable usage even
+	// if the credential expires or is deactivated before the next periodic flush.
+	// Expiry/deactivation gates new access; they must not discard the final delta.
 	entry.DownBytes += downBytes
 	entry.UpBytes += upBytes
 	entry.Traffic = addTrafficBucket(entry.Traffic, day, downBytes, upBytes)
