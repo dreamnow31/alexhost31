@@ -443,16 +443,6 @@ func recoverTrafficCheckpointWAL() error {
 	return nil
 }
 
-func restoreTrafficWALDrained(items []*accessRuntime, down, up []int64) {
-	for i, item := range items {
-		if down[i] != 0 { item.pendingDown.Add(down[i]) }
-		if up[i] != 0 { item.pendingUp.Add(up[i]) }
-	}
-	if len(items) > 0 {
-		atomic.StoreInt32(&dbTrafficDirty, 1)
-	}
-}
-
 func pruneIdleTrafficRuntimes() {
 	accessRuntimes.mu.Lock()
 	defer accessRuntimes.mu.Unlock()
@@ -507,8 +497,8 @@ func checkpointTrafficWAL() error {
 	day := trafficDayKey(time.Now())
 	for _, item := range items {
 		if item == nil { continue }
-		down := item.pendingDown.Swap(0)
-		up := item.pendingUp.Swap(0)
+		down := item.pendingDown.Load()
+		up := item.pendingUp.Load()
 		if down == 0 && up == 0 { continue }
 		drainedItems = append(drainedItems, item)
 		drainedDown = append(drainedDown, down)
@@ -516,12 +506,10 @@ func checkpointTrafficWAL() error {
 		sessionID := item.identity.trafficSessionID
 		if item.identity.isMain { sessionID = "admin" }
 		if sessionID != "admin" && !validTrafficSessionID(sessionID) {
-			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
 			trafficWALUnavailable.Store(true)
 			return errors.New("cannot checkpoint traffic without a valid stable session ID")
 		}
 		if down < 0 || up < 0 {
-			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
 			trafficWALUnavailable.Store(true)
 			return errors.New("negative pending traffic counter")
 		}
@@ -532,7 +520,6 @@ func checkpointTrafficWAL() error {
 	}
 	newRecords, err := mergeTrafficWALRecords(newRecords)
 	if err != nil {
-		restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
 		trafficWALUnavailable.Store(true)
 		return err
 	}
@@ -555,20 +542,17 @@ func checkpointTrafficWAL() error {
 	var wal trafficCheckpointWAL
 	if trafficWALState != nil {
 		if trafficWALState.Sequence != trafficWALPersistedSequence+1 {
-			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
 			trafficWALUnavailable.Store(true)
 			return errors.New("traffic WAL sequence does not follow the durable database sequence")
 		}
 		wal = *trafficWALState
 		wal.Records = append([]trafficCheckpointWALRecord(nil), trafficWALState.Records...)
 		if db.TrafficWALSequence != wal.Sequence {
-			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
 			trafficWALUnavailable.Store(true)
 			return errors.New("in-memory database traffic WAL sequence mismatch")
 		}
 	} else {
 		if db.TrafficWALSequence != trafficWALPersistedSequence {
-			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
 			trafficWALUnavailable.Store(true)
 			return errors.New("database traffic WAL sequence is not durable")
 		}
@@ -577,21 +561,26 @@ func checkpointTrafficWAL() error {
 
 	if len(newRecords) > 0 {
 		if err := validateTrafficWALRecordsLocked(newRecords); err != nil {
-			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
 			trafficWALUnavailable.Store(true)
 			return fmt.Errorf("traffic WAL target validation failed: %w", err)
 		}
 		combined := append(append([]trafficCheckpointWALRecord(nil), wal.Records...), newRecords...)
 		wal.Records, err = mergeTrafficWALRecords(combined)
 		if err != nil {
-			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
 			trafficWALUnavailable.Store(true)
 			return err
 		}
 		if err := writeTrafficCheckpointWAL(path, &wal); err != nil {
-			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
 			trafficWALUnavailable.Store(true)
 			return fmt.Errorf("persist traffic WAL before database checkpoint: %w", err)
+		}
+		// The WAL is now fsynced. Only now subtract the captured deltas, so a
+		// process crash between reading counters and durable WAL replacement
+		// cannot discard the only copy of those bytes. Concurrent increments
+		// remain in the atomics for the next checkpoint.
+		for i, item := range drainedItems {
+			if drainedDown[i] > 0 { item.pendingDown.Add(-drainedDown[i]) }
+			if drainedUp[i] > 0 { item.pendingUp.Add(-drainedUp[i]) }
 		}
 		trafficWALState = &wal
 		trafficWALUnavailable.Store(false)
