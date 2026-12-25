@@ -260,8 +260,9 @@ type PasswordEntry struct {
 	PurgeAfter     int64                      `json:"purge_after,omitempty"` // 0 = retain until explicit deletion
 	DownBytes      int64                      `json:"down_bytes"`            // скачано клиентом
 	UpBytes        int64                      `json:"up_bytes"`              // отдано клиентом
-	TrafficGeneration uint64                 `json:"traffic_generation,omitempty"`
-	TrafficSessionID string                  `json:"traffic_session_id,omitempty"`
+	TrafficGeneration       uint64                 `json:"traffic_generation,omitempty"`
+	TrafficSessionID        string                 `json:"traffic_session_id,omitempty"`
+	TrafficSnapshotSequence uint64                 `json:"traffic_snapshot_sequence,omitempty"`
 	Traffic        []TrafficBucket            `json:"traffic,omitempty"`
 	TrafficImports map[string]TrafficImport   `json:"traffic_imports,omitempty"`
 	Label          string                     `json:"label,omitempty"`
@@ -332,6 +333,7 @@ type Database struct {
 	AdminDownBytes int64                      `json:"admin_down_bytes,omitempty"`
 	AdminUpBytes   int64                      `json:"admin_up_bytes,omitempty"`
 	AdminTraffic   []TrafficBucket            `json:"admin_traffic,omitempty"`
+	AdminTrafficSnapshotSequence uint64        `json:"admin_traffic_snapshot_sequence,omitempty"`
 	Passwords      map[string]*PasswordEntry  `json:"passwords"`
 	Devices        map[string]*ClientDevice   `json:"devices"`
 }
