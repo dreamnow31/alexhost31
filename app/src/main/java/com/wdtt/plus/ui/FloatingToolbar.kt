@@ -36,6 +36,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wdtt.plus.SettingsStore
 import com.wdtt.plus.ScreenOffMode
@@ -1216,6 +1220,17 @@ fun PaletteCircle(
             .background(Color(colorHex))
             .remoteCompactFocus(CircleShape)
             .clickable { onClick(paletteId) }
+            .semantics {
+                contentDescription = "Палитра: " + when (paletteId) {
+                    "bright" -> "Яркая"
+                    "indigo" -> "Индиго"
+                    "forest" -> "Лесная"
+                    "espresso" -> "Эспрессо"
+                    else -> paletteId
+                }
+                role = Role.RadioButton
+                selected = isSelected
+            }
             .then(
                 if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape)
                 else Modifier
