@@ -1517,6 +1517,7 @@ class TunnelService : Service() {
                     // Do not reuse the failed profile's in-memory parameters: VPN1
                     // must be reconstructed from its own current saved settings.
                     if (fallbackParams != null &&
+                        !com.wdtt.plus.vk.VkAuthorizedLogout.blocks(fallbackProfile) &&
                         activeInstance === this@TunnelService &&
                         !TunnelManager.running.value &&
                         requestedStopReason == effectiveReason
