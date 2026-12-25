@@ -1,0 +1,119 @@
+package regionagent
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func testTrafficObservation() TrafficObservation {
+	return TrafficObservation{
+		RemoteAccountRef:"123e4567-e89b-12d3-a456-426614174000",
+		TrafficSessionID:"AbCdEf0123456789_-AbCd",
+		CounterGeneration:0,
+		UploadedBytes:100,
+		DownloadedBytes:250,
+		ObservedAt:time.Now().UTC().Add(-time.Minute),
+	}
+}
+
+func TestTrafficOutboxPersistsCoalescesAndAcknowledgesExactSnapshots(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"state","traffic-outbox.json")
+	outbox,err:=OpenTrafficOutbox(path)
+	if err!=nil{t.Fatal(err)}
+	first:=testTrafficObservation()
+	changed,err:=outbox.Observe(first)
+	if err!=nil||!changed{t.Fatalf("first Observe changed=%v err=%v",changed,err)}
+	pending:=outbox.Pending()
+	if len(pending)!=1||pending[0].Sequence!=1{t.Fatalf("first pending=%+v",pending)}
+	firstSnapshot:=pending[0]
+
+	// Restart restores the exact pending payload and sequence.
+	reopened,err:=OpenTrafficOutbox(path)
+	if err!=nil{t.Fatal(err)}
+	pending=reopened.Pending()
+	if len(pending)!=1||!sameTrafficSnapshot(pending[0],firstSnapshot){t.Fatalf("restored pending=%+v",pending)}
+
+	// A later cumulative observation coalesces the pending item, but advances
+	// the persisted sequence so an acknowledgement for the old item is inert.
+	second:=first
+	second.UploadedBytes=150
+	second.DownloadedBytes=300
+	second.ObservedAt=time.Now().UTC()
+	changed,err=reopened.Observe(second)
+	if err!=nil||!changed{t.Fatalf("second Observe changed=%v err=%v",changed,err)}
+	pending=reopened.Pending()
+	if len(pending)!=1||pending[0].Sequence!=2||pending[0].UploadedBytes!=150{t.Fatalf("coalesced pending=%+v",pending)}
+	if acked,err:=reopened.Ack(firstSnapshot);err!=nil||acked{t.Fatalf("old acknowledgement acked=%v err=%v",acked,err)}
+
+	// A reset generation has its own sequence and does not erase the old
+	// generation's unacknowledged snapshot.
+	reset:=second
+	reset.CounterGeneration=1
+	reset.UploadedBytes=0
+	reset.DownloadedBytes=0
+	reset.ObservedAt=time.Now().UTC()
+	if changed,err:=reopened.Observe(reset);err!=nil||!changed{t.Fatalf("reset Observe changed=%v err=%v",changed,err)}
+	pending=reopened.Pending()
+	if len(pending)!=2||pending[0].CounterGeneration!=0||pending[0].Sequence!=2||pending[1].CounterGeneration!=1||pending[1].Sequence!=1{
+		t.Fatalf("pending across generations=%+v",pending)
+	}
+	if acked,err:=reopened.Ack(pending[1]);err!=nil||!acked{t.Fatalf("reset acknowledgement acked=%v err=%v",acked,err)}
+	if len(reopened.Pending())!=1{t.Fatalf("old generation pending was lost: %+v",reopened.Pending())}
+
+	if acked,err:=reopened.Ack(pending[0]);err!=nil||!acked{t.Fatalf("current acknowledgement acked=%v err=%v",acked,err)}
+	next:=second
+	next.UploadedBytes=175
+	next.DownloadedBytes=325
+	next.ObservedAt=time.Now().UTC()
+	if changed,err:=reopened.Observe(next);err!=nil||!changed{t.Fatalf("post-ack Observe changed=%v err=%v",changed,err)}
+	if got:=reopened.Pending();len(got)!=1||got[0].Sequence!=3{t.Fatalf("sequence was reused after ack: %+v",got)}
+
+	// Recreating the same visible account gets a different lifecycle ID and a
+	// separate sequence stream; prior session records are retained.
+	recreated:=next
+	recreated.TrafficSessionID="Z"+recreated.TrafficSessionID[:21]
+	recreated.CounterGeneration=0
+	recreated.UploadedBytes=5
+	recreated.DownloadedBytes=7
+	recreated.ObservedAt=time.Now().UTC()
+	if changed,err:=reopened.Observe(recreated);err!=nil||!changed{t.Fatalf("recreated session Observe changed=%v err=%v",changed,err)}
+	pending=reopened.Pending()
+	if len(pending)!=2{t.Fatalf("recreated session did not retain both streams: %+v",pending)}
+}
+
+func TestTrafficOutboxRejectsCounterRollbackAndCorruptState(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"traffic-outbox.json")
+	outbox,err:=OpenTrafficOutbox(path)
+	if err!=nil{t.Fatal(err)}
+	in:=testTrafficObservation()
+	if _,err:=outbox.Observe(in);err!=nil{t.Fatal(err)}
+	decreased:=in
+	decreased.UploadedBytes--
+	if _,err:=outbox.Observe(decreased);!errors.Is(err,ErrTrafficOutboxRollback){t.Fatalf("rollback error=%v",err)}
+
+	corruptPath:=filepath.Join(t.TempDir(),"corrupt.json")
+	if err:=os.WriteFile(corruptPath,[]byte("{not-json"),0600);err!=nil{t.Fatal(err)}
+	if _,err:=OpenTrafficOutbox(corruptPath);err==nil{t.Fatal("corrupt outbox was accepted")}
+
+	linkPath:=filepath.Join(t.TempDir(),"link.json")
+	if err:=os.Symlink(path,linkPath);err!=nil{t.Skipf("symlink unavailable: %v",err)}
+	if _,err:=OpenTrafficOutbox(linkPath);err==nil{t.Fatal("symlink outbox was accepted")}
+}
+
+func TestTrafficOutboxRejectsInvalidObservation(t *testing.T) {
+	outbox,err:=OpenTrafficOutbox(filepath.Join(t.TempDir(),"outbox.json"))
+	if err!=nil{t.Fatal(err)}
+	cases:=[]struct{name string;mutate func(*TrafficObservation)}{
+		{"invalid account",func(s *TrafficObservation){s.RemoteAccountRef="not-a-uuid"}},
+		{"invalid session",func(s *TrafficObservation){s.TrafficSessionID="short"}},
+		{"negative generation",func(s *TrafficObservation){s.CounterGeneration=-1}},
+		{"negative upload",func(s *TrafficObservation){s.UploadedBytes=-1}},
+		{"negative download",func(s *TrafficObservation){s.DownloadedBytes=-1}},
+		{"missing time",func(s *TrafficObservation){s.ObservedAt=time.Time{}}},
+		{"future time",func(s *TrafficObservation){s.ObservedAt=time.Now().UTC().Add(10*time.Minute)}},
+	}
+	for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){in:=testTrafficObservation();tc.mutate(&in);if _,err:=outbox.Observe(in);!errors.Is(err,ErrTrafficOutboxInvalid){t.Fatalf("error=%v",err)}})}
+}
