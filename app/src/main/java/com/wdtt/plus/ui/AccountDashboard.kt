@@ -1,5 +1,6 @@
 package com.wdtt.plus.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -951,12 +952,11 @@ private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
+                        Image(
                             painter = painterResource(R.drawable.ic_alexhost31_anime_brand),
-                            contentDescription = "AlexHost31",
+                            contentDescription = null,
                             modifier = Modifier.size(48.dp),
-                            tint = androidx.compose.ui.graphics.Color.Unspecified,
-                        )
+                            )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("AlexHost31", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text("Личный кабинет", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -977,12 +977,11 @@ private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
+                    Image(
                         painter = painterResource(R.drawable.ic_alexhost31_anime_brand),
-                        contentDescription = "AlexHost31",
+                        contentDescription = null,
                         modifier = Modifier.size(54.dp),
-                        tint = androidx.compose.ui.graphics.Color.Unspecified,
-                    )
+                        )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("AlexHost31", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text("Личный кабинет", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
