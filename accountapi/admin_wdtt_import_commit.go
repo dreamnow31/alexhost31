@@ -41,7 +41,7 @@ func(a *API)adminCommitWDTTImport(w http.ResponseWriter,r *http.Request) {
  chosen:=make([]WDTTImportCommitUser,0,len(selected))
  for _,item:=range preview.Users {
   if !selected[item.SourceKey] {continue}
-  if !item.Importable {writeError(w,http.StatusConflict,"one or more selected WDTT accounts are no longer eligible; refresh the preview");return}
+  if !item.Importable {writeError(w,http.StatusUnprocessableEntity,"one or more selected WDTT accounts are no longer eligible; refresh the preview");return}
   source:=item
   target:=item
   targetPlanID:=in.PlanID
@@ -62,7 +62,7 @@ func(a *API)adminCommitWDTTImport(w http.ResponseWriter,r *http.Request) {
   chosen=append(chosen,WDTTImportCommitUser{Source:source,Target:target,PlanID:targetPlanID})
   delete(selected,item.SourceKey)
  }
- if len(selected)!=0||len(chosen)!=len(in.SelectedSourceKeys) {writeError(w,http.StatusConflict,"WDTT source selection changed; refresh the preview");return}
+ if len(selected)!=0||len(chosen)!=len(in.SelectedSourceKeys) {writeError(w,http.StatusUnprocessableEntity,"WDTT source selection changed; refresh the preview");return}
  actor,ok:=adminIdentityFromRequest(r)
  if !ok {writeError(w,http.StatusUnauthorized,"administrator authentication required");return}
  result,err:=committer.ImportWDTTAccounts(r.Context(),namespace,in.PlanID,in.IdempotencyKey,actor,adminRequestID(r),chosen)
