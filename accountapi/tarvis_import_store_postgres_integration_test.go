@@ -103,6 +103,26 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     if _, err = store.TransitionTarvisImportOperation(token, first.OperationID, TarvisImportVerifying, ""); err != nil { t.Fatalf("verify transition: %v", err) }
     completed, err := store.TransitionTarvisImportOperation(token, first.OperationID, TarvisImportCompleted, "")
     if err != nil || completed.State != TarvisImportCompleted || completed.CompletedAt == nil { t.Fatalf("complete transition=%+v err=%v", completed, err) }
+
+    // An audit failure must roll back the operation and every staged client.
+    if _, err = db.Exec(`ALTER TABLE account_audit_events
+        ADD CONSTRAINT reject_tarvis_staged_audit_test
+        CHECK (event_type <> 'tarvis_import.staged')`); err != nil {
+        t.Fatal(err)
+    }
+    rollbackReq := req
+    rollbackReq.IdempotencyKey = "tarvis-audit-rollback-01"
+    if _, err = store.StageTarvisImport(token, rollbackReq); err == nil {
+        t.Fatal("staging succeeded despite a rejected audit event")
+    }
+    var persisted int
+    if err = db.QueryRow(`SELECT count(*) FROM tarvis_import_operations
+        WHERE admin_actor_id=$1::uuid AND idempotency_key=$2`, adminID, rollbackReq.IdempotencyKey).Scan(&persisted); err != nil {
+        t.Fatal(err)
+    }
+    if persisted != 0 {
+        t.Fatalf("failed audit left %d durable TARVIS operations", persisted)
+    }
 }
 
 func tarvisStoreTestBytes32(seed byte) []byte {
