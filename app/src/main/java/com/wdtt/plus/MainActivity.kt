@@ -260,6 +260,34 @@ class MainActivity : ComponentActivity() {
                 alreadyScheduledProfiles = profiles,
             )
         }
+        maybeStartFirstLaunchVpn()
+    }
+
+    /**
+     * First-install convenience: attempt VPN1 once after its configuration exists.
+     * The control activity still owns Android's VPN consent flow. A captured journal
+     * generation makes a later explicit disconnect invalidate this queued start.
+     */
+    private fun maybeStartFirstLaunchVpn() {
+        if (intent.action != Intent.ACTION_MAIN ||
+            !intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+        ) return
+        lifecycleScope.launch {
+            val prefs = getSharedPreferences("first_launch_connection", MODE_PRIVATE)
+            if (prefs.getBoolean("vpn1_attempted", false)) return@launch
+            val start = withContext(Dispatchers.IO) {
+                buildTunnelStartIntentFromSettings(this@MainActivity, 0)
+            } ?: return@launch
+            val journal = TunnelAutomationRuntime.journal(applicationContext)
+            val generation = journal.snapshot().generation
+            if (!prefs.edit().putBoolean("vpn1_attempted", true).commit()) return@launch
+            startActivity(
+                Intent(this@MainActivity, TunnelControlActivity::class.java)
+                    .setAction(ACTION_TUNNEL_CONNECT)
+                    .putExtra(TUNNEL_PROFILE_INDEX_EXTRA, 0)
+                    .putExtra(EXTRA_CONTROL_GENERATION, generation)
+            )
+        }
     }
 
     override fun onStop() {

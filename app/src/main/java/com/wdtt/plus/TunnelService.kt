@@ -1267,7 +1267,10 @@ class TunnelService : Service() {
         releaseWifiLock()
     }
 
-    private fun requestTunnelStart(params: TunnelParams) {
+    private fun requestTunnelStart(
+        params: TunnelParams,
+        preservePreferredProfile: Boolean = false,
+    ) {
         if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(params.profileIndex)) return
         val generation = startRequestGate.next()
         pendingStartJob?.cancel()
@@ -1299,7 +1302,10 @@ class TunnelService : Service() {
                         stopTunnel(TunnelStopReason.RestoreFailed)
                         return@launch
                     }
-                    rememberConnectionProfile(refreshedParams.profileIndex)
+                    rememberConnectionProfile(
+                        refreshedParams.profileIndex,
+                        preservePreferredProfile = preservePreferredProfile,
+                    )
                     lastStartParams = refreshedParams
                     startOrWaitForTrustedWifi(refreshedParams, allowTeamsPendingRetry = true)
                 }
@@ -1430,6 +1436,9 @@ class TunnelService : Service() {
     }
 
     private fun stopTunnel(reason: TunnelStopReason = TunnelStopReason.User) {
+        // Capture the active session before stop cleanup clears the selected profile.
+        val wasRunningBeforeStop = TunnelManager.running.value
+        val profileBeforeStop = connectionProfileIndex ?: TunnelManager.activeTunnelProfile.value
         bootRestoreGeneration = null
         TunnelAutomationRuntime.journal(applicationContext).stop()
         TunnelAutomationRuntime.cancelRestart(applicationContext)
@@ -1499,12 +1508,47 @@ class TunnelService : Service() {
         // Иначе быстрый повторный тап создаёт новую службу, пока прежний транспорт
         // ещё завершается, а onDestroy ошибочно записывает системную остановку.
         stopSequenceJob = serviceScope.launch {
+            var fallbackStartRequested = false
             try {
                 TunnelManager.stopAndWait(effectiveReason)
+                val fallbackProfile = fallbackProfileAfterUnexpectedStop(
+                    reason = effectiveReason,
+                    activeProfile = profileBeforeStop,
+                    wasRunning = wasRunningBeforeStop,
+                )
+                if (fallbackProfile != null && activeInstance === this@TunnelService) {
+                    val fallbackParams = withContext(Dispatchers.IO) {
+                        buildTunnelParamsFromSettings(applicationContext, fallbackProfile)
+                    }
+                    // Do not reuse the failed profile's in-memory parameters: VPN1
+                    // must be reconstructed from its own current saved settings.
+                    if (fallbackParams != null &&
+                        !com.wdtt.plus.vk.VkAuthorizedLogout.blocks(fallbackProfile) &&
+                        activeInstance === this@TunnelService &&
+                        !TunnelManager.running.value &&
+                        requestedStopReason == effectiveReason
+                    ) {
+                        TunnelAutomationRuntime.journal(applicationContext).startFallback(
+                            fallbackProfile,
+                            TunnelAutomationRuntime.bootCount(applicationContext),
+                            SystemClock.elapsedRealtime(),
+                        )
+                        requestedStopReason = null
+                        intentionalStopCompleted = false
+                        // Release the stop-job guard before asynchronous access checks;
+                        // a denied access decision must be able to schedule its own stop.
+                        stopSequenceJob = null
+                        updateNotification("Переключение на VPN1…")
+                        requestTunnelStart(fallbackParams, preservePreferredProfile = true)
+                        fallbackStartRequested = true
+                    }
+                }
             } finally {
-                intentionalStopCompleted = true
-                removeTunnelNotification()
-                stopSelf()
+                if (!fallbackStartRequested) {
+                    intentionalStopCompleted = true
+                    removeTunnelNotification()
+                    stopSelf()
+                }
             }
         }
     }
@@ -1618,15 +1662,21 @@ class TunnelService : Service() {
         }
     }
 
-    private suspend fun rememberConnectionProfile(profile: Int, persist: Boolean = true) {
+    private suspend fun rememberConnectionProfile(
+        profile: Int,
+        persist: Boolean = true,
+        preservePreferredProfile: Boolean = false,
+    ) {
         val normalized = profile.coerceIn(0, 2)
         if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(normalized)) throw kotlinx.coroutines.CancellationException("Account logout")
         val accountProfile = SettingsStore(applicationContext).localContinuationProfile(normalized)
         if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(normalized)) throw kotlinx.coroutines.CancellationException("Account logout")
         connectionUsesAuthorizedVk = com.wdtt.plus.vk.VkAuthorizedGateway.enabled(applicationContext, accountProfile)
-        TunnelAutomationRuntime.journal(applicationContext).remember(
-            normalized, TunnelAutomationRuntime.bootCount(applicationContext), SystemClock.elapsedRealtime(),
-        )
+        if (!preservePreferredProfile) {
+            TunnelAutomationRuntime.journal(applicationContext).remember(
+                normalized, TunnelAutomationRuntime.bootCount(applicationContext), SystemClock.elapsedRealtime(),
+            )
+        }
         connectionProfileIndex = normalized
         TunnelManager.activeTunnelProfile.value = normalized
         if (!persist) return

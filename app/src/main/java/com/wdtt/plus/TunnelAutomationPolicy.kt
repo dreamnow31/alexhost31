@@ -77,6 +77,17 @@ internal class TunnelAutomationJournal(private val persistence: TunnelAutomation
             lastProfile = profile, bootRestorePending = false).also(persistence::write)
     }
 
+    /** Start a temporary fallback without replacing the user's preferred profile. */
+    @Synchronized
+    fun startFallback(profile: Int, bootCount: Int, elapsedMs: Long): TunnelAutomationState {
+        require(profile in 0 until VPN_PROFILE_COUNT)
+        val old = persistence.read()
+        val preferred = old.lastProfile ?: old.profile ?: profile
+        return old.copy(profile = profile, generation = old.generation + 1L,
+            bootCount = bootCount, restartElapsedMs = elapsedMs, confirmed = false,
+            lastProfile = preferred, bootRestorePending = false).also(persistence::write)
+    }
+
     @Synchronized
     fun remember(profile: Int, bootCount: Int, elapsedMs: Long) {
         val old = persistence.read()
@@ -95,7 +106,7 @@ internal class TunnelAutomationJournal(private val persistence: TunnelAutomation
         fallbackProfile: Int = 0): TunnelAutomationState? {
         val old = persistence.read()
         if (old.generation != generation || !old.canRestoreAfterBoot(mode, bootCount)) return null
-        val profile = old.profile ?: old.lastProfile ?: fallbackProfile
+        val profile = old.lastProfile ?: old.profile ?: fallbackProfile
         require(profile in 0 until VPN_PROFILE_COUNT)
         return old.copy(profile = profile, lastProfile = profile,
             generation = old.generation + 1L, bootCount = bootCount,
@@ -178,4 +189,30 @@ internal fun tunnelControlDecision(
         if (stopping || !(running || starting || waiting || desiredProfile != null)) {
             TunnelControlDecision.NO_OP
         } else TunnelControlDecision.STOP
+}
+
+/** Select VPN1 only after an unexpected failure of a non-default profile. */
+internal fun fallbackProfileAfterUnexpectedStop(
+    reason: TunnelStopReason,
+    activeProfile: Int?,
+    wasRunning: Boolean = true,
+): Int? {
+    if (!wasRunning || activeProfile == null || activeProfile !in 1 until VPN_PROFILE_COUNT) return null
+    return when (reason) {
+        TunnelStopReason.NetworkRecoveryFailed,
+        TunnelStopReason.WakeRecoveryFailed,
+        TunnelStopReason.CriticalError,
+        TunnelStopReason.VpnInterfaceLost -> 0
+        TunnelStopReason.User,
+        TunnelStopReason.Shortcut,
+        TunnelStopReason.ProxyCapturedByVpn,
+        TunnelStopReason.VpnSlotTransferred,
+        TunnelStopReason.VpnStoppedExternally,
+        TunnelStopReason.VpnSlotUnavailable,
+        TunnelStopReason.CaptchaCancelled,
+        TunnelStopReason.TrustedWifi,
+        TunnelStopReason.AccessExpired,
+        TunnelStopReason.RestoreFailed,
+        TunnelStopReason.ServiceDestroyed -> null
+    }
 }
