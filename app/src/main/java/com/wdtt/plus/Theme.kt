@@ -22,9 +22,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
-/** Bright appearance used on a fresh install unless the user chooses another mode. */
-internal const val DEFAULT_THEME_MODE = "light"
-internal const val DEFAULT_THEME_PALETTE = "bright"
+/** Anime Aero appearance used on a fresh install unless the user chooses the standard theme. */
+internal const val DEFAULT_THEME_MODE = "dark"
+internal const val DEFAULT_THEME_PALETTE = "anime-aero"
 internal const val DEFAULT_DYNAMIC_COLOR = false
 internal const val LEGACY_DEFAULT_THEME_MODE = "system"
 internal const val LEGACY_DEFAULT_THEME_PALETTE = "indigo"
@@ -189,6 +189,62 @@ private val BrightDarkColorScheme = darkColorScheme(
     outlineVariant = Color(0xFF514438),
 )
 
+
+/** AlexHost31 Anime Aero: midnight surfaces with restrained neon-blue accents. */
+private val AnimeAeroDarkColorScheme = darkColorScheme(
+    primary = Color(0xFF75C8FF),
+    onPrimary = Color(0xFF002B45),
+    primaryContainer = Color(0xFF064B73),
+    onPrimaryContainer = Color(0xFFD1EFFF),
+    secondary = Color(0xFF9ABEFF),
+    onSecondary = Color(0xFF142B4D),
+    secondaryContainer = Color(0xFF293F66),
+    onSecondaryContainer = Color(0xFFDCE6FF),
+    tertiary = Color(0xFF9BE7F5),
+    onTertiary = Color(0xFF003640),
+    tertiaryContainer = Color(0xFF07515D),
+    onTertiaryContainer = Color(0xFFC5F5FF),
+    background = Color(0xFF080F1C),
+    onBackground = Color(0xFFE7F2FF),
+    surface = Color(0xFF101B2B),
+    onSurface = Color(0xFFE7F2FF),
+    surfaceVariant = Color(0xFF1B2B40),
+    onSurfaceVariant = Color(0xFFC0D2E8),
+    outline = Color(0xFF7895B5),
+    outlineVariant = Color(0xFF344A63),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6),
+    inverseSurface = Color(0xFFE7F2FF),
+    inverseOnSurface = Color(0xFF1B2737),
+    inversePrimary = Color(0xFF17618D),
+    surfaceTint = Color(0xFF75C8FF),
+)
+
+private val AnimeAeroLightColorScheme = lightColorScheme(
+    primary = Color(0xFF075985),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFCDEBFF),
+    onPrimaryContainer = Color(0xFF001E31),
+    secondary = Color(0xFF365D91),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFD9E7FF),
+    onSecondaryContainer = Color(0xFF071C36),
+    tertiary = Color(0xFF006874),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFF9EEFFD),
+    onTertiaryContainer = Color(0xFF001F24),
+    background = Color(0xFFF2F8FF),
+    onBackground = Color(0xFF111C2A),
+    surface = Color(0xFFFAFCFF),
+    onSurface = Color(0xFF111C2A),
+    surfaceVariant = Color(0xFFE0ECF8),
+    onSurfaceVariant = Color(0xFF3D5268),
+    outline = Color(0xFF657D96),
+    outlineVariant = Color(0xFFC1D2E4),
+)
+
 private val IndigoLightColorScheme = lightColorScheme(
     primary = Color(0xFF5B588D),
     onPrimary = Color(0xFFFFFFFF),
@@ -267,6 +323,7 @@ private val ForestDarkColorScheme = darkColorScheme(
 
 internal fun getAppColorScheme(palette: String, isDark: Boolean): androidx.compose.material3.ColorScheme {
     return when (palette) {
+        "anime-aero" -> if (isDark) AnimeAeroDarkColorScheme else AnimeAeroLightColorScheme
         "bright" -> if (isDark) BrightDarkColorScheme else BrightLightColorScheme
         "espresso" -> if (isDark) DarkColorScheme else LightColorScheme
         "forest" -> if (isDark) ForestDarkColorScheme else ForestLightColorScheme
