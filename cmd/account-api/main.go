@@ -75,6 +75,7 @@ func main(){
  }
  var regionMoveCoordinator *accountapi.RegionMoveCoordinator
  var regionMoveWorker *accountapi.RegionMoveRecoveryWorker
+ var regionalAgentClient *accountapi.RegionalAccountAgentHTTPClient
  if os.Getenv("ALEXHOST31_REGION_MOVE_ENABLED") == "true" {
   postgres, ok := store.(*accountapi.PostgresStore)
   if !ok { log.Fatal("regional account migration requires ALEXHOST31_DATABASE_URL and PostgreSQL storage") }
@@ -83,6 +84,7 @@ func main(){
   agentResolver, err := accountapi.NewPostgresRegionalAgentResolver(postgres, accountapi.EnvironmentRegionAgentTokenSource{})
   if err != nil { log.Fatalf("configure regional agent resolver: %v", err) }
   agentClient := &accountapi.RegionalAccountAgentHTTPClient{Resolver: agentResolver}
+  regionalAgentClient = agentClient
   agents := accountapi.RegionalAccountHTTPAgentResolver{Client: agentClient}
   regionMoveCoordinator = &accountapi.RegionMoveCoordinator{Store: moveStore, Agents: agents}
   regionMoveWorker = &accountapi.RegionMoveRecoveryWorker{Store: moveStore, Coordinator: regionMoveCoordinator, Interval: 30*time.Second, BatchSize: 100, OnError: func(err error) { log.Printf("regional migration recovery attempt failed: %v", err) }, OnProcessed: func(count int) { log.Printf("regional migration recovery processed %d operation(s)", count) }}
@@ -109,6 +111,40 @@ func main(){
  if regionMoveWorker != nil {
   go runRegionMoveRecoveryWorker(ctx, regionMoveWorker)
   log.Printf("regional account migration recovery worker started")
+ }
+
+ if os.Getenv("ALEXHOST31_TRAFFIC_COLLECTION_ENABLED") == "true" {
+  postgres, ok := store.(*accountapi.PostgresStore)
+  if !ok {
+   log.Fatal("regional traffic collection requires ALEXHOST31_DATABASE_URL and PostgreSQL storage")
+  }
+  if regionalAgentClient == nil {
+   resolver, err := accountapi.NewPostgresRegionalAgentResolver(postgres, accountapi.EnvironmentRegionAgentTokenSource{})
+   if err != nil {
+    log.Fatalf("configure regional traffic agent resolver: %v", err)
+   }
+   regionalAgentClient = &accountapi.RegionalAccountAgentHTTPClient{Resolver: resolver}
+  }
+  interval := 30 * time.Second
+  if configured := os.Getenv("ALEXHOST31_TRAFFIC_COLLECTION_INTERVAL"); configured != "" {
+   parsed, err := time.ParseDuration(configured)
+   if err != nil || parsed < 15*time.Second {
+    log.Printf("invalid ALEXHOST31_TRAFFIC_COLLECTION_INTERVAL %q; using 30s", configured)
+   } else {
+    interval = parsed
+   }
+  }
+  collector := &accountapi.RegionalTrafficCollector{
+   Store: postgres, Agent: regionalAgentClient, Interval: interval, Concurrency: 8,
+   OnError: func(err error) { log.Printf("regional traffic collection failed: %v", err) },
+   OnCollected: func(count int) { log.Printf("regional traffic collection updated %d account binding(s)", count) },
+  }
+  go func() {
+   if err := collector.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+    log.Printf("regional traffic collector stopped: %v", err)
+   }
+  }()
+  log.Printf("regional traffic collection enabled")
  }
  server:=&http.Server{Addr:addr,Handler:handler,ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:15*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10}
  go func(){<-ctx.Done();shutdown,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel();_=server.Shutdown(shutdown)}()
