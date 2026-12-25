@@ -48,6 +48,11 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     quota := int64(1000000); speed := 25
     req.Clients = []TarvisImportStageClient{{SourceRecordSHA256:source, SourceStatus:"active", TrafficBytes:1234, QuotaBytes:&quota, SpeedLimitMbps:&speed}}
     store := &PostgresStore{db:db}
+    zeroDigestRequest := req
+    zeroDigestRequest.RequestSHA256 = [32]byte{}
+    if _, err = store.StageTarvisImport(token, zeroDigestRequest); err == nil {
+        t.Fatal("accepted an all-zero TARVIS request digest")
+    }
     first, err := store.StageTarvisImport(token, req); if err != nil { t.Fatalf("stage: %v", err) }
     replay, err := store.StageTarvisImport(token, req)
     if err != nil || replay.OperationID != first.OperationID { t.Fatalf("idempotent replay=%+v err=%v", replay, err) }
