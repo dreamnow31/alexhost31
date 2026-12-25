@@ -315,6 +315,47 @@ class AccountApiTest {
     }
 
     @Test
+    fun devicePolicyRequiresStrictServerLimitsAndDeviceFields() {
+        val valid = JSONObject()
+            .put("included_devices", 5)
+            .put("max_devices", 100)
+            .put("extra_device_monthly_kopecks", 2000)
+            .put("devices", org.json.JSONArray().put(
+                JSONObject()
+                    .put("id", "11111111-1111-4111-8111-111111111111")
+                    .put("display_name", "Pixel")
+                    .put("platform", "android")
+                    .put("created_at", "2026-12-20T10:00:00Z")
+                    .put("billing_status", "active"),
+            ))
+        val parsed = AccountApi.parseAccountDevices(valid)
+        assertEquals(5, parsed.includedDevices)
+        assertEquals(100, parsed.maxDevices)
+        assertEquals(2000L, parsed.extraDeviceMonthlyKopecks)
+        assertEquals("Pixel", parsed.devices.single().displayName)
+
+        val invalid = listOf(
+            JSONObject(valid.toString()).put("max_devices", "100"),
+            JSONObject(valid.toString()).put("max_devices", 100.5),
+            JSONObject(valid.toString()).put("included_devices", 101),
+            JSONObject(valid.toString()).put("included_devices", 6).put("max_devices", 5),
+            JSONObject(valid.toString()).put("extra_device_monthly_kopecks", -1),
+            JSONObject(valid.toString()).put("devices", "not-an-array"),
+            JSONObject().put("included_devices", 5).put("max_devices", 100)
+                .put("extra_device_monthly_kopecks", 2000).put("devices", org.json.JSONArray().put(
+                    JSONObject().put("id", 123).put("display_name", "Pixel")
+                        .put("platform", "android").put("created_at", "2026-12-20T10:00:00Z")
+                        .put("billing_status", "active"),
+                )),
+        )
+        invalid.forEach { response ->
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                AccountApi.parseAccountDevices(response)
+            }
+        }
+    }
+
+    @Test
     fun parsesYooMoneyPaymentIntentWithoutTreatingItAsPaid() {
         val intent = AccountApi.parseAccountPaymentIntent(
             JSONObject()
