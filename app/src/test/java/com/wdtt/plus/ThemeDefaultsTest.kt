@@ -77,4 +77,37 @@ class ThemeDefaultsTest {
             0.0722 * linear(color.blue)
     }
 
+    @Test
+    fun existingInstallWithoutSavedThemeKeepsLegacyAppearance() {
+        val defaults = resolveThemePreferenceDefaults(
+            isExistingInstall = true,
+            supportsDynamicColor = true,
+        )
+        assertEquals("system", defaults.mode)
+        assertEquals("indigo", defaults.palette)
+        assertEquals(true, defaults.dynamicColor)
+    }
+
+    @Test
+    fun existingInstallWithoutAndroidDynamicColorsKeepsLegacyModeAndPalette() {
+        val defaults = resolveThemePreferenceDefaults(
+            isExistingInstall = true,
+            supportsDynamicColor = false,
+        )
+        assertEquals("system", defaults.mode)
+        assertEquals("indigo", defaults.palette)
+        assertEquals(false, defaults.dynamicColor)
+    }
+
+    @Test
+    fun freshInstallUsesBrightAppearanceWithoutSystemDynamicColors() {
+        val defaults = resolveThemePreferenceDefaults(
+            isExistingInstall = false,
+            supportsDynamicColor = true,
+        )
+        assertEquals("light", defaults.mode)
+        assertEquals("bright", defaults.palette)
+        assertEquals(false, defaults.dynamicColor)
+    }
+
 }
