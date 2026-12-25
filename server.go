@@ -1341,17 +1341,7 @@ func addTrafficLocked(password string, isMainPassword bool, downBytes, upBytes i
 }
 
 func checkpointAccessTraffic() error {
-	flushAccessTraffic()
-	dbMutex.Lock()
-	defer dbMutex.Unlock()
-	if atomic.SwapInt32(&dbTrafficDirty, 0) != 1 {
-		return nil
-	}
-	if err := saveTrafficCheckpoint(); err != nil {
-		atomic.StoreInt32(&dbTrafficDirty, 1)
-		return err
-	}
-	return nil
+	return checkpointTrafficWAL()
 }
 
 func statsLoop(ctx context.Context, configDir string) {

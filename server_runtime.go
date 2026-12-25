@@ -565,25 +565,6 @@ func recordAccessTraffic(runtime *accessRuntime, downBytes, upBytes int64) {
 	}
 }
 
-func flushAccessTraffic() {
-	accessRuntimes.mu.Lock()
-	items := make([]*accessRuntime, 0, len(accessRuntimes.items))
-	for _, item := range accessRuntimes.items {
-		items = append(items, item)
-	}
-	accessRuntimes.mu.Unlock()
-
-	dbMutex.Lock()
-	defer dbMutex.Unlock()
-	for _, item := range items {
-		down := item.pendingDown.Swap(0)
-		up := item.pendingUp.Swap(0)
-		if down == 0 && up == 0 {
-			continue
-		}
-		_ = addTrafficLocked(item.identity.password, item.identity.isMain, down, up)
-	}
-}
 
 type accessIdentityState uint8
 
