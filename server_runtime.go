@@ -322,7 +322,7 @@ func acquireAccessWorkerSession(
 	if !identity.isMain {
 		activeForCurrentSession = 0
 		for _, candidate := range accessRuntimes.items {
-			if candidate != nil && candidate.identity.id == identity.id {
+			if candidate != nil && candidate.identity.trafficSessionID == identity.trafficSessionID {
 				activeForCurrentSession += candidate.activeWorkers
 			}
 		}
