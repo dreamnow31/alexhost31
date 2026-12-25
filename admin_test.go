@@ -439,6 +439,9 @@ func TestAdminSocketAppliesClientChangesWithoutRestart(t *testing.T) {
 	if db.Passwords[password].DownBytes != 3072 || db.Passwords[password].UpBytes != 4096 {
 		t.Fatal("traffic import must be applied exactly once")
 	}
+	if db.Passwords[password].BillingDownBytes != 11264 || db.Passwords[password].BillingUpBytes != 8192 {
+		t.Fatal("imported traffic must be included exactly once in billing counters")
+	}
 
 	request("deactivate", "--password", password)
 	dbMutex.Lock()
