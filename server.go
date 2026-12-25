@@ -2257,6 +2257,9 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 		}
 	}
 	writeToWG := func(packet []byte) error {
+		if trafficWALUnavailable.Load() {
+			return errTrafficCheckpointUnavailable
+		}
 		if err := runtimeLease.consumeQuota(len(packet)); err != nil {
 			return err
 		}
@@ -2291,6 +2294,9 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 	}
 	var clientWriteMu sync.Mutex
 	writeClientPacket := func(packet []byte) error {
+		if trafficWALUnavailable.Load() {
+			return errTrafficCheckpointUnavailable
+		}
 		if isQuotaDataPacket(packet) {
 			if err := runtimeLease.consumeDirectionalQuota(len(packet), true); err != nil {
 				return err
