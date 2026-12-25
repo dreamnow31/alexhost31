@@ -27,3 +27,7 @@ ALTER TABLE tarvis_import_clients
 ALTER TABLE tarvis_import_clients
     ADD CONSTRAINT tarvis_import_client_digest_nonzero_chk
         CHECK (source_record_sha256 <> decode(repeat('00', 32), 'hex'));
+
+ALTER TABLE tarvis_import_operations
+    ADD CONSTRAINT tarvis_import_failure_code_state_chk
+        CHECK (failure_code IS NULL OR state IN ('compensation_required', 'rolled_back', 'failed'));
