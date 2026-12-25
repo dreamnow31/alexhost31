@@ -4273,6 +4273,7 @@ class SettingsStore(context: Context) {
         dataStore.edit { prefs ->
             val profile = profileIndex?.coerceIn(0, VPN_PROFILE_COUNT - 1)
                 ?: (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             val key = getProfileKey(if (whitelist) WHITELIST_APPS else BLACKLIST_APPS, profile)
             val packages = sanitizeVpnRoutingPackages(
                 decodeStoredVpnPackages(prefs[key].orEmpty()),
@@ -4291,6 +4292,7 @@ class SettingsStore(context: Context) {
         dataStore.edit { prefs ->
             val profile = profileIndex?.coerceIn(0, VPN_PROFILE_COUNT - 1)
                 ?: (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             val key = getProfileKey(BLACKLIST_APPS, profile)
             val packages = sanitizeVpnRoutingPackages(
                 decodeStoredVpnPackages(prefs[key].orEmpty()),
