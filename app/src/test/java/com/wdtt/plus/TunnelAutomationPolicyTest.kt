@@ -266,7 +266,6 @@ class TunnelAutomationPolicyTest {
         assertEquals(TunnelControlDecision.STOP, control(TunnelControlCommand.DISCONNECT, waiting = true))
         assertEquals(TunnelControlDecision.STOP, control(TunnelControlCommand.DISCONNECT, desired = 1))
     }
-}
 
     @Test fun `unexpected failure of a secondary profile falls back to VPN1`() {
         val failures = listOf(
@@ -301,3 +300,4 @@ class TunnelAutomationPolicyTest {
         }
         assertNull(fallbackProfileAfterUnexpectedStop(TunnelStopReason.User, 0))
     }
+}
