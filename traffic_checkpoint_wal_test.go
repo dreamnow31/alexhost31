@@ -493,3 +493,51 @@ func TestTrafficCheckpointWALCleanupFailureSurvivesRestart(t *testing.T) {
 		t.Fatalf("cleanup retry changed persisted counters: %+v", db.Passwords["wal-test-client"])
 	}
 }
+
+
+func TestRecoverTrafficCheckpointWALBackpressuresWhenPostReplayCleanupFails(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "passwords.json")
+	withTrafficWALTestFixture(t, path, 0, nil, false)
+	if err := saveTrafficCheckpoint(); err != nil {
+		t.Fatalf("persist initial database checkpoint: %v", err)
+	}
+	wal := &trafficCheckpointWAL{
+		Version: trafficCheckpointWALVersion,
+		Sequence: 1,
+		Records: []trafficCheckpointWALRecord{{
+			SessionID: trafficWALTestSessionID,
+			Generation: 0,
+			Day: trafficDayKey(time.Now()),
+			DownBytes: 3,
+			UpBytes: 4,
+		}},
+	}
+	if err := writeTrafficCheckpointWAL(trafficCheckpointWALPath(), wal); err != nil {
+		t.Fatal(err)
+	}
+
+	originalRemove := removeTrafficCheckpointWALFile
+	removeTrafficCheckpointWALFile = func(string) error { return errors.New("injected post-replay cleanup failure") }
+	defer func() { removeTrafficCheckpointWALFile = originalRemove }()
+
+	if err := recoverTrafficCheckpointWAL(); err != nil {
+		t.Fatalf("recover durable WAL: %v", err)
+	}
+	if !trafficWALUnavailable.Load() {
+		t.Fatal("post-replay WAL cleanup failure did not enable traffic backpressure")
+	}
+	if db.Passwords["wal-test-client"].DownBytes != 3 || db.Passwords["wal-test-client"].UpBytes != 4 {
+		t.Fatalf("replayed counters=%+v", db.Passwords["wal-test-client"])
+	}
+
+	removeTrafficCheckpointWALFile = originalRemove
+	if err := recoverTrafficCheckpointWAL(); err != nil {
+		t.Fatalf("retry WAL cleanup: %v", err)
+	}
+	if trafficWALUnavailable.Load() || trafficWALState != nil {
+		t.Fatalf("cleanup retry state unavailable=%v state=%+v", trafficWALUnavailable.Load(), trafficWALState)
+	}
+	if db.Passwords["wal-test-client"].DownBytes != 3 || db.Passwords["wal-test-client"].UpBytes != 4 {
+		t.Fatalf("cleanup retry duplicated traffic: %+v", db.Passwords["wal-test-client"])
+	}
+}
