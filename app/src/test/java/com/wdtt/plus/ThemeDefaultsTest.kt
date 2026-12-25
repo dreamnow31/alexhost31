@@ -8,6 +8,9 @@ import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.json.JSONObject
 import org.junit.Test
 
 class ThemeDefaultsTest {
@@ -171,5 +174,48 @@ class ThemeDefaultsTest {
     @Test
     fun unknownPaletteNameRemainsReadable() {
         assertEquals("custom-palette", paletteDisplayName("custom-palette"))
+    }
+    @Test
+    fun legacySettingsBackupWithoutThemeFieldsPreservesCurrentTheme() {
+        val imported = parseImportedThemeSettings(JSONObject().put("format", "wdtt-plus-admin-settings"))
+        assertNull(imported.mode)
+        assertNull(imported.dynamicColor)
+        assertNull(imported.palette)
+    }
+
+    @Test
+    fun importedThemeFieldsAcceptOnlyKnownValuesAndRealBooleans() {
+        val imported = parseImportedThemeSettings(
+            JSONObject()
+                .put("themeMode", "light")
+                .put("dynamicColor", true)
+                .put("themePalette", "indigo"),
+        )
+        assertEquals("light", imported.mode)
+        assertEquals(true, imported.dynamicColor)
+        assertEquals("indigo", imported.palette)
+    }
+
+    @Test
+    fun unknownThemeValuesAreIgnoredInsteadOfReplacingTheCurrentChoice() {
+        val imported = parseImportedThemeSettings(
+            JSONObject()
+                .put("themeMode", "future-mode")
+                .put("dynamicColor", false)
+                .put("themePalette", "future-palette"),
+        )
+        assertNull(imported.mode)
+        assertEquals(false, imported.dynamicColor)
+        assertNull(imported.palette)
+    }
+
+    @Test
+    fun malformedImportedThemeTypesAreRejectedBeforeSettingsMutation() {
+        assertThrows(IllegalArgumentException::class.java) {
+            parseImportedThemeSettings(JSONObject().put("themeMode", true))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            parseImportedThemeSettings(JSONObject().put("dynamicColor", "true"))
+        }
     }
 }
