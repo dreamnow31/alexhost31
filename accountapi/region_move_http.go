@@ -46,7 +46,11 @@ func (a *API) moveAccountRegion(w http.ResponseWriter, r *http.Request) {
 	accountID, err := identityStore.AccountIDForToken(token)
 	if err != nil {
 		if !a.rateFail(w, r, a.limiter, "customer-region-move") { return }
-		writeError(w, http.StatusUnauthorized, "session expired or revoked")
+		if errors.Is(err, ErrRegionSessionInvalid) {
+			writeError(w, http.StatusUnauthorized, "session expired or revoked")
+		} else {
+			writeError(w, http.StatusInternalServerError, "could not validate account session")
+		}
 		return
 	}
 	var in struct {
@@ -100,7 +104,11 @@ func (a *API) regionMoveStatus(w http.ResponseWriter, r *http.Request) {
 	accountID, err := identityStore.AccountIDForToken(token)
 	if err != nil {
 		if !a.rateFail(w, r, a.limiter, "customer-region-move-status") { return }
-		writeError(w, http.StatusUnauthorized, "session expired or revoked")
+		if errors.Is(err, ErrRegionSessionInvalid) {
+			writeError(w, http.StatusUnauthorized, "session expired or revoked")
+		} else {
+			writeError(w, http.StatusInternalServerError, "could not validate account session")
+		}
 		return
 	}
 	if !a.rateSuccess(w, r, a.limiter, "customer-region-move-status") { return }
