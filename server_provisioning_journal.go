@@ -19,9 +19,10 @@ const (
 	ProvisioningOperationCompensationRequired  ProvisioningOperationState = "compensation_required"
 )
 
-// ProvisioningOperation stores only the durable, non-secret identity and phase
-// of a region-local operation. Keys, credentials, bearer tokens and profiles
-// must never be placed in this journal.
+// ProvisioningOperation stores only durable non-secret identity, reservation
+// metadata and phase. Private keys, credentials, bearer tokens and profiles
+// must never be placed in this journal. The public key and reserved IP are
+// safe to retain here; the private key stays in the protected device database.
 type ProvisioningOperation struct {
 	OperationID  string                     `json:"operation_id"`
 	AccountID    string                     `json:"account_id"`
