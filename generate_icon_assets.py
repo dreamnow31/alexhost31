@@ -61,6 +61,24 @@ ET.ElementTree(foreground).write(
     encoding="utf-8",
     xml_declaration=True,
 )
+legacy_icon = ET.Element("inset", {
+    "xmlns:android": "http://schemas.android.com/apk/res/android",
+    "android:insetLeft": "22dp", "android:insetTop": "22dp",
+    "android:insetRight": "22dp", "android:insetBottom": "22dp",
+})
+ET.SubElement(legacy_icon, "bitmap", {
+    "android:src": "@drawable/ic_alexhost31_anime_brand",
+    "android:gravity": "fill",
+})
+ET.indent(legacy_icon, space="    ")
+legacy_icon_directory = resources / "mipmap-anydpi"
+legacy_icon_directory.mkdir(parents=True, exist_ok=True)
+for name in ("ic_launcher.xml", "ic_launcher_round.xml"):
+    ET.ElementTree(legacy_icon).write(
+        legacy_icon_directory / name,
+        encoding="utf-8",
+        xml_declaration=True,
+    )
 fit(512, .90).save(ROOT / "app/src/main/ic_launcher-playstore.png")
 
 # Native monochrome paths stay crisp at notification/tile sizes and accept tinting.
