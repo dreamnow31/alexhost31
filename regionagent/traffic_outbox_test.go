@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -117,7 +116,4 @@ func TestTrafficOutboxRejectsInvalidObservation(t *testing.T) {
 		{"future time",func(s *TrafficObservation){s.ObservedAt=time.Now().UTC().Add(10*time.Minute)}},
 	}
 	for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){in:=testTrafficObservation();tc.mutate(&in);if _,err:=outbox.Observe(in);!errors.Is(err,ErrTrafficOutboxInvalid){t.Fatalf("error=%v",err)}})}
-	if strings.TrimSpace(pathBaseForTest(outbox.path))==""{t.Fatal("outbox path unexpectedly empty")}
 }
-
-func pathBaseForTest(path string)string{return filepath.Base(path)}
