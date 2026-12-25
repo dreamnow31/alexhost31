@@ -475,8 +475,10 @@ fun AccountDashboard(
                                     .build()
                                 context.startActivity(Intent(Intent.ACTION_VIEW, checkout))
                             } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                handleAccountError(error, "Не удалось создать платёж.")
+                                if (error is CancellationException) throw error
+                                if (shouldContinueAccountRefresh(accessToken, token)) {
+                                    handleAccountError(error, "Не удалось создать платёж.")
+                                }
                             } finally { isBusy = false }
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text("Перейти к оплате") }
@@ -638,8 +640,10 @@ fun AccountDashboard(
                                     if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                     tariffs = updatedTariffs
                                 } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                    handleAccountError(error, "Не удалось изменить автопродление.")
+                                    if (error is CancellationException) throw error
+                                    if (shouldContinueAccountRefresh(accessToken, token)) {
+                                        handleAccountError(error, "Не удалось изменить автопродление.")
+                                    }
                                 } finally { isBusy = false }
                             }
                         },
@@ -675,8 +679,10 @@ fun AccountDashboard(
                                     tariffs = updatedTariffs
                                     summary = updatedSummary
                                 } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                    handleAccountError(error, "Не удалось активировать тариф.")
+                                    if (error is CancellationException) throw error
+                                    if (shouldContinueAccountRefresh(accessToken, token)) {
+                                        handleAccountError(error, "Не удалось активировать тариф.")
+                                    }
                                 } finally { isBusy = false }
                             }
                         },
@@ -857,8 +863,10 @@ fun AccountDashboard(
                                 immediatePurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
                             } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
+                                if (error is CancellationException) throw error
+                                if (shouldContinueAccountRefresh(accessToken, token)) {
+                                    handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
+                                }
                             } finally { isBusy = false }
                         }
                     }) { Text("Сразу") }
@@ -934,12 +942,16 @@ fun AccountDashboard(
                                         if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                         errorMessage = null
                                     } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                        handleAccountError(error, "Покупка отменена, возврат подтверждён. Не удалось обновить баланс и историю — обновите кабинет.")
+                                        if (error is CancellationException) throw error
+                                        if (shouldContinueAccountRefresh(accessToken, token)) {
+                                            handleAccountError(error, "Покупка отменена, возврат подтверждён. Не удалось обновить баланс и историю — обновите кабинет.")
+                                        }
                                     }
                                 } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                    handleAccountError(error, "Не удалось получить подтверждение отмены. Возможно, сервер уже выполнил возврат. Повторите запрос: повторная отмена безопасна и не создаст второй возврат.")
+                                    if (error is CancellationException) throw error
+                                    if (shouldContinueAccountRefresh(accessToken, token)) {
+                                        handleAccountError(error, "Не удалось получить подтверждение отмены. Возможно, сервер уже выполнил возврат. Повторите запрос: повторная отмена безопасна и не создаст второй возврат.")
+                                    }
                                 } finally { isBusy = false }
                             }
                         },
@@ -990,15 +1002,19 @@ fun AccountDashboard(
                                         summary = updatedSummary
                                         errorMessage = null
                                     } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                        handleAccountError(
-                                            error,
-                                            "Устройство отключено, но список не обновился. Нажмите «Обновить»."
-                                        )
+                                        if (error is CancellationException) throw error
+                                        if (shouldContinueAccountRefresh(accessToken, token)) {
+                                            handleAccountError(
+                                                error,
+                                                "Устройство отключено, но список не обновился. Нажмите «Обновить»."
+                                            )
+                                        }
                                     }
                                 } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                    handleAccountError(error, "Не удалось подтвердить отключение устройства.")
+                                    if (error is CancellationException) throw error
+                                    if (shouldContinueAccountRefresh(accessToken, token)) {
+                                        handleAccountError(error, "Не удалось подтвердить отключение устройства.")
+                                    }
                                 } finally {
                                     isBusy = false
                                 }
