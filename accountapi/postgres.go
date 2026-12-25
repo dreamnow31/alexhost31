@@ -86,8 +86,14 @@ func (s *PostgresStore) SummaryForToken(token string) (Summary, error) {
 		"SELECT a.id::text, s.expires_at, s.revoked_at, a.is_active FROM account_sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = $1",
 		hash[:],
 	).Scan(&accountID, &expiresAt, &revokedAt, &active)
-	if err != nil || !active || revokedAt.Valid || !time.Now().UTC().Before(expiresAt) {
-		return Summary{}, errors.New("invalid or expired session")
+	if errors.Is(err, sql.ErrNoRows) {
+		return Summary{}, ErrAccountSessionInvalid
+	}
+	if err != nil {
+		return Summary{}, fmt.Errorf("validate account session for summary: %w", err)
+	}
+	if !active || revokedAt.Valid || !time.Now().UTC().Before(expiresAt) {
+		return Summary{}, ErrAccountSessionInvalid
 	}
 
 	const summarySQL =
