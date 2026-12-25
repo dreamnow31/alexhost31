@@ -144,6 +144,12 @@ jobs:
                       assert image.size == (size, size), (path, image.size)
           with Image.open(root / "drawable/ic_launcher_foreground.png") as image:
               assert image.size == (432, 432)
+          with Image.open(root / "drawable/ic_alexhost31_anime_brand.jpg") as image:
+              assert image.size == (192, 192)
+          foreground = (root / "drawable/ic_launcher_anime_foreground.xml").read_text()
+          assert "22dp" in foreground and "@drawable/ic_alexhost31_anime_brand" in foreground
+          launcher = (root / "mipmap-anydpi-v26/ic_launcher.xml").read_text()
+          assert "@drawable/ic_launcher_anime_foreground" in launcher
           print("Android launcher assets verified.")
           PY
 
