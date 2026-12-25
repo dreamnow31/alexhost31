@@ -512,7 +512,7 @@ class TunnelService : Service() {
             TunnelManager.noteSystemLifecycleEvent("vk_logout_stopping", "Выход из ВК: останавливаем подключение этого профиля и отменяем восстановление.")
             if (service != null) service.stopTunnel(TunnelStopReason.User)
             else {
-                TunnelAutomationRuntime.journal(app).stop()
+                TunnelAutomationRuntime.journal(app).stop(manual = true)
                 TunnelAutomationRuntime.cancelRestart(app)
             }
             val stopJob = service?.stopSequenceJob
@@ -1440,7 +1440,7 @@ class TunnelService : Service() {
         val wasRunningBeforeStop = TunnelManager.running.value
         val profileBeforeStop = connectionProfileIndex ?: TunnelManager.activeTunnelProfile.value
         bootRestoreGeneration = null
-        TunnelAutomationRuntime.journal(applicationContext).stop()
+        TunnelAutomationRuntime.journal(applicationContext).stop(manual = reason == TunnelStopReason.User)
         TunnelAutomationRuntime.cancelRestart(applicationContext)
         periodicRestartJob?.cancel()
         releaseBackgroundConnectionLocks()
