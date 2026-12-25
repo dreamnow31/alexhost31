@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -93,8 +94,47 @@ func TestPostgresTrafficIntegrationAccumulatesRegionalCounterDeltas(t *testing.T
 		t.Fatalf("monthly bytes_used=%d, want 400", bytesUsed)
 	}
 
-	sample.BillingDownBytes = 149
+	sample.BillingDownBytes = 175
+	sample.BillingUpBytes = 275
 	sample.ObservedAt = observedAt.Add(2 * time.Minute)
+	const concurrentSamples = 8
+	var wg sync.WaitGroup
+	deltas := make(chan RegionalTrafficDelta, concurrentSamples)
+	errs := make(chan error, concurrentSamples)
+	for i := 0; i < concurrentSamples; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			delta, sampleErr := store.RecordRegionalTrafficSample(context.Background(), sample)
+			if sampleErr != nil {
+				errs <- sampleErr
+				return
+			}
+			deltas <- delta
+		}()
+	}
+	wg.Wait()
+	close(deltas)
+	close(errs)
+	for sampleErr := range errs {
+		t.Fatalf("concurrent sample failed: %v", sampleErr)
+	}
+	var concurrentTotal int64
+	for delta := range deltas {
+		concurrentTotal += delta.TotalBytes
+	}
+	if concurrentTotal != 50 {
+		t.Fatalf("concurrent samples counted %d bytes, want exactly 50", concurrentTotal)
+	}
+	if err := store.db.QueryRow("SELECT bytes_used FROM traffic_usage WHERE account_id=$1::uuid AND period_start=$2::date", accountID, periodStart).Scan(&bytesUsed); err != nil {
+		t.Fatal(err)
+	}
+	if bytesUsed != 450 {
+		t.Fatalf("monthly bytes_used after concurrent samples=%d, want 450", bytesUsed)
+	}
+
+	sample.BillingDownBytes = 174
+	sample.ObservedAt = observedAt.Add(3 * time.Minute)
 	if _, err := store.RecordRegionalTrafficSample(context.Background(), sample); !errors.Is(err, ErrRegionalTrafficCounterRegression) {
 		t.Fatalf("decreased counter error=%v, want regression", err)
 	}
@@ -102,8 +142,8 @@ func TestPostgresTrafficIntegrationAccumulatesRegionalCounterDeltas(t *testing.T
 	if err := store.db.QueryRow("SELECT billing_down_bytes FROM account_region_traffic_counters WHERE binding_id=$1::uuid", bindingID).Scan(&checkpointDown); err != nil {
 		t.Fatal(err)
 	}
-	if checkpointDown != 150 {
-		t.Fatalf("checkpoint after rejected regression=%d, want 150", checkpointDown)
+	if checkpointDown != 175 {
+		t.Fatalf("checkpoint after rejected regression=%d, want 175", checkpointDown)
 	}
 
 	if _, err := store.db.Exec("UPDATE vpn_account_bindings SET status='disabled' WHERE id=$1::uuid", bindingID); err != nil {
