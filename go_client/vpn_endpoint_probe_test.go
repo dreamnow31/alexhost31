@@ -68,6 +68,19 @@ func TestProbeEndpointDNSAtRejectsNXDomain(t *testing.T) {
 	}
 }
 
+func TestProbeAnyEndpointDNSAtUsesAnyResponsiveConfiguredResolver(t *testing.T) {
+	bad := startEndpointProbeDNSServer(t, func(response []byte) []byte {
+		response[0] ^= 0xff
+		return response
+	})
+	good := startEndpointProbeDNSServer(t, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if !probeAnyEndpointDNSAt(ctx, netip.MustParseAddr("127.0.0.1"), []netip.AddrPort{bad, good}) {
+		t.Fatal("a responsive configured resolver was ignored")
+	}
+}
+
 func TestProbeConfiguredEndpointDNSFailsClosedWithoutResolvers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()

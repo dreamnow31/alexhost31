@@ -609,7 +609,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
         try
         {
             await StartAsync(candidate, false, token, fallbackSessionGeneration: sessionGeneration, readySignal: ready);
-            if (!await ready.Task.WaitAsync(TimeSpan.FromSeconds(35), token)) return false;
+            if (!await ready.Task.WaitAsync(TimeSpan.FromSeconds(50), token)) return false;
             await gate.WaitAsync(token);
             try
             {

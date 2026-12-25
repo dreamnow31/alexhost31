@@ -45,7 +45,7 @@ func validEndpointDNSResponse(query, response []byte) bool {
 
 func probeEndpointDNSAt(ctx context.Context, local netip.Addr, server netip.AddrPort) error {
 	if !local.IsValid() || !local.Is4() || !server.IsValid() || !server.Addr().Is4() ||
-		server.Port() == 0 || server.Addr().IsUnspecified() || server.Addr().IsMulticast() {
+		server.Port() == 0 || !server.Addr().IsGlobalUnicast() {
 		return errors.New("invalid VPN DNS probe address")
 	}
 	query, err := endpointDNSQuery()
@@ -82,22 +82,43 @@ func probeEndpointDNSAt(ctx context.Context, local netip.Addr, server netip.Addr
 	return nil
 }
 
-func probeConfiguredEndpointDNS(ctx context.Context, local netip.Addr, servers []netip.Addr) bool {
+func probeAnyEndpointDNSAt(ctx context.Context, local netip.Addr, servers []netip.AddrPort) bool {
+	probeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan bool, len(servers))
+	count := 0
 	for _, server := range servers {
-		if !server.IsValid() || !server.Is4() || server.IsUnspecified() || server.IsMulticast() {
+		if !server.IsValid() || !server.Addr().Is4() || !server.Addr().IsGlobalUnicast() || server.Port() == 0 {
 			continue
 		}
-		probeCtx, cancel := context.WithTimeout(ctx, endpointDNSProbeTimeout)
-		err := probeEndpointDNSAt(probeCtx, local, netip.AddrPortFrom(server, 53))
-		cancel()
-		if err == nil {
-			return true
-		}
-		if ctx.Err() != nil {
+		count++
+		go func(server netip.AddrPort) {
+			serverCtx, serverCancel := context.WithTimeout(probeCtx, endpointDNSProbeTimeout)
+			defer serverCancel()
+			results <- probeEndpointDNSAt(serverCtx, local, server) == nil
+		}(server)
+	}
+	for i := 0; i < count; i++ {
+		select {
+		case healthy := <-results:
+			if healthy {
+				return true
+			}
+		case <-ctx.Done():
 			return false
 		}
 	}
 	return false
+}
+
+func probeConfiguredEndpointDNS(ctx context.Context, local netip.Addr, servers []netip.Addr) bool {
+	resolvers := make([]netip.AddrPort, 0, len(servers))
+	for _, server := range servers {
+		if server.IsValid() && server.Is4() && server.IsGlobalUnicast() {
+			resolvers = append(resolvers, netip.AddrPortFrom(server, 53))
+		}
+	}
+	return probeAnyEndpointDNSAt(ctx, local, resolvers)
 }
 
 func waitForConfiguredEndpointDNS(ctx context.Context, local netip.Addr, servers []netip.Addr, timeout time.Duration) bool {
