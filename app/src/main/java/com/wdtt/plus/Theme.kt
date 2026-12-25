@@ -22,7 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
-/** Bright appearance used on a fresh install unless the user chooses another mode. */
+/** Anime Aero appearance used on a fresh install unless the user chooses the standard theme. */
 internal const val DEFAULT_THEME_MODE = "dark"
 internal const val DEFAULT_THEME_PALETTE = "anime-aero"
 internal const val DEFAULT_DYNAMIC_COLOR = false
