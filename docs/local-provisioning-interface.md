@@ -21,13 +21,23 @@ and restricted by the existing safe socket-path helper; Linux peer credentials
 must match the daemon effective UID. Requests have a five-second deadline and
 the listener caps concurrent connections.
 
-The first socket milestone deliberately supports only `status`, with strict
-operation/account/device binding checks. `prepare`, `commit` and `abort`
-return `provisioning_action_not_enabled` without changing the database or
-WireGuard state. This is intentional: a durable journal entry alone is not a
-peer reservation, and the daemon must not claim that a device is provisioned
-until the recoverable peer lifecycle is implemented. No caller can provision a
-peer yet, and the central locations API remains discovery-only.
+The socket supports:
+- `status`: read the durable operation and verify its account/device binding.
+- `prepare`: reserve one free address from the daemon-owned pool, generate a
+  device keypair, and atomically persist the pending device record plus the
+  operation journal. The private key remains only in the protected
+  `passwords.json` database; the response contains the reserved IP and public
+  key, never the private key. No password/access record or WireGuard peer is
+  activated at this stage.
+- `abort`: release only a matching prepared reservation that is not referenced
+  by any password or owner-device record. The device removal and journal
+  transition are persisted together; retries are idempotent.
+- `commit`: still returns `provisioning_action_not_enabled`. Profile-grant
+  delivery, active access creation and checked peer verification are not ready.
+
+A prepared reservation is durable but is not usable VPN access. This boundary
+prevents an address/key reservation from being misrepresented as a committed
+peer. The central locations API remains discovery-only.
 
 `passwords.json`, a public listener on the VPN node, or a remote shell command
 that edits WireGuard state.
