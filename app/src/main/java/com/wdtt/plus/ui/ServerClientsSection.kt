@@ -2205,7 +2205,7 @@ private fun ServerToolsDialog(
                                         value = maxDevicesText,
                                         onValueChange = { maxDevicesText = it.filter(Char::isDigit).take(4) },
                                         label = { Text("Общий лимит устройств") },
-                                        supportingText = { Text("Единый для всех аккаунтов · от 1 до 3000") },
+                                        supportingText = { Text("Единый для всех аккаунтов · 1–3000. Забытые записи тоже занимают место; очистка доступна в «Сервис».") },
                                         singleLine = true,
                                         isError = maxDevices == null || maxDevices !in 1..3000,
                                         modifier = Modifier.fillMaxWidth()
