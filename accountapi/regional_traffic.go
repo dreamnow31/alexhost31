@@ -192,6 +192,12 @@ func (s *PostgresStore) RecordRegionalTrafficSnapshot(ctx context.Context, regio
 		return RegionalTrafficSnapshotResult{}, fmt.Errorf("check regional traffic replay: %w", err)
 	}
 	if in.Sequence <= sequence {
+		// A stale sequence is safe to acknowledge only when the committed
+		// high-water counters already cover its cumulative payload. An equal
+		// sequence without a digest row cannot be verified as an exact retry.
+		if in.Sequence == sequence || in.UploadedBytes > uploaded || in.DownloadedBytes > downloaded {
+			return RegionalTrafficSnapshotResult{}, ErrRegionalTrafficConflict
+		}
 		if err := tx.Commit(); err != nil {
 			return RegionalTrafficSnapshotResult{}, fmt.Errorf("commit stale regional traffic acknowledgement: %w", err)
 		}
