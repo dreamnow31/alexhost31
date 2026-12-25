@@ -441,4 +441,26 @@ class TunnelAutomationPolicyTest {
             ),
         )
     }
+    @Test
+    fun manualAndExternalStopReasonsSuppressPreferredVpnAutoStart() {
+        listOf(
+            TunnelStopReason.User,
+            TunnelStopReason.Shortcut,
+            TunnelStopReason.VpnStoppedExternally,
+            TunnelStopReason.VpnSlotTransferred,
+        ).forEach { reason ->
+            assertTrue(shouldSuppressPreferredVpnAutoStartForStopReason(reason))
+        }
+
+        listOf(
+            TunnelStopReason.CriticalError,
+            TunnelStopReason.VpnInterfaceLost,
+            TunnelStopReason.AccessExpired,
+            TunnelStopReason.ServiceDestroyed,
+            TunnelStopReason.VpnSlotUnavailable,
+        ).forEach { reason ->
+            assertFalse(shouldSuppressPreferredVpnAutoStartForStopReason(reason))
+        }
+    }
+
 }
