@@ -875,8 +875,14 @@ class TunnelService : Service() {
                 )
                 requestTunnelStart(params)
             }
-            "STOP" -> stopTunnel(if (intent.getBooleanExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, false))
-                TunnelStopReason.Shortcut else TunnelStopReason.User)
+            "STOP" -> {
+                // Notification, shortcut, and tile stop actions are explicit user disconnects.
+                MainActivity.suppressPreferredVpnAutoStartForProcess()
+                stopTunnel(
+                    if (intent.getBooleanExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, false))
+                        TunnelStopReason.Shortcut else TunnelStopReason.User
+                )
+            }
             "DEPLOY_START" -> {
                 val notification = createNotification("Установка на сервер...", "DEPLOY_CANCEL", "Отменить")
                 startPersistentForeground(notification)
