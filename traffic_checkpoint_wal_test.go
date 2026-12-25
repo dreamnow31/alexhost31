@@ -541,3 +541,36 @@ func TestRecoverTrafficCheckpointWALBackpressuresWhenPostReplayCleanupFails(t *t
 		t.Fatalf("cleanup retry duplicated traffic: %+v", db.Passwords["wal-test-client"])
 	}
 }
+
+func TestCheckpointTrafficWALPreservesConcurrentIncrementsAfterDurableWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "passwords.json")
+	item := withTrafficWALTestFixture(t, path, 0, nil, false)
+	item.pendingDown.Store(10)
+	item.pendingUp.Store(20)
+
+	originalHook := trafficWALAfterDurableHook
+	trafficWALAfterDurableHook = func() {
+		item.pendingDown.Add(5)
+		item.pendingUp.Add(7)
+	}
+	defer func() { trafficWALAfterDurableHook = originalHook }()
+
+	if err := checkpointTrafficWAL(); err != nil { t.Fatal(err) }
+	if item.pendingDown.Load() != 5 || item.pendingUp.Load() != 7 {
+		t.Fatalf("concurrent increments were lost: down=%d up=%d", item.pendingDown.Load(), item.pendingUp.Load())
+	}
+	if db.Passwords["wal-test-client"].DownBytes != 10 || db.Passwords["wal-test-client"].UpBytes != 20 {
+		t.Fatalf("first durable batch counters=%+v", db.Passwords["wal-test-client"])
+	}
+	if db.TrafficWALSequence != 1 { t.Fatalf("first durable sequence=%d", db.TrafficWALSequence) }
+
+	trafficWALAfterDurableHook = nil
+	if err := checkpointTrafficWAL(); err != nil { t.Fatal(err) }
+	if item.pendingDown.Load() != 0 || item.pendingUp.Load() != 0 {
+		t.Fatalf("second checkpoint left pending deltas: down=%d up=%d", item.pendingDown.Load(), item.pendingUp.Load())
+	}
+	if db.Passwords["wal-test-client"].DownBytes != 15 || db.Passwords["wal-test-client"].UpBytes != 27 {
+		t.Fatalf("second durable batch counters=%+v", db.Passwords["wal-test-client"])
+	}
+	if db.TrafficWALSequence != 2 { t.Fatalf("second durable sequence=%d", db.TrafficWALSequence) }
+}
