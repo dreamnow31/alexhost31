@@ -122,6 +122,39 @@ func (s *PostgresStore) RecordRegionalTrafficSample(ctx context.Context, sample 
 			return RegionalTrafficDelta{}, fmt.Errorf("update monthly traffic usage: %w", err)
 		}
 	}
+
+	if delta.TotalBytes > 0 {
+		var billingEnabled bool
+		var pricePerGB, settingsVersion int64
+		err = tx.QueryRowContext(ctx, `SELECT enabled, price_per_gb_kopecks, version
+			FROM traffic_billing_settings WHERE id=1`).
+			Scan(&billingEnabled, &pricePerGB, &settingsVersion)
+		if err != nil {
+			return RegionalTrafficDelta{}, fmt.Errorf("load traffic billing policy: %w", err)
+		}
+		if billingEnabled && pricePerGB > 0 {
+			var hasActiveSubscription bool
+			err = tx.QueryRowContext(ctx, `SELECT EXISTS(
+				SELECT 1 FROM subscriptions
+				WHERE account_id=$1::uuid AND status IN ('trial','active') AND ends_at>$2
+			)`, sample.AccountID, observedAt).Scan(&hasActiveSubscription)
+			if err != nil {
+				return RegionalTrafficDelta{}, fmt.Errorf("check active subscription for traffic billing: %w", err)
+			}
+			if !hasActiveSubscription {
+				_, err = tx.ExecContext(ctx, `INSERT INTO account_traffic_billable_usage
+					(account_id, period_start, settings_version, price_per_gb_kopecks, bytes_used, updated_at)
+					VALUES ($1::uuid, $2::date, $3, $4, $5, $6)
+					ON CONFLICT (account_id, period_start, settings_version) DO UPDATE SET
+						bytes_used=account_traffic_billable_usage.bytes_used + EXCLUDED.bytes_used,
+						updated_at=EXCLUDED.updated_at`,
+					sample.AccountID, periodStart, settingsVersion, pricePerGB, delta.TotalBytes, observedAt)
+				if err != nil {
+					return RegionalTrafficDelta{}, fmt.Errorf("record billable traffic usage: %w", err)
+				}
+			}
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return RegionalTrafficDelta{}, fmt.Errorf("commit regional traffic sample: %w", err)
 	}
