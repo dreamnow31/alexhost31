@@ -110,16 +110,17 @@ func runTrafficReporting(ctx context.Context,executor regionagent.AdminExecutor,
       log.Printf("could not persist regional traffic snapshot: %v",observeErr)
      }
     }
-    for _,observation:=range outbox.AcknowledgedFinalized(){
-     acknowledged:=regionagent.TrafficSnapshot{RemoteAccountRef:observation.RemoteAccountRef,TrafficSessionID:observation.TrafficSessionID,CounterGeneration:observation.CounterGeneration}
-     if localAckErr:=regionagent.AcknowledgeTrafficGeneration(callCtx,executor,accountKey,acknowledged);localAckErr!=nil{
-      log.Printf("local traffic reset journal cleanup deferred: %v",localAckErr)
-      continue
-     }
-     if _,forgetErr:=outbox.ForgetFinalized(observation);forgetErr!=nil{
-      log.Printf("acknowledged finalized traffic stream cleanup deferred: %v",forgetErr)
-     }
-    }
+   }
+  }
+
+  for _,observation:=range outbox.AcknowledgedFinalized(){
+   acknowledged:=regionagent.TrafficSnapshot{RemoteAccountRef:observation.RemoteAccountRef,TrafficSessionID:observation.TrafficSessionID,CounterGeneration:observation.CounterGeneration}
+   if localAckErr:=regionagent.AcknowledgeTrafficGeneration(callCtx,executor,accountKey,acknowledged);localAckErr!=nil{
+    log.Printf("local traffic reset journal cleanup deferred: %v",localAckErr)
+    continue
+   }
+   if _,forgetErr:=outbox.ForgetFinalized(observation);forgetErr!=nil{
+    log.Printf("acknowledged finalized traffic stream cleanup deferred: %v",forgetErr)
    }
   }
 
