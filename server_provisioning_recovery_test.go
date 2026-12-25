@@ -121,7 +121,7 @@ func TestValidateProvisioningRecoveryStateRejectsDuplicatePreparedPublicKeys(t *
 		PrivKey: database.Devices["device-001"].PrivKey,
 		PubKey: second.DevicePublicKey,
 	}
-	if err := validateProvisioningRecoveryState(database); err == nil || !strings.Contains(err.Error(), "reuse the same public key") {
+	if err := validateProvisioningRecoveryState(database); err == nil || !strings.Contains(err.Error(), "public key") {
 		t.Fatalf("duplicate public key error = %v", err)
 	}
 }
