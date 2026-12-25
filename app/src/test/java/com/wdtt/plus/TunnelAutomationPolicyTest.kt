@@ -492,6 +492,19 @@ class TunnelAutomationPolicyTest {
     }
 
     @Test
+    fun missingProfileConfigurationCanReleaseAutoStartClaimWithoutUndoingManualStop() {
+        val gate = PreferredVpnAutoStartGate()
+        assertTrue(gate.claim())
+        gate.releaseClaim()
+        assertTrue(gate.claim())
+
+        gate.suppress()
+        gate.releaseClaim()
+        assertFalse(gate.claim())
+        assertFalse(gate.mayStart())
+    }
+
+    @Test
     fun manualDisconnectOverridesAlwaysBootRestoreAcrossReboots() {
         val stopped = TunnelAutomationState(
             profile = null,
