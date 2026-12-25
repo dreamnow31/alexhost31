@@ -217,3 +217,28 @@ func TestTrafficOutboxRejectsValidJSONChecksumCorruption(t *testing.T) {
 		t.Fatalf("valid-JSON checksum corruption error=%v", err)
 	}
 }
+
+func TestTrafficOutboxForgetsFinalizedStreamOnlyAfterAck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "traffic-outbox.json")
+	outbox, err := OpenTrafficOutbox(path)
+	if err != nil { t.Fatal(err) }
+	observation := testTrafficObservation()
+	if _, err := outbox.Observe(observation); err != nil { t.Fatal(err) }
+	observation.Finalized = true
+	if _, err := outbox.Observe(observation); err != nil { t.Fatal(err) }
+	pending := outbox.Pending()
+	if len(pending) != 1 || !pending[0].Finalized { t.Fatalf("finalized pending=%+v", pending) }
+	if removed, err := outbox.ForgetFinalized(observation); err != nil || removed {
+		t.Fatalf("pending finalized stream was forgotten before central ack: removed=%v err=%v", removed, err)
+	}
+	if acked, err := outbox.Ack(pending[0]); err != nil || !acked {
+		t.Fatalf("central acknowledgement acked=%v err=%v", acked, err)
+	}
+	if removed, err := outbox.ForgetFinalized(observation); err != nil || !removed {
+		t.Fatalf("acknowledged finalized stream cleanup removed=%v err=%v", removed, err)
+	}
+	if len(outbox.Pending()) != 0 { t.Fatalf("pending snapshots after cleanup=%+v", outbox.Pending()) }
+	reopened, err := OpenTrafficOutbox(path)
+	if err != nil { t.Fatal(err) }
+	if len(reopened.state.Streams) != 0 { t.Fatalf("finalized stream remained after durable cleanup: %+v", reopened.state.Streams) }
+}
