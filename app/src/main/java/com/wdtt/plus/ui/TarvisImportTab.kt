@@ -34,6 +34,9 @@ import com.wdtt.plus.TarvisImportPreviewParser
 import com.wdtt.plus.WdttTransferCodec
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -170,7 +173,7 @@ private fun TarvisImportClientCard(client: TarvisImportPreviewClient) {
             )
             Text(
                 if (client.neverExpires) "Срок: бессрочно"
-                else "Окончание: ${client.expiresAtUnix ?: "не указано"}",
+                else "Окончание: ${formatImportExpiry(client.expiresAtUnix)}",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text("Трафик: ↓ ${formatImportBytes(client.downBytes)} · ↑ ${formatImportBytes(client.upBytes)}")
@@ -225,8 +228,13 @@ internal fun readBoundedTarvisStream(input: InputStream): ByteArray {
     }
 }
 
-private fun formatImportBytes(value: Long): String = when {
-    value >= 1_000_000_000L -> "${value / 1_000_000_000.0} GB"
-    value >= 1_000_000L -> "${value / 1_000_000.0} MB"
+internal fun formatImportBytes(value: Long): String = when {
+    value >= 1_000_000_000L -> "%.2f GB".format(Locale.ROOT, value / 1_000_000_000.0)
+    value >= 1_000_000L -> "%.2f MB".format(Locale.ROOT, value / 1_000_000.0)
     else -> "$value B"
 }
+
+internal fun formatImportExpiry(unixSeconds: Long?): String =
+    unixSeconds?.let {
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it * 1_000L))
+    } ?: "не указано"
