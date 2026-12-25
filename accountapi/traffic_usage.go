@@ -110,8 +110,8 @@ func (s *PostgresStore) RecordRegionalTrafficSample(ctx context.Context, sample 
 		return RegionalTrafficDelta{}, fmt.Errorf("save regional traffic checkpoint: %w", err)
 	}
 
+	periodStart := time.Date(observedAt.Year(), observedAt.Month(), 1, 0, 0, 0, 0, time.UTC)
 	if delta.TotalBytes > 0 {
-		periodStart := time.Date(observedAt.Year(), observedAt.Month(), 1, 0, 0, 0, 0, time.UTC)
 		_, err = tx.ExecContext(ctx, `INSERT INTO traffic_usage(account_id, period_start, bytes_used, updated_at)
 			VALUES ($1::uuid, $2::date, $3, $4)
 			ON CONFLICT (account_id, period_start) DO UPDATE SET
