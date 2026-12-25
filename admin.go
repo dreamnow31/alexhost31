@@ -1107,7 +1107,7 @@ func buildAdminServerInfo(configDir string, loaded *Database) *adminServerInfo {
 		DefaultPorts:           loaded.DefaultPorts,
 		MaxPasswords:           loaded.MaxPasswords,
 		MaxDevices:             effectiveAdminDeviceLimit(loaded),
-		RegisteredDeviceCount:  len(loaded.Devices),
+		RegisteredDeviceCount:  registeredDeviceCount(loaded),
 		MaxWorkersPerAccess:    maxWorkersPerAccess,
 		MaxClientMbps:          maxClientMbps,
 		PasswordCount:          len(loaded.Passwords),
