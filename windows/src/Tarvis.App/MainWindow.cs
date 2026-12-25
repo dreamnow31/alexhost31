@@ -284,20 +284,27 @@ internal sealed partial class MainWindow : Window
                 throw new ProfileEditException("Не удалось проверить текущее подключение. Переключение не выполнено. Повторите попытку.", "service_unavailable");
             Update(reply); previous = snapshot;
         }
-        // Editor/recovery navigation also selects a slot, but must not start VPN.
-        bool reconnect = reconnectIfActive && ProfileSwitch.ShouldReconnect(previous, slot);
+        // Editor/recovery navigation passes false. An explicit profile choice
+        // connects the new slot even when the runtime was idle.
+        bool replaceActive = reconnectIfActive && ProfileSwitch.ShouldReconnect(previous, slot);
+        bool connectSelected = ProfileSwitch.ShouldConnectAfterSelection(previous, slot, reconnectIfActive);
         candidate.SelectedSlot = slot;
         Commit(candidate);
-        if (!reconnect) return;
+        if (!connectSelected) return;
         string problem = ProfileSwitch.TargetProblem(profiles.Profiles[slot]);
         if (problem.Length > 0)
         {
             connectionNotices.Release();
-            ShowConnectionNotice(new($"Профиль «{profiles.Profiles[slot].DisplayName}» выбран для настройки. Подключение «{profiles.Profiles[previous!.Slot!.Value].DisplayName}» продолжает работу. {problem}", "warning"));
+            string activeMessage = replaceActive && previous?.Slot is >= 0 and < 3
+                ? $" Подключение «{profiles.Profiles[previous.Slot.Value].DisplayName}» продолжает работу."
+                : "";
+            ShowConnectionNotice(new($"Профиль «{profiles.Profiles[slot].DisplayName}» выбран для настройки.{activeMessage} {problem}", "warning"));
             SetCorrection(new("Настроить профиль", profiles.Profiles[slot].Managed ? "Доступ и хеши" : "Параметры профиля"), slot);
             return;
         }
-        await ConnectAsync(new(previous!.InstanceId, previous.Generation));
+        await ConnectAsync(replaceActive && previous != null
+            ? new(previous.InstanceId, previous.Generation)
+            : null);
     }
     private async Task ReloadProfilesAsync()
     {
@@ -315,6 +322,7 @@ internal sealed partial class MainWindow : Window
     private Task ConnectAsync() => ConnectAsync(null);
     private async Task ConnectAsync(RuntimeExpectation? expected)
     {
+        CancelAutomaticStartup();
         var candidate = Draft();
         string missing = ConnectionPresentation.Missing(candidate.Profiles[candidate.SelectedSlot], requireHashes: !candidate.Profiles[candidate.SelectedSlot].Managed);
         if (missing.Length > 0) throw new ProfileEditException(missing, string.IsNullOrWhiteSpace(candidate.Profiles[candidate.SelectedSlot].Connection.Host) ? "profile_host" : string.IsNullOrEmpty(candidate.Profiles[candidate.SelectedSlot].Connection.Password) ? "profile_password" : "profile_hashes");
@@ -382,6 +390,7 @@ internal sealed partial class MainWindow : Window
 
     private async Task DisconnectAsync()
     {
+        CancelAutomaticStartup();
         hotspotPreparationSlot = -1;
         StopSpeedTest("Замер отменён при отключении подключения.");
         trustedResumeCancellation?.Cancel();
