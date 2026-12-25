@@ -2,6 +2,7 @@ package com.wdtt.plus
 
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.math.BigDecimal
 import java.util.Base64
 import java.util.UUID
 import java.time.Instant
@@ -143,7 +144,7 @@ object TarvisImportPreviewParser {
                 val record = passwords.optJSONObject(legacyKey)
                     ?: throw IllegalArgumentException("В базе найден повреждённый клиент.")
                 val limits = record.optJSONObject("limits") ?: JSONObject()
-                val expires = record.optLong("expires_at", 0L)
+                val expires = record.strictLong("expires_at", 0L)
                 require(expires in 0..MAX_UNIX_SECONDS) { "В базе найден некорректный срок доступа." }
                 val history = record.optJSONArray("bind_history")
                 require(history == null || history.length() <= MAX_BIND_HISTORY) {
@@ -174,20 +175,20 @@ object TarvisImportPreviewParser {
                         }
                     }
                 }
-                val down = record.optLong("down_bytes", 0L)
-                val up = record.optLong("up_bytes", 0L)
+                val down = record.strictLong("down_bytes", 0L)
+                val up = record.strictLong("up_bytes", 0L)
                 val quotaMode = limits.optString("quota_mode")
                 require(quotaMode.isBlank() || quotaMode == "total" || quotaMode == "split") {
                     "В базе найден неизвестный режим ограничения трафика."
                 }
-                val quota = limits.optLong("quota_bytes", 0L)
-                val downloadQuota = limits.optLong("download_quota_bytes", 0L)
-                val uploadQuota = limits.optLong("upload_quota_bytes", 0L)
-                val used = limits.optLong("used_bytes", 0L)
-                val downloadUsed = limits.optLong("download_used_bytes", 0L)
-                val uploadUsed = limits.optLong("upload_used_bytes", 0L)
-                val downloadKbps = limits.optLong("download_kbps", 0L)
-                val uploadKbps = limits.optLong("upload_kbps", 0L)
+                val quota = limits.strictLong("quota_bytes", 0L)
+                val downloadQuota = limits.strictLong("download_quota_bytes", 0L)
+                val uploadQuota = limits.strictLong("upload_quota_bytes", 0L)
+                val used = limits.strictLong("used_bytes", 0L)
+                val downloadUsed = limits.strictLong("download_used_bytes", 0L)
+                val uploadUsed = limits.strictLong("upload_used_bytes", 0L)
+                val downloadKbps = limits.strictLong("download_kbps", 0L)
+                val uploadKbps = limits.strictLong("upload_kbps", 0L)
                 require(down in 0..MAX_COUNTER && up in 0..MAX_COUNTER) {
                     "В базе найдены некорректные счётчики трафика."
                 }
@@ -198,7 +199,7 @@ object TarvisImportPreviewParser {
                     downloadKbps in 0..MAX_RATE_KBPS && uploadKbps in 0..MAX_RATE_KBPS) {
                     "В базе найдены некорректные ограничения клиента."
                 }
-                val deactivated = record.optBoolean("is_deactivated", false)
+                val deactivated = record.strictBoolean("is_deactivated", false)
                 val status = when {
                     deactivated -> "disabled"
                     expires > 0L && nowUnixSeconds >= expires -> "expired"
@@ -320,6 +321,21 @@ object TarvisImportPreviewParser {
             bytes.fill(0)
             throw failure
         }
+    }
+
+
+    private fun JSONObject.strictLong(key: String, default: Long): Long {
+        if (!has(key) || isNull(key)) return default
+        val number = opt(key) as? Number
+            ?: throw IllegalArgumentException("Поле $key должно быть целым числом.")
+        return runCatching { BigDecimal(number.toString()).longValueExact() }
+            .getOrElse { throw IllegalArgumentException("Поле $key должно быть целым числом в допустимом диапазоне.") }
+    }
+
+    private fun JSONObject.strictBoolean(key: String, default: Boolean): Boolean {
+        if (!has(key) || isNull(key)) return default
+        return opt(key) as? Boolean
+            ?: throw IllegalArgumentException("Поле $key должно иметь логическое значение.")
     }
 
     private inline fun CharSequence.allIndexed(predicate: (Int, Char) -> Boolean): Boolean {
