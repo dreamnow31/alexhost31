@@ -361,8 +361,12 @@ fun AccountDashboard(
                         scope.launch {
                             isBusy = true
                             errorMessage = null
+                            val token = accessToken
+                            if (token == null) {
+                                isBusy = false
+                                return@launch
+                            }
                             try {
-                                val token = accessToken ?: return@launch
                                 val accountSummary = api.summary(token)
                                 if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                 val accountTariffs = api.tariffs(token)
@@ -380,14 +384,12 @@ fun AccountDashboard(
                                 if (shouldContinueAccountRefresh(accessToken, token)) {
                                     refreshBillingHistory(token)
                                 }
-                            }
-                            catch (error: Exception) {
+                            } catch (error: Exception) {
                                 if (error is CancellationException) throw error
                                 if (shouldContinueAccountRefresh(accessToken, token)) {
                                     handleAccountError(error, "Ошибка обновления.")
                                 }
-                            }
-                            finally {
+                            } finally {
                                 if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false
                             }
                         }
