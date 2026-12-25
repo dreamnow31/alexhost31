@@ -222,8 +222,14 @@ class MainActivity : ComponentActivity() {
         private val remoteDocumentRequests = ConcurrentHashMap.newKeySet<String>()
         private val preferredVpnAutoStartGate = PreferredVpnAutoStartGate()
 
-        internal fun suppressPreferredVpnAutoStartForProcess() {
+        internal fun suppressPreferredVpnAutoStartForProcess(context: Context) {
             preferredVpnAutoStartGate.suppress()
+            TunnelAutomationRuntime.setManualDisconnectSuppressed(context, true)
+        }
+
+        internal fun allowPreferredVpnAutoStartAfterManualConnect(context: Context) {
+            preferredVpnAutoStartGate.allow()
+            TunnelAutomationRuntime.setManualDisconnectSuppressed(context, false)
         }
 
         var activeActivities = 0
@@ -281,11 +287,24 @@ class MainActivity : ComponentActivity() {
             intent.hasCategory(Intent.CATEGORY_LAUNCHER)
         if (!isLauncherLaunch) return
 
+        // A manual disconnect is durable across process restarts, reboot, and app updates.
+        if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) {
+            preferredVpnAutoStartGate.suppress()
+            return
+        }
         // Claim at the first launcher entry, not after asynchronous preparation.
         // This also prevents a later foreground return from undoing a manual stop.
         if (!preferredVpnAutoStartGate.claim()) return
 
         lifecycleScope.launch {
+            // Recheck after scheduling: a manual disconnect may have committed while
+            // this coroutine was waiting to run.
+            val manualDisconnectSuppressed =
+                TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)
+            if (manualDisconnectSuppressed) {
+                preferredVpnAutoStartGate.suppress()
+                return@launch
+            }
             // Capture before any suspension: a manual disconnect while settings or
             // profile preparation is pending must invalidate this queued start.
             val generation = TunnelAutomationRuntime.journal(applicationContext).snapshot().generation
@@ -299,6 +318,7 @@ class MainActivity : ComponentActivity() {
                     alreadyAttemptedInProcess = false,
                     hasActiveTunnel = hasActiveTunnel,
                     selectedProfile = selectedProfile,
+                    manualDisconnectSuppressed = manualDisconnectSuppressed,
                 )
             ) return@launch
 
@@ -320,6 +340,7 @@ class MainActivity : ComponentActivity() {
                     .setAction(ACTION_TUNNEL_CONNECT)
                     .putExtra(TUNNEL_PROFILE_INDEX_EXTRA, selectedProfile)
                     .putExtra(EXTRA_CONTROL_GENERATION, generation)
+                    .putExtra(EXTRA_PREFERRED_AUTO_START, true)
             )
         }
     }
