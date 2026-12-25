@@ -315,3 +315,42 @@ func TestAccessRuntimeRegistrySeparatesTrafficGenerations(t *testing.T) {
 	if oldRuntime == newRuntime { t.Fatal("traffic generations shared a runtime accumulator") }
 	if len(registry.items) != 2 { t.Fatalf("runtime count=%d, want 2", len(registry.items)) }
 }
+
+func TestAdminTrafficGenerationAckRejectsStaleCumulativeCounters(t *testing.T) {
+	configDir := t.TempDir()
+	sessionID := "QwErTy0123456789_-AbCd"
+	loaded := &Database{
+		MainPassword: "wal-test-main",
+		Passwords: map[string]*PasswordEntry{
+			"wal-test-client": {
+				TrafficSessionID: sessionID,
+				TrafficGeneration: 1,
+				TrafficHistory: []TrafficGenerationSnapshot{{
+					Generation: 0, DownBytes: 100, UpBytes: 200, ObservedAt: time.Now().Unix(),
+				}},
+			},
+		},
+		DeletedTraffic: make(map[string]DeletedTrafficCredential),
+	}
+	staleArgs := []string{
+		"--password=wal-test-client", "--session-id=" + sessionID, "--generation=0",
+		"--uploaded-bytes=199", "--downloaded-bytes=100",
+	}
+	if _, err := adminAcknowledgeTrafficGeneration(configDir, loaded, staleArgs); err == nil {
+		t.Fatal("stale central acknowledgement removed a newer traffic generation")
+	}
+	if len(loaded.Passwords["wal-test-client"].TrafficHistory) != 1 {
+		t.Fatal("stale acknowledgement removed retained generation history")
+	}
+
+	exactArgs := []string{
+		"--password=wal-test-client", "--session-id=" + sessionID, "--generation=0",
+		"--uploaded-bytes=200", "--downloaded-bytes=100",
+	}
+	if _, err := adminAcknowledgeTrafficGeneration(configDir, loaded, exactArgs); err != nil {
+		t.Fatalf("exact cumulative acknowledgement failed: %v", err)
+	}
+	if len(loaded.Passwords["wal-test-client"].TrafficHistory) != 0 {
+		t.Fatal("exact acknowledgement did not remove finalized generation")
+	}
+}
