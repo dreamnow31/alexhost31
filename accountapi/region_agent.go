@@ -5,8 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/url"
-	"os"
+		"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -132,16 +131,16 @@ func NewRegionAgentRouter(endpoints RegionAgentEndpointStore, credentials Region
 // mTLS identity on every call. Credentials are not cached, so certificate
 // rotation takes effect without a process restart.
 func (r *RegionAgentRouter) Execute(ctx context.Context, request regionagent.Request) (regionagent.Response, error) {
-	if r == nil || r.endpoints == nil || r.credentials == nil || ctx == nil {
+	if r == nil || r.endpoints == nil || r.credentials == nil || r.newClient == nil || ctx == nil {
 		return regionagent.Response{}, errors.New("region-agent router is not configured")
 	}
 	endpoint, err := r.endpoints.GetRegionAgentEndpoint(request.RegionID)
 	if err != nil { return regionagent.Response{}, err }
+	if endpoint.RegionID != request.RegionID {
+		return regionagent.Response{}, errors.New("region-agent endpoint store returned a different region")
+	}
 	credentials, err := r.credentials.Load(request.RegionID)
 	if err != nil { return regionagent.Response{}, fmt.Errorf("load region-agent mTLS identity: %w", err) }
-	if _, err := url.ParseRequestURI(endpoint.BaseURL); err != nil {
-		return regionagent.Response{}, errors.New("invalid region-agent endpoint configuration")
-	}
 	client, err := r.newClient(regionagent.ClientConfig{
 		BaseURL: endpoint.BaseURL,
 		RegionID: endpoint.RegionID,
@@ -171,7 +170,7 @@ func (s *PostgresStore) GetRegionAgentEndpoint(regionID string) (RegionAgentEndp
 		return RegionAgentEndpoint{}, ErrRegionAgentUnavailable
 	}
 	if err != nil { return RegionAgentEndpoint{}, fmt.Errorf("load region-agent endpoint: %w", err) }
-	if !enabled || !regionEnabled || maintenance || status == "offline" ||
+	if !enabled || !regionEnabled || maintenance || status == "offline" || status == "maintenance" ||
 		!baseURL.Valid || !serverName.Valid || strings.TrimSpace(baseURL.String) == "" ||
 		strings.TrimSpace(serverName.String) == "" {
 		return RegionAgentEndpoint{}, ErrRegionAgentUnavailable
