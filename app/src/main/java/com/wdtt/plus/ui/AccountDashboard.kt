@@ -19,6 +19,8 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -26,6 +28,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
@@ -125,6 +129,7 @@ fun AccountDashboard(
     var prepaidPurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -134,6 +139,8 @@ fun AccountDashboard(
         if (error is AccountApiException && error.httpStatusCode == 401) {
             withContext(Dispatchers.IO) { sessionStore.clear() }
             accessToken = null
+            password = ""
+            passwordVisible = false
             summary = null
             tariffs = null
             plans = emptyList()
@@ -258,7 +265,19 @@ fun AccountDashboard(
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Пароль") },
                         singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (passwordVisible) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        trailingIcon = {
+                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Icon(
+                                    imageVector = if (passwordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (passwordVisible) "Скрыть пароль" else "Показать пароль",
+                                )
+                            }
+                        },
                     )
                     Button(
                         onClick = {
@@ -282,6 +301,7 @@ fun AccountDashboard(
                                         }
                                     }
                                     password = ""
+                                    passwordVisible = false
                                     // The accessToken change triggers the single canonical dashboard load below.
                                     accessToken = token
                                 } catch (error: Exception) {
