@@ -29,6 +29,7 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
  m.HandleFunc("GET /api/v1/account/summary",a.summary)
  m.HandleFunc("GET /api/v1/regions",a.listRegions)
  m.HandleFunc("GET /api/v1/account/region",a.accountRegion)
+ m.HandleFunc("GET /api/v1/account/locations",a.accountLocations)
  m.HandleFunc("POST /internal/v1/regions/{regionID}/heartbeat",a.regionHeartbeat)
  m.HandleFunc("GET /api/v1/account/subscriptions",a.listAccountTariffs)
  m.HandleFunc("PATCH /api/v1/account/subscriptions/{subscriptionID}/auto-renew",a.setSubscriptionAutoRenew)
