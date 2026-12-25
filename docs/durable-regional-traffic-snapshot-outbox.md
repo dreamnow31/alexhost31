@@ -28,11 +28,11 @@ The payload contains cumulative non-negative integer byte counters, not floating
 
 The existing WDTT counters count successful WireGuard datagrams at the tunnel boundary, including tunnel/protocol overhead. They are not decrypted application-payload bytes. A shared legacy password represents account-level aggregate usage; it must not be presented as per-device usage.
 
-The central service must reject malformed identifiers, negative counters, unknown or mismatched region/account bindings, and unauthenticated reports. A report must never be allowed to choose or rebind its own account.
+The central service must reject malformed identifiers, negative counters, unknown or mismatched region/account bindings, and unauthenticated reports. A report must never be allowed to choose or rebind its own account. On first receipt, the central service binds `(region_id, traffic_session_id)` immutably to the account resolved from the server-owned `(region_id, remote_account_ref)` binding. Later reports for that session use the persisted mapping, even if the account has since moved or the region has been shut down; the region token must remain valid. A shut-down region cannot create new session associations.
 
 ## Durable write and replay contract
 
-The local outbox must be part of the same atomic durable checkpoint as the cumulative counters and next sequence number. Writing counters first and a separate spool file second (or vice versa) creates a crash window in which the two files disagree. Prefer one validated atomic database generation containing:
+The local outbox must be part of the same atomic durable checkpoint as the cumulative counters and next sequence number. The central store should separate immutable session-to-account bindings from per-generation stream high-water rows and accepted snapshot digests, so delayed reports from multiple reset generations can be independently validated. Writing counters first and a separate spool file second (or vice versa) creates a crash window in which the two files disagree. Prefer one validated atomic database generation containing:
 
 - credential session ID and counter generation;
 - current cumulative counters;
@@ -64,7 +64,7 @@ If the response is lost after central commit, retrying the same snapshot must re
 
 ## Reset, deletion and recreation
 
-- An administrator traffic reset increments `counter_generation` before counters are zeroed. The new generation starts with its own sequence space.
+- An administrator traffic reset increments `counter_generation` before counters are zeroed. The new generation starts with its own sequence space. The central service keeps an independent high-water sequence for every `(region_id, traffic_session_id, counter_generation)` tuple. This allows a delayed pending snapshot from an older generation to arrive after a newer generation without being mistaken for a rollback. A coalesced first report for a generation may have a sequence greater than one; do not require generation values to be consecutive if multiple resets occurred while offline.
 - The previous generation's pending snapshots must remain deliverable until acknowledged; reset must not erase the old outbox.
 - Deleting a credential must not erase pending reports for its old session. Retain the immutable session metadata until all pending snapshots are acknowledged or an explicit audited retention policy expires them.
 - Recreating a credential creates a new `traffic_session_id`, even if the same visible password is reused.
