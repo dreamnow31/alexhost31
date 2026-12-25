@@ -220,6 +220,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private val remoteDocumentRequests = ConcurrentHashMap.newKeySet<String>()
+        @Volatile private var preferredVpnAutoStartAttempted = false
         var activeActivities = 0
         var isForeground: Boolean
             get() = activeActivities > 0
@@ -260,46 +261,56 @@ class MainActivity : ComponentActivity() {
                 alreadyScheduledProfiles = profiles,
             )
         }
-        maybeStartFirstLaunchVpn()
+        maybeStartPreferredVpnOnProcessLaunch()
     }
 
     /**
-     * First-install convenience: attempt VPN1 once after its configuration exists.
-     * The control activity still owns Android's VPN consent flow. A captured journal
-     * generation makes a later explicit disconnect invalidate this queued start.
+     * Connect the persisted profile once per process when the user opens the app
+     * from its launcher icon. The process gate prevents a foreground return after
+     * an explicit disconnect from starting VPN again; a fresh process launch retries.
+     * The control activity owns Android's VPN consent flow and validates the journal
+     * generation so a later manual disconnect invalidates this queued start.
      */
-    private fun maybeStartFirstLaunchVpn() {
+    private fun maybeStartPreferredVpnOnProcessLaunch() {
         val isLauncherLaunch = intent.action == Intent.ACTION_MAIN &&
             intent.hasCategory(Intent.CATEGORY_LAUNCHER)
-        if (!isLauncherLaunch) return
+        if (!isLauncherLaunch || !claimPreferredVpnAutoStartForProcess()) return
+
         lifecycleScope.launch {
-            val prefs = getSharedPreferences("first_launch_connection", MODE_PRIVATE)
-            val isUpdatedInstall = runCatching {
-                packageManager.getPackageInfo(packageName, 0).let { info ->
-                    info.lastUpdateTime > info.firstInstallTime
-                }
-            }.getOrDefault(true)
-            if (!shouldAttemptFirstLaunchVpn(
+            val selectedProfile = withContext(Dispatchers.IO) {
+                settingsStore.activeProfile.first()
+            }.coerceIn(0, VPN_PROFILE_COUNT - 1)
+            val hasActiveTunnel = TunnelManager.running.value ||
+                TunnelManager.transition.value != TunnelTransition.IDLE
+            if (!shouldAttemptPreferredVpnOnProcessLaunch(
                     isLauncherLaunch = isLauncherLaunch,
-                    isUpdatedInstall = isUpdatedInstall,
-                    alreadyAttempted = prefs.getBoolean("vpn1_attempted", false),
+                    alreadyAttemptedInProcess = false,
+                    hasActiveTunnel = hasActiveTunnel,
+                    selectedProfile = selectedProfile,
                 )
             ) return@launch
 
             val start = withContext(Dispatchers.IO) {
-                buildTunnelStartIntentFromSettings(this@MainActivity, 0)
+                buildTunnelStartIntentFromSettings(this@MainActivity, selectedProfile)
             } ?: return@launch
-            val journal = TunnelAutomationRuntime.journal(applicationContext)
-            val generation = journal.snapshot().generation
-            if (!prefs.edit().putBoolean("vpn1_attempted", true).commit()) return@launch
+            val generation = TunnelAutomationRuntime.journal(applicationContext).snapshot().generation
             startActivity(
                 Intent(this@MainActivity, TunnelControlActivity::class.java)
                     .setAction(ACTION_TUNNEL_CONNECT)
-                    .putExtra(TUNNEL_PROFILE_INDEX_EXTRA, 0)
+                    .putExtra(TUNNEL_PROFILE_INDEX_EXTRA, selectedProfile)
                     .putExtra(EXTRA_CONTROL_GENERATION, generation)
             )
         }
     }
+
+    private fun claimPreferredVpnAutoStartForProcess(): Boolean =
+        synchronized(MainActivity::class.java) {
+            if (preferredVpnAutoStartAttempted) false
+            else {
+                preferredVpnAutoStartAttempted = true
+                true
+            }
+        }
 
     override fun onStop() {
         super.onStop()
