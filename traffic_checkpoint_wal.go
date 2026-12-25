@@ -460,6 +460,14 @@ func pruneIdleTrafficRuntimes() {
 		if item == nil || item.activeWorkers != 0 || item.pendingDown.Load() != 0 || item.pendingUp.Load() != 0 {
 			continue
 		}
+		// Keep the last-disconnect timestamp for the currently active
+		// credential; stale generations and deleted credentials can be pruned.
+		if !item.identity.isMain && !item.disconnectedAt.IsZero() && db != nil {
+			if entry := db.Passwords[item.identity.password]; entry != nil &&
+				entry.TrafficSessionID == item.identity.trafficSessionID {
+				continue
+			}
+		}
 		delete(accessRuntimes.items, key)
 	}
 }
