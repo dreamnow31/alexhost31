@@ -1,6 +1,7 @@
 package regionagent
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -8,8 +9,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"math/big"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
@@ -234,5 +237,47 @@ func TestRegionAgentClientRejectsUnsafeConfiguration(t *testing.T) {
 				t.Fatal("unsafe region-agent client configuration was accepted")
 			}
 		})
+	}
+}
+
+
+func TestRegionAgentRejectsWrongRegionBeforeLocalExecution(t *testing.T) {
+	pki := makeTestPKI(t)
+	executor := &testExecutor{response: localResponse{Version: ProtocolVersion, OK: true, OperationID: "op-003"}}
+	server := startMTLSTestServer(t, pki, testSPIFFE, executor)
+	certificate, err := tls.X509KeyPair(pki.clientCertPEM, pki.clientKeyPEM)
+	if err != nil { t.Fatal(err) }
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(pki.caPEM) { t.Fatal("failed to load test CA") }
+	httpClient := &http.Client{Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS13,
+			ServerName: "region.test",
+			RootCAs: roots,
+			Certificates: []tls.Certificate{certificate},
+		},
+	}}
+	body, err := json.Marshal(Request{
+		Version: ProtocolVersion,
+		RegionID: "de-2",
+		OperationID: "op-003",
+		AccountID: "account-001",
+		DeviceID: "device-001",
+		Action: ActionPrepare,
+	})
+	if err != nil { t.Fatal(err) }
+	request, err := http.NewRequest(http.MethodPost, server.URL+"/v1/provisioning/prepare", bytes.NewReader(body))
+	if err != nil { t.Fatal(err) }
+	request.Header.Set("Content-Type", "application/json")
+	response, err := httpClient.Do(request)
+	if err != nil { t.Fatal(err) }
+	defer response.Body.Close()
+	var decoded Response
+	if err := json.NewDecoder(response.Body).Decode(&decoded); err != nil { t.Fatal(err) }
+	if response.StatusCode != http.StatusForbidden || decoded.Code != "wrong_region" {
+		t.Fatalf("wrong-region request response status=%d body=%+v", response.StatusCode, decoded)
+	}
+	if executor.request.OperationID != "" {
+		t.Fatal("wrong-region request reached the local daemon executor")
 	}
 }
