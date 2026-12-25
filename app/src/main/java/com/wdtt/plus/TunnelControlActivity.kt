@@ -68,7 +68,10 @@ class TunnelControlActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         awaitingPermission = savedInstanceState?.getBoolean("awaiting_vpn_permission") == true
         startGeneration = savedInstanceState?.getLong(EXTRA_CONTROL_GENERATION)
-            ?: TunnelAutomationRuntime.journal(applicationContext).snapshot().generation
+            ?: intent.getLongExtra(
+                EXTRA_CONTROL_GENERATION,
+                TunnelAutomationRuntime.journal(applicationContext).snapshot().generation,
+            )
         when (intent.action) {
             Intent.ACTION_CREATE_SHORTCUT -> showShortcutChooser()
             ACTION_TUNNEL_CONNECT -> if (!awaitingPermission) execute(TunnelControlCommand.CONNECT)
@@ -114,7 +117,12 @@ class TunnelControlActivity : ComponentActivity() {
                             .putExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, true))
                     }
                     TunnelControlDecision.START -> {
-                        val start = buildTunnelStartIntentFromSettings(this@TunnelControlActivity)
+                        val requestedProfile = intent.getIntExtra(TUNNEL_PROFILE_INDEX_EXTRA, -1)
+                            .takeIf { it in 0 until VPN_PROFILE_COUNT }
+                        val start = buildTunnelStartIntentFromSettings(
+                            this@TunnelControlActivity,
+                            requestedProfile,
+                        )
                         if (!TunnelAutomationRuntime.journal(applicationContext).snapshot().canAcceptControlStart(startGeneration)) {
                             finish()
                             return@launch
