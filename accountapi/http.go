@@ -57,7 +57,8 @@ func(a *API)login(w http.ResponseWriter,r *http.Request){
 }
 func(a *API)summary(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
- s,e:=a.store.SummaryForToken(token);if e!=nil{writeError(w,http.StatusUnauthorized,"session expired or revoked");return};writeJSON(w,http.StatusOK,s)
+ if !a.validateAccountSession(w,token){return}
+ s,e:=a.store.SummaryForToken(token);if e!=nil{writeError(w,http.StatusInternalServerError,"could not load account summary");return};writeJSON(w,http.StatusOK,s)
 }
 func(a *API)logout(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
@@ -76,11 +77,29 @@ func(a *API)setAutoRenew(w http.ResponseWriter,r *http.Request){
  writeJSON(w,http.StatusOK,map[string]bool{"auto_renew":*in.Enabled})
 }
 
+func (a *API) validateAccountSession(w http.ResponseWriter, token string) bool {
+	validator, ok := a.store.(AccountSessionValidator)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "account session validation is unavailable")
+		return false
+	}
+	if err := validator.ValidateAccountSession(token); err != nil {
+		if errors.Is(err, ErrAccountSessionInvalid) {
+			writeError(w, http.StatusUnauthorized, "session expired or revoked")
+		} else {
+			writeError(w, http.StatusInternalServerError, "could not validate account session")
+		}
+		return false
+	}
+	return true
+}
+
 func(a *API)listDevices(w http.ResponseWriter,r *http.Request){
- token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
- store,ok:=a.store.(DeviceStore);if !ok{writeError(w,http.StatusNotImplemented,"device management requires PostgreSQL storage");return}
- devices,e:=store.ListDevices(token);if e!=nil{writeError(w,http.StatusUnauthorized,"session expired or revoked");return}
- writeJSON(w,http.StatusOK,map[string]any{"devices":devices,"included_devices":includedDeviceCount,"max_devices":maximumDeviceCount,"extra_device_monthly_kopecks":extraDeviceMonthlyKopecks})
+	token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+	store,ok:=a.store.(DeviceStore);if !ok{writeError(w,http.StatusNotImplemented,"device management requires PostgreSQL storage");return}
+	if !a.validateAccountSession(w,token){return}
+	devices,e:=store.ListDevices(token);if e!=nil{writeError(w,http.StatusInternalServerError,"could not load account devices");return}
+	writeJSON(w,http.StatusOK,map[string]any{"devices":devices,"included_devices":includedDeviceCount,"max_devices":maximumDeviceCount,"extra_device_monthly_kopecks":extraDeviceMonthlyKopecks})
 }
 func(a *API)registerDevice(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
@@ -104,10 +123,11 @@ func(a *API)revokeDevice(w http.ResponseWriter,r *http.Request){
 
 
 func(a *API)listAccountTariffs(w http.ResponseWriter,r *http.Request){
- token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
- store,ok:=a.store.(interface{ListAccountTariffs(string)(AccountTariffs,error)});if !ok{writeError(w,http.StatusNotImplemented,"subscription management requires PostgreSQL storage");return}
- result,e:=store.ListAccountTariffs(token);if e!=nil{writeError(w,http.StatusUnauthorized,"session expired or revoked");return}
- writeJSON(w,http.StatusOK,result)
+	token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
+	store,ok:=a.store.(interface{ListAccountTariffs(string)(AccountTariffs,error)});if !ok{writeError(w,http.StatusNotImplemented,"subscription management requires PostgreSQL storage");return}
+	if !a.validateAccountSession(w,token){return}
+	result,e:=store.ListAccountTariffs(token);if errors.Is(e,ErrAccountSessionInvalid){writeError(w,http.StatusUnauthorized,"session expired or revoked");return};if e!=nil{writeError(w,http.StatusInternalServerError,"could not load account subscriptions");return}
+	writeJSON(w,http.StatusOK,result)
 }
 func(a *API)setSubscriptionAutoRenew(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
