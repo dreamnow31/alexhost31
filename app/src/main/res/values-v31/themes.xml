@@ -3,6 +3,7 @@
     <style name="Theme.WDTTClient" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@drawable/splash_legacy</item>
         <item name="android:windowSplashScreenBackground">#14234A</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_alexhost31_adaptive</item>
     </style>
