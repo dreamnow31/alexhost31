@@ -390,7 +390,9 @@ fun AccountDashboard(
                                     handleAccountError(error, "Ошибка обновления.")
                                 }
                             } finally {
-                                if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false
+                                // This is the only manual refresh allowed while isBusy is true;
+                                // always release the shared UI gate, even if its session expired.
+                                isBusy = false
                             }
                         }
                     },
