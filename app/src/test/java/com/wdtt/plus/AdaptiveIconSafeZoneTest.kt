@@ -25,19 +25,31 @@ class AdaptiveIconSafeZoneTest {
         val pivotX = group.getAttribute("android:pivotX").toFloat()
         val pivotY = group.getAttribute("android:pivotY").toFloat()
 
-        assertEquals(0.70f, scaleX, 0.0001f)
-        assertEquals(0.70f, scaleY, 0.0001f)
+        assertEquals(0.66f, scaleX, 0.0001f)
+        assertEquals(0.66f, scaleY, 0.0001f)
         assertEquals(54f, pivotX, 0.0001f)
         assertEquals(54f, pivotY, 0.0001f)
 
-        // The shield path spans 8..101 in the 108-unit viewport.
-        // Android's centered 66dp safe zone spans 21..87 on each axis.
-        val safeMin = 21f
-        val safeMax = 87f
-        val artworkMin = pivotX + (8f - pivotX) * scaleX
-        val artworkMax = pivotX + (101f - pivotX) * scaleX
-
-        assertTrue("Artwork starts outside the safe zone: $artworkMin", artworkMin >= safeMin)
-        assertTrue("Artwork ends outside the safe zone: $artworkMax", artworkMax <= safeMax)
+        // Android's centered adaptive-icon safe circle has a 33dp radius.
+        // Check the outer shield vertices after scaling around the viewport center.
+        val shieldVertices = listOf(
+            17f to 22f,
+            91f to 22f,
+            91f to 51f,
+            76f to 93f,
+            54f to 101f,
+            32f to 93f,
+            17f to 51f,
+        )
+        val safeRadius = 33f
+        shieldVertices.forEach { (x, y) ->
+            val scaledX = pivotX + (x - pivotX) * scaleX
+            val scaledY = pivotY + (y - pivotY) * scaleY
+            val radius = kotlin.math.hypot(scaledX - pivotX, scaledY - pivotY)
+            assertTrue(
+                "Shield vertex ($x, $y) exceeds the adaptive safe circle: $radius dp",
+                radius <= safeRadius,
+            )
+        }
     }
 }
