@@ -26,6 +26,10 @@ public sealed record StartupPreferences
         StartupConnectionMode.Restore => Resume?.Slot,
         _ => null
     };
+    // An interactive app launch always targets the persisted selection.
+    // Background Windows logon still obeys the explicit autostart mode/receipt.
+    public int? TargetForLaunch(ProfileStore store, bool backgroundStartup) =>
+        backgroundStartup ? Target(store) : store.SelectedSlot;
     public static ProfileStore AtSlot(ProfileStore store, int slot)
     {
         if (slot is < 0 or > 2) throw new InvalidDataException();
