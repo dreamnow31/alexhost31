@@ -73,6 +73,8 @@ data class ServerAdminState(
     val settingsRevision: String = "",
     val clientLimitsVersion: Int = 0,
     val clientPresenceVersion: Int = 0,
+    val maxDevices: Int = 3000,
+    val registeredDeviceCount: Int = deviceCount + ownerDeviceCount + orphanDeviceCount,
 ) {
     val linkHost: String
         get() = publicHost.ifBlank { "" }
@@ -453,12 +455,14 @@ object ServerAdminClient {
         target: ServerAdminTarget,
         dns: String,
         limit: Int,
+        maxDevices: Int,
         defaultPorts: String,
         publicHost: String,
         expectedRevision: String = "",
     ): ServerAdminActionResult = runArgsAction(target, listOf(
         "update-settings", "--dns", dns,
         "--limit", limit.coerceIn(1, 500).toString(),
+        "--device-limit", maxDevices.coerceIn(1, 3000).toString(),
         "--ports", defaultPorts,
         "--public-ip", publicHost.ifBlank { "auto" }
     ) + if (expectedRevision.isBlank()) emptyList() else {
@@ -911,6 +915,12 @@ object ServerAdminClient {
             settingsRevision = server.optString("settings_revision", ""),
             clientLimitsVersion = server.optInt("client_limits_version", 0),
             clientPresenceVersion = server.optInt("client_presence_version", 0),
+            maxDevices = server.optInt("max_devices", 3000).coerceIn(1, 3000),
+            registeredDeviceCount = server.optInt(
+                "registered_device_count",
+                clients.map { it.deviceId.trim() }.filter { it.isNotEmpty() }.distinct().size +
+                    server.optInt("owner_device_count", 0) + server.optInt("orphan_device_count", 0)
+            ).coerceAtLeast(0),
         )
     }
 
