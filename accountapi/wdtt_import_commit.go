@@ -87,7 +87,7 @@ func validateWDTTImportCommit(in WDTTImportCommitRequest)error{
    if !wdttFingerprintPattern.MatchString(override.SourceFingerprint)||!seen[override.SourceFingerprint]||overrideKeys[override.SourceFingerprint]||
     !usernamePattern.MatchString(override.Username)||usernames[strings.ToLower(override.Username)]||
     (override.PlanID!=""&&!planIDPattern.MatchString(override.PlanID))||
-    override.TargetDeviceLimit<1||override.TargetDeviceLimit>wdttimport.WDTTMaxDevices||override.QuotaBytes<0||
+    override.TargetDeviceLimit==nil||*override.TargetDeviceLimit<1||*override.TargetDeviceLimit>wdttimport.WDTTMaxDevices||override.QuotaBytes==nil||*override.QuotaBytes<0||
     override.ExpiresAt==nil||len(*override.ExpiresAt)>64 {
     return ErrWDTTImportSelectionInvalid
    }
