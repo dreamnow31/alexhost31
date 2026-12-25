@@ -179,3 +179,31 @@ func TestLocalProvisioningSocketRejectsRelativeConfigDirectory(t *testing.T) {
 		t.Fatal("relative config directory was accepted by socket client")
 	}
 }
+
+
+func TestLocalProvisioningSocketClosesAndRemovesPathOnShutdown(t *testing.T) {
+	dir, cleanup := setupLocalProvisioningSocketTest(t)
+	defer cleanup()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	if err := startLocalProvisioningSocket(ctx, dir); err != nil {
+		cancel()
+		t.Fatalf("start provisioning socket: %v", err)
+	}
+	path := localProvisioningSocketPath(dir)
+	if _, err := os.Stat(path); err != nil {
+		cancel()
+		t.Fatalf("socket was not created: %v", err)
+	}
+	cancel()
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		_, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("provisioning socket path remained after daemon context shutdown")
+}
