@@ -10,7 +10,7 @@
 ## Splash and system surfaces
 
 - Android 12+ uses `@mipmap/ic_launcher` for the system splash icon.
-- Android 5–25 resolve the `mipmap-anydpi` fallback for both square and round launcher icons; both use the same anime artwork with 22dp insets. The legacy splash references `@mipmap/ic_launcher`, so it follows that fallback instead of showing the older density-specific WDTT bitmap.
+- The app currently has `minSdk = 28`, so supported devices use the adaptive launcher resources in `mipmap-anydpi-v26`; the legacy splash references `@mipmap/ic_launcher` and therefore uses the same anime foreground. The matching `mipmap-anydpi` square/round resources are retained as a safe fallback if the minimum SDK is ever lowered below API 26.
 - The translucent shortcut/control activity keeps a transparent window and transparent system bars; it does not inherit the splash background.
 - Quick Settings and tunnel notifications use the SVG-generated 24dp monochrome vectors. The paused notification keeps its separate pause-state glyph.
 
