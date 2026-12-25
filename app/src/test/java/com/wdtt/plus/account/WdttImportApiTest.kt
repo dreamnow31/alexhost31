@@ -322,6 +322,7 @@ class WdttImportApiTest {
 
         val invalidToken = JSONObject(validAccount.toString()).put("setup_token", 12345)
         val invalidExpiry = JSONObject(validAccount.toString()).put("setup_token_expires_at", 123)
+        val invalidExpiryDate = JSONObject(validAccount.toString()).put("setup_token_expires_at", "tomorrow")
         val invalidFlag = JSONObject(validAccount.toString()).put("requires_device_reenrollment", "true")
         val invalidImported = JSONObject()
             .put("batch_id", "batch-1")
@@ -333,6 +334,7 @@ class WdttImportApiTest {
                 .put("accounts", JSONArray().put(invalidToken)),
             JSONObject().put("batch_id", "batch-1").put("imported", 1)
                 .put("accounts", JSONArray().put(invalidExpiry)),
+                .put("accounts", JSONArray().put(invalidExpiryDate)),
             JSONObject().put("batch_id", "batch-1").put("imported", 1)
                 .put("accounts", JSONArray().put(invalidFlag)),
             invalidImported,
