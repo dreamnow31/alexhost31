@@ -41,6 +41,12 @@ func TestPostgresTrafficIntegrationAccumulatesRegionalCounterDeltas(t *testing.T
 	}
 	t.Cleanup(func() {
 		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM traffic_usage WHERE account_id=$1::uuid", accountID)
+		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM account_audit_events WHERE account_id=$1::uuid", accountID)
+		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM account_ledger WHERE account_id=$1::uuid", accountID)
+		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM payments WHERE account_id=$1::uuid", accountID)
+		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM subscriptions WHERE account_id=$1::uuid", accountID)
+		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM account_devices WHERE account_id=$1::uuid", accountID)
+		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM account_sessions WHERE account_id=$1::uuid", accountID)
 		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM vpn_account_bindings WHERE id=$1::uuid", bindingID)
 		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM regions WHERE id=$1", regionID)
 		_, _ = store.db.ExecContext(context.Background(), "DELETE FROM accounts WHERE id=$1::uuid", accountID)
