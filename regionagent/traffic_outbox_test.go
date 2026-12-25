@@ -119,3 +119,20 @@ func TestTrafficOutboxRejectsInvalidObservation(t *testing.T) {
 	}
 	for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){in:=testTrafficObservation();tc.mutate(&in);if _,err:=outbox.Observe(in);!errors.Is(err,ErrTrafficOutboxInvalid){t.Fatalf("error=%v",err)}})}
 }
+
+func TestTrafficOutboxMarksExistingPendingSnapshotFinalizedAfterReset(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"traffic-outbox.json")
+	outbox,err:=OpenTrafficOutbox(path)
+	if err!=nil{t.Fatal(err)}
+	observation:=testTrafficObservation()
+	if _,err:=outbox.Observe(observation);err!=nil{t.Fatal(err)}
+	if pending:=outbox.Pending();len(pending)!=1||pending[0].Finalized{t.Fatalf("new active generation unexpectedly finalized: %+v",pending)}
+	observation.Finalized=true
+	if changed,err:=outbox.Observe(observation);err!=nil||changed{t.Fatalf("same counters finalization changed=%v err=%v",changed,err)}
+	pending:=outbox.Pending()
+	if len(pending)!=1||!pending[0].Finalized{t.Fatalf("pending snapshot was not marked finalized: %+v",pending)}
+	reopened,err:=OpenTrafficOutbox(path)
+	if err!=nil{t.Fatal(err)}
+	pending=reopened.Pending()
+	if len(pending)!=1||!pending[0].Finalized{t.Fatalf("finalized marker did not survive restart: %+v",pending)}
+}
