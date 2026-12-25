@@ -1910,7 +1910,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 			clientPort = parts[0]
 		}
 		if len(parts) > 1 {
-			deviceID = parts[1]
+			deviceID = strings.TrimSpace(parts[1])
 		}
 		if len(parts) > 2 {
 			password = parts[2]
