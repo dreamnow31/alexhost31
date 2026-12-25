@@ -71,6 +71,25 @@ class TarvisImportPreviewParserTest {
     }
 
     @Test
+    fun preservesSplitTrafficQuotaWithoutFlatteningIt() {
+        val json = JSONObject(database())
+        val limits = json.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-1")
+            .getJSONObject("limits")
+            .put("quota_mode", "split")
+            .put("quota_bytes", 5_000L)
+            .put("download_quota_bytes", 2_000L)
+            .put("upload_quota_bytes", 3_000L)
+        val result = TarvisImportPreviewParser.parse(backup(json.toString()), 1_800_000_000L)
+        val client = result.clients.first { it.label == "Основной клиент" }
+
+        assertEquals("split", client.quotaMode)
+        assertNull(client.quotaBytes)
+        assertEquals(2_000L, client.downloadQuotaBytes)
+        assertEquals(3_000L, client.uploadQuotaBytes)
+    }
+
+    @Test
     fun expiredClientsAreMarkedExpiredUnlessDisabled() {
         val json = JSONObject(database())
         val passwords = json.getJSONObject("passwords")
