@@ -117,7 +117,7 @@ func (s *PostgresStore) SummaryForToken(token string) (Summary, error) {
 		"LEFT JOIN LATERAL (SELECT s.plan_id, s.status, s.ends_at, s.traffic_quota_bytes FROM subscriptions s " +
 		"WHERE s.account_id = a.id AND s.status IN ('trial', 'active', 'past_due') ORDER BY s.starts_at DESC LIMIT 1) sub ON TRUE " +
 		"LEFT JOIN plans p ON p.id = sub.plan_id " +
-		"LEFT JOIN traffic_usage traffic ON traffic.account_id = a.id AND traffic.period_start = date_trunc('month', CURRENT_DATE)::date " +
+		"LEFT JOIN traffic_usage traffic ON traffic.account_id = a.id AND traffic.period_start = date_trunc('month', now() AT TIME ZONE 'UTC')::date " +
 		"WHERE a.id = $1::uuid AND a.is_active = TRUE"
 	var balance float64
 	var status, plan sql.NullString
