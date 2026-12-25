@@ -355,3 +355,47 @@ func TestAdminTrafficGenerationAckRejectsStaleCumulativeCounters(t *testing.T) {
 		t.Fatal("exact acknowledgement did not remove finalized generation")
 	}
 }
+
+func TestPruneIdleTrafficRuntimesPreservesOnlyRetainedGenerationStatus(t *testing.T) {
+	_, _ = withTrafficWALTestFixture(t)
+	sessionID := trafficWALTestSessionID
+	password := "wal-test-client"
+	db.Passwords[password].TrafficGeneration = 2
+	db.Passwords[password].TrafficHistory = []TrafficGenerationSnapshot{{
+		Generation: 1, DownBytes: 10, UpBytes: 20, ObservedAt: time.Now().Unix(),
+	}}
+
+	makeRuntime := func(generation uint64) *accessRuntime {
+		return &accessRuntime{
+			identity: accessIdentity{
+				id: "pass:" + wrapKeyID(password), password: password,
+				trafficSessionID: sessionID, trafficGeneration: generation,
+			},
+			disconnectedAt: time.Now(),
+		}
+	}
+	current := makeRuntime(2)
+	history := makeRuntime(1)
+	acknowledged := makeRuntime(0)
+	accessRuntimes.mu.Lock()
+	accessRuntimes.items[current.identity.runtimeKey()] = current
+	accessRuntimes.items[history.identity.runtimeKey()] = history
+	accessRuntimes.items[acknowledged.identity.runtimeKey()] = acknowledged
+	accessRuntimes.mu.Unlock()
+
+	dbMutex.Lock()
+	pruneIdleTrafficRuntimes()
+	dbMutex.Unlock()
+
+	accessRuntimes.mu.Lock()
+	defer accessRuntimes.mu.Unlock()
+	if accessRuntimes.items[current.identity.runtimeKey()] != current {
+		t.Fatal("current generation presence timestamp was pruned")
+	}
+	if accessRuntimes.items[history.identity.runtimeKey()] != history {
+		t.Fatal("retained history generation presence timestamp was pruned")
+	}
+	if _, ok := accessRuntimes.items[acknowledged.identity.runtimeKey()]; ok {
+		t.Fatal("runtime metadata remained after its generation was acknowledged")
+	}
+}
