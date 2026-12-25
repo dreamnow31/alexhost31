@@ -190,8 +190,6 @@ internal fun fallbackProfileAfterUnexpectedStop(
         TunnelStopReason.NetworkRecoveryFailed,
         TunnelStopReason.WakeRecoveryFailed,
         TunnelStopReason.CriticalError,
-        TunnelStopReason.RestoreFailed,
-        TunnelStopReason.ServiceDestroyed,
         TunnelStopReason.VpnInterfaceLost -> 0
         TunnelStopReason.User,
         TunnelStopReason.Shortcut,
