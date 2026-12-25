@@ -236,7 +236,7 @@ fun AccountDashboard(
             handleAccountError(error, "Не удалось загрузить данные кабинета.")
         } finally {
             // Do not let an older request hide the loading state of a newer session.
-            if (accessToken == token || accessToken == null) isDashboardLoading = false
+            if (shouldFinishAccountDashboardLoad(accessToken, token)) isDashboardLoading = false
         }
     }
 
@@ -1078,6 +1078,9 @@ private fun formatBytes(bytes: Long): String {
 
 internal fun shouldContinueAccountRefresh(activeToken: String?, requestToken: String): Boolean =
     activeToken == requestToken
+
+internal fun shouldFinishAccountDashboardLoad(activeToken: String?, requestToken: String): Boolean =
+    activeToken == requestToken || activeToken == null
 
 internal suspend fun performAccountLogout(
     token: String?,
