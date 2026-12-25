@@ -1,5 +1,7 @@
 package com.wdtt.plus.ui
 
+import com.wdtt.plus.account.isExpectedAccountSession
+
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -39,7 +41,7 @@ class AccountDashboardSessionTest {
         val storedToken = "new-session"
         val requestToken = "old-session"
 
-        assertFalse(storedToken == requestToken)
+        assertFalse(isExpectedAccountSession(storedToken, requestToken))
     }
 
     @Test
@@ -47,7 +49,7 @@ class AccountDashboardSessionTest {
         val storedToken = "current-session"
         val requestToken = "current-session"
 
-        assertTrue(storedToken == requestToken)
+        assertTrue(isExpectedAccountSession(storedToken, requestToken))
     }
 
     @Test
