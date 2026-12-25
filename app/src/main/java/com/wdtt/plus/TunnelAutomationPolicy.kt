@@ -199,6 +199,8 @@ internal fun fallbackProfileAfterUnexpectedStop(
         TunnelStopReason.VpnSlotUnavailable,
         TunnelStopReason.CaptchaCancelled,
         TunnelStopReason.TrustedWifi,
-        TunnelStopReason.AccessExpired -> null
+        TunnelStopReason.AccessExpired,
+        TunnelStopReason.RestoreFailed,
+        TunnelStopReason.ServiceDestroyed -> null
     }
 }
