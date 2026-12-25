@@ -566,7 +566,7 @@ func checkpointTrafficWAL() error {
 	return nil
 }
 
-func trafficGenerationHasUndrainedRuntime(sessionID string, generation uint64) bool {
+func trafficGenerationHasUndrainedRuntimeLocked(sessionID string, generation uint64) bool {
 	accessRuntimes.mu.Lock()
 	for _, item := range accessRuntimes.items {
 		if item == nil || item.identity.trafficSessionID != sessionID || item.identity.trafficGeneration != generation {
@@ -578,12 +578,16 @@ func trafficGenerationHasUndrainedRuntime(sessionID string, generation uint64) b
 		}
 	}
 	accessRuntimes.mu.Unlock()
-	dbMutex.Lock()
-	defer dbMutex.Unlock()
 	if trafficWALState != nil && trafficWALState.Sequence > trafficWALPersistedSequence {
 		for _, record := range trafficWALState.Records {
 			if record.SessionID == sessionID && record.Generation == generation { return true }
 		}
 	}
 	return false
+}
+
+func trafficGenerationHasUndrainedRuntime(sessionID string, generation uint64) bool {
+	dbMutex.Lock()
+	defer dbMutex.Unlock()
+	return trafficGenerationHasUndrainedRuntimeLocked(sessionID, generation)
 }
