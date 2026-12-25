@@ -139,3 +139,38 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, operation)
 }
+
+
+// adminGetTarvisImportStatus is a read-only endpoint for recovery visibility.
+// It exposes operation state and safe failure codes, never source fingerprints or secrets.
+func (a *API) adminGetTarvisImportStatus(w http.ResponseWriter, r *http.Request) {
+	token, ok := a.requireAdminRequest(w, r)
+	if !ok {
+		return
+	}
+	operationID := r.PathValue("operationID")
+	if !isCanonicalUUID(operationID) {
+		writeError(w, http.StatusBadRequest, "invalid TARVIS operation ID")
+		return
+	}
+	store, ok := a.store.(interface {
+		GetTarvisImportOperation(string, string) (TarvisImportOperationStatus, error)
+	})
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "TARVIS import status requires PostgreSQL storage")
+		return
+	}
+	result, err := store.GetTarvisImportOperation(token, operationID)
+	switch {
+	case errors.Is(err, ErrTarvisImportOperationNotFound):
+		writeError(w, http.StatusNotFound, "TARVIS import operation not found")
+		return
+	case err != nil && err.Error() == "administrator session required":
+		writeError(w, http.StatusUnauthorized, "administrator session expired or revoked")
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "could not load TARVIS import status")
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
