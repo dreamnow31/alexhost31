@@ -41,10 +41,10 @@ import com.wdtt.plus.TarvisImportPreviewClient
 import com.wdtt.plus.TarvisImportPreviewParser
 import com.wdtt.plus.WdttTransferCodec
 import java.io.ByteArrayOutputStream
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
 
 private const val MAX_TARVIS_FILE_BYTES = 24_000_000
 
@@ -103,7 +103,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
         )
         OutlinedButton(
             onClick = { documentPicker.launch(arrayOf("*/*")) },
-            enabled = !busy,
+            enabled = !busy && !stageBusy,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (selectedUri == null) "Выбрать файл резервной копии" else "Выбрать другой файл") }
 
@@ -126,6 +126,9 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                     busy = true
                     error = ""
                     preview = null
+                    stageIdempotencyKey = ""
+                    stagedOperation = null
+                    operationStatus = null
                     scope.launch {
                         try {
                             preview = withContext(Dispatchers.IO) {
@@ -150,7 +153,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                         }
                     }
                 },
-                enabled = !busy && selectedUri != null && password.isNotEmpty(),
+                enabled = !busy && !stageBusy && selectedUri != null && password.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (busy) "Проверка резервной копии..." else "Расшифровать и показать предпросмотр") }
         }
