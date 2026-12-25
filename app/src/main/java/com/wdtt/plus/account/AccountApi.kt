@@ -572,31 +572,60 @@ internal class AccountSessionStore(context: Context) {
         }
     }
 
-    private fun readEncrypted(key: String): String? = runCatching {
-        val encoded = preferences.getString(key, null) ?: return null
-        val bytes = Base64.decode(encoded, Base64.NO_WRAP)
-        require(bytes.size > IV_LENGTH)
-        val iv = bytes.copyOfRange(0, IV_LENGTH)
-        val encrypted = bytes.copyOfRange(IV_LENGTH, bytes.size)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
-        cipher.doFinal(encrypted).toString(Charsets.UTF_8).takeIf { it.isNotBlank() }
-    }.getOrElse {
-        clear()
-        null
+    private fun readEncrypted(key: String): String? {
+        return try {
+            val encoded = preferences.getString(key, null) ?: return null
+            val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+            var iv: ByteArray? = null
+            var encrypted: ByteArray? = null
+            var plaintext: ByteArray? = null
+            try {
+                require(bytes.size > IV_LENGTH)
+                iv = bytes.copyOfRange(0, IV_LENGTH)
+                encrypted = bytes.copyOfRange(IV_LENGTH, bytes.size)
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
+                plaintext = cipher.doFinal(encrypted)
+                plaintext.toString(Charsets.UTF_8).takeIf { it.isNotBlank() }
+            } finally {
+                bytes.fill(0)
+                iv?.fill(0)
+                encrypted?.fill(0)
+                plaintext?.fill(0)
+            }
+        } catch (_: Exception) {
+            clear()
+            null
+        }
     }
 
     private fun writeEncrypted(key: String, value: String) {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        check(
-            preferences.edit().putString(
-                key,
-                Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
-            ).commit()
-        ) {
-            "Не удалось надёжно сохранить сессию аккаунта."
+        val plaintext = value.toByteArray(Charsets.UTF_8)
+        var iv: ByteArray? = null
+        var encrypted: ByteArray? = null
+        var combined: ByteArray? = null
+        try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+            iv = cipher.iv
+            encrypted = cipher.doFinal(plaintext)
+            combined = ByteArray(iv.size + encrypted.size).also { payload ->
+                iv.copyInto(payload, destinationOffset = 0)
+                encrypted.copyInto(payload, destinationOffset = iv.size)
+            }
+            check(
+                preferences.edit().putString(
+                    key,
+                    Base64.encodeToString(combined, Base64.NO_WRAP)
+                ).commit()
+            ) {
+                "Не удалось надёжно сохранить сессию аккаунта."
+            }
+        } finally {
+            plaintext.fill(0)
+            iv?.fill(0)
+            encrypted?.fill(0)
+            combined?.fill(0)
         }
     }
 
