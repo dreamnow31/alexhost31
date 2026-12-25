@@ -130,10 +130,15 @@ fun AccountDashboard(
     var isBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    suspend fun handleAccountError(error: Throwable, fallback: String) {
-        errorMessage = error.message ?: fallback
+    suspend fun handleAccountError(error: Throwable, fallback: String, requestToken: String?) {
         if (error is AccountApiException && error.httpStatusCode == 401) {
-            withContext(Dispatchers.IO) { sessionStore.clear() }
+            // Login failures have no authenticated request token. For authenticated
+            // requests, the durable token comparison and clear are one atomic operation.
+            val tokenWasCleared = requestToken?.let { expectedToken ->
+                withContext(Dispatchers.IO) { sessionStore.clearIfAccessTokenMatches(expectedToken) } &&
+                    accessToken == expectedToken
+            } ?: false
+            if (!tokenWasCleared) return
             accessToken = null
             isDashboardLoading = false
             summary = null
@@ -155,6 +160,7 @@ fun AccountDashboard(
             immediatePurchaseKey = UUID.randomUUID().toString()
             prepaidPurchaseKey = UUID.randomUUID().toString()
         }
+        errorMessage = error.message ?: fallback
     }
 
     suspend fun refreshLocations(token: String) {
@@ -168,7 +174,7 @@ fun AccountDashboard(
             if (error is CancellationException) throw error
             if (!shouldContinueAccountRefresh(accessToken, token)) return
             if (error is AccountApiException && error.httpStatusCode == 401) {
-                handleAccountError(error, "Сессия аккаунта завершилась.")
+                handleAccountError(error, "Сессия аккаунта завершилась.", token)
             } else {
                 locations = emptyList()
                 locationMessage = "Список локаций пока недоступен. Существующее подключение не изменено."
@@ -187,7 +193,7 @@ fun AccountDashboard(
             if (error is CancellationException) throw error
             if (!shouldContinueAccountRefresh(accessToken, token)) return
             if (error is AccountApiException && error.httpStatusCode == 401) {
-                handleAccountError(error, "Сессия аккаунта завершилась.")
+                handleAccountError(error, "Сессия аккаунта завершилась.", token)
             } else {
                 billingHistory = emptyList()
                 billingHistoryMessage = "Единая история операций пока недоступна на сервере."
@@ -255,7 +261,7 @@ fun AccountDashboard(
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             if (shouldContinueAccountRefresh(accessToken, token)) {
-                handleAccountError(error, "Не удалось загрузить данные кабинета.")
+                handleAccountError(error, "Не удалось загрузить данные кабинета.", token)
             }
         } finally {
             // Do not let an older request hide the loading state of a newer session.
@@ -343,7 +349,7 @@ fun AccountDashboard(
                                     accessToken = token
                                 } catch (error: Exception) {
             if (error is CancellationException) throw error
-                                    handleAccountError(error, "Не удалось войти в аккаунт.")
+                                    handleAccountError(error, "Не удалось войти в аккаунт.", null)
                                 } finally {
                                     isBusy = false
                                 }
@@ -402,7 +408,7 @@ fun AccountDashboard(
                             } catch (error: Exception) {
                                 if (error is CancellationException) throw error
                                 if (shouldContinueAccountRefresh(accessToken, token)) {
-                                    handleAccountError(error, "Ошибка обновления.")
+                                    handleAccountError(error, "Ошибка обновления.", token)
                                 }
                             } finally {
                                 // Release this request's gate for its own session, or after that
@@ -477,7 +483,7 @@ fun AccountDashboard(
                             } catch (error: Exception) {
                                 if (error is CancellationException) throw error
                                 if (shouldContinueAccountRefresh(accessToken, token)) {
-                                    handleAccountError(error, "Не удалось создать платёж.")
+                                    handleAccountError(error, "Не удалось создать платёж.", token)
                                 }
                             } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                         }
@@ -642,7 +648,7 @@ fun AccountDashboard(
                                 } catch (error: Exception) {
                                     if (error is CancellationException) throw error
                                     if (shouldContinueAccountRefresh(accessToken, token)) {
-                                        handleAccountError(error, "Не удалось изменить автопродление.")
+                                        handleAccountError(error, "Не удалось изменить автопродление.", token)
                                     }
                                 } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                             }
@@ -681,7 +687,7 @@ fun AccountDashboard(
                                 } catch (error: Exception) {
                                     if (error is CancellationException) throw error
                                     if (shouldContinueAccountRefresh(accessToken, token)) {
-                                        handleAccountError(error, "Не удалось активировать тариф.")
+                                        handleAccountError(error, "Не удалось активировать тариф.", token)
                                     }
                                 } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                             }
@@ -871,7 +877,7 @@ fun AccountDashboard(
                             } catch (error: Exception) {
                                 if (error is CancellationException) throw error
                                 if (shouldContinueAccountRefresh(accessToken, token)) {
-                                    handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
+                                    handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.", token)
                                 }
                             } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                         }
@@ -897,7 +903,7 @@ fun AccountDashboard(
                             } catch (error: Exception) {
                                 if (error is CancellationException) throw error
                                 if (shouldContinueAccountRefresh(accessToken, token)) {
-                                    handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
+                                    handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.", token)
                                 }
                             } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                         }
@@ -952,13 +958,13 @@ fun AccountDashboard(
                                     } catch (error: Exception) {
                                         if (error is CancellationException) throw error
                                         if (shouldContinueAccountRefresh(accessToken, token)) {
-                                            handleAccountError(error, "Покупка отменена, возврат подтверждён. Не удалось обновить баланс и историю — обновите кабинет.")
+                                            handleAccountError(error, "Покупка отменена, возврат подтверждён. Не удалось обновить баланс и историю — обновите кабинет.", token)
                                         }
                                     }
                                 } catch (error: Exception) {
                                     if (error is CancellationException) throw error
                                     if (shouldContinueAccountRefresh(accessToken, token)) {
-                                        handleAccountError(error, "Не удалось получить подтверждение отмены. Возможно, сервер уже выполнил возврат. Повторите запрос: повторная отмена безопасна и не создаст второй возврат.")
+                                        handleAccountError(error, "Не удалось получить подтверждение отмены. Возможно, сервер уже выполнил возврат. Повторите запрос: повторная отмена безопасна и не создаст второй возврат.", token)
                                     }
                                 } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                             }
@@ -1014,14 +1020,15 @@ fun AccountDashboard(
                                         if (shouldContinueAccountRefresh(accessToken, token)) {
                                             handleAccountError(
                                                 error,
-                                                "Устройство отключено, но список не обновился. Нажмите «Обновить»."
+                                                "Устройство отключено, но список не обновился. Нажмите «Обновить».",
+                                                token
                                             )
                                         }
                                     }
                                 } catch (error: Exception) {
                                     if (error is CancellationException) throw error
                                     if (shouldContinueAccountRefresh(accessToken, token)) {
-                                        handleAccountError(error, "Не удалось подтвердить отключение устройства.")
+                                        handleAccountError(error, "Не удалось подтвердить отключение устройства.", token)
                                     }
                                 } finally {
                                     if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false
