@@ -39,6 +39,8 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     adminID := "10000000-0000-4000-8000-000000000001"
     if _, err = db.Exec("INSERT INTO accounts(id,username,username_normalized,password_hash,role) VALUES($1::uuid,'tarvis.admin','tarvis.admin','hash','admin')", adminID); err != nil { t.Fatal(err) }
     if _, err = db.Exec("INSERT INTO regions(id,display_name,country_code,api_base_url) VALUES('test-de','Test region','DE','https://region.invalid')"); err != nil { t.Fatal(err) }
+    if _, err = db.Exec("INSERT INTO regions(id,display_name,country_code,api_base_url,status) VALUES('test-offline','Offline region','DE','https://offline.invalid','offline')"); err != nil { t.Fatal(err) }
+    if _, err = db.Exec("INSERT INTO regions(id,display_name,country_code,api_base_url,maintenance) VALUES('test-maint','Maintenance region','DE','https://maintenance.invalid',TRUE)"); err != nil { t.Fatal(err) }
     token := "tarvis-admin-store-test-token"
     tokenHash := sha256.Sum256([]byte(token))
     if _, err = db.Exec("INSERT INTO account_sessions(token_hash,account_id,expires_at) VALUES($1,$2::uuid,now()+interval '1 hour')", tokenHash[:], adminID); err != nil { t.Fatal(err) }
@@ -52,6 +54,19 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     if err != nil { t.Fatalf("list TARVIS target regions: %v", err) }
     if len(regions) != 1 || regions[0].ID != "test-de" || regions[0].CountryCode != "DE" {
         t.Fatalf("unexpected TARVIS target regions: %+v", regions)
+    }
+    unavailable := req
+    unavailable.TargetRegionID = "test-offline"
+    unavailable.IdempotencyKey = "tarvis-offline-0001"
+    copy(unavailable.RequestSHA256[:], tarvisStoreTestBytes32(17))
+    if _, err = store.StageTarvisImport(token, unavailable); !errors.Is(err, ErrTarvisImportRegionUnavailable) {
+        t.Fatalf("offline region staging error=%v, want unavailable", err)
+    }
+    unavailable.TargetRegionID = "test-maint"
+    unavailable.IdempotencyKey = "tarvis-maintenance-01"
+    copy(unavailable.RequestSHA256[:], tarvisStoreTestBytes32(18))
+    if _, err = store.StageTarvisImport(token, unavailable); !errors.Is(err, ErrTarvisImportRegionUnavailable) {
+        t.Fatalf("maintenance region staging error=%v, want unavailable", err)
     }
 
     // Directional counters and split quotas must survive staging without flattening.
