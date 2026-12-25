@@ -175,6 +175,17 @@ func (o *TrafficOutbox) Observe(in TrafficObservation) (bool,error) {
 	return true,nil
 }
 
+// IsAcknowledged reports whether the exact cumulative counters for this
+// generation were already durably acknowledged. It lets the agent finish a
+// local reset-journal cleanup if a prior process crashed after outbox ack.
+func (o *TrafficOutbox) IsAcknowledged(in TrafficObservation) bool {
+	if o==nil{return false}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	stream,ok:=o.state.Streams[trafficOutboxKey(in.RemoteAccountRef,in.TrafficSessionID,in.CounterGeneration)]
+	return ok&&stream.Pending==nil&&stream.UploadedBytes==in.UploadedBytes&&stream.DownloadedBytes==in.DownloadedBytes
+}
+
 func (o *TrafficOutbox) Pending() []TrafficSnapshot {
 	if o==nil{return nil}
 	o.mu.Lock()
