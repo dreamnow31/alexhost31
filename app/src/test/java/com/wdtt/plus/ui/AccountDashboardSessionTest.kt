@@ -1,6 +1,6 @@
 package com.wdtt.plus.ui
 
-import com.wdtt.plus.account.isExpectedAccountSession
+import com.wdtt.plus.account.canInvalidateAccountSession
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
@@ -41,12 +41,12 @@ class AccountDashboardSessionTest {
         val storedToken = "new-session"
         val requestToken = "old-session"
 
-        assertFalse(isExpectedAccountSession(storedToken, requestToken))
+        assertFalse(canInvalidateAccountSession(storedToken, requestToken))
     }
 
     @Test
     fun unauthorizedResponseCanFinishInvalidationAfterSessionWasAlreadyCleared() {
-        assertTrue(isExpectedAccountSession(null, "expired-session").not())
+        assertTrue(canInvalidateAccountSession(null, "expired-session"))
     }
 
     @Test
@@ -54,7 +54,7 @@ class AccountDashboardSessionTest {
         val storedToken = "current-session"
         val requestToken = "current-session"
 
-        assertTrue(isExpectedAccountSession(storedToken, requestToken))
+        assertTrue(canInvalidateAccountSession(storedToken, requestToken))
     }
 
     @Test
