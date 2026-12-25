@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 var (
@@ -85,7 +87,9 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 		invalidQuotaShape := (quotaMode == "total" &&
 			(client.DownloadQuotaBytes != nil || client.UploadQuotaBytes != nil)) ||
 			(quotaMode == "split" && client.QuotaBytes != nil)
-		if len(client.SourceLabel) > 320 || client.TrafficBytes < 0 || client.DownloadTrafficBytes < 0 || client.UploadTrafficBytes < 0 ||
+		if utf8.RuneCountInString(client.SourceLabel) > 80 ||
+			strings.IndexFunc(client.SourceLabel, unicode.IsControl) >= 0 ||
+			client.TrafficBytes < 0 || client.DownloadTrafficBytes < 0 || client.UploadTrafficBytes < 0 ||
 			client.DownloadSpeedKbps < 0 || client.DownloadSpeedKbps > 10_000_000 ||
 			client.UploadSpeedKbps < 0 || client.UploadSpeedKbps > 10_000_000 ||
 			(client.QuotaBytes != nil && *client.QuotaBytes < 0) ||
