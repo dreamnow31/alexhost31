@@ -47,6 +47,7 @@ import com.wdtt.plus.AdminConsolePlan
 import com.wdtt.plus.AdminConsoleSubscription
 import java.math.BigDecimal
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private sealed class AdminDialog {
@@ -91,6 +92,7 @@ fun AdminConsoleTab() {
             try {
                 action()
             } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
                 error = failure.message ?: "Операция не выполнена."
             } finally {
                 busy = false
