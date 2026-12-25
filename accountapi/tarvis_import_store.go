@@ -175,6 +175,10 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 	operationID = insertedOperationID
 
 	for index, client := range request.Clients {
+		quotaMode := client.QuotaMode
+		if quotaMode == "" {
+			quotaMode = "total"
+		}
 		_, err = tx.Exec(`
 			INSERT INTO tarvis_import_clients(
 				operation_id, client_index, source_record_sha256, source_status, source_expires_at,
