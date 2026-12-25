@@ -145,6 +145,15 @@ internal sealed partial class MainWindow
             }
             accountStatus.Text = "Данные обновлены.";
         }
+        catch (AccountApiException error) when (error.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            if (!IsCurrentRequest()) return;
+            accountRequestGeneration++;
+            accountSession.Clear();
+            accountToken = null;
+            BuildAccountCabinetPage();
+            accountStatus.Text = "Сессия истекла. Войдите снова, чтобы загрузить данные кабинета.";
+        }
         catch (Exception error) { if (IsCurrentRequest()) accountStatus.Text = "Не удалось обновить кабинет: " + error.Message; }
     }
 
