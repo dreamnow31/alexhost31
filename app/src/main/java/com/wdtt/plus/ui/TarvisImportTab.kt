@@ -209,10 +209,12 @@ internal fun readBoundedTarvisStream(input: InputStream): ByteArray {
         while (true) {
             val count = input.read(buffer)
             if (count < 0) break
+            if (count == 0) continue
             total += count
-            require(total in 1..MAX_TARVIS_FILE_BYTES) { "Файл резервной копии слишком большой." }
+            require(total <= MAX_TARVIS_FILE_BYTES) { "Файл резервной копии слишком большой." }
             output.write(buffer, 0, count)
         }
+        require(total in 1..MAX_TARVIS_FILE_BYTES) { "Файл резервной копии пуст или слишком большой." }
         return output.toByteArray()
     } finally {
         // Clear both reusable read storage and the stream's internal copy on every exit path.
