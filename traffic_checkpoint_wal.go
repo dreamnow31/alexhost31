@@ -438,6 +438,7 @@ func recoverTrafficCheckpointWAL() error {
 	atomic.StoreInt32(&dbTrafficDirty, 0)
 	if err := removeTrafficCheckpointWALFile(path); err != nil {
 		log.Printf("[TRAFFIC] восстановленный WAL уже сохранён в базе, но ожидает удаления: %v", err)
+		trafficWALUnavailable.Store(true)
 		return nil
 	}
 	trafficWALState = nil
