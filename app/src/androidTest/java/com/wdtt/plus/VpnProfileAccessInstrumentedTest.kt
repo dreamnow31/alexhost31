@@ -177,6 +177,36 @@ class VpnProfileAccessInstrumentedTest {
     }
 
     @Test
+    fun userRoleCannotImportServerConnectionIntoVpn1() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = SettingsStore(context)
+        val previousRole = store.interfaceRole.first()
+        val previousActiveProfile = store.activeProfile.first()
+        store.saveActiveProfile(0)
+        val before = store.tunnelProfileSnapshot(0)
+        try {
+            store.saveInterfaceRole("user")
+            val failure = runCatching {
+                store.applyImportedServerConnection(
+                    profileIndex = 0,
+                    host = "imported-vpn1.example",
+                    connectionPassword = "blocked-import-password",
+                    dtlsPort = 56000,
+                    wgPort = 56001,
+                    ownerProfile = ServerAdminProfileInfo(),
+                )
+            }.exceptionOrNull()
+
+            assertTrue(failure is IllegalStateException)
+            assertEquals(before, store.tunnelProfileSnapshot(0))
+        } finally {
+            store.saveInterfaceRole("admin")
+            store.saveInterfaceRole(previousRole)
+            store.saveActiveProfile(previousActiveProfile)
+        }
+    }
+
+    @Test
     fun userRoleCannotMaterializeVpn1WdttLinkIntoEditableTunnelFields() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = SettingsStore(context)
