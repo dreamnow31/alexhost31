@@ -55,6 +55,9 @@ func run(listen, regionID, socketPath, serverCertPath, serverKeyPath, clientCAPa
 	if err != nil {
 		return err
 	}
+	if err := validatePrivateKeyFile(serverKeyPath); err != nil {
+		return err
+	}
 	serverCertificate, err := tls.LoadX509KeyPair(serverCertPath, serverKeyPath)
 	if err != nil {
 		return fmt.Errorf("load region-agent server certificate: %w", err)
@@ -109,6 +112,18 @@ func validatePrivateListenAddress(value string) error {
 	ip := net.ParseIP(host)
 	if ip == nil || (!ip.IsPrivate() && !ip.IsLoopback()) || ip.IsUnspecified() || ip.IsMulticast() {
 		return errors.New("region-agent may bind only to a private or loopback IP address")
+	}
+	return nil
+}
+
+
+func validatePrivateKeyFile(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("inspect region-agent private key: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+		return errors.New("region-agent private key must be a regular file with mode 0600 or stricter")
 	}
 	return nil
 }
