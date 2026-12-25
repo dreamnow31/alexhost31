@@ -43,6 +43,7 @@ func TestPostgresTrafficIntegrationAccumulatesRegionalCounterDeltas(t *testing.T
 		WHERE id=1 RETURNING version`).Scan(&rateVersion); err != nil {
 		t.Fatal(err)
 	}
+	oldRateVersion := rateVersion
 	if _, err := store.db.Exec(`INSERT INTO regions(id,display_name,country_code,api_base_url,is_enabled)
 		VALUES($1,'Traffic test region','DE','https://region.invalid',TRUE)`, regionID); err != nil {
 		t.Fatal(err)
@@ -166,7 +167,7 @@ func TestPostgresTrafficIntegrationAccumulatesRegionalCounterDeltas(t *testing.T
 	}
 	var billableAtOldRate, billableAtNewRate int64
 	if err := store.db.QueryRow(`SELECT bytes_used FROM account_traffic_billable_usage
-		WHERE account_id=$1::uuid AND period_start=$2::date AND settings_version=2`, accountID, periodStart).Scan(&billableAtOldRate); err != nil {
+		WHERE account_id=$1::uuid AND period_start=$2::date AND settings_version=$3`, accountID, periodStart, oldRateVersion).Scan(&billableAtOldRate); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.db.QueryRow(`SELECT bytes_used FROM account_traffic_billable_usage
