@@ -51,6 +51,21 @@ func validateRegionalTrafficSnapshot(in RegionalTrafficSnapshot, now time.Time) 
 	return nil
 }
 
+func regionalTrafficDelta(uploaded, downloaded, previousUploaded, previousDownloaded int64) (int64, error) {
+	if uploaded < 0 || downloaded < 0 || previousUploaded < 0 || previousDownloaded < 0 {
+		return 0, ErrRegionalTrafficInvalid
+	}
+	if uploaded < previousUploaded || downloaded < previousDownloaded {
+		return 0, ErrRegionalTrafficConflict
+	}
+	deltaUploaded := uploaded - previousUploaded
+	deltaDownloaded := downloaded - previousDownloaded
+	if deltaUploaded > int64(^uint64(0)>>1)-deltaDownloaded {
+		return 0, ErrRegionalTrafficInvalid
+	}
+	return deltaUploaded + deltaDownloaded, nil
+}
+
 func regionalTrafficDigest(regionID string, in RegionalTrafficSnapshot) ([32]byte, error) {
 	canonical := struct {
 		RegionID          string `json:"region_id"`
@@ -195,15 +210,10 @@ func (s *PostgresStore) RecordRegionalTrafficSnapshot(ctx context.Context, regio
 		if err := tx.Commit(); err != nil { return RegionalTrafficSnapshotResult{}, fmt.Errorf("commit stale regional traffic acknowledgement: %w", err) }
 		return RegionalTrafficSnapshotResult{Accepted:true,Stale:true,Sequence:sequence},nil
 	}
-	if in.UploadedBytes < uploaded || in.DownloadedBytes < downloaded {
-		return RegionalTrafficSnapshotResult{}, ErrRegionalTrafficConflict
+	deltaBytes, err := regionalTrafficDelta(in.UploadedBytes, in.DownloadedBytes, uploaded, downloaded)
+	if err != nil {
+		return RegionalTrafficSnapshotResult{}, err
 	}
-	deltaUploaded := in.UploadedBytes - uploaded
-	deltaDownloaded := in.DownloadedBytes - downloaded
-	if deltaUploaded > int64(^uint64(0)>>1)-deltaDownloaded {
-		return RegionalTrafficSnapshotResult{}, ErrRegionalTrafficInvalid
-	}
-	deltaBytes := deltaUploaded + deltaDownloaded
 
 	_, err = tx.ExecContext(ctx, `INSERT INTO regional_traffic_snapshots
 		(region_id,traffic_session_id,remote_account_ref,account_id,counter_generation,sequence,uploaded_bytes,downloaded_bytes,observed_at,payload_sha256)
