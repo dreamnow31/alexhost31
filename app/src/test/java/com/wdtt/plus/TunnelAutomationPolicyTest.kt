@@ -21,6 +21,27 @@ class TunnelAutomationPolicyTest {
         assertTrue(nextProcessGate.claim())
     }
 
+    @Test fun `manual disconnect suppresses a launch after its process gate was claimed`() {
+        val gate = PreferredVpnAutoStartGate()
+
+        // Launcher entry claims the one-shot gate and schedules asynchronous preparation.
+        assertTrue(gate.claim())
+        assertTrue(gate.mayStart())
+
+        // The user disconnects before the scheduled coroutine gets to prepare the start.
+        // Suppression must still be recorded even though claim() has already succeeded.
+        gate.suppress()
+
+        assertFalse(gate.mayStart())
+        assertFalse(gate.claim())
+        assertFalse(gate.mayStart())
+
+        // The suppression lasts for this process; only a fresh process gets a new gate.
+        val nextProcessGate = PreferredVpnAutoStartGate()
+        assertTrue(nextProcessGate.claim())
+        assertTrue(nextProcessGate.mayStart())
+    }
+
     @Test fun `launcher process start connects the persisted profile unless already active or attempted`() {
         assertTrue(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = true,
