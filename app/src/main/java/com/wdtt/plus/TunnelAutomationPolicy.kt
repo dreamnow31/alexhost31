@@ -34,6 +34,12 @@ internal class PreferredVpnAutoStartGate {
         suppressed = true
     }
 
+    /** Release a claim when no configuration was available; never undo a manual stop. */
+    @Synchronized
+    fun releaseClaim() {
+        if (!suppressed) claimed = false
+    }
+
     /** A deliberate manual connect re-enables future launch restoration. */
     @Synchronized
     fun allow() {
