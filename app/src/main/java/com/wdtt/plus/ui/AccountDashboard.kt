@@ -462,6 +462,7 @@ fun AccountDashboard(
                             try {
                                 val amount = (topUpAmount.replace(",", ".").toBigDecimal() * java.math.BigDecimal(100)).longValueExact()
                                 val intent = api.createYooMoneyPayment(token, amount, paymentIdempotencyKey)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                 val paymentUri = Uri.parse(intent.checkoutUrl)
                                 require(paymentUri.scheme == "https" && paymentUri.host == "yoomoney.ru") { "Сервер вернул недопустимый адрес оплаты." }
                                 val paymentType = intent.paymentTypes.firstOrNull() ?: "AC"
@@ -632,7 +633,10 @@ fun AccountDashboard(
                                 isBusy = true
                                 try {
                                     api.setSubscriptionAutoRenew(token, subscription.id, enabled)
-                                    tariffs = api.tariffs(token)
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                    val updatedTariffs = api.tariffs(token)
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                    tariffs = updatedTariffs
                                 } catch (error: Exception) {
             if (error is CancellationException) throw error
                                     handleAccountError(error, "Не удалось изменить автопродление.")
@@ -663,8 +667,13 @@ fun AccountDashboard(
                                 errorMessage = null
                                 try {
                                     api.activateTariffPurchase(token, purchase.id)
-                                    tariffs = api.tariffs(token)
-                                    summary = api.summary(token)
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                    val updatedTariffs = api.tariffs(token)
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                    val updatedSummary = api.summary(token)
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                    tariffs = updatedTariffs
+                                    summary = updatedSummary
                                 } catch (error: Exception) {
             if (error is CancellationException) throw error
                                     handleAccountError(error, "Не удалось активировать тариф.")
@@ -835,8 +844,15 @@ fun AccountDashboard(
                             isBusy = true
                             try {
                                 api.purchaseTariff(token, plan.id, immediatePurchaseKey, true)
-                                summary = api.summary(token); tariffs = api.tariffs(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                val updatedSummary = api.summary(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                val updatedTariffs = api.tariffs(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                summary = updatedSummary
+                                tariffs = updatedTariffs
                                 refreshBillingHistory(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                 errorMessage = null
                                 immediatePurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
@@ -852,8 +868,15 @@ fun AccountDashboard(
                             isBusy = true
                             try {
                                 api.purchaseTariff(token, plan.id, prepaidPurchaseKey, false)
-                                summary = api.summary(token); tariffs = api.tariffs(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                val updatedSummary = api.summary(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                val updatedTariffs = api.tariffs(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                summary = updatedSummary
+                                tariffs = updatedTariffs
                                 refreshBillingHistory(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                 errorMessage = null
                                 prepaidPurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
@@ -888,6 +911,7 @@ fun AccountDashboard(
                                 errorMessage = null
                                 try {
                                     val cancelled = api.cancelTariffPurchase(token, purchase.id)
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                     // The server has confirmed the refund. Reflect that immediately so a
                                     // later dashboard refresh failure cannot make the user retry a refund.
                                     tariffs = AccountApi.withCancelledPurchase(
@@ -900,9 +924,14 @@ fun AccountDashboard(
                                     )
                                     selectedCancellation = null
                                     try {
-                                        tariffs = api.tariffs(token)
-                                        summary = api.summary(token)
+                                        val updatedTariffs = api.tariffs(token)
+                                        if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                        val updatedSummary = api.summary(token)
+                                        if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                        tariffs = updatedTariffs
+                                        summary = updatedSummary
                                         refreshBillingHistory(token)
+                                        if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                         errorMessage = null
                                     } catch (error: Exception) {
             if (error is CancellationException) throw error
@@ -943,16 +972,22 @@ fun AccountDashboard(
                                 errorMessage = null
                                 try {
                                     api.revokeDevice(token, device.id)
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                     val currentDeviceId = withContext(Dispatchers.IO) { sessionStore.readDeviceId() }
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                     if (currentDeviceId == device.id) {
                                         withContext(Dispatchers.IO) { sessionStore.clearDeviceId() }
+                                        if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                     }
                                     selectedDeviceToRevoke = null
                                     try {
                                         val accountDevices = api.devices(token)
+                                        if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                        val updatedSummary = api.summary(token)
+                                        if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                         devices = accountDevices.devices
                                         devicePolicy = accountDevices
-                                        summary = api.summary(token)
+                                        summary = updatedSummary
                                         errorMessage = null
                                     } catch (error: Exception) {
             if (error is CancellationException) throw error
