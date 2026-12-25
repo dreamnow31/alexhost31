@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   android:

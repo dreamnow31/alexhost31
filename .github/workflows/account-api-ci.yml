@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: account-api-${{ github.ref }}
-  cancel-in-progress: true
+  group: account-api-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   go:
