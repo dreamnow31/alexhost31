@@ -773,6 +773,11 @@ func handleAdminSocketConn(conn net.Conn, configDir string, wgDev wgDevice) {
 }
 
 func executeLiveAdminRequest(configDir string, request adminRequest, wgDev wgDevice) (adminResponse, error) {
+	if serverBackupCommandNeedsDatabaseSnapshot(request.Args) {
+		if err := checkpointAccessTraffic(); err != nil {
+			return adminResponse{}, fmt.Errorf("не удалось сохранить трафик перед резервной копией: %w", err)
+		}
+	}
 	dbMutex.Lock()
 	if strings.TrimSpace(request.MainPassword) == "" || db == nil || db.MainPassword != request.MainPassword {
 		dbMutex.Unlock()
