@@ -187,7 +187,8 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                     Text(
                         selectedRegion?.let { region ->
                             "${region.name} · ${region.countryCode} · ${region.city}" +
-                                (region.loadPercent?.let { " · загрузка $it%" } ?: "")
+                                (region.loadPercent?.let { " · загрузка $it%" } ?: "") +
+                                " · ${region.status}"
                         } ?: if (regionLoading) "Загрузка локаций..." else "Нет доступных локаций",
                     )
                 }
@@ -198,10 +199,11 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                     regions.forEach { region ->
                         DropdownMenuItem(
                             text = {
+                                val statusLabel = if (region.maintenance) "обслуживание" else region.status
                                 Text(
                                     "${region.name} · ${region.countryCode} · ${region.city}" +
                                         (region.loadPercent?.let { " · $it%" } ?: "") +
-                                        if (region.maintenance) " · обслуживание" else "",
+                                        " · $statusLabel",
                                 )
                             },
                             onClick = {
