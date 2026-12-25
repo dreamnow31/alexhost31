@@ -311,3 +311,91 @@ func validTarvisFailureCode(value string) bool {
 	}
 	return true
 }
+
+
+type TarvisImportClientStatus struct {
+	ClientIndex int     `json:"client_index"`
+	SourceStatus string `json:"source_status"`
+	State string        `json:"state"`
+	FailureCode *string `json:"failure_code,omitempty"`
+}
+
+type TarvisImportOperationStatus struct {
+	TarvisImportOperation
+	FailureCode *string `json:"failure_code,omitempty"`
+	Clients []TarvisImportClientStatus `json:"clients"`
+}
+
+// GetTarvisImportOperation returns only non-secret operation and per-client
+// status fields. Source fingerprints and imported credential material are never exposed.
+func (s *PostgresStore) GetTarvisImportOperation(token, operationID string) (TarvisImportOperationStatus, error) {
+	if !isCanonicalUUID(operationID) {
+		return TarvisImportOperationStatus{}, errors.New("invalid TARVIS operation ID")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return TarvisImportOperationStatus{}, fmt.Errorf("begin TARVIS status read: %w", err)
+	}
+	defer tx.Rollback()
+
+	if _, err = adminActorID(tx, token); err != nil {
+		return TarvisImportOperationStatus{}, err
+	}
+
+	var result TarvisImportOperationStatus
+	var operation TarvisImportOperation
+	var operationFailure sql.NullString
+	err = tx.QueryRow(`
+		SELECT operation_id::text, target_region_id, state, client_count,
+		       created_at, updated_at, completed_at, failure_code
+		FROM tarvis_import_operations
+		WHERE operation_id=$1::uuid
+		FOR SHARE
+	`, operationID).Scan(
+		&operation.OperationID, &operation.TargetRegionID, &operation.State,
+		&operation.ClientCount, &operation.CreatedAt, &operation.UpdatedAt,
+		&operation.CompletedAt, &operationFailure,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return TarvisImportOperationStatus{}, ErrTarvisImportOperationNotFound
+	}
+	if err != nil {
+		return TarvisImportOperationStatus{}, fmt.Errorf("load TARVIS import status: %w", err)
+	}
+	if operationFailure.Valid {
+		value := operationFailure.String
+		result.FailureCode = &value
+	}
+	result.TarvisImportOperation = operation
+	result.Clients = make([]TarvisImportClientStatus, 0, operation.ClientCount)
+
+	rows, err := tx.Query(`
+		SELECT client_index, source_status, state, failure_code
+		FROM tarvis_import_clients
+		WHERE operation_id=$1::uuid
+		ORDER BY client_index
+	`, operationID)
+	if err != nil {
+		return TarvisImportOperationStatus{}, fmt.Errorf("load TARVIS client statuses: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var client TarvisImportClientStatus
+		var failure sql.NullString
+		if err = rows.Scan(&client.ClientIndex, &client.SourceStatus, &client.State, &failure); err != nil {
+			return TarvisImportOperationStatus{}, fmt.Errorf("scan TARVIS client status: %w", err)
+		}
+		if failure.Valid {
+			value := failure.String
+			client.FailureCode = &value
+		}
+		result.Clients = append(result.Clients, client)
+	}
+	if err = rows.Err(); err != nil {
+		return TarvisImportOperationStatus{}, fmt.Errorf("iterate TARVIS client statuses: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return TarvisImportOperationStatus{}, fmt.Errorf("commit TARVIS status read: %w", err)
+	}
+	return result, nil
+}
