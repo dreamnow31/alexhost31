@@ -38,11 +38,23 @@ class SplashBrandingTest {
     fun standardAndRoundLauncherIconsUseTheInsetAnimeForeground() {
         listOf("ic_launcher.xml", "ic_launcher_round.xml").forEach { resourceName ->
             val launcher = parseResource("mipmap-anydpi-v26/$resourceName")
+            val background = launcher.getElementsByTagName("background").item(0) as Element
             val foreground = launcher.getElementsByTagName("foreground").item(0) as Element
+            val monochrome = launcher.getElementsByTagName("monochrome").item(0) as Element
+            assertEquals(
+                "$resourceName background",
+                "@drawable/ic_launcher_background",
+                background.getAttribute("android:drawable"),
+            )
             assertEquals(
                 "$resourceName foreground",
                 "@drawable/ic_launcher_anime_foreground",
                 foreground.getAttribute("android:drawable"),
+            )
+            assertEquals(
+                "$resourceName monochrome",
+                "@drawable/ic_launcher_monochrome",
+                monochrome.getAttribute("android:drawable"),
             )
         }
 
@@ -50,8 +62,15 @@ class SplashBrandingTest {
             .documentElement
         listOf("android:insetLeft", "android:insetTop", "android:insetRight", "android:insetBottom")
             .forEach { attribute ->
-                assertEquals("$attribute keeps the artwork in the adaptive safe area", "22dp", animeForeground.getAttribute(attribute))
+                assertEquals(
+                    "$attribute keeps the artwork in the adaptive safe area",
+                    "22dp",
+                    animeForeground.getAttribute(attribute),
+                )
             }
+        val bitmap = animeForeground.getElementsByTagName("bitmap").item(0) as Element
+        assertEquals("@drawable/ic_alexhost31_anime_brand", bitmap.getAttribute("android:src"))
+        assertEquals("fill", bitmap.getAttribute("android:gravity"))
     }
 
     private fun parseResource(relativePath: String) = DocumentBuilderFactory.newInstance()
