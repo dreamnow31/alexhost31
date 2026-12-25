@@ -17,6 +17,7 @@ var (
 
 type TarvisImportStageClient struct {
 	SourceRecordSHA256   [32]byte
+	SourceLabel          string
 	SourceStatus         string
 	SourceExpiresAt      *time.Time
 	TrafficBytes         int64
@@ -27,6 +28,8 @@ type TarvisImportStageClient struct {
 	DownloadQuotaBytes   *int64
 	UploadQuotaBytes     *int64
 	SpeedLimitMbps       *int
+	DownloadSpeedKbps    int64
+	UploadSpeedKbps      int64
 }
 
 type TarvisImportStageRequest struct {
@@ -82,7 +85,9 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 		invalidQuotaShape := (quotaMode == "total" &&
 			(client.DownloadQuotaBytes != nil || client.UploadQuotaBytes != nil)) ||
 			(quotaMode == "split" && client.QuotaBytes != nil)
-		if client.TrafficBytes < 0 || client.DownloadTrafficBytes < 0 || client.UploadTrafficBytes < 0 ||
+		if len(client.SourceLabel) > 320 || client.TrafficBytes < 0 || client.DownloadTrafficBytes < 0 || client.UploadTrafficBytes < 0 ||
+			client.DownloadSpeedKbps < 0 || client.DownloadSpeedKbps > 10_000_000 ||
+			client.UploadSpeedKbps < 0 || client.UploadSpeedKbps > 10_000_000 ||
 			(client.QuotaBytes != nil && *client.QuotaBytes < 0) ||
 			(client.DownloadQuotaBytes != nil && *client.DownloadQuotaBytes < 0) ||
 			(client.UploadQuotaBytes != nil && *client.UploadQuotaBytes < 0) || invalidQuotaShape ||
@@ -181,14 +186,16 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 		}
 		_, err = tx.Exec(`
 			INSERT INTO tarvis_import_clients(
-				operation_id, client_index, source_record_sha256, source_status, source_expires_at,
+				operation_id, client_index, source_record_sha256, source_label, source_status, source_expires_at,
 				source_traffic_bytes, source_download_traffic_bytes, source_upload_traffic_bytes,
 				source_quota_mode, source_quota_bytes, source_download_quota_bytes,
-				source_upload_quota_bytes, source_speed_limit_mbps, state
-			) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'staged')
-		`, operationID, index, client.SourceRecordSHA256[:], client.SourceStatus, client.SourceExpiresAt,
+				source_upload_quota_bytes, source_speed_limit_mbps, source_download_speed_kbps,
+				source_upload_speed_kbps, state
+			) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'staged')
+		`, operationID, index, client.SourceRecordSHA256[:], client.SourceLabel, client.SourceStatus, client.SourceExpiresAt,
 			client.TrafficBytes, client.DownloadTrafficBytes, client.UploadTrafficBytes,
-			quotaMode, client.QuotaBytes, client.DownloadQuotaBytes, client.UploadQuotaBytes, client.SpeedLimitMbps)
+			quotaMode, client.QuotaBytes, client.DownloadQuotaBytes, client.UploadQuotaBytes,
+			client.SpeedLimitMbps, client.DownloadSpeedKbps, client.UploadSpeedKbps)
 		if err != nil {
 			return TarvisImportOperation{}, fmt.Errorf("stage TARVIS client %d: %w", index, err)
 		}
