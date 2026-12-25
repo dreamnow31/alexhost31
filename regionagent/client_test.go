@@ -73,10 +73,13 @@ func makeTestPKI(t *testing.T) testPKI {
 
 	serverKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil { t.Fatal(err) }
+	serverURI, err := url.Parse("spiffe://alexhost31/region/de-1")
+	if err != nil { t.Fatal(err) }
 	serverCert := &x509.Certificate{
 		SerialNumber: big.NewInt(2),
 		Subject: pkix.Name{CommonName: "region.test"},
 		DNSNames: []string{"region.test"},
+		URIs: []*url.URL{serverURI},
 		NotBefore: now.Add(-time.Hour),
 		NotAfter: now.Add(time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature,
