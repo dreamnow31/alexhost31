@@ -369,6 +369,7 @@ func registeredDeviceCount(loaded *Database) int {
 }
 
 func deviceLimitReached(loaded *Database, deviceID string) bool {
+	deviceID = strings.TrimSpace(deviceID)
 	if loaded == nil || deviceID == "" {
 		return false
 	}
