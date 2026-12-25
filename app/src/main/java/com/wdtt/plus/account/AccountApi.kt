@@ -613,14 +613,15 @@ internal class AccountSessionStore(context: Context) {
             val cipherText = cipher.doFinal(plaintext)
             iv = cipherIv
             encrypted = cipherText
-            combined = ByteArray(cipherIv.size + cipherText.size).also { payload ->
-                cipherIv.copyInto(payload, destinationOffset = 0)
-                cipherText.copyInto(payload, destinationOffset = cipherIv.size)
+            val payload = ByteArray(cipherIv.size + cipherText.size).also { bytes ->
+                cipherIv.copyInto(bytes, destinationOffset = 0)
+                cipherText.copyInto(bytes, destinationOffset = cipherIv.size)
             }
+            combined = payload
             check(
                 preferences.edit().putString(
                     key,
-                    Base64.encodeToString(combined, Base64.NO_WRAP)
+                    Base64.encodeToString(payload, Base64.NO_WRAP)
                 ).commit()
             ) {
                 "Не удалось надёжно сохранить сессию аккаунта."
