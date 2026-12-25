@@ -39,6 +39,8 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
     private long fallbackSessionCounter, fallbackSessionId;
     private CancellationTokenSource? fallbackCancellation;
     private TaskCompletionSource<bool>? fallbackReadySignal;
+    private long vpnInterfaceReadyGeneration = -1;
+    private long vpnEndpointUnavailableGeneration = -1;
     internal void SetTeamsUser(string sid) { lock (stateLock) { if (teamsUser.Length > 0 && teamsUser != sid) throw new UnauthorizedAccessException(); teamsUser = sid; } }
     private long startedAt, transportEpoch;
     private string trafficStatus = "";
@@ -671,14 +673,14 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
         }
     }
 
-    private async Task RunFallbackAsync(long sessionGeneration, CancellationToken token)
+    private async Task RunFallbackAsync(long sessionGeneration, VpnFallbackFailure initialFailure, CancellationToken token)
     {
         try
         {
             var session = fallbackCoordinator.Snapshot(sessionGeneration);
             if (session == null) return;
             bool connected = await fallbackCoordinator.TryFailoverAsync(sessionGeneration,
-                VpnFallbackFailure.TransportLost, Environment.TickCount64,
+                initialFailure, Environment.TickCount64,
                 (candidate, cancellation) => StartFallbackCandidateAsync(candidate, sessionGeneration, cancellation), token);
 
             while (!connected && !token.IsCancellationRequested)
@@ -715,6 +717,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
     {
         long fallbackSession = 0;
         CancellationToken fallbackToken = default;
+        VpnFallbackFailure fallbackFailure = VpnFallbackFailure.TransportLost;
         try
         {
             await child.WaitForExitAsync();
@@ -726,11 +729,15 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
                 {
                     bool completed = checkingHashes && child.ExitCode == 0 && hashProgress.Complete;
                     bool reportedFailure = state == "error";
+                    bool endpointFailure = VpnFallbackPolicy.IsConfirmedEndpointFailure(
+                        Interlocked.Read(ref vpnInterfaceReadyGeneration),
+                        Interlocked.Read(ref vpnEndpointUnavailableGeneration),
+                        startedGeneration);
                     var session = fallbackSessionId > 0 ? fallbackCoordinator.Snapshot(fallbackSessionId) : null;
                     bool failedCandidate = !checkingHashes && !reportedFailure && desired.Mode == "vpn" &&
                         session != null && session.ActiveSlot != desired.Slot;
                     bool canFailover = !checkingHashes && !reportedFailure && desired.Mode == "vpn" &&
-                        readyState == "vpn_ready" && networkLifecycle.Available && !sleeping &&
+                        (readyState == "vpn_ready" || endpointFailure) && networkLifecycle.Available && !sleeping &&
                         state is not ("user_interaction_required" or "error" or "trusted_network" or "suspended" or "waiting_network" or "vpn_conflict") &&
                         session is { AutomaticIntent: true, ManualOverride: false } && session.ActiveSlot == desired.Slot;
 
@@ -748,6 +755,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
                     {
                         fallbackSession = fallbackSessionId;
                         fallbackToken = fallbackCancellation?.Token ?? default;
+                        if (endpointFailure) fallbackFailure = VpnFallbackFailure.ServerUnavailable;
                         await StopChildAsync();
                         Event("connecting", "Основной VPN-транспорт неожиданно завершился. Подготавливаем резервное подключение.");
                     }
@@ -773,7 +781,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             }
             finally { gate.Release(); }
 
-            if (fallbackSession > 0) _ = RunFallbackAsync(fallbackSession, fallbackToken);
+            if (fallbackSession > 0) _ = RunFallbackAsync(fallbackSession, fallbackFailure, fallbackToken);
         }
         catch (InvalidOperationException) { }
     }
@@ -833,6 +841,28 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             else { Event("user_interaction_required", "Запрос CAPTCHA отклонён; повторите подключение", "warning"); CancelProbe(); _ = StopForInteractionAsync(startedGeneration); }
             return;
         }
+        if (desired == null) return;
+        if (line == "VPN_INTERFACE_READY_V1")
+        {
+            Interlocked.Exchange(ref vpnInterfaceReadyGeneration, startedGeneration);
+            if (fallbackSessionId > 0 && fallbackCoordinator.Snapshot(fallbackSessionId) == null &&
+                desired is { Mode: "vpn", ManagedProfile: false } preferred)
+            {
+                if (!fallbackCoordinator.Begin(fallbackSessionId, preferred, fallbackCandidates))
+                {
+                    CancelFallbackSession();
+                    Event(null, "Резервные VPN-профили не прошли проверку; автоматическое переключение отключено.", "warning", "vpn_fallback_invalid");
+                }
+            }
+            Event(null, "Проверяем доступность VPN-сервера…", "info", "vpn_endpoint_probe");
+            return;
+        }
+        if (line == "VPN_ENDPOINT_UNAVAILABLE_V1")
+        {
+            Interlocked.Exchange(ref vpnEndpointUnavailableGeneration, startedGeneration);
+            Event(null, "VPN-сервер не отвечает на проверку через туннель. Пробуем резервный профиль.", "warning", "vpn_endpoint_unavailable");
+            return;
+        }
         if (desired == null || RuntimeEvents.Parse(line, desired, checkingHashes, proxyNetwork) is not { } item) return;
         switch (item.Kind)
         {
@@ -877,15 +907,6 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
                 Event(networkLifecycle.Available ? readyState : null, item.Message);
                 fallbackReadySignal?.TrySetResult(true);
                 fallbackReadySignal = null;
-                if (fallbackSessionId > 0 && fallbackCoordinator.Snapshot(fallbackSessionId) == null &&
-                    desired is { Mode: "vpn", ManagedProfile: false } preferred)
-                {
-                    if (!fallbackCoordinator.Begin(fallbackSessionId, preferred, fallbackCandidates))
-                    {
-                        CancelFallbackSession();
-                        Event(null, "Резервные VPN-профили не прошли проверку; автоматическое переключение отключено.", "warning", "vpn_fallback_invalid");
-                    }
-                }
                 if (VpnSharingPolicy.Enabled(desired)) _ = ActivateSharingAsync(startedGeneration, vpnInterfaceIndex);
                 break;
             case "interaction": hashProgress.Interrupt("captcha"); Event("user_interaction_required", item.Message, item.Level); interaction = true; break;

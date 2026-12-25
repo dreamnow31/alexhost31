@@ -9,6 +9,17 @@ public sealed class VpnFallbackPolicyTests
         long? lastAttempt = null) =>
         new(4, preferred, active, attempted ?? [], automatic, manualOverride, lastAttempt);
 
+    [Theory]
+    [InlineData(12, 12, 12, true)]
+    [InlineData(11, 12, 12, false)]
+    [InlineData(12, 11, 12, false)]
+    [InlineData(-1, 12, 12, false)]
+    [InlineData(12, 12, 0, false)]
+    public void EndpointFailureRequiresMatchingReadyAndFailureGeneration(
+        long interfaceReady, long endpointUnavailable, long expected, bool expectedResult) =>
+        Assert.Equal(expectedResult, VpnFallbackPolicy.IsConfirmedEndpointFailure(
+            interfaceReady, endpointUnavailable, expected));
+
     [Fact]
     public void UserDisconnectAndManualOverrideNeverFailOver()
     {

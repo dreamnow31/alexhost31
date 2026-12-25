@@ -1,0 +1,43 @@
+name: AlexHost31 Go Client CI
+
+on:
+  push:
+    branches:
+      - "feature/**"
+      - "fix/**"
+    paths:
+      - "go_client/**"
+      - "pathprobe/**"
+      - ".github/workflows/go-client-ci.yml"
+  pull_request:
+    paths:
+      - "go_client/**"
+      - "pathprobe/**"
+      - ".github/workflows/go-client-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-client-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Go client tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.12"
+          cache: true
+          cache-dependency-path: go_client/go.sum
+      - name: Run Go client tests
+        working-directory: go_client
+        run: go test ./...
