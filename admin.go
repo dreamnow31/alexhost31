@@ -51,6 +51,7 @@ type adminClientState struct {
 	Password       string                   `json:"password"`
 	DownBytes      int64                    `json:"down_bytes"`
 	UpBytes        int64                    `json:"up_bytes"`
+	TrafficGeneration uint64                `json:"traffic_generation,omitempty"`
 	Traffic        []TrafficBucket          `json:"traffic,omitempty"`
 	TrafficImports map[string]TrafficImport `json:"traffic_imports,omitempty"`
 	BindHistory    []BindHistoryEntry       `json:"bind_history,omitempty"`
@@ -207,6 +208,7 @@ type adminPasswordInfo struct {
 	PurgeAfter          int64              `json:"purge_after,omitempty"`
 	DownBytes           int64              `json:"down_bytes,omitempty"`
 	UpBytes             int64              `json:"up_bytes,omitempty"`
+	TrafficGeneration    uint64             `json:"traffic_generation,omitempty"`
 	DeviceID            string             `json:"device_id,omitempty"`
 	DeviceName          string             `json:"device_name,omitempty"`
 	DeviceIP            string             `json:"device_ip,omitempty"`
@@ -1354,6 +1356,7 @@ func buildAdminPasswordInfo(loaded *Database, password string, entry *PasswordEn
 	info.PurgeAfter = entry.PurgeAfter
 	info.DownBytes = entry.DownBytes
 	info.UpBytes = entry.UpBytes
+	info.TrafficGeneration = entry.TrafficGeneration
 	info.DeviceID = entry.DeviceID
 	info.BindEventsCount = len(entry.BindHistory)
 	info.Traffic = buildAdminTrafficPeriod(entry.Traffic, entry.DownBytes, entry.UpBytes)
@@ -2223,6 +2226,11 @@ func adminCleanupOrphans(configDir string, loaded *Database, wgDev wgDevice, liv
 }
 
 func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error) {
+	for _, entry := range loaded.Passwords {
+		if entry != nil && entry.TrafficGeneration == ^uint64(0) {
+			return adminResponse{}, errors.New("traffic counter generation exhausted")
+		}
+	}
 	loaded.AdminDownBytes = 0
 	loaded.AdminUpBytes = 0
 	loaded.AdminTraffic = nil
@@ -2230,6 +2238,7 @@ func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error
 		if entry == nil {
 			continue
 		}
+		entry.TrafficGeneration++
 		entry.DownBytes = 0
 		entry.UpBytes = 0
 		entry.Traffic = nil
