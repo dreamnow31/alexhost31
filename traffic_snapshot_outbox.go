@@ -139,6 +139,22 @@ func (o *trafficSnapshotOutbox) enqueue(sessionID string, generation uint64, dow
 	return snapshot, nil
 }
 
+func (o *trafficSnapshotOutbox) allSnapshots() []trafficSnapshot {
+	if o == nil {
+		return nil
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	result := append([]trafficSnapshot(nil), o.data.Snapshots...)
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].SessionID == result[j].SessionID {
+			return result[i].Sequence < result[j].Sequence
+		}
+		return result[i].SessionID < result[j].SessionID
+	})
+	return result
+}
+
 func (o *trafficSnapshotOutbox) pending(now time.Time, limit int) []trafficSnapshot {
 	if o == nil || limit <= 0 {
 		return nil
