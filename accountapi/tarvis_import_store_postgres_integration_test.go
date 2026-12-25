@@ -46,7 +46,7 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     copy(req.RequestSHA256[:], tarvisStoreTestBytes32(3))
     var source [32]byte; copy(source[:], tarvisStoreTestBytes32(5))
     quota := int64(1000000); speed := 25
-    req.Clients = []TarvisImportStageClient{{SourceRecordSHA256:source, SourceStatus:"active", TrafficBytes:1234, QuotaBytes:&quota, SpeedLimitMbps:&speed}}
+    req.Clients = []TarvisImportStageClient{{SourceRecordSHA256:source, SourceLabel:"TARVIS test client", SourceStatus:"active", TrafficBytes:1234, QuotaBytes:&quota, SpeedLimitMbps:&speed, DownloadSpeedKbps:512, UploadSpeedKbps:256}}
     store := &PostgresStore{db:db}
 
     // Directional counters and split quotas must survive staging without flattening.
@@ -55,9 +55,12 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     copy(splitRequest.RequestSHA256[:], tarvisStoreTestBytes32(11))
     downloadQuota := int64(2_000_000)
     splitClient := req.Clients[0]
+    splitClient.SourceLabel = "Directional speed client"
     splitClient.TrafficBytes = 579
     splitClient.DownloadTrafficBytes = 123
     splitClient.UploadTrafficBytes = 456
+    splitClient.DownloadSpeedKbps = 2048
+    splitClient.UploadSpeedKbps = 1024
     splitClient.QuotaMode = "split"
     splitClient.QuotaBytes = nil
     splitClient.DownloadQuotaBytes = &downloadQuota
@@ -70,14 +73,19 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     var downQuota sql.NullInt64
     var upQuota sql.NullInt64
     var totalQuota sql.NullInt64
+    var sourceLabel string
+    var downSpeed, upSpeed int64
     if err = db.QueryRow(`SELECT source_download_traffic_bytes, source_upload_traffic_bytes,
-        source_quota_mode, source_quota_bytes, source_download_quota_bytes, source_upload_quota_bytes
+        source_quota_mode, source_quota_bytes, source_download_quota_bytes, source_upload_quota_bytes,
+        source_label, source_download_speed_kbps, source_upload_speed_kbps
         FROM tarvis_import_clients WHERE operation_id=$1::uuid AND client_index=0`,
-        splitOperation.OperationID).Scan(&downTraffic, &upTraffic, &quotaMode, &totalQuota, &downQuota, &upQuota); err != nil {
+        splitOperation.OperationID).Scan(&downTraffic, &upTraffic, &quotaMode, &totalQuota, &downQuota, &upQuota,
+        &sourceLabel, &downSpeed, &upSpeed); err != nil {
         t.Fatal(err)
     }
     if downTraffic != 123 || upTraffic != 456 || quotaMode != "split" ||
-        totalQuota.Valid || !downQuota.Valid || downQuota.Int64 != downloadQuota || upQuota.Valid {
+        totalQuota.Valid || !downQuota.Valid || downQuota.Int64 != downloadQuota || upQuota.Valid ||
+        sourceLabel != "Directional speed client" || downSpeed != 2048 || upSpeed != 1024 {
         t.Fatalf("split quota staging lost directionality: down=%d up=%d mode=%q total=%+v downQuota=%+v upQuota=%+v",
             downTraffic, upTraffic, quotaMode, totalQuota, downQuota, upQuota)
     }
@@ -90,6 +98,8 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
         {"total_with_directional_quota", func() TarvisImportStageClient { c := req.Clients[0]; c.DownloadQuotaBytes = &downloadQuota; return c }()},
         {"unknown_quota_mode", func() TarvisImportStageClient { c := req.Clients[0]; c.QuotaMode = "combined"; return c }()},
         {"negative_download_traffic", func() TarvisImportStageClient { c := req.Clients[0]; c.DownloadTrafficBytes = -1; return c }()},
+        {"negative_download_speed", func() TarvisImportStageClient { c := req.Clients[0]; c.DownloadSpeedKbps = -1; return c }()},
+        {"oversized_upload_speed", func() TarvisImportStageClient { c := req.Clients[0]; c.UploadSpeedKbps = 10_000_001; return c }()},
         {"negative_upload_quota", func() TarvisImportStageClient { c := splitClient; negative := int64(-1); c.UploadQuotaBytes = &negative; return c }()},
     }
     for i, invalid := range invalidCases {
