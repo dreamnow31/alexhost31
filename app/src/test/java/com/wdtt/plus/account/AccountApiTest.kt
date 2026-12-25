@@ -378,6 +378,30 @@ class AccountApiTest {
 
 
     @Test
+    fun locationCatalogUsesAuthenticatedAccountRouteAndParsesAvailability() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"generated_at":"2026-12-26T00:00:00Z","locations":[{"id":"de-frankfurt","name":"Frankfurt","country_code":"DE","city":"","status":"available","load_percent":42,"maintenance":false}]}""",
+                ),
+        )
+        server.start()
+        try {
+            val result = AccountApi(server.url("/").toString()).locations("account-token")
+            val request = server.takeRequest()
+            assertEquals("/api/v1/account/locations", request.path)
+            assertEquals("Bearer account-token", request.getHeader("Authorization"))
+            assertEquals("Frankfurt", result.locations.single().name)
+            assertEquals(42, result.locations.single().loadPercent)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun accountApiDoesNotForwardRequestsThroughRedirects() = runBlocking {
         val server = MockWebServer()
         server.start()
