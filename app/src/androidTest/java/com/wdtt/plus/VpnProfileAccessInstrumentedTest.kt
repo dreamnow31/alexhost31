@@ -52,6 +52,50 @@ class VpnProfileAccessInstrumentedTest {
     }
 
     @Test
+    fun userRoleCannotChangeVpn1TunnelParametersButAdministratorCan() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = SettingsStore(context)
+        val previousRole = store.interfaceRole.first()
+        val before = store.tunnelProfileSnapshot(0)
+        try {
+            store.saveInterfaceRole("user")
+            store.saveManualTunnelConnection(
+                peer = "user-mode-must-not-write.example",
+                password = "blocked-password",
+                manualPortsEnabled = true,
+                serverDtlsPort = 56010,
+                serverWgPort = 56011,
+                listenPort = 9010,
+            )
+            store.saveTransportExperiment("tcp", 0)
+            store.saveConnectionSni("blocked.example", 0)
+            assertEquals(before, store.tunnelProfileSnapshot(0))
+
+            store.saveInterfaceRole("admin")
+            store.saveManualTunnelConnection(
+                peer = "admin-write.example",
+                password = "admin-password",
+                manualPortsEnabled = true,
+                serverDtlsPort = 56020,
+                serverWgPort = 56021,
+                listenPort = 9020,
+            )
+            assertEquals("admin-write.example", store.tunnelProfileSnapshot(0).peer)
+        } finally {
+            store.saveInterfaceRole("admin")
+            store.saveManualTunnelConnection(
+                peer = before.peer,
+                password = before.connectionPassword,
+                manualPortsEnabled = before.manualPortsEnabled,
+                serverDtlsPort = before.serverDtlsPort,
+                serverWgPort = before.serverWgPort,
+                listenPort = before.listenPort,
+            )
+            store.saveInterfaceRole(previousRole)
+        }
+    }
+
+    @Test
     fun accessPolicyProtectsOnlyVpn1ForUserRole() {
         assertFalse(canEditVpnProfile(0, "user"))
         assertTrue(canEditVpnProfile(1, "user"))
