@@ -1478,7 +1478,9 @@ func adminCreatePassword(configDir string, loaded *Database, args []string) (adm
 		return adminResponse{}, err
 	}
 	limits.recordCreation()
-	cleanupExpiredPasswordsAdmin(loaded)
+	if removed:=cleanupExpiredPasswordsAdmin(loaded);removed>0 {
+		if err:=saveAdminDB(configDir,loaded);err!=nil{return adminResponse{},err}
+	}
 	if len(loaded.Passwords) >= loaded.MaxPasswords {
 		return adminResponse{}, newAdminCommandError("capacity_full", fmt.Sprintf("лимит клиентов: максимум %d", loaded.MaxPasswords))
 	}
