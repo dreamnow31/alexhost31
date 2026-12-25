@@ -2,18 +2,17 @@
 
 ## Launcher artwork
 
-- `mipmap-anydpi-v26/ic_launcher.xml` and `ic_launcher_round.xml` share the same adaptive background, foreground and monochrome mark.
-- `ic_alexhost31_adaptive.xml` is a 108dp vector. Its foreground group is scaled to 0.66 around the 54dp center, keeping the shield inside the 66dp circular safe zone used by common adaptive-icon masks.
-- `ic_alexhost31_mark.xml` is the matching monochrome launcher mask.
-- The legacy `ic_launcher_monochrome.xml` resource points to the same monochrome mark.
+- Source artwork: `docs/icon-sources/alexhost31_anime_icon.jpg`.
+- `generate_icon_assets.py` creates the drawable copy `ic_alexhost31_anime_brand.jpg` and an adaptive foreground wrapper with 22dp insets on a 108dp canvas. The resulting 64dp artwork area follows the generator's Android mask-safe sizing.
+- Adaptive launcher and round launcher use the same anime foreground, the shared AlexHost31 navy background, and the monochrome WDTT mark from `wdtt_plus_monochrome.svg`.
+- The same anime source is used in the account dashboard brand header.
 
 ## Splash and system surfaces
 
-- Android 12+ uses `values-v31/themes.xml` with the shared AlexHost31 navy splash background and the safe-zone foreground.
-- Android 9–11 use `splash_legacy.xml` as the window background.
+- Android 12+ uses `@mipmap/ic_launcher` for the system splash icon.
+- Android 9–11 use the same adaptive launcher icon in `splash_legacy.xml`.
 - The translucent shortcut/control activity keeps a transparent window and transparent system bars; it does not inherit the splash background.
-- Quick Settings and notification resources use a separate 24dp monochrome vector. Its 0.90 scale fills the small-icon viewport without clipping.
-- Existing tile/notification resource IDs are retained and point to the same new monochrome design.
+- Quick Settings and tunnel notifications use the SVG-generated 24dp monochrome vectors. The paused notification keeps its separate pause-state glyph.
 
 ## Account dashboard sizing
 
@@ -24,5 +23,6 @@
 ## Verification
 
 - Android resource compilation and debug build are covered by the Android CI job.
+- The icon generator also produces density-specific launcher assets, a Play Store source image, notification/tile vectors and Android TV banners.
 - The manual device pass should still check circular, squircle and rounded-square launcher masks; Android 9–11 and Android 12+ splash transitions; notification shade and Quick Settings rendering; and narrow-phone versus tablet dashboard widths.
 - CI success is not a substitute for that physical-device visual pass.
