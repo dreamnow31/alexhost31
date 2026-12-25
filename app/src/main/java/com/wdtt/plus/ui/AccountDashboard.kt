@@ -405,8 +405,7 @@ fun AccountDashboard(
                 Icons.Filled.Devices,
             )
 
-            HorizontalDivider()
-            Text("Мои устройства", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            AccountSectionHeading("Мои устройства", "Управление устройствами и доступом к VPN")
             if (devices.isEmpty()) {
                 Text("Список устройств пуст или пока недоступен.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
@@ -425,7 +424,7 @@ fun AccountDashboard(
                     }
                 }
             }
-            HorizontalDivider()
+            AccountSectionHeading("Локации VPN", "Доступность серверов и состояние регионов")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -495,8 +494,7 @@ fun AccountDashboard(
                     )
                 }
             }
-            HorizontalDivider()
-            Text("Активные тарифы", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            AccountSectionHeading("Активные тарифы", "Текущие подписки и автопродление")
             val activeTariffs = tariffs?.subscriptions.orEmpty()
             if (activeTariffs.isEmpty()) {
                 Text("Активные подписки не найдены.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -522,8 +520,7 @@ fun AccountDashboard(
                 }
             }
 
-            HorizontalDivider()
-            Text("Ожидают активации", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            AccountSectionHeading("Ожидают активации", "Предоплаченные тарифы")
             val pendingPurchases = tariffs?.pendingActivation.orEmpty()
             if (pendingPurchases.isEmpty()) {
                 Text("Предоплаченных тарифов в очереди нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -551,8 +548,7 @@ fun AccountDashboard(
                     )
                 }
             }
-            HorizontalDivider()
-            Text("Каталог тарифов", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            AccountSectionHeading("Каталог тарифов", "Выберите подходящий план обслуживания")
             if (plans.isEmpty()) {
                 Text("Публичные тарифы пока не опубликованы.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
@@ -571,8 +567,7 @@ fun AccountDashboard(
                 }
             }
 
-            HorizontalDivider()
-            Text("История покупок", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            AccountSectionHeading("История покупок", "Все приобретённые тарифы")
             val purchaseHistory = tariffs?.purchaseHistory.orEmpty()
             if (purchaseHistory.isEmpty()) {
                 Text("Покупок пока нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -588,8 +583,7 @@ fun AccountDashboard(
                 }
             }
 
-            HorizontalDivider()
-            Text("История платежей и операций", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            AccountSectionHeading("Платежи и операции", "Пополнения, списания и возвраты средств")
             when {
                 billingHistoryMessage != null -> Text(
                     billingHistoryMessage!!,
@@ -833,6 +827,26 @@ fun AccountDashboard(
     }
 }
 
+
+@Composable
+private fun AccountSectionHeading(title: String, subtitle: String) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
 
 @Composable
 private fun SubscriptionCard(
