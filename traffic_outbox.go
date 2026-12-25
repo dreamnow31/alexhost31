@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -261,8 +262,10 @@ func applyTrafficOutboxLocked() error {
 		return nil
 	}
 	if err := saveTrafficCheckpoint(); err != nil {
+		atomic.StoreInt32(&dbTrafficDirty, 1)
 		return fmt.Errorf("persist traffic snapshot checkpoint: %w", err)
 	}
+	atomic.StoreInt32(&dbTrafficDirty, 0)
 	// The sequence persisted in passwords.json makes replay safe if this
 	// outbox rewrite or removal fails after the database commit.
 	if len(remaining) == 0 {
