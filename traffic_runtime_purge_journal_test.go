@@ -5,7 +5,7 @@ import "testing"
 func TestRuntimeCredentialPurgePreservesTrafficTombstone(t *testing.T) {
 	previous:=db
 	defer func(){db=previous}()
-	const password="ABCDEFGHJKLMNPQR"
+	const password="Runt1mePurgeABC12"
 	entry:=&PasswordEntry{
 		TrafficSessionID:"AbCdEf0123456789_-AbCd",
 		TrafficGeneration:6,
