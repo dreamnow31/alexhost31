@@ -414,3 +414,63 @@ func (s *PostgresStore) GetTarvisImportOperation(token, operationID string) (Tar
 	}
 	return result, nil
 }
+
+
+type AdminImportRegion struct {
+	ID string `json:"id"`
+	Name string `json:"name"`
+	CountryCode string `json:"country_code"`
+	City string `json:"city"`
+	Status string `json:"status"`
+	LoadPercent *int `json:"load_percent"`
+	Maintenance bool `json:"maintenance"`
+}
+
+// ListAdminImportRegions returns enabled target regions for the administrator's
+// staging workflow. It performs no account or VPN-server mutation.
+func (s *PostgresStore) ListAdminImportRegions(token string) ([]AdminImportRegion, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("begin TARVIS region list: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err = adminActorID(tx, token); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(`
+		SELECT id, display_name, country_code, city,
+		       CASE WHEN maintenance THEN 'maintenance' ELSE status END,
+		       load_percent, maintenance
+		FROM regions
+		WHERE is_enabled = TRUE
+		ORDER BY display_name, id
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("query TARVIS target regions: %w", err)
+	}
+	defer rows.Close()
+	result := make([]AdminImportRegion, 0)
+	for rows.Next() {
+		var item AdminImportRegion
+		var load sql.NullInt64
+		if err = rows.Scan(&item.ID, &item.Name, &item.CountryCode, &item.City,
+			&item.Status, &load, &item.Maintenance); err != nil {
+			return nil, fmt.Errorf("scan TARVIS target region: %w", err)
+		}
+		if load.Valid {
+			value := int(load.Int64)
+			item.LoadPercent = &value
+		}
+		result = append(result, item)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate TARVIS target regions: %w", err)
+	}
+	if err = rows.Close(); err != nil {
+		return nil, fmt.Errorf("close TARVIS target region rows: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit TARVIS region list: %w", err)
+	}
+	return result, nil
+}
