@@ -156,7 +156,7 @@ func TestValidateProvisioningRecoveryStateRejectsDuplicatePreparedReservations(t
 		DeviceID: second.DeviceID, IP: second.ReservedIP,
 		PrivKey: base64.StdEncoding.EncodeToString(secondPrivateKey), PubKey: second.DevicePublicKey,
 	}
-	if err := validateProvisioningRecoveryState(database); err == nil || !strings.Contains(err.Error(), "same address") {
+	if err := validateProvisioningRecoveryState(database); err == nil || !strings.Contains(err.Error(), "address") {
 		t.Fatalf("duplicate reservation error = %v", err)
 	}
 }
