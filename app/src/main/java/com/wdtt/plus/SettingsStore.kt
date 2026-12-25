@@ -3543,6 +3543,7 @@ class SettingsStore(context: Context) {
     ) {
         val profile = profileIndex.coerceIn(0, VPN_PROFILE_COUNT - 1)
         dataStore.edit { prefs ->
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             val managedNow = prefs[getProfileKey(REMOTE_MANAGED_PROFILE, profile)] == true
             if (!(preserveManagedConnection || managedNow)) {
                 prefs[getProfileKey(PEER, profile)] = peer
