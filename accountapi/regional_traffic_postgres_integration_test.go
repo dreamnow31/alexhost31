@@ -110,6 +110,11 @@ func TestPostgresRegionalTrafficIntegrationIdempotencyAndGeneration(t *testing.T
 	if err != nil || !staleResult.Accepted || !staleResult.Stale || staleResult.Sequence != 4 {
 		t.Fatalf("unseen lower sequence acknowledgement=%+v err=%v", staleResult, err)
 	}
+	staleBeyondHighWater := stale
+	staleBeyondHighWater.UploadedBytes = 201
+	if _, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, staleBeyondHighWater); !errors.Is(err, ErrRegionalTrafficConflict) {
+		t.Fatalf("stale snapshot above committed cumulative counters error=%v", err)
+	}
 	decreasing := gap
 	decreasing.Sequence = 5
 	decreasing.UploadedBytes = 199
@@ -156,6 +161,18 @@ func TestPostgresRegionalTrafficIntegrationIdempotencyAndGeneration(t *testing.T
 	if err := store.db.QueryRow("SELECT count(*) FROM regional_traffic_streams WHERE region_id=$1", fixture.regionID).Scan(&streamCount); err != nil { t.Fatal(err) }
 	if err := store.db.QueryRow("SELECT count(*) FROM regional_traffic_snapshots WHERE region_id=$1", fixture.regionID).Scan(&snapshotCount); err != nil { t.Fatal(err) }
 	if streamCount != 3 || snapshotCount != 6 { t.Fatalf("streams=%d snapshots=%d, want 3 and 6", streamCount, snapshotCount) }
+
+	// A high-water row without its matching digest cannot authenticate an
+	// equal-sequence retry; fail closed rather than acknowledging it stale.
+	result, err := store.db.Exec(`DELETE FROM regional_traffic_snapshots
+		WHERE region_id=$1 AND traffic_session_id=$2 AND counter_generation=0 AND sequence=5`, fixture.regionID, fixture.sessionID)
+	if err != nil { t.Fatal(err) }
+	if affected, err := result.RowsAffected(); err != nil || affected != 1 {
+		t.Fatalf("deleted digest rows=%d err=%v, want exactly one", affected, err)
+	}
+	if _, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, lateOldGeneration); !errors.Is(err, ErrRegionalTrafficConflict) {
+		t.Fatalf("equal high-water sequence without digest row error=%v", err)
+	}
 }
 
 func TestPostgresRegionalTrafficIntegrationRejectsUnauthorizedAndUnboundReports(t *testing.T) {
