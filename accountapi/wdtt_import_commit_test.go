@@ -29,6 +29,8 @@ func TestValidateWDTTImportCommit(t *testing.T) {
 func TestValidateWDTTImportCommitPerRecordOverrides(t *testing.T) {
 	validKey := strings.Repeat("a", 64)
 	expiry := "2027-01-01T00:00:00Z"
+	deviceLimit := 10
+	quotaBytes := int64(0)
 	base := WDTTImportCommitRequest{
 		PanelURL: "https://wdtt.example/wdtt",
 		Username: "admin",
@@ -41,8 +43,8 @@ func TestValidateWDTTImportCommitPerRecordOverrides(t *testing.T) {
 			Username: "alex_wdtt_123",
 			PlanID: "personal",
 			ExpiresAt: &expiry,
-			TargetDeviceLimit: 10,
-			QuotaBytes: 0,
+			TargetDeviceLimit: &deviceLimit,
+			QuotaBytes: &quotaBytes,
 		}},
 	}
 	if err := validateWDTTImportCommit(base); err != nil {
@@ -58,8 +60,10 @@ func TestValidateWDTTImportCommitPerRecordOverrides(t *testing.T) {
 		{"invalid plan", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].PlanID = "../main" }},
 		{"invalid expiry", func(v *WDTTImportCommitRequest) { invalidExpiry := "tomorrow"; v.UserOverrides[0].ExpiresAt = &invalidExpiry }},
 		{"missing expiry", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].ExpiresAt = nil }},
-		{"invalid device limit", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].TargetDeviceLimit = 0 }},
-		{"negative quota", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].QuotaBytes = -1 }},
+		{"invalid device limit", func(v *WDTTImportCommitRequest) { zero := 0; v.UserOverrides[0].TargetDeviceLimit = &zero }},
+		{"missing device limit", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].TargetDeviceLimit = nil }},
+		{"negative quota", func(v *WDTTImportCommitRequest) { negative := int64(-1); v.UserOverrides[0].QuotaBytes = &negative }},
+		{"missing quota", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].QuotaBytes = nil }},
 		{"duplicate override", func(v *WDTTImportCommitRequest) { v.UserOverrides = append(v.UserOverrides, v.UserOverrides[0]) }},
 	}
 	for _, tc := range cases {
