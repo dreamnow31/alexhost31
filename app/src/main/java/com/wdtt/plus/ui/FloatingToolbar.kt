@@ -347,12 +347,8 @@ fun FloatingToolbar(
                                         }
                                     )
                             ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Column(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
