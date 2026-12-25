@@ -323,7 +323,7 @@ func TestAdminTrafficGenerationAckRejectsStaleCumulativeCounters(t *testing.T) {
 	loaded := &Database{
 		MainPassword: "wal-test-main",
 		Passwords: map[string]*PasswordEntry{
-			"wal-test-client": {
+			"wal-test-client": &PasswordEntry{
 				TrafficSessionID: sessionID,
 				TrafficGeneration: 1,
 				TrafficHistory: []TrafficGenerationSnapshot{{
