@@ -556,7 +556,7 @@ class TunnelService : Service() {
     private var foregroundNotificationAttached = false
     private var sleepWakeResultText: String? = null
     private var sleepWakeResultVisibleUntilMs = 0L
-    private var notificationProfileTitle: String = "TARVIS"
+    private var notificationProfileTitle: String = "AlexHost31"
     @Volatile private var connectionProfileIndex: Int? = null
     private var profileStateJob: Job? = null
     @Volatile private var requestedStopReason: TunnelStopReason? = null
@@ -1518,7 +1518,7 @@ class TunnelService : Service() {
                 ?: settingsStore.activeProfile.first().coerceIn(0, 2)
             settingsStore.profileNames.collect { profileNames ->
                 val profileLabel = vpnProfileDisplayName(profile, profileNames)
-                notificationProfileTitle = "TARVIS · $profileLabel"
+                notificationProfileTitle = "AlexHost31 · $profileLabel"
                 if (trustedWifiWaiting) {
                     updateTrustedWifiNotification()
                 } else if (TunnelManager.running.value && !isTunnelPaused) {
@@ -3816,7 +3816,7 @@ class TunnelService : Service() {
                                 TunnelManager.markStoppedAfterFailedRecovery()
                                 val issue = TunnelManager.connectionIssue.value
                                 showTunnelAlertNotification(
-                                    issue?.title ?: "TARVIS остановил соединение",
+                                    issue?.title ?: "AlexHost31 остановил соединение",
                                     issue?.action
                                         ?: "Связь не восстановилась автоматически. Проверьте сеть и включите соединение снова."
                                 )
@@ -3888,8 +3888,8 @@ class TunnelService : Service() {
         proxyVpnCaptureObservations = 0
         TunnelManager.noteProxyCapturedByVpn()
         showTunnelAlertNotification(
-            "Прокси TARVIS остановлен",
-            "Исключите TARVIS из маршрутизации внешнего VPN, чтобы убрать цикл и вернуть интернет.",
+            "Прокси AlexHost31 остановлен",
+            "Исключите AlexHost31 из маршрутизации внешнего VPN, чтобы убрать цикл и вернуть интернет.",
         )
         stopTunnel(TunnelStopReason.ProxyCapturedByVpn)
     }
@@ -3969,7 +3969,7 @@ class TunnelService : Service() {
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             TUNNEL_NOTIFICATION_CHANNEL_ID,
-            "TARVIS Туннель",
+            "AlexHost31 — VPN-туннель",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
             description = "Уведомление о работе туннеля"
@@ -3982,7 +3982,7 @@ class TunnelService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         val alertChannel = NotificationChannel(
             TUNNEL_ALERT_CHANNEL_ID,
-            "TARVIS проблемы туннеля",
+            "AlexHost31 — состояние VPN",
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = "Уведомления, когда VPN не смог восстановить соединение"
