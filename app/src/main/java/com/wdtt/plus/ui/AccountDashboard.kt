@@ -877,7 +877,6 @@ private fun PendingTariffCard(
 }
 
 @Composable
-@Composable
 private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Row(
