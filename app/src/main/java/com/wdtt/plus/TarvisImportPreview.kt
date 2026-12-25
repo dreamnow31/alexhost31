@@ -5,6 +5,7 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
 import java.time.Instant
+import java.time.LocalDate
 import java.util.regex.Pattern
 
 /**
@@ -41,6 +42,8 @@ object TarvisImportPreviewParser {
     private const val MAX_BACKUP_DOCUMENT_CHARS = 24_000_000
     private const val MAX_DATABASE_BYTES = 5_000_000
     private const val MAX_CLIENTS = 500
+    private const val MAX_TRAFFIC_DAYS = 3660
+    private const val MAX_BIND_HISTORY = 50
     private const val MAX_COUNTER = (1L shl 61) - 1
     private const val MAX_QUOTA = 1_000_000_000_000_000L
     private const val MAX_RATE_KBPS = 10_000_000L
@@ -123,7 +126,6 @@ object TarvisImportPreviewParser {
                 "В резервной копии больше $MAX_CLIENTS клиентов."
             }
             val clients = ArrayList<TarvisImportPreviewClient>(passwords.length())
-            val referencedDevices = mutableSetOf<String>()
             val deviceKeys = devices.keys()
             while (deviceKeys.hasNext()) {
                 val deviceId = deviceKeys.next()
@@ -140,18 +142,32 @@ object TarvisImportPreviewParser {
                 val limits = record.optJSONObject("limits") ?: JSONObject()
                 val expires = record.optLong("expires_at", 0L)
                 require(expires in 0..MAX_UNIX_SECONDS) { "В базе найден некорректный срок доступа." }
-                record.optString("device_id").trim().takeIf { it.isNotEmpty() }?.let(referencedDevices::add)
                 val history = record.optJSONArray("bind_history")
+                require(history == null || history.length() <= MAX_BIND_HISTORY) {
+                    "История привязки устройства превышает допустимый размер."
+                }
                 if (history != null) {
                     for (historyIndex in 0 until history.length()) {
-                        val binding = history.optJSONObject(historyIndex)
-                            ?: throw IllegalArgumentException("История привязки устройства повреждена.")
-                        val deviceId = binding.optString("device_id").trim()
-                        val status = binding.optString("status")
-                        val boundAt = binding.optLong("bound_at", 0L)
-                        if (deviceId.isNotEmpty() && status != "denied_mismatch" &&
-                            (boundAt > 0L || status == "active" || status == "unbound")) {
-                            referencedDevices += deviceId
+                        require(history.optJSONObject(historyIndex) != null) {
+                            "История привязки устройства повреждена."
+                        }
+                    }
+                }
+                val traffic = record.optJSONArray("traffic")
+                require(traffic == null || traffic.length() <= MAX_TRAFFIC_DAYS) {
+                    "История трафика клиента превышает допустимый размер."
+                }
+                if (traffic != null) {
+                    for (trafficIndex in 0 until traffic.length()) {
+                        val day = traffic.optJSONObject(trafficIndex)
+                            ?: throw IllegalArgumentException("История трафика клиента повреждена.")
+                        require(runCatching { LocalDate.parse(day.optString("date")) }.isSuccess) {
+                            "История трафика клиента содержит неверную дату."
+                        }
+                        val dayDown = day.optLong("down_bytes", -1L)
+                        val dayUp = day.optLong("up_bytes", -1L)
+                        require(dayDown in 0..MAX_COUNTER && dayUp in 0..MAX_COUNTER) {
+                            "История трафика клиента содержит некорректные счётчики."
                         }
                     }
                 }
@@ -198,9 +214,6 @@ object TarvisImportPreviewParser {
                     uploadKbps = uploadKbps,
                 )
                 // Do not retain the legacy key in the preview model.
-            }
-            require(referencedDevices.size == expectedDevices) {
-                "Количество привязанных устройств не совпадает с манифестом резервной копии."
             }
             return TarvisImportPreview(sourceHost, createdAt, clients)
         } finally {
