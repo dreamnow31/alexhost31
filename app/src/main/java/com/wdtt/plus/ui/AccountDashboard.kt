@@ -159,10 +159,14 @@ fun AccountDashboard(
 
     suspend fun refreshLocations(token: String) {
         try {
-            locations = api.locations(token).locations
-            locationMessage = null
+            val result = api.locations(token)
+            if (shouldContinueAccountRefresh(accessToken, token)) {
+                locations = result.locations
+                locationMessage = null
+            }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
+            if (!shouldContinueAccountRefresh(accessToken, token)) return
             if (error is AccountApiException && error.httpStatusCode == 401) {
                 handleAccountError(error, "Сессия аккаунта завершилась.")
             } else {
@@ -174,10 +178,14 @@ fun AccountDashboard(
 
     suspend fun refreshBillingHistory(token: String) {
         try {
-            billingHistory = api.billingHistory(token).items
-            billingHistoryMessage = null
+            val result = api.billingHistory(token)
+            if (shouldContinueAccountRefresh(accessToken, token)) {
+                billingHistory = result.items
+                billingHistoryMessage = null
+            }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
+            if (!shouldContinueAccountRefresh(accessToken, token)) return
             if (error is AccountApiException && error.httpStatusCode == 401) {
                 handleAccountError(error, "Сессия аккаунта завершилась.")
             } else {
@@ -355,10 +363,17 @@ fun AccountDashboard(
                             errorMessage = null
                             try {
                                 val token = accessToken ?: return@launch
-                                summary = api.summary(token)
-                                tariffs = api.tariffs(token)
-                                plans = api.catalog()
+                                val accountSummary = api.summary(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                val accountTariffs = api.tariffs(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                val planCatalog = api.catalog()
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                 val accountDevices = api.devices(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                summary = accountSummary
+                                tariffs = accountTariffs
+                                plans = planCatalog
                                 devices = accountDevices.devices
                                 devicePolicy = accountDevices
                                 refreshLocations(token)
@@ -368,9 +383,13 @@ fun AccountDashboard(
                             }
                             catch (error: Exception) {
                                 if (error is CancellationException) throw error
-                                handleAccountError(error, "Ошибка обновления.")
+                                if (shouldContinueAccountRefresh(accessToken, token)) {
+                                    handleAccountError(error, "Ошибка обновления.")
+                                }
                             }
-                            finally { isBusy = false }
+                            finally {
+                                if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false
+                            }
                         }
                     },
                 ) {
