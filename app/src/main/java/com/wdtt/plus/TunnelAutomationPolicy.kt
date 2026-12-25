@@ -15,6 +15,18 @@ internal fun shouldAttemptPreferredVpnOnProcessLaunch(
 ): Boolean = isLauncherLaunch && !alreadyAttemptedInProcess && !hasActiveTunnel &&
     selectedProfile in 0 until VPN_PROFILE_COUNT
 
+/** Process-scoped one-shot gate; recreated only when Android starts a new app process. */
+internal class PreferredVpnAutoStartGate {
+    private var claimed = false
+
+    @Synchronized
+    fun claim(): Boolean {
+        if (claimed) return false
+        claimed = true
+        return true
+    }
+}
+
 internal fun resolveBootRestoreMode(value: Int?, legacyEnabled: Boolean): BootRestoreMode =
     if (value == null) {
         if (legacyEnabled) BootRestoreMode.PREVIOUS else BootRestoreMode.OFF
