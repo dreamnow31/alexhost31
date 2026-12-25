@@ -45,6 +45,11 @@ class AccountDashboardSessionTest {
     }
 
     @Test
+    fun unauthorizedResponseCanFinishInvalidationAfterSessionWasAlreadyCleared() {
+        assertTrue(isExpectedAccountSession(null, "expired-session").not())
+    }
+
+    @Test
     fun unauthorizedResponseInvalidatesOnlyTheMatchingSession() {
         val storedToken = "current-session"
         val requestToken = "current-session"
