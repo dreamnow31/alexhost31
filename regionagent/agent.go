@@ -82,7 +82,7 @@ type AccountResponse struct {
 }
 type accountActionRequest struct { AccountRef string `json:"account_ref"` }
 
-const AgentVersion = "1.1.0"
+const AgentVersion = "1.2.0"
 
 var ErrAccountNotFound = errors.New("regional account not found")
 const ContractVersion = "2"
