@@ -16,3 +16,12 @@ CREATE TABLE IF NOT EXISTS account_region_traffic_counters (
 
 CREATE INDEX IF NOT EXISTS account_region_traffic_account_observed_idx
     ON account_region_traffic_counters(account_id, observed_at DESC);
+
+-- Establish a zero baseline at rollout for existing active bindings. New usage
+-- is counted from this migration forward, never retroactively from old stats.
+INSERT INTO account_region_traffic_counters
+    (binding_id, account_id, region_id, remote_account_ref, billing_down_bytes, billing_up_bytes, observed_at)
+SELECT id, account_id, region_id, remote_account_ref, 0, 0, now()
+FROM vpn_account_bindings
+WHERE status = 'active'
+ON CONFLICT (binding_id) DO NOTHING;
