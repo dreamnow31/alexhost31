@@ -655,7 +655,7 @@ func TestGlobalDeviceLimitCountsLegacyAdminDevicesMissingFromDeviceMap(t *testin
 	loaded := &Database{
 		MaxDevices: 2,
 		AdminProfile: AdminProfileEntry{
-			DeviceIDs: []string{"legacy-owner-device"},
+			DeviceIDs: []string{"client-device-a", "legacy-owner-device"},
 		},
 		Devices: map[string]*ClientDevice{
 			"client-device-a": {DeviceID: "client-device-a"},
