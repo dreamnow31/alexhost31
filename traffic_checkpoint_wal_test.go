@@ -90,6 +90,7 @@ func TestCheckpointTrafficWALPersistsCountersAndSequence(t *testing.T) {
 func TestRecoverTrafficCheckpointWALReplaysBeforeStartup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "passwords.json")
 	withTrafficWALTestFixture(t, path, 0, nil, false)
+	if err := saveTrafficCheckpoint(); err != nil { t.Fatalf("persist initial database checkpoint: %v", err) }
 	wal := &trafficCheckpointWAL{
 		Version: trafficCheckpointWALVersion,
 		Sequence: 1,
@@ -99,6 +100,22 @@ func TestRecoverTrafficCheckpointWALReplaysBeforeStartup(t *testing.T) {
 		}},
 	}
 	if err := writeTrafficCheckpointWAL(trafficCheckpointWALPath(), wal); err != nil { t.Fatal(err) }
+	if err := validateTrafficWALRecordsLocked(wal.Records); err != nil { t.Fatal(err) }
+	applyTrafficWALRecordsLocked(wal.Records)
+	db.TrafficWALSequence = wal.Sequence
+	if db.Passwords["wal-test-client"].DownBytes != 41 || db.Passwords["wal-test-client"].UpBytes != 59 {
+		t.Fatal("in-memory apply simulation did not apply the durable WAL")
+	}
+	// Simulate process death before the database checkpoint: discard all
+	// volatile state and reload the older on-disk database.
+	reloaded, err := loadDatabaseFile(path)
+	if err != nil { t.Fatal(err) }
+	db = reloaded
+	trafficWALState = nil
+	trafficWALPersistedSequence = db.TrafficWALSequence
+	if db.Passwords["wal-test-client"].DownBytes != 0 || db.Passwords["wal-test-client"].UpBytes != 0 {
+		t.Fatal("crash simulation unexpectedly persisted the in-memory apply")
+	}
 	if err := recoverTrafficCheckpointWAL(); err != nil { t.Fatal(err) }
 	entry := db.Passwords["wal-test-client"]
 	if entry.DownBytes != 41 || entry.UpBytes != 59 || db.TrafficWALSequence != 1 {
