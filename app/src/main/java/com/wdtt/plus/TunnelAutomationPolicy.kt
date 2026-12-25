@@ -100,6 +100,8 @@ internal class TunnelAutomationJournal(private val persistence: TunnelAutomation
     @Synchronized
     fun remember(profile: Int, bootCount: Int, elapsedMs: Long) {
         val old = persistence.read()
+        // A late service/profile observer must not erase an explicit user stop.
+        if (old.manualDisconnectSuppressed) return
         if (old.profile != profile || old.bootCount != bootCount) start(profile, bootCount, elapsedMs)
     }
 
