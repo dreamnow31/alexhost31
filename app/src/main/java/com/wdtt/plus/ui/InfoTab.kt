@@ -178,7 +178,6 @@ private const val RepositoryUrl = "https://github.com/Ivan4537/WDTT-Plus"
 private const val ChangelogUrl = "$RepositoryUrl/blob/main/CHANGELOG.md"
 private const val ProjectDonateFallbackUrl = "https://yoomoney.ru/to/410012216336438"
 private const val OriginalDonateUrl = "https://yoomoney.ru/to/4100119505530465/"
-private val DonateActionButtonColor = Color(0xFF00AEA5)
 
 private val browserPackages = listOf(
     "com.android.chrome",
@@ -1421,7 +1420,7 @@ private fun OriginalAuthorSupportBlock(
 						shape = RoundedCornerShape(18.dp),
 						colors = ButtonDefaults.buttonColors(
 							containerColor = MaterialTheme.colorScheme.primary,
-							contentColor = Color.White,
+							contentColor = MaterialTheme.colorScheme.onPrimary,
 						),
 						modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
 					) {
@@ -1628,15 +1627,15 @@ private fun RemoteActionFormDialog(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                     shape = RoundedCornerShape(17.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = DonateActionButtonColor,
-                        contentColor = Color.White,
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary,
                     ),
                 ) {
                     if (busy) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSecondary,
                         )
                         Spacer(Modifier.width(9.dp))
                         Text(form.busyLabel, fontWeight = FontWeight.Bold)
@@ -1761,12 +1760,12 @@ private fun ExternalSupportBlock(
 	emphasized: Boolean
 ) {
 	val containerColor = if (emphasized) {
-		DonateActionButtonColor.copy(alpha = 0.12f)
+		MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f)
 	} else {
 		MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
 	}
 	val borderColor = if (emphasized) {
-		DonateActionButtonColor.copy(alpha = 0.38f)
+		MaterialTheme.colorScheme.secondary.copy(alpha = 0.38f)
 	} else {
 		MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
 	}
@@ -1799,11 +1798,11 @@ private fun ExternalSupportBlock(
 				shape = RoundedCornerShape(18.dp),
 				colors = ButtonDefaults.buttonColors(
 					containerColor = if (emphasized) {
-                        DonateActionButtonColor
+                        MaterialTheme.colorScheme.secondary
                     } else {
                         MaterialTheme.colorScheme.primary
                     },
-					contentColor = Color.White
+					contentColor = if (emphasized) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary
 				),
 				modifier = Modifier
 					.fillMaxWidth()
@@ -1901,8 +1900,8 @@ private fun InfoHeroCard(
 				onClick = onSupportClick,
 				shape = RoundedCornerShape(22.dp),
 				colors = ButtonDefaults.buttonColors(
-					containerColor = DonateActionButtonColor,
-					contentColor = Color.White
+					containerColor = MaterialTheme.colorScheme.secondary,
+					contentColor = MaterialTheme.colorScheme.onSecondary
 				),
 				modifier = Modifier
 					.fillMaxWidth()
