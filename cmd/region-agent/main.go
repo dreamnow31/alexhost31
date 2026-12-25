@@ -62,6 +62,10 @@ func run(listen, regionID, socketPath, serverCertPath, serverKeyPath, clientCAPa
 	if err != nil {
 		return fmt.Errorf("load region-agent server certificate: %w", err)
 	}
+	expectedServerSPIFFE := "spiffe://alexhost31/region/" + regionID
+	if !certificateHasSPIFFE(serverCertificate, expectedServerSPIFFE) {
+		return errors.New("region-agent server certificate must contain the configured region SPIFFE URI SAN")
+	}
 	caPEM, err := os.ReadFile(clientCAPath)
 	if err != nil {
 		return fmt.Errorf("read central client CA bundle: %w", err)
@@ -126,4 +130,21 @@ func validatePrivateKeyFile(path string) error {
 		return errors.New("region-agent private key must be a regular file with mode 0600 or stricter")
 	}
 	return nil
+}
+
+
+func certificateHasSPIFFE(certificate tls.Certificate, expected string) bool {
+	if len(certificate.Certificate) == 0 {
+		return false
+	}
+	leaf, err := x509.ParseCertificate(certificate.Certificate[0])
+	if err != nil {
+		return false
+	}
+	for _, identity := range leaf.URIs {
+		if identity != nil && identity.String() == expected {
+			return true
+		}
+	}
+	return false
 }
