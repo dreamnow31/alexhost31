@@ -809,7 +809,7 @@ fun AccountDashboard(
                                     // earlier UI check alone cannot protect a login that races
                                     // between that check and this durable write.
                                     withContext(Dispatchers.IO) {
-                                        token != null && sessionStore.clearIfAccessTokenMatches(token)
+                                        sessionStore.clearIfAccessTokenMatches(token)
                                     }
                                 },
                                 isCurrentSession = { shouldContinueAccountRefresh(accessToken, token.orEmpty()) },
