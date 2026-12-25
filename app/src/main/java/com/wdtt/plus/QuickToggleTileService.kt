@@ -178,7 +178,7 @@ class QuickToggleTileService : TileService() {
                     profileIsDefault -> "TARVIS $profileLabel"
                     else -> profileLabel
                 }
-                icon = Icon.createWithResource(this@QuickToggleTileService, R.drawable.ic_tile_logo)
+                icon = Icon.createWithResource(this@QuickToggleTileService, R.drawable.ic_alexhost31_mark)
                 state = if (status.connected) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
                 val detail = when {
                     waiting -> uiState.trustedWifi.ssid.ifBlank { "Wi-Fi" }
