@@ -273,6 +273,83 @@ func cloneTrafficSnapshotOutboxFile(source trafficSnapshotOutboxFile) trafficSna
 	return clone
 }
 
+
+func initTrafficSnapshotOutbox() error {
+	if strings.TrimSpace(dbFile) == "" {
+		return errors.New("database path is required for traffic outbox")
+	}
+	outbox, err := openTrafficSnapshotOutbox(dbFile + ".traffic-outbox.json")
+	if err != nil {
+		return err
+	}
+	trafficOutbox = outbox
+	return recoverTrafficSnapshotOutbox()
+}
+
+// Recovery applies only snapshots not already committed to the local database.
+// The sequence watermark is persisted in the same atomic database write as the
+// counters, so a crash between database commit and outbox delivery is replay-safe.
+func recoverTrafficSnapshotOutbox() error {
+	if trafficOutbox == nil {
+		return nil
+	}
+	dbMutex.Lock()
+	defer dbMutex.Unlock()
+	if db == nil {
+		return errors.New("database is unavailable during traffic outbox recovery")
+	}
+	changed := false
+	for _, snapshot := range trafficOutbox.allSnapshots() {
+		if snapshot.SessionID == "admin" {
+			if snapshot.Sequence <= db.AdminTrafficAppliedSequence {
+				continue
+			}
+			if !addTrafficLocked("admin", true, snapshot.DownBytes, snapshot.UpBytes) {
+				return errors.New("could not apply admin traffic snapshot")
+			}
+			db.AdminTrafficAppliedSequence = snapshot.Sequence
+			changed = true
+			continue
+		}
+		var password string
+		var entry *PasswordEntry
+		for candidatePassword, candidate := range db.Passwords {
+			if candidate != nil && candidate.TrafficSessionID == snapshot.SessionID {
+				password, entry = candidatePassword, candidate
+				break
+			}
+		}
+		// A deleted credential is deliberately not rebound to a different
+		// password. Keep its snapshot queued for reconciliation or archival.
+		if entry == nil {
+			continue
+		}
+		if snapshot.Sequence <= entry.TrafficAppliedSequence {
+			continue
+		}
+		if snapshot.Generation > entry.TrafficGeneration {
+			return fmt.Errorf("traffic snapshot generation is ahead of credential %q", maskPassword(password))
+		}
+		if snapshot.Generation == entry.TrafficGeneration {
+			if !addTrafficLocked(password, false, snapshot.DownBytes, snapshot.UpBytes) {
+				return fmt.Errorf("could not apply traffic snapshot for credential %q", maskPassword(password))
+			}
+		}
+		// Older generations are intentionally skipped after a statistics reset,
+		// but their sequence is still consumed so later generations can advance.
+		entry.TrafficAppliedSequence = snapshot.Sequence
+		changed = true
+	}
+	if changed {
+		atomic.StoreInt32(&dbTrafficDirty, 1)
+		if err := saveTrafficCheckpoint(); err != nil {
+			atomic.StoreInt32(&dbTrafficDirty, 1)
+			return fmt.Errorf("persist recovered traffic snapshots: %w", err)
+		}
+	}
+	return nil
+}
+
 func validateTrafficSnapshot(snapshot trafficSnapshot) error {
 	if len(snapshot.ID) != 32 || snapshot.SessionID == "" || len(snapshot.SessionID) > 128 ||
 		snapshot.Sequence == 0 || snapshot.DownBytes < 0 || snapshot.UpBytes < 0 ||
