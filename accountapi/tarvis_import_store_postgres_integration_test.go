@@ -48,6 +48,11 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     quota := int64(1000000); speed := 25
     req.Clients = []TarvisImportStageClient{{SourceRecordSHA256:source, SourceLabel:"TARVIS test client", SourceStatus:"active", TrafficBytes:1234, QuotaBytes:&quota, SpeedLimitMbps:&speed, DownloadSpeedKbps:512, UploadSpeedKbps:256}}
     store := &PostgresStore{db:db}
+    regions, err := store.ListAdminImportRegions(token)
+    if err != nil { t.Fatalf("list TARVIS target regions: %v", err) }
+    if len(regions) != 1 || regions[0].ID != "test-de" || regions[0].CountryCode != "DE" {
+        t.Fatalf("unexpected TARVIS target regions: %+v", regions)
+    }
 
     // Directional counters and split quotas must survive staging without flattening.
     splitRequest := req
