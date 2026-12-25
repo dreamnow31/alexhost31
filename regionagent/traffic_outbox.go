@@ -53,6 +53,7 @@ type trafficOutboxStream struct {
 	UploadedBytes int64 `json:"uploaded_bytes"`
 	DownloadedBytes int64 `json:"downloaded_bytes"`
 	Pending *TrafficSnapshot `json:"pending,omitempty"`
+	Finalized bool `json:"finalized,omitempty"`
 }
 
 type trafficOutboxDiskState struct {
@@ -158,7 +159,15 @@ func (o *TrafficOutbox) Observe(in TrafficObservation) (bool,error) {
 		}
 	} else {
 		if in.UploadedBytes<old.UploadedBytes||in.DownloadedBytes<old.DownloadedBytes{return false,ErrTrafficOutboxRollback}
-		if in.UploadedBytes==old.UploadedBytes&&in.DownloadedBytes==old.DownloadedBytes{return false,nil}
+		if in.UploadedBytes==old.UploadedBytes&&in.DownloadedBytes==old.DownloadedBytes{
+			if in.Finalized&&!old.Finalized {
+				next.Finalized=true
+				if next.Pending!=nil { pending:=*next.Pending;pending.Finalized=true;next.Pending=&pending }
+				o.state.Streams[key]=next
+				if err:=o.persistLocked();err!=nil{o.state.Streams[key]=old;return false,fmt.Errorf("persist finalized traffic state: %w",err)}
+			}
+			return false,nil
+		}
 		if old.Sequence==int64(^uint64(0)>>1){return false,ErrTrafficOutboxInvalid}
 		next.Sequence++
 		next.UploadedBytes=in.UploadedBytes
