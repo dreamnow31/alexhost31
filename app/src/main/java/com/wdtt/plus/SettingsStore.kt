@@ -1,6 +1,7 @@
 package com.wdtt.plus
 
 import android.content.Context
+import android.os.Build
 import androidx.datastore.core.DataMigration
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -603,6 +604,12 @@ data class ServerSetupCompletion(
 
 class SettingsStore(context: Context) {
     private val appContext = context.applicationContext
+    internal val initialThemeDefaults: ThemePreferenceDefaults by lazy {
+        resolveThemePreferenceDefaults(
+            isExistingInstall(appContext),
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+        )
+    }
     private val sharedPreferences = obtainSharedPreferences(appContext)
     private val storeScope = sharedPreferences.scope
     internal val uiSettingWriteScope = CoroutineScope(storeScope.coroutineContext + Dispatchers.Main.immediate)
@@ -629,12 +636,24 @@ class SettingsStore(context: Context) {
 
         private val Context.dataStore by preferencesDataStore(
             name = "settings",
-            produceMigrations = {
+            produceMigrations = { migrationContext ->
                 listOf(object : DataMigration<Preferences> {
                     override suspend fun shouldMigrate(currentData: Preferences): Boolean =
-                        currentData[VK_TEAMS_DEFAULTS_INITIALIZED] != true
+                        currentData[VK_TEAMS_DEFAULTS_INITIALIZED] != true ||
+                            currentData[THEME_DEFAULTS_INITIALIZED] != true
+
                     override suspend fun migrate(currentData: Preferences): Preferences =
-                        currentData.toMutablePreferences().also(::initializeTeamsModeDefaults)
+                        currentData.toMutablePreferences().also { prefs ->
+                            initializeTeamsModeDefaults(prefs)
+                            initializeThemePreferenceDefaults(
+                                prefs,
+                                resolveThemePreferenceDefaults(
+                                    isExistingInstall(migrationContext),
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                                ),
+                            )
+                        }
+
                     override suspend fun cleanUp() = Unit
                 })
             },
@@ -844,6 +863,7 @@ class SettingsStore(context: Context) {
         private val VKCALLS_PREFLIGHT = booleanPreferencesKey("vkcalls_preflight")
         private val VK_TEAMS_ENABLED = booleanPreferencesKey("vk_teams_enabled")
         private val VK_TEAMS_DEFAULTS_INITIALIZED = booleanPreferencesKey("vk_teams_defaults_initialized")
+        private val THEME_DEFAULTS_INITIALIZED = booleanPreferencesKey("theme_defaults_initialized")
         private val VK_ACCOUNT_MODE_NOTICE_SEEN = booleanPreferencesKey("vk_account_mode_notice_seen")
         private val TRANSPORT_EXPERIMENT = stringPreferencesKey("transport_experiment")
         private val RT_NETWORK = booleanPreferencesKey("rt_network")
@@ -1088,6 +1108,23 @@ class SettingsStore(context: Context) {
             }
             prefs[VK_TEAMS_DEFAULTS_INITIALIZED] = true
         }
+
+        internal fun initializeThemePreferenceDefaults(
+            prefs: MutablePreferences,
+            defaults: ThemePreferenceDefaults,
+        ) {
+            if (prefs[THEME_DEFAULTS_INITIALIZED] == true) return
+            if (!prefs.contains(THEME_MODE)) prefs[THEME_MODE] = defaults.mode
+            if (!prefs.contains(THEME_PALETTE)) prefs[THEME_PALETTE] = defaults.palette
+            if (!prefs.contains(IS_DYNAMIC_COLOR)) prefs[IS_DYNAMIC_COLOR] = defaults.dynamicColor
+            prefs[THEME_DEFAULTS_INITIALIZED] = true
+        }
+
+        private fun isExistingInstall(context: Context): Boolean =
+            runCatching {
+                val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+                packageInfo.lastUpdateTime > packageInfo.firstInstallTime
+            }.getOrDefault(true)
 
         internal fun teamsEnabledInPreferences(prefs: Preferences, profile: Int): Boolean =
             prefs[getProfileKey(VK_TEAMS_ENABLED, profile)] ?: true
@@ -1875,10 +1912,10 @@ class SettingsStore(context: Context) {
         .distinctUntilChanged()
 
     // ═══ Theme Mode ═══
-    val themeMode: Flow<String> = preferencesFlow.map { it[THEME_MODE] ?: DEFAULT_THEME_MODE }
-    val isDynamicColor: Flow<Boolean> = preferencesFlow.map { it[IS_DYNAMIC_COLOR] ?: DEFAULT_DYNAMIC_COLOR }
-    val dynamicColorUiSetting = booleanUiSetting(IS_DYNAMIC_COLOR, DEFAULT_DYNAMIC_COLOR)
-    val themePalette: Flow<String> = preferencesFlow.map { it[THEME_PALETTE] ?: DEFAULT_THEME_PALETTE }
+    val themeMode: Flow<String> = preferencesFlow.map { it[THEME_MODE] ?: initialThemeDefaults.mode }
+    val isDynamicColor: Flow<Boolean> = preferencesFlow.map { it[IS_DYNAMIC_COLOR] ?: initialThemeDefaults.dynamicColor }
+    val dynamicColorUiSetting = booleanUiSetting(IS_DYNAMIC_COLOR, initialThemeDefaults.dynamicColor)
+    val themePalette: Flow<String> = preferencesFlow.map { it[THEME_PALETTE] ?: initialThemeDefaults.palette }
 
     // ═══ Fingerprint & Client IDs ═══
     val selectedFingerprint: Flow<String> = preferencesFlow.map { prefs ->
@@ -2879,9 +2916,9 @@ class SettingsStore(context: Context) {
             put("format", "wdtt-plus-admin-settings")
             put("version", 1)
             put("activeProfile", (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1))
-            put("themeMode", prefs[THEME_MODE] ?: DEFAULT_THEME_MODE)
-            put("dynamicColor", prefs[IS_DYNAMIC_COLOR] ?: false)
-            put("themePalette", prefs[THEME_PALETTE] ?: DEFAULT_THEME_PALETTE)
+            put("themeMode", prefs[THEME_MODE] ?: initialThemeDefaults.mode)
+            put("dynamicColor", prefs[IS_DYNAMIC_COLOR] ?: initialThemeDefaults.dynamicColor)
+            put("themePalette", prefs[THEME_PALETTE] ?: initialThemeDefaults.palette)
             put("showSystemApps", prefs[SHOW_SYSTEM_APPS] ?: false)
             put("loggingEnabled", prefs[LOGGING_ENABLED] ?: true)
             put(
@@ -3073,9 +3110,9 @@ class SettingsStore(context: Context) {
                 }
             }
             prefs[ACTIVE_PROFILE] = root.optInt("activeProfile", 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
-            prefs[THEME_MODE] = root.optString("themeMode", DEFAULT_THEME_MODE)
-            prefs[IS_DYNAMIC_COLOR] = root.optBoolean("dynamicColor")
-            prefs[THEME_PALETTE] = root.optString("themePalette", DEFAULT_THEME_PALETTE)
+            prefs[THEME_MODE] = root.optString("themeMode", initialThemeDefaults.mode)
+            prefs[IS_DYNAMIC_COLOR] = root.optBoolean("dynamicColor", initialThemeDefaults.dynamicColor)
+            prefs[THEME_PALETTE] = root.optString("themePalette", initialThemeDefaults.palette)
             prefs[SHOW_SYSTEM_APPS] = root.optBoolean("showSystemApps")
             prefs[LOGGING_ENABLED] = root.optBoolean("loggingEnabled", true)
             val updateIntervalMinutes = when {
