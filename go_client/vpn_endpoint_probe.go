@@ -45,7 +45,7 @@ func validEndpointDNSResponse(query, response []byte) bool {
 
 func probeEndpointDNSAt(ctx context.Context, local netip.Addr, server netip.AddrPort) error {
 	if !local.IsValid() || !local.Is4() || !server.IsValid() || !server.Addr().Is4() ||
-		server.Port() == 0 || !server.Addr().IsGlobalUnicast() {
+		server.Port() == 0 || server.Addr().IsUnspecified() || server.Addr().IsMulticast() {
 		return errors.New("invalid VPN DNS probe address")
 	}
 	query, err := endpointDNSQuery()
@@ -88,7 +88,7 @@ func probeAnyEndpointDNSAt(ctx context.Context, local netip.Addr, servers []neti
 	results := make(chan bool, len(servers))
 	count := 0
 	for _, server := range servers {
-		if !server.IsValid() || !server.Addr().Is4() || !server.Addr().IsGlobalUnicast() || server.Port() == 0 {
+		if !server.IsValid() || !server.Addr().Is4() || server.Port() == 0 || server.Addr().IsUnspecified() || server.Addr().IsMulticast() {
 			continue
 		}
 		count++
