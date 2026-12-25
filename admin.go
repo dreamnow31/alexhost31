@@ -1621,10 +1621,10 @@ func adminDeletePassword(configDir string, loaded *Database, args []string) (adm
 
 	var tombstone *DeletedTrafficCredential
 	key:=trafficCredentialHistoryKey(password)
-	if entry.DownBytes<0||entry.UpBytes<0{return adminResponse{},errors.New("traffic counters are invalid; client was not deleted")}
+	if entry.TrafficGeneration>maxCentralTrafficGeneration||entry.DownBytes<0||entry.UpBytes<0{return adminResponse{},errors.New("traffic counters or generation are invalid; client was not deleted")}
 	if len(entry.TrafficHistory)>0||entry.DownBytes>0||entry.UpBytes>0 {
 		for _,pending:=range entry.TrafficHistory {
-			if pending.Generation>=entry.TrafficGeneration||pending.DownBytes<0||pending.UpBytes<0||pending.ObservedAt<=0{return adminResponse{},errors.New("traffic reset journal is invalid; client was not deleted")}
+			if pending.Generation>=entry.TrafficGeneration||pending.Generation>maxCentralTrafficGeneration||pending.DownBytes<0||pending.UpBytes<0||pending.ObservedAt<=0{return adminResponse{},errors.New("traffic reset journal is invalid; client was not deleted")}
 		}
 		if !validTrafficSessionID(entry.TrafficSessionID){return adminResponse{},errors.New("traffic session identity is missing; client was not deleted")}
 		history:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
@@ -2280,19 +2280,20 @@ func adminCleanupOrphans(configDir string, loaded *Database, wgDev wgDevice, liv
 	return adminResponse{OK: true, Message: fmt.Sprintf("Удалено забытых устройств: %d", removed), Server: buildAdminServerInfo(configDir, loaded)}, nil
 }
 
+const maxCentralTrafficGeneration = uint64(^uint64(0) >> 1)
 const maxPendingTrafficGenerations = 24
 
 func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error) {
 	for _, entry := range loaded.Passwords {
 		if entry == nil { continue }
-		if entry.TrafficGeneration >= uint64(^uint64(0)>>1) {
+		if entry.TrafficGeneration >= maxCentralTrafficGeneration {
 			return adminResponse{}, errors.New("traffic counter generation exhausted")
 		}
-		if entry.DownBytes < 0 || entry.UpBytes < 0 {
+		if entry.TrafficGeneration > maxCentralTrafficGeneration || entry.DownBytes < 0 || entry.UpBytes < 0 {
 			return adminResponse{}, errors.New("traffic counters are invalid; reset was not applied")
 		}
 		for _, pending := range entry.TrafficHistory {
-			if pending.Generation >= entry.TrafficGeneration || pending.DownBytes < 0 || pending.UpBytes < 0 || pending.ObservedAt <= 0 {
+			if pending.Generation >= entry.TrafficGeneration || pending.Generation > maxCentralTrafficGeneration || pending.DownBytes < 0 || pending.UpBytes < 0 || pending.ObservedAt <= 0 {
 				return adminResponse{}, errors.New("traffic reset journal is invalid; reset was not applied")
 			}
 		}
