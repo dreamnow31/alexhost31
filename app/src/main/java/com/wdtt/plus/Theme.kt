@@ -24,6 +24,7 @@ import androidx.core.view.WindowCompat
 
 /** Bright appearance used on a fresh install unless the user chooses another mode. */
 internal const val DEFAULT_THEME_MODE = "light"
+internal const val DEFAULT_THEME_PALETTE = "bright"
 
 // ═══ Inter Font Family ═══
 val InterFontFamily = FontFamily(
@@ -283,7 +284,7 @@ object WDTTColors {
 fun WDTTTheme(
     themeMode: String = DEFAULT_THEME_MODE,
     dynamicColor: Boolean = false,
-    themePalette: String = "bright",
+    themePalette: String = DEFAULT_THEME_PALETTE,
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
