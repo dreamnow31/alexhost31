@@ -49,9 +49,10 @@ prevents an address/key reservation from being misrepresented as a committed
 peer. The central locations API remains discovery-only.
 
 The WireGuard backend now has a fail-closed read-back helper for peer
-verification. The kernel backend reads `wg show <iface> dump` and converts
+verification. The kernel backend reads `wg show <iface> allowed-ips` and converts
 only public peer keys and allowed IPs into the non-secret subset of WireGuard
-IPC; private and preshared keys are not copied. Verification requires one exact
+IPC. It deliberately avoids `wg show dump`, which also returns the interface
+private key. Verification requires one exact
 public-key match and exactly the expected single `/32` allowed IP. A backend
 that does not implement read-back inspection returns an explicit unsupported
 error. This helper is covered by Go unit tests but is not yet wired into
