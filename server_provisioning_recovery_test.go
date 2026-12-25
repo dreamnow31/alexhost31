@@ -1,14 +1,20 @@
 package main
 
 import (
+	"crypto/curve25519"
 	"encoding/base64"
 	"strings"
 	"testing"
 )
 
 func validPreparedRecoveryDatabase() *Database {
-	privateKey := base64.StdEncoding.EncodeToString(make([]byte, 32))
-	publicKey := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	privateKeyBytes := make([]byte, 32)
+	for i := range privateKeyBytes {
+		privateKeyBytes[i] = byte(i + 1)
+	}
+	publicKeyBytes, _ := curve25519.X25519(privateKeyBytes, curve25519.Basepoint)
+	privateKey := base64.StdEncoding.EncodeToString(privateKeyBytes)
+	publicKey := base64.StdEncoding.EncodeToString(publicKeyBytes)
 	return &Database{
 		Passwords: make(map[string]*PasswordEntry),
 		Devices: map[string]*ClientDevice{
@@ -52,6 +58,7 @@ func TestValidateProvisioningRecoveryStateFailsClosedForInconsistentReservation(
 		{"wrong public key", func(d *Database) { d.Devices["device-001"].PubKey = base64.StdEncoding.EncodeToString([]byte("different-key-material-123456")) }, "does not match"},
 		{"missing private key", func(d *Database) { d.Devices["device-001"].PrivKey = "" }, "does not match"},
 		{"malformed private key", func(d *Database) { d.Devices["device-001"].PrivKey = "not-base64" }, "invalid private key"},
+		{"mismatched key pair", func(d *Database) { d.Devices["device-001"].PrivKey = base64.StdEncoding.EncodeToString(make([]byte, 32)) }, "mismatched WireGuard key pair"},
 		{"access binding", func(d *Database) { d.Passwords["existing-access"] = &PasswordEntry{DeviceID: "device-001"} }, "access binding"},
 		{"owner binding", func(d *Database) { d.AdminProfile.DeviceIDs = []string{"device-001"} }, "owner device"},
 		{"committing state", func(d *Database) { op := d.ProvisioningOperations["operation-001"]; op.State = ProvisioningOperationCommitting; d.ProvisioningOperations["operation-001"] = op }, "unsupported recovery state"},
