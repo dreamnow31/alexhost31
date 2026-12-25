@@ -17,6 +17,7 @@
 ## Appearance defaults and compatibility
 
 - Fresh installs use the bright light appearance and the vivid `bright` palette.
+- Android system dynamic color is off on fresh installs so Android 12+ does not replace the AlexHost31 brand palette; users can still enable it explicitly, and saved preferences are preserved.
 - The system, light and dark appearance controls remain available; the existing `indigo`, `forest` and `espresso` palettes remain selectable as standard alternatives.
 - Theme mode, dynamic-color preference and palette continue to be stored in Android DataStore, so a user's selection survives process restarts and app updates.
 - Theme palette defaults in settings import/export remain aligned with the fresh-install default when older settings files do not contain a palette.
