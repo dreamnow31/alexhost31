@@ -1,5 +1,6 @@
 package com.wdtt.plus.ui
 
+import com.wdtt.plus.account.canClearAccountSession
 import com.wdtt.plus.account.canInvalidateAccountSession
 
 import kotlinx.coroutines.runBlocking
@@ -42,6 +43,19 @@ class AccountDashboardSessionTest {
         val requestToken = "old-session"
 
         assertFalse(canInvalidateAccountSession(storedToken, requestToken))
+    }
+
+    @Test
+    fun tokenlessLogoutCannotClearASessionCreatedAfterItsInitialCheck() {
+        assertTrue(canClearAccountSession(null, null))
+        assertFalse(canClearAccountSession("new-session", null))
+    }
+
+    @Test
+    fun logoutWithTokenCanClearOnlyTheSameOrAlreadyClearedSession() {
+        assertTrue(canClearAccountSession("old-session", "old-session"))
+        assertTrue(canClearAccountSession(null, "old-session"))
+        assertFalse(canClearAccountSession("new-session", "old-session"))
     }
 
     @Test
