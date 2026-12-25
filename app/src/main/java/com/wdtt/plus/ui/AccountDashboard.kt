@@ -52,6 +52,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.wdtt.plus.R
 import androidx.compose.ui.platform.LocalContext
 import android.provider.Settings
@@ -923,7 +925,12 @@ private fun SubscriptionCard(
             Text("Цена: ${DecimalFormat("#,##0.00").format(subscription.priceKopecks / 100.0)} ₽", style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Автопродление", modifier = Modifier.weight(1f))
-                Switch(checked = subscription.autoRenew, onCheckedChange = onAutoRenewChange, enabled = enabled)
+                Switch(
+                    checked = subscription.autoRenew,
+                    onCheckedChange = onAutoRenewChange,
+                    enabled = enabled,
+                    modifier = Modifier.semantics { contentDescription = "Автопродление подписки" },
+                )
             }
         }
     }
