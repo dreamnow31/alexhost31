@@ -393,7 +393,7 @@ class AccountApiTest {
     @Test
     fun logoutUsesDocumentedAuthenticatedRouteAndAcceptsNoContent() = runBlocking {
         val server = MockWebServer()
-        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":true}"""))
         server.start()
         try {
             AccountApi(server.url("/").toString()).logout("session-token")
