@@ -149,6 +149,14 @@ class TarvisImportPreviewParserTest {
             TarvisImportPreviewParser.parse(backup(invalidCounter.toString()), 1_800_000_000L)
         }
 
+        val invalidDecimalCounter = JSONObject(database())
+        invalidDecimalCounter.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-1")
+            .put("down_bytes", 12.0)
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidDecimalCounter.toString()), 1_800_000_000L)
+        }
+
         val invalidExpiry = JSONObject(database())
         invalidExpiry.getJSONObject("passwords")
             .getJSONObject("legacy-vpn-key-secret-1")
