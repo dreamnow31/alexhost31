@@ -7,10 +7,14 @@ The regional agent is a small local HTTP service that exposes a narrowly scoped 
 - `GET /healthz`: process health only; no secrets or server details.
 - `GET /v1/capabilities`: authenticated, metadata-only capability handshake. Reports agent/contract versions and an empty protocol list until adapters are implemented and verified.
 - `POST /v1/accounts/provision`: idempotently creates or renews a region-local client and returns its connection credential, ports and public IP. `expires_at: 0` explicitly means a perpetual account; positive Unix timestamps are finite expiries.
-- `GET /v1/accounts/{accountRef}/connection`: returns the same connection details for an existing account.
+- `GET /v1/accounts/{accountRef}/connection`: returns the same connection details for an existing account, including cumulative `down_bytes` and `up_bytes` counters from the WDTT admin record. These counters are private control-plane telemetry and must never be exposed in customer-facing account or region-list responses.
 - `POST /v1/accounts/deactivate` and `POST /v1/accounts/activate`: change the region-local client's access state.
 
 All operations except `/healthz` require the region Bearer token. The listener is restricted to a loopback IP; expose it remotely only through a TLS reverse proxy. The service has no arbitrary shell/command endpoint.
+
+### Traffic counter semantics
+
+The account connection response includes the WDTT password's cumulative download and upload byte counters. Values are non-negative integers and are returned only over the authenticated regional-agent API. The counters may be reset by an administrator or a maintenance operation; the central collector must persist its last accepted sample and handle a counter decrease as a reset/reconciliation event, never as negative usage or a refund. This endpoint only exposes telemetry. It does not update central billing, debit balances, or change account access.
 
 ## Stable per-region credentials
 
