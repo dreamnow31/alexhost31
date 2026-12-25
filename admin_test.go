@@ -798,3 +798,18 @@ func TestAdminSetDeviceLimitRejectsOutOfRangeValues(t *testing.T) {
 		t.Fatalf("valid device limit was not applied: %#v", response)
 	}
 }
+
+
+func TestNormalizeRequiredDeviceIDRejectsMissingIdentifiers(t *testing.T) {
+	for _, raw := range []string{"", " ", "\t\n"} {
+		if got, ok := normalizeRequiredDeviceID(raw); ok || got != "" {
+			t.Fatalf("blank device identifier accepted: %q -> %q", raw, got)
+		}
+	}
+	for _, raw := range []string{"device-a", " device-b "} {
+		got, ok := normalizeRequiredDeviceID(raw)
+		if !ok || got == "" || strings.TrimSpace(got) != got {
+			t.Fatalf("valid device identifier was not normalized: %q -> %q", raw, got)
+		}
+	}
+}
