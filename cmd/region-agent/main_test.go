@@ -3,7 +3,7 @@ package main
 import "testing"
 
 func TestValidatePrivateListenAddress(t *testing.T) {
-	accepted := []string{"127.0.0.1:56010", "10.10.0.5:56010", "fd00::5:56010"}
+	accepted := []string{"127.0.0.1:56010", "10.10.0.5:56010", "[fd00::5]:56010"}
 	for _, value := range accepted {
 		if err := validatePrivateListenAddress(value); err != nil {
 			t.Errorf("private address %q rejected: %v", value, err)
