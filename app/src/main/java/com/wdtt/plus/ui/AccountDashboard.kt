@@ -496,7 +496,7 @@ fun AccountDashboard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SummaryTile("Подписка", summary?.subscriptionStatus ?: "—", Icons.Filled.Lock, Modifier.weight(1f))
-                SummaryTile("Осталось дней", summary?.remainingDays?.toString() ?: "—", Icons.Filled.Info, Modifier.weight(1f))
+                SummaryTile("Осталось дней", summary?.remainingDays?.coerceAtLeast(0L)?.toString() ?: "—", Icons.Filled.Info, Modifier.weight(1f))
             }
             val used = summary?.trafficUsedBytes
             val quota = summary?.trafficQuotaBytes
