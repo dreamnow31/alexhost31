@@ -181,6 +181,19 @@ class TarvisImportPreviewParserTest {
     }
 
     @Test
+    fun rejectsStringCoercionInTarvisManifest() {
+        val stringVersion = JSONObject(backup(database())).put("version", "4")
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(stringVersion.toString(), 1_800_000_000L)
+        }
+
+        val stringCount = JSONObject(backup(database())).put("password_count", "2")
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(stringCount.toString(), 1_800_000_000L)
+        }
+    }
+
+    @Test
     fun rejectsManifestCountMismatchAndMissingRequiredDatabaseFields() {
         val wrongCount = JSONObject(backup(database())).put("password_count", 1)
         assertThrows(IllegalArgumentException::class.java) {
