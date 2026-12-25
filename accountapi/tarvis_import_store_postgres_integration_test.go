@@ -70,9 +70,9 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     var downQuota sql.NullInt64
     var upQuota sql.NullInt64
     var totalQuota sql.NullInt64
-    if err = db.QueryRow(\`SELECT source_download_traffic_bytes, source_upload_traffic_bytes,
+    if err = db.QueryRow(`SELECT source_download_traffic_bytes, source_upload_traffic_bytes,
         source_quota_mode, source_quota_bytes, source_download_quota_bytes, source_upload_quota_bytes
-        FROM tarvis_import_clients WHERE operation_id=$1::uuid AND client_index=0\`,
+        FROM tarvis_import_clients WHERE operation_id=$1::uuid AND client_index=0`,
         splitOperation.OperationID).Scan(&downTraffic, &upTraffic, &quotaMode, &totalQuota, &downQuota, &upQuota); err != nil {
         t.Fatal(err)
     }
