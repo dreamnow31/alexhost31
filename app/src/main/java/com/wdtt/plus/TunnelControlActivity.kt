@@ -111,6 +111,7 @@ class TunnelControlActivity : ComponentActivity() {
                 }
                 when (decision) {
                     TunnelControlDecision.STOP -> {
+                        MainActivity.suppressPreferredVpnAutoStartForProcess()
                         TunnelAutomationRuntime.journal(applicationContext).stop()
                         TunnelAutomationRuntime.cancelRestart(applicationContext)
                         startService(Intent(this@TunnelControlActivity, TunnelService::class.java).setAction("STOP")
@@ -145,6 +146,7 @@ class TunnelControlActivity : ComponentActivity() {
                     TunnelControlDecision.NO_OP, TunnelControlDecision.WAIT_FOR_STOP -> {
                         if (command == TunnelControlCommand.DISCONNECT) {
                             // Also invalidate a CONNECT currently waiting for VPN permission.
+                            MainActivity.suppressPreferredVpnAutoStartForProcess()
                             TunnelAutomationRuntime.journal(applicationContext).stop()
                             TunnelAutomationRuntime.cancelRestart(applicationContext)
                         }

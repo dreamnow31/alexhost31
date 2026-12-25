@@ -10,26 +10,80 @@ class TunnelAutomationPolicyTest {
         override fun write(state: TunnelAutomationState) { this.state = state }
     }
 
-    @Test fun `first-launch VPN1 is skipped for upgrades and repeated launches`() {
-        assertTrue(shouldAttemptFirstLaunchVpn(
+    @Test fun `preferred VPN auto start is one-shot per process and resets after process restart`() {
+        val currentProcessGate = PreferredVpnAutoStartGate()
+        assertTrue(currentProcessGate.claim())
+        // A manual disconnect and later foreground return share this process gate.
+        assertFalse(currentProcessGate.claim())
+
+        // A new Android process gets a fresh gate and may restore the saved profile.
+        val nextProcessGate = PreferredVpnAutoStartGate()
+        assertTrue(nextProcessGate.claim())
+    }
+
+    @Test fun `manual disconnect suppresses a launch after its process gate was claimed`() {
+        val gate = PreferredVpnAutoStartGate()
+
+        // Launcher entry claims the one-shot gate and schedules asynchronous preparation.
+        assertTrue(gate.claim())
+        assertTrue(gate.mayStart())
+
+        // The user disconnects before the scheduled coroutine gets to prepare the start.
+        // Suppression must still be recorded even though claim() has already succeeded.
+        gate.suppress()
+
+        assertFalse(gate.mayStart())
+        assertFalse(gate.claim())
+        assertFalse(gate.mayStart())
+
+        // The suppression lasts for this process; only a fresh process gets a new gate.
+        val nextProcessGate = PreferredVpnAutoStartGate()
+        assertTrue(nextProcessGate.claim())
+        assertTrue(nextProcessGate.mayStart())
+    }
+
+    @Test fun `launcher process start connects the persisted profile unless already active or attempted`() {
+        assertTrue(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = true,
-            isUpdatedInstall = false,
-            alreadyAttempted = false,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = 0,
         ))
-        assertFalse(shouldAttemptFirstLaunchVpn(
+        assertTrue(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = 2,
+        ))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = false,
-            isUpdatedInstall = false,
-            alreadyAttempted = false,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = 0,
         ))
-        assertFalse(shouldAttemptFirstLaunchVpn(
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = true,
-            isUpdatedInstall = true,
-            alreadyAttempted = false,
+            alreadyAttemptedInProcess = true,
+            hasActiveTunnel = false,
+            selectedProfile = 0,
         ))
-        assertFalse(shouldAttemptFirstLaunchVpn(
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = true,
-            isUpdatedInstall = false,
-            alreadyAttempted = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = true,
+            selectedProfile = 0,
+        ))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = -1,
+        ))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = VPN_PROFILE_COUNT,
         ))
     }
 
@@ -362,5 +416,29 @@ class TunnelAutomationPolicyTest {
             assertNull("$reason", fallbackProfileAfterUnexpectedStop(reason, 2))
         }
         assertNull(fallbackProfileAfterUnexpectedStop(TunnelStopReason.User, 0))
+    }
+
+    @Test fun `fallback covers every valid secondary profile and rejects invalid indices`() {
+        for (profile in 1 until VPN_PROFILE_COUNT) {
+            assertEquals(
+                0,
+                fallbackProfileAfterUnexpectedStop(
+                    TunnelStopReason.CriticalError,
+                    profile,
+                ),
+            )
+        }
+        assertNull(
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.CriticalError,
+                VPN_PROFILE_COUNT,
+            ),
+        )
+        assertNull(
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.CriticalError,
+                -1,
+            ),
+        )
     }
 }

@@ -220,6 +220,12 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private val remoteDocumentRequests = ConcurrentHashMap.newKeySet<String>()
+        private val preferredVpnAutoStartGate = PreferredVpnAutoStartGate()
+
+        internal fun suppressPreferredVpnAutoStartForProcess() {
+            preferredVpnAutoStartGate.suppress()
+        }
+
         var activeActivities = 0
         var isForeground: Boolean
             get() = activeActivities > 0
@@ -260,42 +266,59 @@ class MainActivity : ComponentActivity() {
                 alreadyScheduledProfiles = profiles,
             )
         }
-        maybeStartFirstLaunchVpn()
+        maybeStartPreferredVpnOnProcessLaunch()
     }
 
     /**
-     * First-install convenience: attempt VPN1 once after its configuration exists.
-     * The control activity still owns Android's VPN consent flow. A captured journal
-     * generation makes a later explicit disconnect invalidate this queued start.
+     * Connect the persisted profile once per process when the user opens the app
+     * from its launcher icon. The process gate prevents a foreground return after
+     * an explicit disconnect from starting VPN again; a fresh process launch retries.
+     * The control activity owns Android's VPN consent flow and validates the journal
+     * generation so a later manual disconnect invalidates this queued start.
      */
-    private fun maybeStartFirstLaunchVpn() {
+    private fun maybeStartPreferredVpnOnProcessLaunch() {
         val isLauncherLaunch = intent.action == Intent.ACTION_MAIN &&
             intent.hasCategory(Intent.CATEGORY_LAUNCHER)
         if (!isLauncherLaunch) return
+
+        // Claim at the first launcher entry, not after asynchronous preparation.
+        // This also prevents a later foreground return from undoing a manual stop.
+        if (!preferredVpnAutoStartGate.claim()) return
+
         lifecycleScope.launch {
-            val prefs = getSharedPreferences("first_launch_connection", MODE_PRIVATE)
-            val isUpdatedInstall = runCatching {
-                packageManager.getPackageInfo(packageName, 0).let { info ->
-                    info.lastUpdateTime > info.firstInstallTime
-                }
-            }.getOrDefault(true)
-            if (!shouldAttemptFirstLaunchVpn(
+            // Capture before any suspension: a manual disconnect while settings or
+            // profile preparation is pending must invalidate this queued start.
+            val generation = TunnelAutomationRuntime.journal(applicationContext).snapshot().generation
+            val selectedProfile = withContext(Dispatchers.IO) {
+                settingsStore.activeProfile.first()
+            }.coerceIn(0, VPN_PROFILE_COUNT - 1)
+            val hasActiveTunnel = TunnelManager.running.value ||
+                TunnelManager.transition.value != TunnelTransition.IDLE
+            if (!shouldAttemptPreferredVpnOnProcessLaunch(
                     isLauncherLaunch = isLauncherLaunch,
-                    isUpdatedInstall = isUpdatedInstall,
-                    alreadyAttempted = prefs.getBoolean("vpn1_attempted", false),
+                    alreadyAttemptedInProcess = false,
+                    hasActiveTunnel = hasActiveTunnel,
+                    selectedProfile = selectedProfile,
                 )
             ) return@launch
 
             val start = withContext(Dispatchers.IO) {
-                buildTunnelStartIntentFromSettings(this@MainActivity, 0)
+                buildTunnelStartIntentFromSettings(this@MainActivity, selectedProfile)
             } ?: return@launch
-            val journal = TunnelAutomationRuntime.journal(applicationContext)
-            val generation = journal.snapshot().generation
-            if (!prefs.edit().putBoolean("vpn1_attempted", true).commit()) return@launch
+            // A manual disconnect can happen after the process gate was claimed
+            // but before this coroutine first runs. Suppression is independent of
+            // the one-shot claim and remains visible across every suspension.
+            if (!preferredVpnAutoStartGate.mayStart()) return@launch
+            // Recheck because a connection may have started while configuration
+            // was being prepared. The captured generation also rejects a manual
+            // disconnect that happened during that preparation.
+            val tunnelBecameActive = TunnelManager.running.value ||
+                TunnelManager.transition.value != TunnelTransition.IDLE
+            if (tunnelBecameActive) return@launch
             startActivity(
                 Intent(this@MainActivity, TunnelControlActivity::class.java)
                     .setAction(ACTION_TUNNEL_CONNECT)
-                    .putExtra(TUNNEL_PROFILE_INDEX_EXTRA, 0)
+                    .putExtra(TUNNEL_PROFILE_INDEX_EXTRA, selectedProfile)
                     .putExtra(EXTRA_CONTROL_GENERATION, generation)
             )
         }

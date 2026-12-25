@@ -6,12 +6,36 @@ internal enum class BootRestoreMode(val storedValue: Int) {
     OFF(0), PREVIOUS(1), ALWAYS(2);
 }
 
-/** Only a fresh launcher start may consume the one-time VPN1 auto-connect. */
-internal fun shouldAttemptFirstLaunchVpn(
+/** Only a fresh process launcher start with no active tunnel may auto-connect. */
+internal fun shouldAttemptPreferredVpnOnProcessLaunch(
     isLauncherLaunch: Boolean,
-    isUpdatedInstall: Boolean,
-    alreadyAttempted: Boolean,
-): Boolean = isLauncherLaunch && !isUpdatedInstall && !alreadyAttempted
+    alreadyAttemptedInProcess: Boolean,
+    hasActiveTunnel: Boolean,
+    selectedProfile: Int,
+): Boolean = isLauncherLaunch && !alreadyAttemptedInProcess && !hasActiveTunnel &&
+    selectedProfile in 0 until VPN_PROFILE_COUNT
+
+/** Process-scoped one-shot gate; recreated only when Android starts a new app process. */
+internal class PreferredVpnAutoStartGate {
+    private var claimed = false
+    private var suppressed = false
+
+    @Synchronized
+    fun claim(): Boolean {
+        if (claimed || suppressed) return false
+        claimed = true
+        return true
+    }
+
+    /** Explicit user disconnect cancels a claimed but not-yet-dispatched launch. */
+    @Synchronized
+    fun suppress() {
+        suppressed = true
+    }
+
+    @Synchronized
+    fun mayStart(): Boolean = !suppressed
+}
 
 internal fun resolveBootRestoreMode(value: Int?, legacyEnabled: Boolean): BootRestoreMode =
     if (value == null) {
