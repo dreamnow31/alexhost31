@@ -16,6 +16,7 @@ const maxTarvisStageRequestBytes = 1 << 20
 
 type tarvisImportStageHTTPClient struct {
 	SourceRecordSHA256   string     `json:"source_record_sha256"`
+	SourceLabel          string     `json:"source_label"`
 	SourceStatus         string     `json:"source_status"`
 	SourceExpiresAt      *time.Time `json:"source_expires_at"`
 	TrafficBytes         int64      `json:"traffic_bytes"`
@@ -26,6 +27,8 @@ type tarvisImportStageHTTPClient struct {
 	DownloadQuotaBytes   *int64     `json:"download_quota_bytes"`
 	UploadQuotaBytes     *int64     `json:"upload_quota_bytes"`
 	SpeedLimitMbps       *int       `json:"speed_limit_mbps"`
+	DownloadSpeedKbps    int64      `json:"download_speed_kbps"`
+	UploadSpeedKbps      int64      `json:"upload_speed_kbps"`
 }
 
 type tarvisImportStageHTTPRequest struct {
@@ -90,6 +93,7 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 		}
 		clients = append(clients, TarvisImportStageClient{
 			SourceRecordSHA256: sourceDigest,
+			SourceLabel: client.SourceLabel,
 			SourceStatus: client.SourceStatus,
 			SourceExpiresAt: client.SourceExpiresAt,
 			TrafficBytes: client.TrafficBytes,
@@ -100,6 +104,8 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 			DownloadQuotaBytes: client.DownloadQuotaBytes,
 			UploadQuotaBytes: client.UploadQuotaBytes,
 			SpeedLimitMbps: client.SpeedLimitMbps,
+			DownloadSpeedKbps: client.DownloadSpeedKbps,
+			UploadSpeedKbps: client.UploadSpeedKbps,
 		})
 	}
 
