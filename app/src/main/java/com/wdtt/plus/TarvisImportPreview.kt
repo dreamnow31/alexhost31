@@ -30,12 +30,14 @@ data class TarvisImportPreviewClient(
     val uploadQuotaBytes: Long?,
     val downloadKbps: Long,
     val uploadKbps: Long,
+    val sourceRecordSha256: String = "",
 )
 
 data class TarvisImportPreview(
     val sourceHost: String,
     val createdAt: String,
     val clients: List<TarvisImportPreviewClient>,
+    val sourceFormatVersion: Int = 4,
 ) {
     val activeCount: Int get() = clients.count { it.accessStatus == "active" }
     val expiredCount: Int get() = clients.count { it.accessStatus == "expired" }
@@ -69,7 +71,8 @@ object TarvisImportPreviewParser {
         require(backup.optString("format") == "wdtt-server-backup") {
             "В файле отсутствует база сервера TARVIS."
         }
-        require(backup.optInt("version") in 2..4) {
+        val sourceFormatVersion = backup.optInt("version")
+        require(sourceFormatVersion in 2..4) {
             "Версия базы TARVIS не поддерживается."
         }
         val createdAt = backup.optString("created_at")
@@ -88,7 +91,7 @@ object TarvisImportPreviewParser {
         require(backup.optString("owner_profile_source").let { it.isBlank() || it == "server" }) {
             "Источник профиля владельца в резервной копии не поддерживается."
         }
-        validateBackupAuxiliaryFiles(backup, backup.optInt("version"))
+        validateBackupAuxiliaryFiles(backup, sourceFormatVersion)
         val encoded = backup.optString("passwords_json_b64")
         val expectedHash = backup.optString("passwords_json_sha256")
         require(encoded.isNotBlank() && encoded.length <= 4 * ((MAX_DATABASE_BYTES + 2) / 3)) {
@@ -137,9 +140,11 @@ object TarvisImportPreviewParser {
                     "В базе TARVIS найдена повреждённая запись устройства."
                 }
             }
+            val legacyKeys = mutableListOf<String>()
             val keys = passwords.keys()
-            while (keys.hasNext()) {
-                val legacyKey = keys.next()
+            while (keys.hasNext()) legacyKeys += keys.next()
+            legacyKeys.sort()
+            for ((clientIndex, legacyKey) in legacyKeys.withIndex()) {
                 require(legacyKey.isNotBlank()) { "В базе найден пустой идентификатор клиента." }
                 val record = passwords.optJSONObject(legacyKey)
                     ?: throw IllegalArgumentException("В базе найден повреждённый клиент.")
@@ -205,9 +210,29 @@ object TarvisImportPreviewParser {
                     expires > 0L && nowUnixSeconds >= expires -> "expired"
                     else -> "active"
                 }
+                val safeLabel = record.optString("label").filterNot { it.isISOControl() }.take(80)
+                val fingerprintFields = listOf(
+                    expectedHash.lowercase(),
+                    clientIndex.toString(),
+                    safeLabel,
+                    status,
+                    expires.toString(),
+                    down.toString(),
+                    up.toString(),
+                    quotaMode.ifBlank { "total" },
+                    quota.takeIf { it > 0L && quotaMode != "split" }?.toString().orEmpty(),
+                    downloadQuota.takeIf { it > 0L && quotaMode == "split" }?.toString().orEmpty(),
+                    uploadQuota.takeIf { it > 0L && quotaMode == "split" }?.toString().orEmpty(),
+                    downloadKbps.toString(),
+                    uploadKbps.toString(),
+                )
+                val fingerprintMaterial = fingerprintFields.joinToString(separator = "") { "${it.length}:$it;" }
+                val sourceRecordSha256 = MessageDigest.getInstance("SHA-256")
+                    .digest(fingerprintMaterial.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
                 clients += TarvisImportPreviewClient(
                     rowId = UUID.randomUUID().toString(),
-                    label = record.optString("label").filterNot { it.isISOControl() }.take(80),
+                    label = safeLabel,
                     accessStatus = status,
                     expiresAtUnix = expires.takeIf { it > 0L },
                     neverExpires = expires == 0L,
@@ -219,10 +244,11 @@ object TarvisImportPreviewParser {
                     uploadQuotaBytes = uploadQuota.takeIf { it > 0L && quotaMode == "split" },
                     downloadKbps = downloadKbps,
                     uploadKbps = uploadKbps,
+                    sourceRecordSha256 = sourceRecordSha256,
                 )
                 // Do not retain the legacy key in the preview model.
             }
-            return TarvisImportPreview(sourceHost, createdAt, clients)
+            return TarvisImportPreview(sourceHost, createdAt, clients, sourceFormatVersion)
         } finally {
             database.fill(0)
         }

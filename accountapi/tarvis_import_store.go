@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 var (
@@ -17,6 +19,7 @@ var (
 
 type TarvisImportStageClient struct {
 	SourceRecordSHA256   [32]byte
+	SourceLabel          string
 	SourceStatus         string
 	SourceExpiresAt      *time.Time
 	TrafficBytes         int64
@@ -27,6 +30,8 @@ type TarvisImportStageClient struct {
 	DownloadQuotaBytes   *int64
 	UploadQuotaBytes     *int64
 	SpeedLimitMbps       *int
+	DownloadSpeedKbps    int64
+	UploadSpeedKbps      int64
 }
 
 type TarvisImportStageRequest struct {
@@ -82,7 +87,11 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 		invalidQuotaShape := (quotaMode == "total" &&
 			(client.DownloadQuotaBytes != nil || client.UploadQuotaBytes != nil)) ||
 			(quotaMode == "split" && client.QuotaBytes != nil)
-		if client.TrafficBytes < 0 || client.DownloadTrafficBytes < 0 || client.UploadTrafficBytes < 0 ||
+		if utf8.RuneCountInString(client.SourceLabel) > 80 ||
+			strings.IndexFunc(client.SourceLabel, unicode.IsControl) >= 0 ||
+			client.TrafficBytes < 0 || client.DownloadTrafficBytes < 0 || client.UploadTrafficBytes < 0 ||
+			client.DownloadSpeedKbps < 0 || client.DownloadSpeedKbps > 10_000_000 ||
+			client.UploadSpeedKbps < 0 || client.UploadSpeedKbps > 10_000_000 ||
 			(client.QuotaBytes != nil && *client.QuotaBytes < 0) ||
 			(client.DownloadQuotaBytes != nil && *client.DownloadQuotaBytes < 0) ||
 			(client.UploadQuotaBytes != nil && *client.UploadQuotaBytes < 0) || invalidQuotaShape ||
@@ -125,7 +134,7 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 	}
 
 	var regionEnabled bool
-	err = tx.QueryRow("SELECT is_enabled FROM regions WHERE id=$1 FOR SHARE", request.TargetRegionID).Scan(&regionEnabled)
+	err = tx.QueryRow("SELECT is_enabled AND NOT maintenance AND status <> 'offline' FROM regions WHERE id=$1 FOR SHARE", request.TargetRegionID).Scan(&regionEnabled)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !regionEnabled) {
 		return TarvisImportOperation{}, ErrTarvisImportRegionUnavailable
 	}
@@ -181,14 +190,16 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 		}
 		_, err = tx.Exec(`
 			INSERT INTO tarvis_import_clients(
-				operation_id, client_index, source_record_sha256, source_status, source_expires_at,
+				operation_id, client_index, source_record_sha256, source_label, source_status, source_expires_at,
 				source_traffic_bytes, source_download_traffic_bytes, source_upload_traffic_bytes,
 				source_quota_mode, source_quota_bytes, source_download_quota_bytes,
-				source_upload_quota_bytes, source_speed_limit_mbps, state
-			) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'staged')
-		`, operationID, index, client.SourceRecordSHA256[:], client.SourceStatus, client.SourceExpiresAt,
+				source_upload_quota_bytes, source_speed_limit_mbps, source_download_speed_kbps,
+				source_upload_speed_kbps, state
+			) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'staged')
+		`, operationID, index, client.SourceRecordSHA256[:], client.SourceLabel, client.SourceStatus, client.SourceExpiresAt,
 			client.TrafficBytes, client.DownloadTrafficBytes, client.UploadTrafficBytes,
-			quotaMode, client.QuotaBytes, client.DownloadQuotaBytes, client.UploadQuotaBytes, client.SpeedLimitMbps)
+			quotaMode, client.QuotaBytes, client.DownloadQuotaBytes, client.UploadQuotaBytes,
+			client.SpeedLimitMbps, client.DownloadSpeedKbps, client.UploadSpeedKbps)
 		if err != nil {
 			return TarvisImportOperation{}, fmt.Errorf("stage TARVIS client %d: %w", index, err)
 		}
@@ -310,4 +321,156 @@ func validTarvisFailureCode(value string) bool {
 		}
 	}
 	return true
+}
+
+
+type TarvisImportClientStatus struct {
+	ClientIndex int     `json:"client_index"`
+	SourceLabel string  `json:"source_label"`
+	SourceStatus string `json:"source_status"`
+	State string        `json:"state"`
+	FailureCode *string `json:"failure_code,omitempty"`
+}
+
+type TarvisImportOperationStatus struct {
+	TarvisImportOperation
+	FailureCode *string `json:"failure_code,omitempty"`
+	Clients []TarvisImportClientStatus `json:"clients"`
+}
+
+// GetTarvisImportOperation returns only non-secret operation and per-client
+// status fields. Source fingerprints and imported credential material are never exposed.
+func (s *PostgresStore) GetTarvisImportOperation(token, operationID string) (TarvisImportOperationStatus, error) {
+	if !isCanonicalUUID(operationID) {
+		return TarvisImportOperationStatus{}, errors.New("invalid TARVIS operation ID")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return TarvisImportOperationStatus{}, fmt.Errorf("begin TARVIS status read: %w", err)
+	}
+	defer tx.Rollback()
+
+	if _, err = adminActorID(tx, token); err != nil {
+		return TarvisImportOperationStatus{}, err
+	}
+
+	var result TarvisImportOperationStatus
+	var operation TarvisImportOperation
+	var operationFailure sql.NullString
+	err = tx.QueryRow(`
+		SELECT operation_id::text, target_region_id, state, client_count,
+		       created_at, updated_at, completed_at, failure_code
+		FROM tarvis_import_operations
+		WHERE operation_id=$1::uuid
+		FOR SHARE
+	`, operationID).Scan(
+		&operation.OperationID, &operation.TargetRegionID, &operation.State,
+		&operation.ClientCount, &operation.CreatedAt, &operation.UpdatedAt,
+		&operation.CompletedAt, &operationFailure,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return TarvisImportOperationStatus{}, ErrTarvisImportOperationNotFound
+	}
+	if err != nil {
+		return TarvisImportOperationStatus{}, fmt.Errorf("load TARVIS import status: %w", err)
+	}
+	if operationFailure.Valid {
+		value := operationFailure.String
+		result.FailureCode = &value
+	}
+	result.TarvisImportOperation = operation
+	result.Clients = make([]TarvisImportClientStatus, 0, operation.ClientCount)
+
+	rows, err := tx.Query(`
+		SELECT client_index, source_label, source_status, state, failure_code
+		FROM tarvis_import_clients
+		WHERE operation_id=$1::uuid
+		ORDER BY client_index
+	`, operationID)
+	if err != nil {
+		return TarvisImportOperationStatus{}, fmt.Errorf("load TARVIS client statuses: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var client TarvisImportClientStatus
+		var failure sql.NullString
+		if err = rows.Scan(&client.ClientIndex, &client.SourceLabel, &client.SourceStatus, &client.State, &failure); err != nil {
+			return TarvisImportOperationStatus{}, fmt.Errorf("scan TARVIS client status: %w", err)
+		}
+		if failure.Valid {
+			value := failure.String
+			client.FailureCode = &value
+		}
+		result.Clients = append(result.Clients, client)
+	}
+	if err = rows.Err(); err != nil {
+		return TarvisImportOperationStatus{}, fmt.Errorf("iterate TARVIS client statuses: %w", err)
+	}
+	if err = rows.Close(); err != nil {
+		return TarvisImportOperationStatus{}, fmt.Errorf("close TARVIS client status rows: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return TarvisImportOperationStatus{}, fmt.Errorf("commit TARVIS status read: %w", err)
+	}
+	return result, nil
+}
+
+
+type AdminImportRegion struct {
+	ID string `json:"id"`
+	Name string `json:"name"`
+	CountryCode string `json:"country_code"`
+	City string `json:"city"`
+	Status string `json:"status"`
+	LoadPercent *int `json:"load_percent"`
+	Maintenance bool `json:"maintenance"`
+}
+
+// ListAdminImportRegions returns enabled target regions for the administrator's
+// staging workflow. It performs no account or VPN-server mutation.
+func (s *PostgresStore) ListAdminImportRegions(token string) ([]AdminImportRegion, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("begin TARVIS region list: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err = adminActorID(tx, token); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(`
+		SELECT id, display_name, country_code, city,
+		       CASE WHEN maintenance THEN 'maintenance' ELSE status END,
+		       load_percent, maintenance
+		FROM regions
+		WHERE is_enabled = TRUE AND maintenance = FALSE AND status <> 'offline'
+		ORDER BY display_name, id
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("query TARVIS target regions: %w", err)
+	}
+	defer rows.Close()
+	result := make([]AdminImportRegion, 0)
+	for rows.Next() {
+		var item AdminImportRegion
+		var load sql.NullInt64
+		if err = rows.Scan(&item.ID, &item.Name, &item.CountryCode, &item.City,
+			&item.Status, &load, &item.Maintenance); err != nil {
+			return nil, fmt.Errorf("scan TARVIS target region: %w", err)
+		}
+		if load.Valid {
+			value := int(load.Int64)
+			item.LoadPercent = &value
+		}
+		result = append(result, item)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate TARVIS target regions: %w", err)
+	}
+	if err = rows.Close(); err != nil {
+		return nil, fmt.Errorf("close TARVIS target region rows: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit TARVIS region list: %w", err)
+	}
+	return result, nil
 }

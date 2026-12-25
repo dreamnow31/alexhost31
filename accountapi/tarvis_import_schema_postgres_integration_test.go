@@ -47,7 +47,7 @@ func TestPostgresTarvisImportStagingSchema(t *testing.T) {
 		"005_account_region_entitlements.sql",
 		"007_tarvis_import_staging.sql",
 		"008_tarvis_import_invariants.sql",
-		"009_tarvis_import_directional_traffic.sql",
+		"009_tarvis_import_directional_traffic.sql", "010_tarvis_import_labels_directional_speed.sql",
 	} {
 		raw, readErr := os.ReadFile(filepath.Join("..", "migrations", "postgres", migration))
 		if readErr != nil {
@@ -183,6 +183,24 @@ func TestPostgresTarvisImportStagingSchema(t *testing.T) {
     `, operationID, bytesOfLength32(12))
     if err == nil {
         t.Fatal("database accepted a negative directional traffic counter")
+    }
+
+    _, err = db.Exec(`
+        INSERT INTO tarvis_import_clients(
+            operation_id,client_index,source_record_sha256,source_label,source_status,
+            source_download_speed_kbps,state
+        ) VALUES($1::uuid,9,$2,'Valid label','active',10000001,'staged')
+    `, operationID, bytesOfLength32(13))
+    if err == nil {
+        t.Fatal("database accepted an out-of-range directional speed")
+    }
+    _, err = db.Exec(`
+        INSERT INTO tarvis_import_clients(
+            operation_id,client_index,source_record_sha256,source_label,source_status,state
+        ) VALUES($1::uuid,10,$2,'` + strings.Repeat("x", 81) + `','active','staged')
+    `, operationID, bytesOfLength32(14))
+    if err == nil {
+        t.Fatal("database accepted an overlong sanitized source label")
     }
 
 	invalidDigest := []byte{1, 2, 3}

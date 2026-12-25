@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -69,6 +70,41 @@ data class AdminConsoleAccountAddon(
     val startsAt: String,
     val endsAt: String?,
     val priceKopecks: Long,
+)
+
+
+data class AdminConsoleRegion(
+    val id: String,
+    val name: String,
+    val countryCode: String,
+    val city: String,
+    val status: String,
+    val loadPercent: Int?,
+    val maintenance: Boolean,
+)
+
+data class AdminTarvisImportOperation(
+    val operationId: String,
+    val targetRegionId: String,
+    val state: String,
+    val clientCount: Int,
+)
+
+data class AdminTarvisImportClientStatus(
+    val clientIndex: Int,
+    val sourceLabel: String,
+    val sourceStatus: String,
+    val state: String,
+    val failureCode: String?,
+)
+
+data class AdminTarvisImportStatus(
+    val operationId: String,
+    val targetRegionId: String,
+    val state: String,
+    val clientCount: Int,
+    val failureCode: String?,
+    val clients: List<AdminTarvisImportClientStatus>,
 )
 
 class AdminConsoleApi(context: Context) {
@@ -213,6 +249,91 @@ class AdminConsoleApi(context: Context) {
 
     suspend fun revokeAddon(accountId: String, addonInstanceId: String) = withContext(Dispatchers.IO) {
         request("DELETE", "/api/v1/admin/accounts/$accountId/addons/assignments/$addonInstanceId")
+    }
+
+
+    suspend fun listTarvisImportRegions() = withContext(Dispatchers.IO) {
+        val array = request("GET", "/api/v1/admin/tarvis-import-regions").optJSONArray("regions") ?: JSONArray()
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                add(AdminConsoleRegion(
+                    id = item.getString("id"),
+                    name = item.optString("name"),
+                    countryCode = item.optString("country_code"),
+                    city = item.optString("city"),
+                    status = item.optString("status"),
+                    loadPercent = if (item.isNull("load_percent")) null else item.optInt("load_percent"),
+                    maintenance = item.optBoolean("maintenance"),
+                ))
+            }
+        }
+    }
+
+    suspend fun stageTarvisImport(
+        targetRegionId: String,
+        preview: TarvisImportPreview,
+        idempotencyKey: String,
+    ) = withContext(Dispatchers.IO) {
+        require(targetRegionId.isNotBlank() && idempotencyKey.isNotBlank())
+        val clients = JSONArray()
+        preview.clients.forEach { client ->
+            require(client.sourceRecordSha256.matches(Regex("^[0-9a-f]{64}$"))) {
+                "Некорректный отпечаток записи TARVIS."
+            }
+            val totalTraffic = Math.addExact(client.downBytes, client.upBytes)
+            val item = JSONObject()
+                .put("source_record_sha256", client.sourceRecordSha256)
+                .put("source_label", client.label)
+                .put("source_status", client.accessStatus)
+                .put("source_expires_at", client.expiresAtUnix?.let { Instant.ofEpochSecond(it).toString() } ?: JSONObject.NULL)
+                .put("traffic_bytes", totalTraffic)
+                .put("download_traffic_bytes", client.downBytes)
+                .put("upload_traffic_bytes", client.upBytes)
+                .put("quota_mode", client.quotaMode)
+                .put("quota_bytes", if (client.quotaMode == "total") client.quotaBytes ?: JSONObject.NULL else JSONObject.NULL)
+                .put("download_quota_bytes", if (client.quotaMode == "split") client.downloadQuotaBytes ?: JSONObject.NULL else JSONObject.NULL)
+                .put("upload_quota_bytes", if (client.quotaMode == "split") client.uploadQuotaBytes ?: JSONObject.NULL else JSONObject.NULL)
+                .put("download_speed_kbps", client.downloadKbps)
+                .put("upload_speed_kbps", client.uploadKbps)
+            clients.put(item)
+        }
+        val response = request("POST", "/api/v1/admin/tarvis-imports", body = JSONObject()
+            .put("target_region_id", targetRegionId)
+            .put("idempotency_key", idempotencyKey)
+            .put("source_format_version", preview.sourceFormatVersion)
+            .put("clients", clients))
+        AdminTarvisImportOperation(
+            operationId = response.getString("operation_id"),
+            targetRegionId = response.getString("target_region_id"),
+            state = response.getString("state"),
+            clientCount = response.optInt("client_count"),
+        )
+    }
+
+    suspend fun getTarvisImportStatus(operationId: String) = withContext(Dispatchers.IO) {
+        val response = request("GET", "/api/v1/admin/tarvis-imports/$operationId")
+        val clients = response.optJSONArray("clients") ?: JSONArray()
+        val parsedClients = buildList {
+            for (i in 0 until clients.length()) {
+                val item = clients.getJSONObject(i)
+                add(AdminTarvisImportClientStatus(
+                    clientIndex = item.optInt("client_index"),
+                    sourceLabel = item.optString("source_label"),
+                    sourceStatus = item.optString("source_status"),
+                    state = item.optString("state"),
+                    failureCode = item.optString("failure_code").takeIf { it.isNotBlank() && it != "null" },
+                ))
+            }
+        }
+        AdminTarvisImportStatus(
+            operationId = response.getString("operation_id"),
+            targetRegionId = response.getString("target_region_id"),
+            state = response.getString("state"),
+            clientCount = response.optInt("client_count"),
+            failureCode = response.optString("failure_code").takeIf { it.isNotBlank() && it != "null" },
+            clients = parsedClients,
+        )
     }
 
     private fun request(method: String, path: String, body: JSONObject? = null): JSONObject {

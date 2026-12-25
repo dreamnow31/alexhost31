@@ -59,6 +59,7 @@ class TarvisImportPreviewParserTest {
         val result = TarvisImportPreviewParser.parse(backup(database()), 1_800_000_000L)
 
         assertEquals("legacy.example.test", result.sourceHost)
+        assertEquals(4, result.sourceFormatVersion)
         assertEquals(2, result.clients.size)
         assertEquals(1, result.activeCount)
         assertEquals(0, result.expiredCount)
@@ -67,6 +68,8 @@ class TarvisImportPreviewParserTest {
         assertNull(permanent.expiresAtUnix)
         assertEquals(5_000_000_000L, permanent.quotaBytes)
         assertEquals(100L, permanent.downloadKbps)
+        assertTrue(permanent.sourceRecordSha256.matches(Regex("^[0-9a-f]{64}$")))
+        assertNotEquals(result.clients[0].sourceRecordSha256, result.clients[1].sourceRecordSha256)
         assertNotEquals(result.clients[0].rowId, result.clients[1].rowId)
     }
 
