@@ -42,15 +42,15 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     tokenHash := sha256.Sum256([]byte(token))
     if _, err = db.Exec("INSERT INTO account_sessions(token_hash,account_id,expires_at) VALUES($1,$2::uuid,now()+interval '1 hour')", tokenHash[:], adminID); err != nil { t.Fatal(err) }
     req := TarvisImportStageRequest{TargetRegionID:"test-de", IdempotencyKey:"tarvis-store-test-0001", SourceFormatVersion:4}
-    copy(req.RequestSHA256[:], bytesOfLength32(3))
-    var source [32]byte; copy(source[:], bytesOfLength32(5))
+    copy(req.RequestSHA256[:], tarvisStoreTestBytes32(3))
+    var source [32]byte; copy(source[:], tarvisStoreTestBytes32(5))
     quota := int64(1000000); speed := 25
     req.Clients = []TarvisImportStageClient{{SourceRecordSHA256:source, SourceStatus:"active", TrafficBytes:1234, QuotaBytes:&quota, SpeedLimitMbps:&speed}}
     store := &PostgresStore{db:db}
     first, err := store.StageTarvisImport(token, req); if err != nil { t.Fatalf("stage: %v", err) }
     replay, err := store.StageTarvisImport(token, req)
     if err != nil || replay.OperationID != first.OperationID { t.Fatalf("idempotent replay=%+v err=%v", replay, err) }
-    conflict := req; copy(conflict.RequestSHA256[:], bytesOfLength32(9))
+    conflict := req; copy(conflict.RequestSHA256[:], tarvisStoreTestBytes32(9))
     if _, err = store.StageTarvisImport(token, conflict); !errors.Is(err, ErrTarvisImportIdempotencyConflict) { t.Fatalf("conflict err=%v", err) }
     moved, err := store.TransitionTarvisImportOperation(token, first.OperationID, TarvisImportProvisioning, "")
     if err != nil || moved.State != TarvisImportProvisioning { t.Fatalf("provision transition=%+v err=%v", moved, err) }
@@ -60,7 +60,7 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     if err != nil || completed.State != TarvisImportCompleted || completed.CompletedAt == nil { t.Fatalf("complete transition=%+v err=%v", completed, err) }
 }
 
-func bytesOfLength32(seed byte) []byte {
+func tarvisStoreTestBytes32(seed byte) []byte {
     value := make([]byte, 32)
     for i := range value { value[i] = seed }
     return value
