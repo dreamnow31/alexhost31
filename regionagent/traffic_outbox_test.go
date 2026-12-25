@@ -252,3 +252,49 @@ func TestTrafficOutboxForgetsFinalizedStreamOnlyAfterAck(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if len(reopened.state.Streams) != 0 { t.Fatalf("finalized stream remained after durable cleanup: %+v", reopened.state.Streams) }
 }
+
+func TestTrafficOutboxObservePersistenceFailureDoesNotPublishSnapshot(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	path := filepath.Join(dir, "traffic-outbox.json")
+	outbox, err := OpenTrafficOutbox(path)
+	if err != nil { t.Fatal(err) }
+	if err := os.RemoveAll(dir); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(dir, []byte("block"), 0600); err != nil { t.Fatal(err) }
+
+	if changed, err := outbox.Observe(testTrafficObservation()); err == nil || changed {
+		t.Fatalf("Observe on unavailable storage changed=%v err=%v", changed, err)
+	}
+	if pending := outbox.Pending(); len(pending) != 0 {
+		t.Fatalf("failed persistence published an in-memory snapshot: %+v", pending)
+	}
+	if err := os.Remove(dir); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(dir, 0700); err != nil { t.Fatal(err) }
+	if changed, err := outbox.Observe(testTrafficObservation()); err != nil || !changed {
+		t.Fatalf("Observe retry changed=%v err=%v", changed, err)
+	}
+}
+
+func TestTrafficOutboxAckPersistenceFailureRetainsPendingSnapshot(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	path := filepath.Join(dir, "traffic-outbox.json")
+	outbox, err := OpenTrafficOutbox(path)
+	if err != nil { t.Fatal(err) }
+	observation := testTrafficObservation()
+	if _, err := outbox.Observe(observation); err != nil { t.Fatal(err) }
+	snapshot := outbox.Pending()[0]
+
+	if err := os.RemoveAll(dir); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(dir, []byte("block"), 0600); err != nil { t.Fatal(err) }
+	if acked, err := outbox.Ack(snapshot); err == nil || acked {
+		t.Fatalf("Ack on unavailable storage acked=%v err=%v", acked, err)
+	}
+	if pending := outbox.Pending(); len(pending) != 1 || !sameTrafficSnapshot(pending[0], snapshot) {
+		t.Fatalf("failed acknowledgement discarded pending snapshot: %+v", pending)
+	}
+
+	if err := os.Remove(dir); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(dir, 0700); err != nil { t.Fatal(err) }
+	if acked, err := outbox.Ack(snapshot); err != nil || !acked {
+		t.Fatalf("Ack retry acked=%v err=%v", acked, err)
+	}
+}
