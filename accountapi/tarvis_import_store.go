@@ -195,6 +195,10 @@ func (s *PostgresStore) TransitionTarvisImportOperation(token, operationID strin
 	if !validTarvisFailureCode(failureCode) {
 		return TarvisImportOperation{}, errors.New("invalid TARVIS failure code")
 	}
+	if failureCode != "" && next != TarvisImportCompensationRequired &&
+		next != TarvisImportRolledBack && next != TarvisImportFailed {
+		return TarvisImportOperation{}, errors.New("TARVIS failure code is not valid for this state")
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return TarvisImportOperation{}, fmt.Errorf("begin TARVIS transition: %w", err)
