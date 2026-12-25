@@ -25,4 +25,5 @@
 - Android resource compilation and debug build are covered by the Android CI job.
 - The icon generator also produces density-specific launcher assets, a Play Store source image, notification/tile vectors and Android TV banners.
 - The manual device pass should still check circular, squircle and rounded-square launcher masks; Android 9–11 and Android 12+ splash transitions; notification shade and Quick Settings rendering; and narrow-phone versus tablet dashboard widths.
+- With TalkBack enabled, verify that the subscription auto-renew switch is announced as “Автопродление подписки” and exposes its checked/on-off state; also verify the password visibility action announces “Показать пароль” / “Скрыть пароль”.
 - CI success is not a substitute for that physical-device visual pass.
