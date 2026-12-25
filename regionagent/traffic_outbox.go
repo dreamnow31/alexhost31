@@ -234,6 +234,26 @@ func (o *TrafficOutbox) Pending() []TrafficSnapshot {
 	return result
 }
 
+// ForgetFinalized removes a fully acknowledged finalized stream after the
+// local reset journal has also been cleaned up. Active generations are retained.
+func (o *TrafficOutbox) ForgetFinalized(in TrafficObservation) (bool, error) {
+	if o == nil || !in.Finalized { return false, ErrTrafficOutboxInvalid }
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	key := trafficOutboxKey(in.RemoteAccountRef, in.TrafficSessionID, in.CounterGeneration)
+	stream, ok := o.state.Streams[key]
+	if !ok || !stream.Finalized || stream.Pending != nil ||
+		stream.UploadedBytes != in.UploadedBytes || stream.DownloadedBytes != in.DownloadedBytes {
+		return false, nil
+	}
+	delete(o.state.Streams, key)
+	if err := o.persistLocked(); err != nil {
+		o.state.Streams[key] = stream
+		return false, fmt.Errorf("persist finalized traffic stream cleanup: %w", err)
+	}
+	return true, nil
+}
+
 // Ack removes only the exact pending snapshot acknowledged by the central API.
 // A late acknowledgement cannot delete a newer coalesced snapshot.
 func (o *TrafficOutbox) Ack(snapshot TrafficSnapshot) (bool,error) {
