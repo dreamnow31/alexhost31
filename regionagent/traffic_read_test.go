@@ -22,7 +22,7 @@ func TestReadAccountTrafficSnapshotsUsesOneAdminListAndMapsDirections(t *testing
 	got,err:=ReadAccountTrafficSnapshots(context.Background(),executor,key,[]string{refA,refB})
 	if err!=nil{t.Fatal(err)}
 	if len(got)!=3{t.Fatalf("observations=%+v",got)}
-	if got[0].RemoteAccountRef!=refA||got[0].UploadedBytes!=80||got[0].DownloadedBytes!=150||got[0].CounterGeneration!=1{
+	if got[0].RemoteAccountRef!=refA||got[0].UploadedBytes!=80||got[0].DownloadedBytes!=150||got[0].CounterGeneration!=1||!got[0].Finalized{
 		t.Fatalf("finalized generation observation mismatch: %+v",got[0])
 	}
 	if got[1].RemoteAccountRef!=refA||got[1].UploadedBytes!=100||got[1].DownloadedBytes!=200||got[1].CounterGeneration!=2{
