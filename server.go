@@ -1707,6 +1707,9 @@ func main() {
 	if err := startAdminSocket(ctx, *configDir, wgDev); err != nil {
 		log.Fatalf("[ADMIN] Локальное управление: %v", err)
 	}
+	if err := startLocalProvisioningSocket(ctx, *configDir); err != nil {
+		log.Fatalf("[PROVISIONING] Локальный интерфейс: %v", err)
+	}
 	startServerBackupScheduler(ctx, *configDir)
 	defer func() {
 		wgDev.Close()
