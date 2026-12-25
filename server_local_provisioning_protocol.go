@@ -40,6 +40,8 @@ type localProvisioningResponse struct {
 	OK          bool   `json:"ok"`
 	OperationID string `json:"operation_id,omitempty"`
 	State       string `json:"state,omitempty"`
+	ReservedIP  string `json:"reserved_ip,omitempty"`
+	PublicKey   string `json:"public_key,omitempty"`
 	Code        string `json:"code,omitempty"`
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,6 +30,8 @@ func validProvisioningRequest() ProvisioningOperationRequest {
 		AccountID: "account-001",
 		DeviceID: "device-001",
 		RequestDigest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		ReservedIP: "10.66.66.42",
+		DevicePublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 	}
 }
 
@@ -180,6 +183,8 @@ func TestProvisioningOperationsSurviveDatabaseJSONRoundTrip(t *testing.T) {
 				AccountID: "account-001",
 				DeviceID: "device-001",
 				RequestDigest: validProvisioningRequest().RequestDigest,
+				ReservedIP: "10.66.66.42",
+				DevicePublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 				State: ProvisioningOperationPrepared,
 				CreatedAt: 1_800_000_000,
 				UpdatedAt: 1_800_000_000,
@@ -194,7 +199,33 @@ func TestProvisioningOperationsSurviveDatabaseJSONRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if got := decoded.ProvisioningOperations["operation-001"]; got.State != ProvisioningOperationPrepared {
+	if got := decoded.ProvisioningOperations["operation-001"]; got.State != ProvisioningOperationPrepared ||
+		got.ReservedIP != "10.66.66.42" || got.DevicePublicKey != "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" {
 		t.Fatalf("round-trip operation = %+v", got)
+	}
+}
+
+
+func TestProvisioningJournalRejectsInvalidReservationMetadata(t *testing.T) {
+	_, journal := testProvisioningJournal(t, func(*Database) error { return nil })
+	now := time.Unix(1_800_000_000, 0)
+	tests := []struct {
+		name string
+		ip string
+		publicKey string
+	}{
+		{name: "address outside pool", ip: "10.66.66.251", publicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
+		{name: "non-IPv4 address", ip: "2001:db8::1", publicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
+		{name: "missing public key", ip: "10.66.66.42"},
+		{name: "invalid public key", ip: "10.66.66.42", publicKey: "not-base64"},
+	}
+	for i, test := range tests {
+		request := validProvisioningRequest()
+		request.OperationID = fmt.Sprintf("operation-invalid-%03d", i)
+		request.ReservedIP = test.ip
+		request.DevicePublicKey = test.publicKey
+		if _, err := journal.prepare(request, now); err == nil {
+			t.Fatalf("%s reservation metadata was accepted", test.name)
+		}
 	}
 }
