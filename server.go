@@ -767,6 +767,12 @@ func initDB(dir, mainPass, adminID, botToken, dnsValue string) error {
 	if err := refreshWrapKeysFromDBLocked(); err != nil {
 		return fmt.Errorf("инициализация ключей обёртки: %w", err)
 	}
+	dbMutex.Lock()
+	recoveryErr := applyTrafficOutboxLocked()
+	dbMutex.Unlock()
+	if recoveryErr != nil {
+		return fmt.Errorf("восстановление очереди снимков трафика: %w", recoveryErr)
+	}
 	return nil
 }
 
