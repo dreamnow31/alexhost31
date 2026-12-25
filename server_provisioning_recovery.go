@@ -23,6 +23,7 @@ func validateProvisioningRecoveryState(database *Database) error {
 
 	preparedIPs := make(map[string]string)
 	preparedDevices := make(map[string]string)
+	preparedKeys := make(map[string]string)
 	ownerDevices := adminDeviceIDSet(database)
 
 	for mapID, operation := range database.ProvisioningOperations {
@@ -89,8 +90,23 @@ func validateProvisioningRecoveryState(database *Database) error {
 		if previous, exists := preparedDevices[operation.DeviceID]; exists {
 			return fmt.Errorf("provisioning operations %q and %q reserve the same device", previous, operation.OperationID)
 		}
+		if previous, exists := preparedKeys[operation.DevicePublicKey]; exists {
+			return fmt.Errorf("provisioning operations %q and %q reuse the same public key", previous, operation.OperationID)
+		}
+		for otherID, other := range database.Devices {
+			if otherID == operation.DeviceID || other == nil {
+				continue
+			}
+			if other.IP == operation.ReservedIP {
+				return fmt.Errorf("provisioning operation %q address is already assigned to device %q", operation.OperationID, otherID)
+			}
+			if other.PubKey == operation.DevicePublicKey {
+				return fmt.Errorf("provisioning operation %q public key is already assigned to device %q", operation.OperationID, otherID)
+			}
+		}
 		preparedIPs[operation.ReservedIP] = operation.OperationID
 		preparedDevices[operation.DeviceID] = operation.OperationID
+		preparedKeys[operation.DevicePublicKey] = operation.OperationID
 	}
 	return nil
 }
