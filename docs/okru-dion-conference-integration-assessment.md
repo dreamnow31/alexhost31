@@ -67,7 +67,7 @@ Room creation accepts settings including:
 
 For persistent managed rooms that need waiting-room or access-code settings, do not use `is_temporary=true`: DION documents temporary links as quick links that do not support the additional room settings. Use a regular room (`is_temporary=false` or the documented default).
 
-The DION moderator interface supports room security, participant management, waiting-room admission, moderator assignment and participant removal. AlexHost31 should use DION's supported controls rather than attempting to reproduce undocumented signaling or moderation calls.
+The DION moderator interface supports room security, participant management, waiting-room admission, moderator assignment and participant removal. The reviewed IAPI documents allowlist changes, but do not establish a supported API call to kick a participant from an already active session. If AlexHost31's admin panel must perform live kicks, confirm that capability with DION; otherwise use the DION moderator interface for active-session moderation. Do not reproduce undocumented signaling or moderation calls.
 
 ## What the CSQTT repository demonstrates — and what it does not
 
