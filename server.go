@@ -681,16 +681,26 @@ func (s *wrapKeyStore) Unwrap(raw, dst []byte) ([]byte, accessIdentity, int, err
 	return nil, accessIdentity{}, 0, errors.New("wrap: auth failed")
 }
 
-func refreshWrapKeysFromDBLocked() error {
-	passwords := make([]string, 0, len(db.Passwords))
-	metadata := make(map[string]trafficIdentityMetadata, len(db.Passwords))
-	for password, entry := range db.Passwords {
+func refreshWrapKeysFromDatabase(loaded *Database) error {
+	if loaded == nil {
+		return errors.New("database is required to refresh WRAP keys")
+	}
+	passwords := make([]string, 0, len(loaded.Passwords))
+	metadata := make(map[string]trafficIdentityMetadata, len(loaded.Passwords))
+	for password, entry := range loaded.Passwords {
 		if entry != nil && !entry.IsDeactivated && !isPasswordPurgeable(entry) {
+			if !validTrafficSessionID(entry.TrafficSessionID) {
+				return fmt.Errorf("credential %s has no valid traffic session ID", wrapKeyID(password))
+			}
 			passwords = append(passwords, password)
 			metadata[password] = trafficIdentityMetadata{SessionID: entry.TrafficSessionID, Generation: entry.TrafficGeneration}
 		}
 	}
-	return serverWrapKeys.SetPasswordsWithTrafficMetadata(db.MainPassword, passwords, metadata)
+	return serverWrapKeys.SetPasswordsWithTrafficMetadata(loaded.MainPassword, passwords, metadata)
+}
+
+func refreshWrapKeysFromDBLocked() error {
+	return refreshWrapKeysFromDatabase(db)
 }
 
 func rememberAdminDeviceID(profile *AdminProfileEntry, deviceID string) bool {
