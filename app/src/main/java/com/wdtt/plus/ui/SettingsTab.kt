@@ -519,7 +519,8 @@ fun SettingsTabContent(
     val savedCaptchaMode = profileSnapshot.captchaMode
     val savedCaptchaMethod = profileSnapshot.captchaSolveMethod
     val activeProfile = profileSnapshot.profileIndex
-    val interfaceRole by settingsStore.interfaceRole.collectAsStateWithLifecycle("")
+    val remoteManagedProfile = profileSnapshot.remoteManaged
+    val interfaceRole = if (remoteManagedProfile) "user" else profileSnapshot.interfaceRole
     if (!canEditVpnProfile(activeProfile, interfaceRole)) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -587,8 +588,6 @@ fun SettingsTabContent(
     val savedRtTurnSni = profileSnapshot.rtTurnSni
     val remoteActionKey = profileSnapshot.remoteActionKey
     val remoteActionUrl = profileSnapshot.remoteActionUrl
-    val remoteManagedProfile = profileSnapshot.remoteManaged
-    val interfaceRole = if (remoteManagedProfile) "user" else profileSnapshot.interfaceRole
     val cachedRemoteAction = profileSnapshot.cachedRemoteAction
     val remoteCardDismissed = profileSnapshot.remoteCardDismissed
     val profileMaxWorkers = profileSnapshot.profileMaxWorkers
