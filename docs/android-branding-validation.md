@@ -14,6 +14,13 @@
 - The translucent shortcut/control activity keeps a transparent window and transparent system bars; it does not inherit the splash background.
 - Quick Settings and tunnel notifications use the SVG-generated 24dp monochrome vectors. The paused notification keeps its separate pause-state glyph.
 
+## Appearance defaults and compatibility
+
+- Fresh installs use the bright light appearance and the vivid `bright` palette.
+- The system, light and dark appearance controls remain available; the existing `indigo`, `forest` and `espresso` palettes remain selectable as standard alternatives.
+- Theme mode, dynamic-color preference and palette continue to be stored in Android DataStore, so a user's selection survives process restarts and app updates.
+- Theme palette defaults in settings import/export remain aligned with the fresh-install default when older settings files do not contain a palette.
+
 ## Account dashboard sizing
 
 - The account brand header switches to a stacked layout below 380dp available width.
