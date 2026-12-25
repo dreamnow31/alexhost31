@@ -116,6 +116,52 @@ private val DarkColorScheme = darkColorScheme(
     surfaceTint = Color(0xFFD7CCC8),
 )
 
+private val BrightLightColorScheme = lightColorScheme(
+    primary = Color(0xFFFF6D00),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFFFE0B2),
+    onPrimaryContainer = Color(0xFF4E2600),
+    secondary = Color(0xFF00897B),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFB2DFDB),
+    onSecondaryContainer = Color(0xFF00201C),
+    tertiary = Color(0xFF7C4DFF),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFEADDFF),
+    onTertiaryContainer = Color(0xFF21005D),
+    background = Color(0xFFFFF8F1),
+    onBackground = Color(0xFF211A14),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF211A14),
+    surfaceVariant = Color(0xFFFFEAD5),
+    onSurfaceVariant = Color(0xFF514438),
+    outline = Color(0xFF857568),
+    outlineVariant = Color(0xFFE0CFC0),
+)
+
+private val BrightDarkColorScheme = darkColorScheme(
+    primary = Color(0xFFFFB77D),
+    onPrimary = Color(0xFF4E2600),
+    primaryContainer = Color(0xFF713900),
+    onPrimaryContainer = Color(0xFFFFDCC2),
+    secondary = Color(0xFF80CBC4),
+    onSecondary = Color(0xFF003731),
+    secondaryContainer = Color(0xFF005047),
+    onSecondaryContainer = Color(0xFFB2DFDB),
+    tertiary = Color(0xFFD0BCFF),
+    onTertiary = Color(0xFF381E72),
+    tertiaryContainer = Color(0xFF52358C),
+    onTertiaryContainer = Color(0xFFEADDFF),
+    background = Color(0xFF1C1712),
+    onBackground = Color(0xFFF2E5D9),
+    surface = Color(0xFF241E18),
+    onSurface = Color(0xFFF2E5D9),
+    surfaceVariant = Color(0xFF3B3027),
+    onSurfaceVariant = Color(0xFFD7C2B0),
+    outline = Color(0xFF9F8976),
+    outlineVariant = Color(0xFF514438),
+)
+
 private val IndigoLightColorScheme = lightColorScheme(
     primary = Color(0xFF5B588D),
     onPrimary = Color(0xFFFFFFFF),
@@ -237,7 +283,7 @@ object WDTTColors {
 fun WDTTTheme(
     themeMode: String = DEFAULT_THEME_MODE,
     dynamicColor: Boolean = false,
-    themePalette: String = "indigo",
+    themePalette: String = "bright",
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
