@@ -134,7 +134,7 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 	}
 
 	var regionEnabled bool
-	err = tx.QueryRow("SELECT is_enabled FROM regions WHERE id=$1 FOR SHARE", request.TargetRegionID).Scan(&regionEnabled)
+	err = tx.QueryRow("SELECT is_enabled AND NOT maintenance AND status <> 'offline' FROM regions WHERE id=$1 FOR SHARE", request.TargetRegionID).Scan(&regionEnabled)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !regionEnabled) {
 		return TarvisImportOperation{}, ErrTarvisImportRegionUnavailable
 	}
@@ -442,7 +442,7 @@ func (s *PostgresStore) ListAdminImportRegions(token string) ([]AdminImportRegio
 		       CASE WHEN maintenance THEN 'maintenance' ELSE status END,
 		       load_percent, maintenance
 		FROM regions
-		WHERE is_enabled = TRUE
+		WHERE is_enabled = TRUE AND maintenance = FALSE AND status <> 'offline'
 		ORDER BY display_name, id
 	`)
 	if err != nil {
