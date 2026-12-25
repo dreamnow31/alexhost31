@@ -176,12 +176,12 @@ func TestPostgresRegionalTrafficIntegrationIdempotencyAndGeneration(t *testing.T
 	// A stream high-water mark without its matching digest row cannot prove
 	// that an equal-sequence payload is the one previously committed.
 	if _, err := store.db.Exec(`DELETE FROM regional_traffic_snapshots
-		WHERE region_id=$1 AND traffic_session_id=$2 AND counter_generation=0 AND sequence=4`,
+		WHERE region_id=$1 AND traffic_session_id=$2 AND counter_generation=0 AND sequence=5`,
 		fixture.regionID, fixture.sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, gap); !errors.Is(err, ErrRegionalTrafficConflict) {
-		t.Fatalf("equal sequence without digest row error=%v", err)
+	if _, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, lateOldGeneration); !errors.Is(err, ErrRegionalTrafficConflict) {
+		t.Fatalf("equal high-water sequence without digest row error=%v", err)
 	}
 }
 
