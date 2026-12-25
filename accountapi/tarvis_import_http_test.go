@@ -1,6 +1,7 @@
 package accountapi
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -179,8 +180,12 @@ func TestAdminStageTarvisImportHashesCanonicalRequestAndStoresAllowlistedMetadat
 
 	// Equivalent JSON with different whitespace must retain the same idempotency digest.
 	compactStore := &tarvisStageHTTPTestStore{adminAllowed: true}
+	var spacedBody bytes.Buffer
+	if err := json.Indent(&spacedBody, []byte(body), "", "  "); err != nil {
+		t.Fatal(err)
+	}
 	compactReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports",
-		strings.NewReader(strings.Join(strings.Fields(body), "")))
+		strings.NewReader(spacedBody.String()))
 	compactReq.Header.Set("Authorization", "Bearer admin-token")
 	compactRec := httptest.NewRecorder()
 	tarvisStageTestHandler(compactStore).ServeHTTP(compactRec, compactReq)
