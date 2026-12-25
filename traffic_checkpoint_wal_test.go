@@ -152,7 +152,7 @@ func TestCheckpointTrafficWALRetainsSnapshotWhenDatabaseSaveFails(t *testing.T) 
 	}
 }
 
-func TestCheckpointTrafficWALRestoresPendingDeltasWhenWALWriteFails(t *testing.T) {
+func TestCheckpointTrafficWALKeepsPendingDeltasWhenWALWriteFails(t *testing.T) {
 	dir := t.TempDir()
 	blocker := filepath.Join(dir, "not-a-directory")
 	if err := os.WriteFile(blocker, []byte("block"), 0600); err != nil { t.Fatal(err) }
