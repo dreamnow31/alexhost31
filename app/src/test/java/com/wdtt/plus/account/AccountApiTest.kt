@@ -94,6 +94,44 @@ class AccountApiTest {
     }
 
     @Test
+    fun planCatalogRejectsCoercedPricesAndDeviceLimits() {
+        val validPlan = JSONObject()
+            .put("id", "standard")
+            .put("name", "Стандартный")
+            .put("category", "personal")
+            .put("billing_interval", "month")
+            .put("monthly_price_kopecks", 9900)
+            .put("price_on_request", false)
+            .put("included_devices", 5)
+            .put("max_devices", 100)
+            .put("extra_device_monthly_kopecks", 2000)
+            .put("max_members", 1)
+            .put("version", 3)
+        assertEquals(1, AccountApi.parseAccountPlanCatalog(
+            JSONObject().put("plans", org.json.JSONArray().put(validPlan)),
+        ).size)
+
+        val invalidPlans = listOf(
+            JSONObject(validPlan.toString()).put("monthly_price_kopecks", "9900"),
+            JSONObject(validPlan.toString()).put("price_on_request", "false"),
+            JSONObject(validPlan.toString()).put("included_devices", 5.5),
+            JSONObject(validPlan.toString()).put("max_devices", 0),
+            JSONObject(validPlan.toString()).put("extra_device_monthly_kopecks", -1),
+            JSONObject(validPlan.toString()).put("max_members", "1"),
+        )
+        invalidPlans.forEach { plan ->
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                AccountApi.parseAccountPlanCatalog(
+                    JSONObject().put("plans", org.json.JSONArray().put(plan)),
+                )
+            }
+        }
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+            AccountApi.parseAccountPlanCatalog(JSONObject())
+        }
+    }
+
+    @Test
     fun accountSummaryRejectsCoercedFractionalAndNegativeMetrics() {
         val invalid = listOf(
             JSONObject().put("remaining_days", "12"),
