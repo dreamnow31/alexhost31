@@ -69,6 +69,7 @@ func(a *API)logout(w http.ResponseWriter,r *http.Request){
 func(a *API)setAutoRenew(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  store,ok:=a.store.(interface{SetAutoRenew(string,bool)error});if !ok{writeError(w,http.StatusNotImplemented,"subscription billing requires PostgreSQL storage");return}
+ if !a.validateAccountSession(w,token){return}
  var in struct{Enabled *bool `json:"enabled"`}
  if decodeBody(w,r,&in)!=nil||in.Enabled==nil{writeError(w,http.StatusBadRequest,"enabled must be a boolean");return}
  e:=store.SetAutoRenew(token,*in.Enabled)
@@ -104,6 +105,7 @@ func(a *API)listDevices(w http.ResponseWriter,r *http.Request){
 func(a *API)registerDevice(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  store,ok:=a.store.(DeviceStore);if !ok{writeError(w,http.StatusNotImplemented,"device management requires PostgreSQL storage");return}
+ if !a.validateAccountSession(w,token){return}
  var in struct{DeviceKey string `json:"device_key"`;DisplayName string `json:"display_name"`;Platform string `json:"platform"`}
  if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid request");return}
  d,e:=store.RegisterDevice(token,in.DeviceKey,in.DisplayName,in.Platform)
@@ -115,6 +117,7 @@ func(a *API)registerDevice(w http.ResponseWriter,r *http.Request){
 func(a *API)revokeDevice(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  store,ok:=a.store.(DeviceStore);if !ok{writeError(w,http.StatusNotImplemented,"device management requires PostgreSQL storage");return}
+ if !a.validateAccountSession(w,token){return}
  e:=store.RevokeDevice(token,r.PathValue("deviceID"))
  if errors.Is(e,ErrDeviceNotFound){writeError(w,http.StatusNotFound,"device not found");return}
  if e!=nil{if strings.Contains(e.Error(),"invalid input syntax"){writeError(w,http.StatusBadRequest,"invalid device id");return};writeError(w,http.StatusInternalServerError,"could not revoke device");return}
@@ -132,6 +135,7 @@ func(a *API)listAccountTariffs(w http.ResponseWriter,r *http.Request){
 func(a *API)setSubscriptionAutoRenew(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  store,ok:=a.store.(interface{SetSubscriptionAutoRenew(string,string,bool)error});if !ok{writeError(w,http.StatusNotImplemented,"subscription management requires PostgreSQL storage");return}
+ if !a.validateAccountSession(w,token){return}
  var in struct{Enabled *bool `json:"enabled"`}
  if decodeBody(w,r,&in)!=nil||in.Enabled==nil{writeError(w,http.StatusBadRequest,"enabled must be a boolean");return}
  e:=store.SetSubscriptionAutoRenew(token,r.PathValue("subscriptionID"),*in.Enabled)
@@ -142,6 +146,7 @@ func(a *API)setSubscriptionAutoRenew(w http.ResponseWriter,r *http.Request){
 func(a *API)purchaseTariff(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  store,ok:=a.store.(interface{PurchaseTariff(string,string,string,bool)(TariffPurchase,error)});if !ok{writeError(w,http.StatusNotImplemented,"tariff purchases require PostgreSQL storage");return}
+ if !a.validateAccountSession(w,token){return}
  var in struct{PlanID string `json:"plan_id"`;IdempotencyKey string `json:"idempotency_key"`;ActivateNow bool `json:"activate_now"`}
  if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid request");return}
  result,e:=store.PurchaseTariff(token,in.PlanID,in.IdempotencyKey,in.ActivateNow)
@@ -157,6 +162,7 @@ func(a *API)cancelTariffPurchase(w http.ResponseWriter,r *http.Request){
  purchaseID:=r.PathValue("purchaseID")
  if !isCanonicalUUID(purchaseID){writeError(w,http.StatusBadRequest,"invalid purchase id");return}
  store,ok:=a.store.(interface{CancelPendingTariffPurchase(string,string)(TariffPurchase,error)});if !ok{writeError(w,http.StatusNotImplemented,"tariff cancellation requires PostgreSQL storage");return}
+ if !a.validateAccountSession(w,token){return}
  result,e:=store.CancelPendingTariffPurchase(token,r.PathValue("purchaseID"))
  if errors.Is(e,ErrTariffPurchaseNotFound){writeError(w,http.StatusNotFound,"pending tariff purchase not found");return}
  if errors.Is(e,ErrTariffPurchaseAlreadyActivated){writeError(w,http.StatusConflict,"activated tariff purchase cannot be cancelled");return}
@@ -168,6 +174,7 @@ func(a *API)cancelTariffPurchase(w http.ResponseWriter,r *http.Request){
 func(a *API)activateTariffPurchase(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  store,ok:=a.store.(interface{ActivateTariffPurchase(string,string)(TariffPurchase,error)});if !ok{writeError(w,http.StatusNotImplemented,"tariff activation requires PostgreSQL storage");return}
+ if !a.validateAccountSession(w,token){return}
  result,e:=store.ActivateTariffPurchase(token,r.PathValue("purchaseID"))
  if errors.Is(e,ErrTariffPurchaseNotFound){writeError(w,http.StatusNotFound,"pending tariff purchase not found");return}
  if errors.Is(e,ErrTariffPurchaseNotNext){writeError(w,http.StatusConflict,"activate prepaid tariffs in purchase order");return}
@@ -180,6 +187,7 @@ func(a *API)createYooMoneyPayment(w http.ResponseWriter,r *http.Request){
  token,ok:=bearerToken(r);if !ok{writeError(w,http.StatusUnauthorized,"authentication required");return}
  if strings.TrimSpace(a.yooMoney.Receiver)==""{writeError(w,http.StatusServiceUnavailable,"YooMoney checkout is not configured");return}
  store,ok:=a.store.(PaymentStore);if !ok{writeError(w,http.StatusNotImplemented,"payments require PostgreSQL storage");return}
+ if !a.validateAccountSession(w,token){return}
  var in struct{AmountKopecks int64 `json:"amount_kopecks"`;IdempotencyKey string `json:"idempotency_key"`}
  if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid request");return}
  p,e:=store.CreateYooMoneyPayment(token,in.AmountKopecks,in.IdempotencyKey)
