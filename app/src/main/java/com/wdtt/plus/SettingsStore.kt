@@ -2071,6 +2071,9 @@ class SettingsStore(context: Context) {
     suspend fun saveCustomVkCredentialsEnabled(enabled: Boolean, profileIndex: Int? = null): SavedUiSetting<Boolean> =
         editUiSetting { prefs ->
             val profile = (profileIndex ?: prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) {
+                return@editUiSetting prefs[getProfileKey(CUSTOM_VK_CREDENTIALS_ENABLED, profile)] ?: false
+            }
             prefs[getProfileKey(CUSTOM_VK_CREDENTIALS_ENABLED, profile)] = enabled
             enabled
         }
@@ -4520,6 +4523,9 @@ class SettingsStore(context: Context) {
     suspend fun saveVkCallsPreflight(enabled: Boolean, profileIndex: Int? = null): SavedUiSetting<Boolean> =
         editUiSetting { prefs ->
             val profile = (profileIndex ?: prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) {
+                return@editUiSetting prefs[getProfileKey(VKCALLS_PREFLIGHT, profile)] ?: false
+            }
             prefs[getProfileKey(VKCALLS_PREFLIGHT, profile)] = enabled
             enabled
         }
@@ -4535,6 +4541,9 @@ class SettingsStore(context: Context) {
     suspend fun saveConnectionMode(streamOnly: Boolean, profileIndex: Int? = null): SavedUiSetting<Boolean> =
         editUiSetting { prefs ->
             val profile = (profileIndex ?: prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) {
+                return@editUiSetting prefs[getProfileKey(RT_NETWORK, profile)] ?: false
+            }
             prefs[getProfileKey(RT_NETWORK, profile)] = streamOnly
             streamOnly
         }
@@ -4561,6 +4570,9 @@ class SettingsStore(context: Context) {
     suspend fun saveRtMasque(enabled: Boolean, profileIndex: Int? = null): SavedUiSetting<Boolean> =
         editUiSetting { prefs ->
             val profile = (profileIndex ?: prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) {
+                return@editUiSetting prefs[getProfileKey(RT_MASQUE, profile)] ?: false
+            }
             prefs[getProfileKey(RT_MASQUE, profile)] = enabled
             enabled
         }
@@ -4568,6 +4580,9 @@ class SettingsStore(context: Context) {
     suspend fun saveRtMasqueServerBootstrap(enabled: Boolean, profileIndex: Int? = null): SavedUiSetting<Boolean> =
         editUiSetting { prefs ->
             val profile = (profileIndex ?: prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) {
+                return@editUiSetting prefs[getProfileKey(RT_MASQUE_SERVER_BOOTSTRAP, profile)] ?: false
+            }
             val effectiveEnabled = enabled && deploySshAccessStatus(prefs, profile).available
             prefs[getProfileKey(RT_MASQUE_SERVER_BOOTSTRAP, profile)] = effectiveEnabled
             effectiveEnabled
@@ -4639,6 +4654,9 @@ class SettingsStore(context: Context) {
     suspend fun saveCaptchaPreference(autoEnabled: Boolean, profileIndex: Int? = null): SavedUiSetting<Boolean> =
         editUiSetting { prefs ->
             val profile = (profileIndex ?: prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) {
+                return@editUiSetting prefs[getProfileKey(CAPTCHA_MODE, profile)] == "auto"
+            }
             if (autoEnabled) {
                 prefs[getProfileKey(CAPTCHA_MODE, profile)] = "auto"
                 prefs[getProfileKey(CAPTCHA_SOLVE_METHOD, profile)] = "auto"
