@@ -51,6 +51,8 @@ type adminClientState struct {
 	Password       string                   `json:"password"`
 	DownBytes      int64                    `json:"down_bytes"`
 	UpBytes        int64                    `json:"up_bytes"`
+	BillingDownBytes int64                  `json:"billing_down_bytes,omitempty"`
+	BillingUpBytes int64                    `json:"billing_up_bytes,omitempty"`
 	Traffic        []TrafficBucket          `json:"traffic,omitempty"`
 	TrafficImports map[string]TrafficImport `json:"traffic_imports,omitempty"`
 	BindHistory    []BindHistoryEntry       `json:"bind_history,omitempty"`
@@ -1193,6 +1195,8 @@ func adminExportClientState(configDir string, loaded *Database, args []string) (
 		Password:       password,
 		DownBytes:      entry.DownBytes,
 		UpBytes:        entry.UpBytes,
+		BillingDownBytes: entry.BillingDownBytes,
+		BillingUpBytes: entry.BillingUpBytes,
 		Traffic:        append([]TrafficBucket(nil), entry.Traffic...),
 		TrafficImports: cloneTrafficImports(entry.TrafficImports),
 		BindHistory:    append([]BindHistoryEntry(nil), entry.BindHistory...),
@@ -1244,7 +1248,7 @@ func adminImportClientState(configDir string, loaded *Database, args []string) (
 	if err := validateAdminClientState(&state, strings.TrimSpace(*password)); err != nil {
 		return adminResponse{}, err
 	}
-	if entry.DeviceID != "" || entry.DownBytes != 0 || entry.UpBytes != 0 || entry.Limits.UsedBytes > state.Limits.UsedBytes ||
+	if entry.DeviceID != "" || entry.DownBytes != 0 || entry.UpBytes != 0 || entry.BillingDownBytes != 0 || entry.BillingUpBytes != 0 || entry.Limits.UsedBytes > state.Limits.UsedBytes ||
 		len(entry.Traffic) != 0 || len(entry.BindHistory) != 0 {
 		return adminResponse{}, newAdminCommandError(
 			"target_not_empty",
@@ -1254,6 +1258,8 @@ func adminImportClientState(configDir string, loaded *Database, args []string) (
 	previousLimits := entry.Limits
 	previousDown := entry.DownBytes
 	previousUp := entry.UpBytes
+	previousBillingDown := entry.BillingDownBytes
+	previousBillingUp := entry.BillingUpBytes
 	previousTraffic := append([]TrafficBucket(nil), entry.Traffic...)
 	previousImports := cloneTrafficImports(entry.TrafficImports)
 	previousHistory := append([]BindHistoryEntry(nil), entry.BindHistory...)
@@ -1263,6 +1269,8 @@ func adminImportClientState(configDir string, loaded *Database, args []string) (
 	entry.Limits.checkpoint()
 	entry.DownBytes = state.DownBytes
 	entry.UpBytes = state.UpBytes
+	entry.BillingDownBytes = state.BillingDownBytes
+	entry.BillingUpBytes = state.BillingUpBytes
 	entry.Traffic = append([]TrafficBucket(nil), state.Traffic...)
 	entry.TrafficImports = cloneTrafficImports(state.TrafficImports)
 	if entry.TrafficImports == nil {
@@ -1274,6 +1282,8 @@ func adminImportClientState(configDir string, loaded *Database, args []string) (
 		entry.Limits = previousLimits
 		entry.DownBytes = previousDown
 		entry.UpBytes = previousUp
+		entry.BillingDownBytes = previousBillingDown
+		entry.BillingUpBytes = previousBillingUp
 		entry.Traffic = previousTraffic
 		entry.TrafficImports = previousImports
 		entry.BindHistory = previousHistory
@@ -1300,7 +1310,7 @@ func validateAdminClientState(state *adminClientState, password string) error {
 	if err := state.Limits.validate(); err != nil {
 		return err
 	}
-	if state.DownBytes < 0 || state.UpBytes < 0 {
+	if state.DownBytes < 0 || state.UpBytes < 0 || state.BillingDownBytes < 0 || state.BillingDownBytes > maxClientCounterBytes || state.BillingUpBytes < 0 || state.BillingUpBytes > maxClientCounterBytes {
 		return errors.New("счётчики состояния клиента не могут быть отрицательными")
 	}
 	if len(state.Traffic) > trafficHistoryDays || len(state.BindHistory) > 50 ||
