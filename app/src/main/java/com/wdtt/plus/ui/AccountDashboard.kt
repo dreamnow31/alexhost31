@@ -679,6 +679,9 @@ fun AccountDashboard(
                             accessToken = null
                             summary = null
                             tariffs = null
+                            selectedDeviceToRevoke = null
+                            selectedPlan = null
+                            selectedCancellation = null
                             plans = emptyList()
                             devices = emptyList()
                             devicePolicy = null
