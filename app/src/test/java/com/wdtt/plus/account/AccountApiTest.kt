@@ -94,6 +94,23 @@ class AccountApiTest {
     }
 
     @Test
+    fun accountSummaryRejectsCoercedFractionalAndNegativeMetrics() {
+        val invalid = listOf(
+            JSONObject().put("remaining_days", "12"),
+            JSONObject().put("traffic_used_bytes", 1.5),
+            JSONObject().put("traffic_quota_bytes", "5000000"),
+            JSONObject().put("ping_ms", -1),
+            JSONObject().put("device_count", -1),
+            JSONObject().put("balance_rub", "125.50"),
+        )
+        invalid.forEach { response ->
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                AccountApi.parseAccountSummary(response)
+            }
+        }
+    }
+
+    @Test
     fun parsesAllDashboardFieldsFromServerResponse() {
         val summary = AccountApi.parseAccountSummary(
             JSONObject()
