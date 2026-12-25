@@ -57,6 +57,7 @@ func TestValidateWDTTImportCommitPerRecordOverrides(t *testing.T) {
 		{"invalid username", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].Username = "bad username" }},
 		{"invalid plan", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].PlanID = "../main" }},
 		{"invalid expiry", func(v *WDTTImportCommitRequest) { invalidExpiry := "tomorrow"; v.UserOverrides[0].ExpiresAt = &invalidExpiry }},
+		{"missing expiry", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].ExpiresAt = nil }},
 		{"invalid device limit", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].TargetDeviceLimit = 0 }},
 		{"negative quota", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].QuotaBytes = -1 }},
 		{"duplicate override", func(v *WDTTImportCommitRequest) { v.UserOverrides = append(v.UserOverrides, v.UserOverrides[0]) }},
