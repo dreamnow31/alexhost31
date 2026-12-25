@@ -54,9 +54,10 @@ class TarvisImportPreviewParserTest {
         assertEquals(1, result.activeCount)
         assertEquals(0, result.expiredCount)
         assertEquals(1, result.disabledCount)
-        assertTrue(result.clients.first { it.neverExpires }.expiresAtUnix == null)
-        assertEquals(5_000_000_000L, result.clients.first().quotaBytes)
-        assertEquals(100L, result.clients.first().downloadKbps)
+        val permanent = result.clients.first { it.neverExpires }
+        assertNull(permanent.expiresAtUnix)
+        assertEquals(5_000_000_000L, permanent.quotaBytes)
+        assertEquals(100L, permanent.downloadKbps)
         assertNotEquals(result.clients[0].rowId, result.clients[1].rowId)
     }
 
@@ -102,6 +103,6 @@ class TarvisImportPreviewParserTest {
 
         assertFalse(rendered.contains("legacy-vpn-key-secret"))
         assertFalse(rendered.contains("never-export-this"))
-        assertNull(result.clients.first().expiresAtUnix)
+        assertNull(result.clients.first { it.neverExpires }.expiresAtUnix)
     }
 }
