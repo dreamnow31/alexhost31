@@ -33,6 +33,7 @@ import com.wdtt.plus.TarvisImportPreviewClient
 import com.wdtt.plus.TarvisImportPreviewParser
 import com.wdtt.plus.WdttTransferCodec
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -197,20 +198,22 @@ private class WipingByteArrayOutputStream : ByteArrayOutputStream() {
 private fun readBoundedDocument(context: Context, uri: Uri): ByteArray {
     val input = context.contentResolver.openInputStream(uri)
         ?: throw IllegalArgumentException("Не удалось открыть выбранный файл.")
+    return input.use(::readBoundedTarvisStream)
+}
+
+internal fun readBoundedTarvisStream(input: InputStream): ByteArray {
     val output = WipingByteArrayOutputStream()
     val buffer = ByteArray(16 * 1024)
     try {
-        input.use { stream ->
-            var total = 0
-            while (true) {
-                val count = stream.read(buffer)
-                if (count < 0) break
-                total += count
-                require(total in 1..MAX_TARVIS_FILE_BYTES) { "Файл резервной копии слишком большой." }
-                output.write(buffer, 0, count)
-            }
-            return output.toByteArray()
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total in 1..MAX_TARVIS_FILE_BYTES) { "Файл резервной копии слишком большой." }
+            output.write(buffer, 0, count)
         }
+        return output.toByteArray()
     } finally {
         // Clear both reusable read storage and the stream's internal copy on every exit path.
         buffer.fill(0)
