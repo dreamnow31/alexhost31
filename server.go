@@ -258,8 +258,10 @@ type PasswordEntry struct {
 	DeviceID       string                     `json:"device_id"`             // пусто = ещё не привязан
 	ExpiresAt      int64                      `json:"expires_at"`            // unix timestamp
 	PurgeAfter     int64                      `json:"purge_after,omitempty"` // 0 = retain until explicit deletion
-	DownBytes      int64                      `json:"down_bytes"`            // скачано клиентом
-	UpBytes        int64                      `json:"up_bytes"`              // отдано клиентом
+	DownBytes      int64                      `json:"down_bytes"`            // сбрасываемая статистика
+	UpBytes        int64                      `json:"up_bytes"`              // сбрасываемая статистика
+	BillingDownBytes int64                    `json:"billing_down_bytes,omitempty"` // монотонный счётчик для биллинга
+	BillingUpBytes int64                      `json:"billing_up_bytes,omitempty"` // монотонный счётчик для биллинга
 	Traffic        []TrafficBucket            `json:"traffic,omitempty"`
 	TrafficImports map[string]TrafficImport   `json:"traffic_imports,omitempty"`
 	Label          string                     `json:"label,omitempty"`
@@ -1235,8 +1237,21 @@ func addTrafficLocked(password string, isMainPassword bool, downBytes, upBytes i
 	if !ok || entry == nil || isPasswordExpired(entry) || entry.IsDeactivated {
 		return false
 	}
+	if downBytes < 0 || upBytes < 0 {
+		return false
+	}
 	entry.DownBytes += downBytes
 	entry.UpBytes += upBytes
+	if downBytes >= maxClientCounterBytes-entry.BillingDownBytes {
+		entry.BillingDownBytes = maxClientCounterBytes
+	} else {
+		entry.BillingDownBytes += downBytes
+	}
+	if upBytes >= maxClientCounterBytes-entry.BillingUpBytes {
+		entry.BillingUpBytes = maxClientCounterBytes
+	} else {
+		entry.BillingUpBytes += upBytes
+	}
 	entry.Traffic = addTrafficBucket(entry.Traffic, day, downBytes, upBytes)
 	atomic.StoreInt32(&dbTrafficDirty, 1)
 	return true
