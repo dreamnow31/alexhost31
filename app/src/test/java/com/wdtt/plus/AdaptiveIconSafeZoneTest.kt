@@ -64,4 +64,33 @@ class AdaptiveIconSafeZoneTest {
             }
         }
     }
+
+    @Test
+    fun launcherVariantsReferenceTheSafeZoneBrandAndMonochromeAssets() {
+        listOf("ic_launcher.xml", "ic_launcher_round.xml").forEach { resourceName ->
+            val resource = sequenceOf(
+                File("src/main/res/mipmap-anydpi-v26/$resourceName"),
+                File("app/src/main/res/mipmap-anydpi-v26/$resourceName"),
+            ).firstOrNull { it.isFile }
+                ?: error("Unable to locate $resourceName from the Gradle test working directory.")
+
+            val document = DocumentBuilderFactory.newInstance()
+                .newDocumentBuilder()
+                .parse(resource)
+            val root = document.documentElement
+            val foreground = root.getElementsByTagName("foreground").item(0) as Element
+            val monochrome = root.getElementsByTagName("monochrome").item(0) as Element
+
+            assertEquals(
+                "$resourceName foreground",
+                "@drawable/ic_alexhost31_brand",
+                foreground.getAttribute("android:drawable"),
+            )
+            assertEquals(
+                "$resourceName monochrome",
+                "@drawable/ic_launcher_monochrome",
+                monochrome.getAttribute("android:drawable"),
+            )
+        }
+    }
 }
