@@ -188,6 +188,9 @@ internal class AccountApi(baseUrlOverride: String? = null) {
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
+        // Account credentials must never be forwarded through an HTTP redirect.
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val baseUrl = (baseUrlOverride ?: BuildConfig.ALEXHOST31_API_BASE_URL).trimEnd('/')
