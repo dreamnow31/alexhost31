@@ -73,6 +73,37 @@ class SplashBrandingTest {
         assertEquals("fill", bitmap.getAttribute("android:gravity"))
     }
 
+
+    @Test
+    fun legacyLauncherFallbackUsesInsetAlexHost31AnimeArtwork() {
+        listOf("ic_launcher.xml", "ic_launcher_round.xml").forEach { resourceName ->
+            val fallback = parseResource("mipmap-anydpi/$resourceName").documentElement
+            listOf(
+                "android:insetLeft",
+                "android:insetTop",
+                "android:insetRight",
+                "android:insetBottom",
+            ).forEach { attribute ->
+                assertEquals(
+                    "$resourceName $attribute",
+                    "22dp",
+                    fallback.getAttribute(attribute),
+                )
+            }
+            val bitmap = fallback.getElementsByTagName("bitmap").item(0) as Element
+            assertEquals(
+                "$resourceName bitmap source",
+                "@drawable/ic_alexhost31_anime_brand",
+                bitmap.getAttribute("android:src"),
+            )
+            assertEquals(
+                "$resourceName bitmap gravity",
+                "fill",
+                bitmap.getAttribute("android:gravity"),
+            )
+        }
+    }
+
     private fun parseResource(relativePath: String) = DocumentBuilderFactory.newInstance()
         .newDocumentBuilder()
         .parse(
