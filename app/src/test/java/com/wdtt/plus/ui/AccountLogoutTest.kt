@@ -16,10 +16,10 @@ class AccountLogoutTest {
         val confirmed = performAccountLogout(
             token = "session-token",
             logout = { requestedToken = it },
-            clearSession = { cleared = true },
+            clearSession = { cleared = true; true },
         )
 
-        assertTrue(confirmed)
+        assertTrue(confirmed == true)
         assertTrue(cleared)
         assertTrue(requestedToken == "session-token")
     }
@@ -34,7 +34,7 @@ class AccountLogoutTest {
             clearSession = { cleared = true },
         )
 
-        assertFalse(confirmed)
+        assertTrue(confirmed == false)
         assertTrue(cleared)
     }
 
