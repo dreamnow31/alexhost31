@@ -8,6 +8,8 @@ import java.util.UUID
 import java.time.Instant
 import java.time.LocalDate
 import java.util.regex.Pattern
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 
 /**
  * Sanitized, in-memory preview row for an encrypted TARVIS server backup.
@@ -111,7 +113,7 @@ object TarvisImportPreviewParser {
                 "Контрольная сумма базы клиентов не совпадает."
             }
 
-            val root = runCatching { JSONObject(database.toString(Charsets.UTF_8)) }
+            val root = runCatching { JSONObject(decodeUtf8Strict(database)) }
                 .getOrElse { throw IllegalArgumentException("База клиентов TARVIS имеет неверный формат.") }
             require(root.has("main_password") && root.opt("main_password") is String) {
                 "В базе TARVIS отсутствует пароль владельца."
@@ -165,11 +167,11 @@ object TarvisImportPreviewParser {
                     for (trafficIndex in 0 until traffic.length()) {
                         val day = traffic.optJSONObject(trafficIndex)
                             ?: throw IllegalArgumentException("История трафика клиента повреждена.")
-                        require(runCatching { LocalDate.parse(day.optString("date")) }.isSuccess) {
+                        require(runCatching { LocalDate.parse(day.strictString("date")) }.isSuccess) {
                             "История трафика клиента содержит неверную дату."
                         }
-                        val dayDown = day.optLong("down_bytes", -1L)
-                        val dayUp = day.optLong("up_bytes", -1L)
+                        val dayDown = day.strictLong("down_bytes", -1L)
+                        val dayUp = day.strictLong("up_bytes", -1L)
                         require(dayDown in 0..MAX_COUNTER && dayUp in 0..MAX_COUNTER) {
                             "История трафика клиента содержит некорректные счётчики."
                         }
@@ -234,7 +236,7 @@ object TarvisImportPreviewParser {
             backup, "wg_keys_dat_b64", "wg_keys_dat_sha256", 4096, required = true,
         )
         try {
-            val lines = wgKeys.toString(Charsets.UTF_8).trim().split(Regex("\\s+"))
+            val lines = decodeUtf8Strict(wgKeys).trim().split(Regex("\\s+"))
             require(lines.size == 4 && lines.all { line ->
                 val decoded = runCatching { Base64.getDecoder().decode(line) }.getOrNull()
                 val valid = decoded?.size == 32 &&
@@ -253,7 +255,7 @@ object TarvisImportPreviewParser {
                 65_536, required = true,
             )
             try {
-                require(runCatching { JSONObject(policy.toString(Charsets.UTF_8)) }.isSuccess) {
+                require(runCatching { JSONObject(decodeUtf8Strict(policy)) }.isSuccess) {
                     "Политика резервного копирования TARVIS повреждена."
                 }
             } finally {
@@ -268,7 +270,7 @@ object TarvisImportPreviewParser {
                 2 * 1024 * 1024, required = true, allowMissingHash = version == 2,
             )
             try {
-                val text = outbound.toString(Charsets.UTF_8)
+                val text = decodeUtf8Strict(outbound)
                 require(!text.contains('\u0000')) { "Профиль исходящего подключения повреждён." }
                 text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
                     val key = line.substringBefore('=', "")
@@ -323,6 +325,22 @@ object TarvisImportPreviewParser {
         }
     }
 
+
+    private fun decodeUtf8Strict(bytes: ByteArray): String = try {
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes))
+            .toString()
+    } catch (failure: Exception) {
+        throw IllegalArgumentException("Резервная копия содержит некорректный UTF-8 текст.", failure)
+    }
+
+    private fun JSONObject.strictString(key: String): String {
+        val value = opt(key)
+        return value as? String
+            ?: throw IllegalArgumentException("Поле $key должно быть строкой.")
+    }
 
     private fun JSONObject.strictLong(key: String, default: Long): Long {
         if (!has(key) || isNull(key)) return default
