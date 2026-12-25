@@ -2393,6 +2393,9 @@ func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args 
 	if passwordValue==""||!validTrafficSessionID(sessionValue)||*generation==^uint64(0){
 		return adminResponse{},errors.New("invalid traffic generation acknowledgement")
 	}
+	if trafficGenerationHasUndrainedRuntime(sessionValue, *generation) {
+		return adminResponse{}, errors.New("traffic generation still has active local runtimes or uncheckpointed WAL; retry acknowledgement after drain")
+	}
 	key:=trafficCredentialHistoryKey(passwordValue)
 	if entry:=loaded.Passwords[passwordValue];entry!=nil&&entry.TrafficSessionID==sessionValue{
 		previous:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
