@@ -459,9 +459,13 @@ internal class AccountApi(baseUrlOverride: String? = null) {
                     val extraDevicePrice = item.accountRequiredLong("extra_device_monthly_kopecks")
                     val maxMembers = item.accountRequiredInt("max_members")
                     val version = item.accountRequiredInt("version")
+                    val category = item.accountRequiredString("category", 32)
+                    val billingInterval = item.accountRequiredString("billing_interval", 32)
                     if (monthlyPrice < 0L || extraDevicePrice < 0L ||
-                        includedDevices !in 0..100 || maxDevices !in 1..100 ||
-                        includedDevices > maxDevices || maxMembers !in 1..100 || version < 1
+                        includedDevices != 5 || maxDevices !in 5..100 ||
+                        maxMembers !in 1..100 || version < 1 ||
+                        category !in setOf("personal", "family", "team", "business") ||
+                        billingInterval != "month"
                     ) {
                         throw IOException("Сервер вернул некорректные ограничения или стоимость тарифа.")
                     }
@@ -469,8 +473,8 @@ internal class AccountApi(baseUrlOverride: String? = null) {
                         AccountPlan(
                             id = id,
                             name = item.accountRequiredString("name", 120),
-                            category = item.accountRequiredString("category", 32),
-                            billingInterval = item.accountRequiredString("billing_interval", 32),
+                            category = category,
+                            billingInterval = billingInterval,
                             monthlyPriceKopecks = monthlyPrice,
                             priceOnRequest = item.accountOptionalBoolean("price_on_request")
                                 ?: throw IOException("Сервер не вернул признак цены тарифа."),
