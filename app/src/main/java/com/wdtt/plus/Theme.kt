@@ -241,6 +241,7 @@ private val ForestDarkColorScheme = darkColorScheme(
 
 private fun getAppColorScheme(palette: String, isDark: Boolean): androidx.compose.material3.ColorScheme {
     return when (palette) {
+        "bright" -> if (isDark) BrightDarkColorScheme else BrightLightColorScheme
         "espresso" -> if (isDark) DarkColorScheme else LightColorScheme
         "forest" -> if (isDark) ForestDarkColorScheme else ForestLightColorScheme
         else -> if (isDark) IndigoDarkColorScheme else IndigoLightColorScheme
