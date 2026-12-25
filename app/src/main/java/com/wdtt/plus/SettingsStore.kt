@@ -2288,7 +2288,7 @@ class SettingsStore(context: Context) {
     suspend fun saveProfileName(profile: Int, name: String) {
         val index = profile.coerceIn(0, VPN_PROFILE_COUNT - 1)
         dataStore.edit { prefs ->
-            if (index == 0 && prefs[INTERFACE_ROLE] == "user") return@edit
+            if (!canEditVpnProfile(index, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             val clean = normalizeVpnProfileName(name)
             val key = getProfileKey(PROFILE_NAME, index)
             if (clean.isBlank() || clean == vpnProfileDefaultName(index)) {
@@ -2329,11 +2329,11 @@ class SettingsStore(context: Context) {
 
     suspend fun resetProfile(profile: Int) {
         val index = profile.coerceIn(0, VPN_PROFILE_COUNT - 1)
-        if (index == 0 && dataStore.data.first()[INTERFACE_ROLE] == "user") return
+        if (!canEditVpnProfile(index, dataStore.data.first()[INTERFACE_ROLE].orEmpty())) return
         TeamsGuestStorage.erase(appContext, localContinuationProfile(index).identity)
         com.wdtt.plus.vk.VkAuthorizedGateway.eraseProfileAccount(appContext, localContinuationProfile(index))
         dataStore.edit { prefs ->
-            if (index == 0 && prefs[INTERFACE_ROLE] == "user") return@edit
+            if (!canEditVpnProfile(index, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             resetProfilePreferences(prefs, index)
         }
     }
