@@ -153,6 +153,14 @@ fun AccountDashboard(
             locationMessage = null
             billingHistory = null
             billingHistoryMessage = null
+            // A 401 invalidates the account boundary just like an explicit logout.
+            // Never carry selections from the expired account into the next login.
+            selectedDeviceToRevoke = null
+            selectedPlan = null
+            selectedCancellation = null
+            paymentIdempotencyKey = UUID.randomUUID().toString()
+            immediatePurchaseKey = UUID.randomUUID().toString()
+            prepaidPurchaseKey = UUID.randomUUID().toString()
         }
     }
 
