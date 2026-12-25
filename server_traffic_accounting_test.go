@@ -100,6 +100,7 @@ func TestFlushAccessTrafficRetainsDeltaWhenCredentialIsMissing(t *testing.T) {
 
 	db = &Database{Passwords: make(map[string]*PasswordEntry)}
 	accessRuntimes = newAccessRuntimeRegistry()
+	atomic.StoreInt32(&dbTrafficDirty, 0)
 	runtime := &accessRuntime{
 		identity: accessIdentity{id: "pass:missing", password: "missing-client"},
 	}
