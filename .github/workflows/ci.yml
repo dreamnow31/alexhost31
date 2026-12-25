@@ -32,13 +32,15 @@ jobs:
 
   android:
     name: Android unit tests and debug build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26.12"
@@ -53,6 +55,20 @@ jobs:
           sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
       - name: Run Android tests and assemble debug APK
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Run Android Keystore session lifecycle tests
+        timeout-minutes: 45
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -memory 4096 -cores 2
+          script: timeout 20m ./gradlew --no-daemon --stacktrace --info :app:connectedDebugAndroidTest
 
   windows:
     name: Windows tests and x64 build
