@@ -1,7 +1,5 @@
 package accountapi
 
-import "errors"
-
 type TarvisImportOperationState string
 
 const (
@@ -15,8 +13,6 @@ const (
 	TarvisImportRolledBack            TarvisImportOperationState = "rolled_back"
 	TarvisImportFailed                TarvisImportOperationState = "failed"
 )
-
-var errInvalidTarvisImportTransition = errors.New("invalid TARVIS import operation state transition")
 
 // validTarvisImportTransition is the central coordinator's monotonic state
 // graph. A retry of the current state is idempotent; terminal states cannot
