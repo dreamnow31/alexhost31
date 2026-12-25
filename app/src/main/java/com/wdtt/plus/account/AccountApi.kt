@@ -557,7 +557,7 @@ internal class AccountSessionStore(context: Context) {
      * that received the 401. Token writes and all clear operations use the same lock.
      */
     fun clearIfAccessTokenMatches(expectedToken: String): Boolean = synchronized(sessionLock) {
-        if (readEncrypted(TOKEN_KEY) != expectedToken) return@synchronized false
+        if (!isExpectedAccountSession(readEncrypted(TOKEN_KEY), expectedToken)) return@synchronized false
         clearLocked()
         true
     }
@@ -621,3 +621,7 @@ internal class AccountSessionStore(context: Context) {
         const val TAG_BITS = 128
     }
 }
+
+
+internal fun isExpectedAccountSession(storedToken: String?, expectedToken: String): Boolean =
+    storedToken == expectedToken
