@@ -147,6 +147,7 @@ class VpnProfileAccessInstrumentedTest {
             store.saveIsWhitelist(true, 0)
             store.saveTeamsEnabled(!previousTeamsEnabled, 0)
             assertEquals(previousTeamsEnabled, store.teamsEnabledForProfile(0).first())
+            assertEquals(previousWbvSolveMethod, store.captchaWbvSolveMethod.first())
             assertEquals(before, store.tunnelProfileSnapshot(0))
             assertEquals(routingBefore, store.exportVpnRoutingSettings(0))
         } finally {
