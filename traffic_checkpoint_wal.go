@@ -412,6 +412,7 @@ func recoverTrafficCheckpointWAL() error {
 	if wal.Sequence <= db.TrafficWALSequence {
 		if err := removeTrafficCheckpointWAL(path); err != nil {
 			log.Printf("[TRAFFIC] подтверждённый WAL ожидает удаления: %v", err)
+			trafficWALUnavailable.Store(false)
 			return nil
 		}
 		trafficWALState = nil
@@ -514,12 +515,16 @@ func checkpointTrafficWAL() error {
 	}
 
 	if len(newRecords) == 0 && trafficWALState == nil {
-		if atomic.SwapInt32(&dbTrafficDirty, 0) != 1 { return nil }
+		if atomic.SwapInt32(&dbTrafficDirty, 0) != 1 {
+			trafficWALUnavailable.Store(false)
+			return nil
+		}
 		if err := saveTrafficCheckpoint(); err != nil {
 			atomic.StoreInt32(&dbTrafficDirty, 1)
 			return err
 		}
 		trafficWALPersistedSequence = db.TrafficWALSequence
+		trafficWALUnavailable.Store(false)
 		pruneIdleTrafficRuntimes()
 		return nil
 	}
@@ -541,6 +546,7 @@ func checkpointTrafficWAL() error {
 	} else {
 		if db.TrafficWALSequence != trafficWALPersistedSequence {
 			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
+			trafficWALUnavailable.Store(true)
 			return errors.New("database traffic WAL sequence is not durable")
 		}
 		wal = trafficCheckpointWAL{Version: trafficCheckpointWALVersion, Sequence: trafficWALPersistedSequence + 1}
@@ -577,6 +583,7 @@ func checkpointTrafficWAL() error {
 			return fmt.Errorf("save database after durable traffic WAL: %w", err)
 		}
 		trafficWALPersistedSequence = db.TrafficWALSequence
+		trafficWALUnavailable.Store(false)
 		atomic.StoreInt32(&dbTrafficDirty, 0)
 	}
 	if trafficWALState != nil && trafficWALState.Sequence <= trafficWALPersistedSequence {
