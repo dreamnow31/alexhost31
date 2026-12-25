@@ -179,6 +179,13 @@ type cancellationHTTPStore struct {
 	err      error
 	token    string
 	id       string
+	validationErr error
+	validationCalls int
+}
+
+func (s *cancellationHTTPStore) ValidateAccountSession(string) error {
+	s.validationCalls++
+	return s.validationErr
 }
 
 func (s *cancellationHTTPStore) CancelPendingTariffPurchase(token, purchaseID string) (TariffPurchase, error) {
@@ -229,6 +236,38 @@ func TestCancelTariffPurchaseRouteRequiresAuthenticationAndReturnsServerResult(t
 	}
 }
 
+func TestCancelTariffPurchaseValidatesSessionBeforeMutation(t *testing.T) {
+	_, baseStore := testAPI(t)
+	purchaseID := "33333333-3333-4333-8333-333333333333"
+	for _, tc := range []struct {
+		name string
+		validationErr error
+		want int
+	}{
+		{name: "invalid session", validationErr: ErrAccountSessionInvalid, want: http.StatusUnauthorized},
+		{name: "database failure", validationErr: os.ErrDeadlineExceeded, want: http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &cancellationHTTPStore{AccountStore: baseStore, validationErr: tc.validationErr}
+			handler := NewHTTPHandlerWithYooMoney(store, YooMoneyConfig{})
+			req := httptest.NewRequest(http.MethodPost,
+				"/api/v1/account/tariff-purchases/"+purchaseID+"/cancel", strings.NewReader("{}"))
+			req.Header.Set("Authorization", "Bearer cancellation-test-token")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("status=%d body=%s, want %d", rec.Code, rec.Body.String(), tc.want)
+			}
+			if store.validationCalls != 1 {
+				t.Fatalf("session validation calls=%d, want 1", store.validationCalls)
+			}
+			if store.token != "" {
+				t.Fatal("cancellation mutation ran before session validation")
+			}
+		})
+	}
+}
+
 func TestCancelTariffPurchaseRouteRejectsMalformedPurchaseID(t *testing.T) {
 	_, baseStore := testAPI(t)
 	store := &cancellationHTTPStore{AccountStore: baseStore}
@@ -273,7 +312,6 @@ func TestCancelTariffPurchaseRouteMapsBusinessErrors(t *testing.T) {
 		})
 	}
 }
-
 
 func TestYooMoneyCheckoutSupportsDocumentedRouteAlias(t *testing.T) {
 	_, store := testAPI(t)
