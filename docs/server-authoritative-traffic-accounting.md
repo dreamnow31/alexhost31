@@ -44,13 +44,14 @@ A report represents a cumulative counter snapshot for one immutable dataplane se
 - `account_id`
 - `device_id`
 - `adapter_id` and `adapter_version`
-- `session_id`: a fresh unpredictable identifier whenever the underlying counter source resets or the peer is recreated
-- `sequence`: positive, strictly increasing within a session
+- `session_id`: a fresh unpredictable identifier for each credential/peer lifecycle; it changes when the underlying credential or peer is recreated
+- `counter_generation`: persisted reset generation for the credential. The current WDTT follow-up [PR #155](https://github.com/dreamnow31/alexhost31/pull/155) adds a `traffic_generation` field that increments on an explicit traffic-counter reset and is exposed by admin snapshots. A generation change is a new counter epoch, not a negative delta.
+- `sequence`: positive, strictly increasing within a session and counter generation
 - `observed_at`: UTC timestamp from the regional agent
 - `uploaded_bytes` and `downloaded_bytes`: non-negative cumulative counters measured at a declared dataplane boundary. The adapter reports the boundary and whether protocol/tunnel overhead is included; it must not label tunnel-datagram bytes as application payload.
 - `counter_epoch` or source generation, if the dataplane provides one
 
-The report must be authenticated and integrity-protected in transit. The central API must not trust the agent's wall clock for ordering; ordering is based on session identity and sequence. A replay of the same (region, configuration, session, sequence) with identical counters is a no-op. Reuse of that key with different values is a conflict and must be rejected and audited. A lower sequence is stale and must not reduce totals. A new session is accepted only through an authenticated configuration/peer lifecycle event or explicit reconciliation that establishes the reset boundary; it must not silently reset the accumulated total.
+The report must be authenticated and integrity-protected in transit. The central API must not trust the agent's wall clock for ordering; ordering is based on session identity and sequence. A replay of the same (region, configuration, session, counter_generation, sequence) with identical counters is a no-op. Reuse of that key with different values is a conflict and must be rejected and audited. A lower sequence is stale and must not reduce totals. A new session is accepted only through an authenticated configuration/peer lifecycle event; a new counter generation is accepted only as an explicit reset boundary and must never erase previously accumulated usage. A deleted-and-recreated credential must receive a new session identity even if its visible account reference is unchanged.
 
 The agent should report frequently enough to bound unpaid exposure, but batching and retry intervals must be configurable. The system must retain the latest accepted snapshot durably at the region, retry until acknowledged, and reconcile after reconnect before generating a new session. Central ingestion returns the accepted sequence and a stable result code; it never asks the agent to resend secrets.
 
