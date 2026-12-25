@@ -183,7 +183,7 @@ func (s *PostgresStore) GetRegionAgentEndpoint(regionID string) (RegionAgentEndp
 }
 
 func validRegionAgentID(value string) bool {
-	if value == "" || len(value) > 64 || strings.TrimSpace(value) != value { return false }
+	if value == "" || value == "." || value == ".." || len(value) > 64 || strings.TrimSpace(value) != value { return false }
 	for _, r := range value {
 		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') &&
 			!(r >= '0' && r <= '9') && r != '-' && r != '_' && r != '.' {
