@@ -108,6 +108,8 @@ type adminServerInfo struct {
 	SettingsRevision       string             `json:"settings_revision,omitempty"`
 	DefaultPorts           string             `json:"default_ports"`
 	MaxPasswords           int                `json:"max_passwords"`
+	MaxDevices             int                `json:"max_devices"`
+	RegisteredDeviceCount  int                `json:"registered_device_count"`
 	MaxWorkersPerAccess    int                `json:"max_workers_per_access"`
 	MaxClientMbps          float64            `json:"max_client_mbps"`
 	PasswordCount          int                `json:"password_count"`
@@ -439,6 +441,8 @@ func executeAdminCommandGuarded(configDir string, loaded *Database, rest []strin
 		response, err = adminSetDNS(configDir, loaded, rest[1:])
 	case "set-limit":
 		response, err = adminSetLimit(configDir, loaded, rest[1:])
+	case "set-device-limit":
+		response, err = adminSetDeviceLimit(configDir, loaded, rest[1:])
 	case "set-default-ports":
 		response, err = adminSetDefaultPorts(configDir, loaded, rest[1:])
 	case "set-public-ip":
@@ -1102,6 +1106,8 @@ func buildAdminServerInfo(configDir string, loaded *Database) *adminServerInfo {
 		SettingsRevision:       adminSettingsRevision(loaded),
 		DefaultPorts:           loaded.DefaultPorts,
 		MaxPasswords:           loaded.MaxPasswords,
+		MaxDevices:             effectiveAdminDeviceLimit(loaded),
+		RegisteredDeviceCount:  len(loaded.Devices),
 		MaxWorkersPerAccess:    maxWorkersPerAccess,
 		MaxClientMbps:          maxClientMbps,
 		PasswordCount:          len(loaded.Passwords),
@@ -1970,6 +1976,32 @@ func adminSetLimit(configDir string, loaded *Database, args []string) (adminResp
 	return adminResponse{OK: true, Message: "Лимит клиентов обновлён", Server: buildAdminServerInfo(configDir, loaded)}, nil
 }
 
+func adminSetDeviceLimit(configDir string, loaded *Database, args []string) (adminResponse, error) {
+	fs := flag.NewFlagSet("set-device-limit", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	value := fs.Int("value", 0, "общий лимит устройств")
+	if err := fs.Parse(args); err != nil {
+		return adminResponse{}, err
+	}
+	if fs.NArg() != 0 || *value < 1 || *value > maxAllowedDevices {
+		return adminResponse{}, errors.New("общий лимит устройств должен быть 1..3000")
+	}
+	previous := loaded.MaxDevices
+	loaded.MaxDevices = *value
+	if err := saveAdminDB(configDir, loaded); err != nil {
+		loaded.MaxDevices = previous
+		return adminResponse{}, err
+	}
+	return adminResponse{OK: true, Message: "Общий лимит устройств обновлён", Server: buildAdminServerInfo(configDir, loaded)}, nil
+}
+
+func effectiveAdminDeviceLimit(loaded *Database) int {
+	if loaded == nil || loaded.MaxDevices < 1 || loaded.MaxDevices > maxAllowedDevices {
+		return defaultMaxDevices
+	}
+	return loaded.MaxDevices
+}
+
 func adminSetDefaultPorts(configDir string, loaded *Database, args []string) (adminResponse, error) {
 	fs := flag.NewFlagSet("set-default-ports", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -2013,7 +2045,7 @@ func adminSetPublicIP(configDir string, loaded *Database, args []string) (adminR
 // Check an opaque settings token under dbMutex. Telemetry and client-list
 // changes do not invalidate a settings form opened on another device.
 func adminSettingsRevision(loaded *Database) string {
-	data, _ := json.Marshal([]any{loaded.DNS, loaded.MaxPasswords, loaded.DefaultPorts, loaded.PublicIP})
+	data, _ := json.Marshal([]any{loaded.DNS, loaded.MaxPasswords, effectiveAdminDeviceLimit(loaded), loaded.DefaultPorts, loaded.PublicIP})
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
@@ -2022,6 +2054,7 @@ func adminUpdateSettings(configDir string, loaded *Database, args []string) (adm
 	fs.SetOutput(io.Discard)
 	dns := fs.String("dns", "", "DNS через запятую")
 	limit := fs.Int("limit", 0, "лимит клиентов")
+	deviceLimit := fs.Int("device-limit", -1, "общий лимит устройств, 1..3000; -1 = без изменения")
 	ports := fs.String("ports", "", "стандартные порты ссылок")
 	publicHost := fs.String("public-ip", "auto", "домен, IP или автоматическое определение (`auto`)")
 	expected := fs.String("expected-settings", "", "редакция настроек из предыдущего чтения")
@@ -2038,6 +2071,9 @@ func adminUpdateSettings(configDir string, loaded *Database, args []string) (adm
 	if *limit < 1 || *limit > 500 {
 		return adminResponse{}, errors.New("лимит должен быть 1..500")
 	}
+	if *deviceLimit != -1 && (*deviceLimit < 1 || *deviceLimit > maxAllowedDevices) {
+		return adminResponse{}, errors.New("общий лимит устройств должен быть 1..3000")
+	}
 	normalizedPorts, err := parsePortsSpec(*ports)
 	if err != nil {
 		return adminResponse{}, err
@@ -2048,6 +2084,9 @@ func adminUpdateSettings(configDir string, loaded *Database, args []string) (adm
 	}
 	loaded.DNS = normalizedDNS
 	loaded.MaxPasswords = *limit
+	if *deviceLimit != -1 {
+		loaded.MaxDevices = *deviceLimit
+	}
 	loaded.DefaultPorts = normalizedPorts
 	loaded.PublicIP = normalizedPublic
 	if err := saveAdminDB(configDir, loaded); err != nil {
