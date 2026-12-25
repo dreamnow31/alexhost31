@@ -1,6 +1,8 @@
 package com.wdtt.plus.ui
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -8,6 +10,19 @@ import java.io.IOException
 import java.io.InputStream
 
 class TarvisImportTabTest {
+    @Test
+    fun formatsTrafficValuesWithReadablePrecision() {
+        assertEquals("1.50 GB", formatImportBytes(1_500_000_000L))
+        assertEquals("1.50 MB", formatImportBytes(1_500_000L))
+        assertEquals("999 B", formatImportBytes(999L))
+    }
+
+    @Test
+    fun formatsMissingAndPresentExpiryValues() {
+        assertEquals("не указано", formatImportExpiry(null))
+        assertTrue(formatImportExpiry(1_800_000_000L).isNotBlank())
+    }
+
     @Test
     fun boundedReaderAcceptsNonEmptyDocumentWithinLimit() {
         val expected = ByteArray(64 * 1024) { (it % 251).toByte() }
