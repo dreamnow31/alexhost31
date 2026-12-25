@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wdtt.plus.SettingsStore
+import com.wdtt.plus.canEditVpnProfile
 import com.wdtt.plus.ScreenOffMode
 import com.wdtt.plus.SleepBatteryMode
 import com.wdtt.plus.TunnelManager
@@ -340,7 +341,7 @@ fun FloatingToolbar(
                                             isExpanded = false
                                         },
                                         onLongClick = {
-                                            if (interfaceRole != "user" || profile != 0) {
+                                            if (canEditVpnProfile(profile, interfaceRole)) {
                                                 renamingProfile = profile
                                                 profileNameInput = profileLabel
                                             }
@@ -800,7 +801,7 @@ fun FloatingToolbar(
         )
     }
 
-    resettingProfile?.takeIf { interfaceRole != "user" || it != 0 }?.let { profile ->
+    resettingProfile?.takeIf { canEditVpnProfile(it, interfaceRole) }?.let { profile ->
         val profileLabel = vpnProfileDisplayName(profile, profileNames)
         val potentiallyConnectedProfile = profile == (connectedProfile ?: activeProfile)
         val resetsConnectedProfile = potentiallyConnectedProfile &&
