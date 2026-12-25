@@ -31,10 +31,3 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest
       - name: Build debug APK
         run: ./gradlew --no-daemon assembleDebug
-      - name: Upload debug APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: alexhost31-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 7
