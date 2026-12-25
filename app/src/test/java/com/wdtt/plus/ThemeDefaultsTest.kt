@@ -103,7 +103,7 @@ class ThemeDefaultsTest {
     }
 
     @Test
-    fun freshInstallUsesBrightAppearanceWithoutSystemDynamicColors() {
+    fun freshInstallUsesAnimeAeroWithoutSystemDynamicColors() {
         val defaults = resolveThemePreferenceDefaults(
             isExistingInstall = false,
             supportsDynamicColor = true,
