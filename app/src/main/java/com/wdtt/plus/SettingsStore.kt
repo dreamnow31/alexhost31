@@ -232,7 +232,7 @@ data class TunnelProfileSnapshot(
     val profileMaxWorkers: Int,
     val manualPortsEnabled: Boolean,
     val serverDtlsPort: Int,
-    val serverWgPort: Int,
+    val serverWgPort: Int = 56001,
     val listenPort: Int,
     val sni: String,
     val protocol: String,
