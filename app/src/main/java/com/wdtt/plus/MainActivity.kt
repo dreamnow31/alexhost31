@@ -269,8 +269,8 @@ class MainActivity : ComponentActivity() {
      * generation makes a later explicit disconnect invalidate this queued start.
      */
     private fun maybeStartFirstLaunchVpn() {
-        if (intent?.action != Intent.ACTION_MAIN ||
-            !intent?.hasCategory(Intent.CATEGORY_LAUNCHER)!!
+        if (intent.action != Intent.ACTION_MAIN ||
+            !intent.hasCategory(Intent.CATEGORY_LAUNCHER)
         ) return
         lifecycleScope.launch {
             val prefs = getSharedPreferences("first_launch_connection", MODE_PRIVATE)
