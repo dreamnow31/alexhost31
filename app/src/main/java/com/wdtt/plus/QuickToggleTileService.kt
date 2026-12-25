@@ -172,12 +172,12 @@ class QuickToggleTileService : TileService() {
                 connection.recovering,
             )
             qsTile?.apply {
-                label = when {
-                    waiting -> "Ожидание"
-                    !running -> "AlexHost31"
-                    profileIsDefault -> "AlexHost31 $profileLabel"
-                    else -> profileLabel
-                }
+                label = quickToggleTileLabel(
+                    waiting = waiting,
+                    running = running,
+                    profileIsDefault = profileIsDefault,
+                    profileLabel = profileLabel,
+                )
                 icon = Icon.createWithResource(this@QuickToggleTileService, R.drawable.ic_tile_logo)
                 state = if (status.connected) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
                 val detail = when {
@@ -243,4 +243,16 @@ class QuickToggleTileService : TileService() {
         }
     }
 
+}
+
+internal fun quickToggleTileLabel(
+    waiting: Boolean,
+    running: Boolean,
+    profileIsDefault: Boolean,
+    profileLabel: String,
+): String = when {
+    waiting -> "Ожидание"
+    !running -> "AlexHost31"
+    profileIsDefault -> "AlexHost31 $profileLabel"
+    else -> profileLabel
 }
