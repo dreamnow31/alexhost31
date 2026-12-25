@@ -14,6 +14,18 @@ type accountLocationsTestStore struct {
 	regions []Region
 	listErr error
 	listCalls int
+	validationErr error
+	validateCalls int
+}
+
+func (s *accountLocationsTestStore) ValidateAccountSession(token string) error {
+	s.validateCalls++
+	if s.validationErr != nil { return s.validationErr }
+	_, err := s.AccountStore.SummaryForToken(token)
+	if err != nil {
+		return ErrAccountSessionInvalid
+	}
+	return nil
 }
 
 func (s *accountLocationsTestStore) ListRegions() ([]Region, error) {
@@ -129,5 +141,32 @@ func TestAccountLocationsMapsCatalogFailureToServerError(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "could not load account locations") {
 		t.Fatalf("unexpected error response: %s", rec.Body.String())
+	}
+}
+
+func TestAccountLocationsMapsSessionValidationDatabaseFailureToServerError(t *testing.T) {
+	_, base := testAPI(t)
+	store := &accountLocationsTestStore{AccountStore: base, validationErr: errors.New("database unavailable")}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/account/locations", nil)
+	req.Header.Set("Authorization", "Bearer any-token")
+	rec := httptest.NewRecorder()
+	NewHTTPHandler(store).ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status=%d body=%s, want 500", rec.Code, rec.Body.String())
+	}
+	if store.listCalls != 0 {
+		t.Fatalf("region catalog queried after session validation failure")
+	}
+}
+
+func TestAccountLocationsMapsInvalidSessionToUnauthorized(t *testing.T) {
+	_, base := testAPI(t)
+	store := &accountLocationsTestStore{AccountStore: base, validationErr: ErrAccountSessionInvalid}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/account/locations", nil)
+	req.Header.Set("Authorization", "Bearer invalid-token")
+	rec := httptest.NewRecorder()
+	NewHTTPHandler(store).ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status=%d body=%s, want 401", rec.Code, rec.Body.String())
 	}
 }
