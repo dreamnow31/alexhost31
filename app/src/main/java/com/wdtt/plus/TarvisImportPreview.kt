@@ -24,6 +24,9 @@ data class TarvisImportPreviewClient(
     val downBytes: Long,
     val upBytes: Long,
     val quotaBytes: Long?,
+    val quotaMode: String,
+    val downloadQuotaBytes: Long?,
+    val uploadQuotaBytes: Long?,
     val downloadKbps: Long,
     val uploadKbps: Long,
 )
@@ -209,7 +212,10 @@ object TarvisImportPreviewParser {
                     neverExpires = expires == 0L,
                     downBytes = down,
                     upBytes = up,
-                    quotaBytes = quota.takeIf { it > 0L },
+                    quotaBytes = quota.takeIf { it > 0L && quotaMode != "split" },
+                    quotaMode = quotaMode.ifBlank { "total" },
+                    downloadQuotaBytes = downloadQuota.takeIf { it > 0L && quotaMode == "split" },
+                    uploadQuotaBytes = uploadQuota.takeIf { it > 0L && quotaMode == "split" },
                     downloadKbps = downloadKbps,
                     uploadKbps = uploadKbps,
                 )
