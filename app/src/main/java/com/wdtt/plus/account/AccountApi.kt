@@ -528,28 +528,45 @@ internal class AccountApiException(
 internal class AccountSessionStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences("alexhost31_account_session", Context.MODE_PRIVATE)
+    private val sessionLock = Any()
 
-    fun readAccessToken(): String? = readEncrypted(TOKEN_KEY)
+    fun readAccessToken(): String? = synchronized(sessionLock) { readEncrypted(TOKEN_KEY) }
 
-    fun writeAccessToken(token: String) {
+    fun writeAccessToken(token: String) = synchronized(sessionLock) {
         require(token.isNotBlank())
         writeEncrypted(TOKEN_KEY, token)
     }
 
-    fun readDeviceId(): String? = readEncrypted(DEVICE_ID_KEY)
+    fun readDeviceId(): String? = synchronized(sessionLock) { readEncrypted(DEVICE_ID_KEY) }
 
-    fun writeDeviceId(deviceId: String) {
+    fun writeDeviceId(deviceId: String) = synchronized(sessionLock) {
         require(deviceId.matches(Regex("[0-9a-fA-F-]{36}")))
         writeEncrypted(DEVICE_ID_KEY, deviceId)
     }
 
-    fun clearDeviceId() {
+    fun clearDeviceId() = synchronized(sessionLock) {
         check(preferences.edit().remove(DEVICE_ID_KEY).commit()) {
             "Не удалось сохранить состояние отключённого устройства."
         }
     }
 
-    fun clear() {
+    fun clear() = synchronized(sessionLock) { clearLocked() }
+
+    /**
+     * Atomically clears the durable session only if it still belongs to the request
+     * that received the 401. Token writes and all clear operations use the same lock.
+     */
+    fun clearIfAccessTokenMatches(expectedToken: String?): Boolean = synchronized(sessionLock) {
+        val storedToken = readEncrypted(TOKEN_KEY)
+        // For a token-backed request, a missing token means another logout/corruption
+        // path already removed it. For a tokenless logout, only an actually empty
+        // store may be cleared; a newly written token belongs to a newer login.
+        if (!canClearAccountSession(storedToken, expectedToken)) return@synchronized false
+        clearLocked()
+        true
+    }
+
+    private fun clearLocked() {
         check(preferences.edit().remove(TOKEN_KEY).remove(DEVICE_ID_KEY).commit()) {
             "Не удалось очистить сохранённую сессию аккаунта."
         }
@@ -608,3 +625,11 @@ internal class AccountSessionStore(context: Context) {
         const val TAG_BITS = 128
     }
 }
+
+
+internal fun canInvalidateAccountSession(storedToken: String?, expectedToken: String): Boolean =
+    storedToken == null || storedToken == expectedToken
+
+internal fun canClearAccountSession(storedToken: String?, expectedToken: String?): Boolean =
+    if (expectedToken == null) storedToken == null
+    else canInvalidateAccountSession(storedToken, expectedToken)

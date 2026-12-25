@@ -3,7 +3,6 @@ package com.wdtt.plus.ui
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,10 +15,10 @@ class AccountLogoutTest {
         val confirmed = performAccountLogout(
             token = "session-token",
             logout = { requestedToken = it },
-            clearSession = { cleared = true },
+            clearSession = { cleared = true; true },
         )
 
-        assertTrue(confirmed)
+        assertTrue(confirmed == true)
         assertTrue(cleared)
         assertTrue(requestedToken == "session-token")
     }
@@ -31,10 +30,10 @@ class AccountLogoutTest {
         val confirmed = performAccountLogout(
             token = "expired-or-offline-token",
             logout = { throw IOException("network unavailable") },
-            clearSession = { cleared = true },
+            clearSession = { cleared = true; true },
         )
 
-        assertFalse(confirmed)
+        assertTrue(confirmed == false)
         assertTrue(cleared)
     }
 
@@ -45,7 +44,7 @@ class AccountLogoutTest {
             performAccountLogout(
                 token = "session-token",
                 logout = { throw CancellationException("screen closed") },
-                clearSession = { cleared = true },
+                clearSession = { cleared = true; true },
             )
         }.exceptionOrNull()
 
@@ -60,10 +59,10 @@ class AccountLogoutTest {
         val confirmed = performAccountLogout(
             token = null,
             logout = { throw AssertionError("logout API must not be called without a token") },
-            clearSession = { cleared = true },
+            clearSession = { cleared = true; true },
         )
 
-        assertTrue(confirmed)
+        assertTrue(confirmed == true)
         assertTrue(cleared)
     }
 }
