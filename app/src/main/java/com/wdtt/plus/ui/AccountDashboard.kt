@@ -934,12 +934,15 @@ private fun PendingTariffCard(
     }
 }
 
+private val accountHeaderStackBreakpoint = 380.dp
+private val accountSummaryStackBreakpoint = 420.dp
+
 @Composable
 private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             val statusLabel = if (connected) "ВЫ ВОШЛИ" else "ГОСТЬ"
-            if (maxWidth < 380.dp) {
+            if (maxWidth < accountHeaderStackBreakpoint) {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1003,7 +1006,7 @@ private fun SummaryPair(
     second: @Composable () -> Unit,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth < 420.dp) {
+        if (maxWidth < accountSummaryStackBreakpoint) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 first()
                 second()
