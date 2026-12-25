@@ -36,8 +36,8 @@ type WDTTImportUserOverride struct {
  Username string `json:"username"`
  PlanID string `json:"plan_id,omitempty"`
  ExpiresAt *string `json:"expires_at"`
- TargetDeviceLimit int `json:"target_device_limit"`
- QuotaBytes int64 `json:"quota_bytes"`
+ TargetDeviceLimit *int `json:"target_device_limit"`
+ QuotaBytes *int64 `json:"quota_bytes"`
 }
 
 type WDTTImportCommitUser struct {
