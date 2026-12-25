@@ -51,6 +51,21 @@ func validateRegionalTrafficSnapshot(in RegionalTrafficSnapshot, now time.Time) 
 	return nil
 }
 
+func regionalTrafficDelta(uploaded, downloaded, previousUploaded, previousDownloaded int64) (int64, error) {
+	if uploaded < 0 || downloaded < 0 || previousUploaded < 0 || previousDownloaded < 0 {
+		return 0, ErrRegionalTrafficInvalid
+	}
+	if uploaded < previousUploaded || downloaded < previousDownloaded {
+		return 0, ErrRegionalTrafficConflict
+	}
+	deltaUploaded := uploaded - previousUploaded
+	deltaDownloaded := downloaded - previousDownloaded
+	if deltaUploaded > int64(^uint64(0)>>1)-deltaDownloaded {
+		return 0, ErrRegionalTrafficInvalid
+	}
+	return deltaUploaded + deltaDownloaded, nil
+}
+
 func regionalTrafficDigest(regionID string, in RegionalTrafficSnapshot) ([32]byte, error) {
 	canonical := struct {
 		RegionID          string `json:"region_id"`
@@ -195,8 +210,9 @@ func (s *PostgresStore) RecordRegionalTrafficSnapshot(ctx context.Context, regio
 		if err := tx.Commit(); err != nil { return RegionalTrafficSnapshotResult{}, fmt.Errorf("commit stale regional traffic acknowledgement: %w", err) }
 		return RegionalTrafficSnapshotResult{Accepted:true,Stale:true,Sequence:sequence},nil
 	}
-	if in.UploadedBytes < uploaded || in.DownloadedBytes < downloaded {
-		return RegionalTrafficSnapshotResult{}, ErrRegionalTrafficConflict
+	deltaBytes, err := regionalTrafficDelta(in.UploadedBytes, in.DownloadedBytes, uploaded, downloaded)
+	if err != nil {
+		return RegionalTrafficSnapshotResult{}, err
 	}
 
 	_, err = tx.ExecContext(ctx, `INSERT INTO regional_traffic_snapshots
@@ -215,6 +231,20 @@ func (s *PostgresStore) RecordRegionalTrafficSnapshot(ctx context.Context, regio
 		regionID, in.TrafficSessionID, in.CounterGeneration)
 	if err != nil {
 		return RegionalTrafficSnapshotResult{}, fmt.Errorf("advance regional traffic generation: %w", err)
+	}
+	// The stream high-water mark and account-period usage advance in the same
+	// transaction. Duplicate and stale snapshots return above, so they cannot
+	// increment usage twice; reset generations contribute only their own delta.
+	if deltaBytes > 0 {
+		periodStart := time.Date(in.ObservedAt.UTC().Year(), in.ObservedAt.UTC().Month(), 1, 0, 0, 0, 0, time.UTC)
+		_, err = tx.ExecContext(ctx, `INSERT INTO traffic_usage(account_id,period_start,bytes_used)
+			VALUES($1::uuid,$2::date,$3)
+			ON CONFLICT (account_id,period_start) DO UPDATE
+			SET bytes_used=traffic_usage.bytes_used+EXCLUDED.bytes_used,updated_at=now()`,
+			accountID, periodStart.Format("2006-01-02"), deltaBytes)
+		if err != nil {
+			return RegionalTrafficSnapshotResult{}, fmt.Errorf("aggregate regional traffic usage: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return RegionalTrafficSnapshotResult{}, fmt.Errorf("commit regional traffic snapshot: %w", err)
