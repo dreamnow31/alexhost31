@@ -60,6 +60,7 @@ func TestProbeEndpointDNSAtRejectsNXDomain(t *testing.T) {
 	server := startEndpointProbeDNSServer(t, func(response []byte) []byte {
 		binary.BigEndian.PutUint16(response[2:4], 0x8183)
 		binary.BigEndian.PutUint16(response[6:8], 0)
+		return response
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
