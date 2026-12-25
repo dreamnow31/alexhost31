@@ -42,7 +42,7 @@ class AdaptiveIconSafeZoneTest {
             32f to 93f,
             17f to 51f,
         )
-        val safeRadius = 33f
+        val safeRadius = 33.0
         shieldVertices.forEach { (x, y) ->
             val scaledX = pivotX + (x - pivotX) * scaleX
             val scaledY = pivotY + (y - pivotY) * scaleY
