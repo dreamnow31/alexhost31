@@ -1,0 +1,103 @@
+# AlexHost31 Android completion roadmap
+
+This roadmap tracks the remaining Android work. It is intentionally split into independently testable stages; a checklist item is not considered complete until implementation, automated tests, and device-level validation appropriate to the feature are recorded.
+
+## Highest-priority execution policy — autonomous, task-by-task
+
+The user has explicitly authorized full Android development and the normal delivery actions required to finish it, including merging completed PRs to `main`, publishing APKs/releases, production deployments, and changes to live servers. This is standing authorization for the AlexHost31 project; do not pause between ordinary tasks to ask for a `+` or routine confirmation.
+
+- Execute Android work sequentially by task and stage. As soon as one task is implemented, start its relevant tests/CI and immediately move to the next independent task.
+- Never stop development merely because CI, a build, an artifact, or a runner is queued, pending, or running. Keep doing independent work while it runs; poll until completion, inspect results, fix failures, and rerun affected checks.
+- After every completed task, repeat this cycle automatically: validate, update/create the Draft PR and documentation, check compatibility with related PRs, and continue to the next task.
+- Keep related work in reviewable branches and Draft PRs while implementation is in progress. Promote, merge, publish, or deploy only after the relevant integrated checks and release gates pass.
+- For production/server changes, verify the exact target, backup/rollback path, health checks, and post-deployment behavior. If credentials, infrastructure access, or a required external approval are unavailable, continue all other work and record the precise blocker rather than claiming completion.
+- Preserve existing account credentials, subscriptions, payment history, user settings, and VPN profiles unless the requested feature explicitly requires a tested migration.
+- Do not claim server-backed features are operational until the central API and regional adapter are verified end to end. Do not claim physical-device acceptance without device evidence.
+
+
+## Implementation status — 2026-12-25
+
+The following work is present in Draft branches and must be validated against each branch's latest head before any stage is marked complete:
+
+- Authentication/session: PR #178 adds Android Keystore instrumentation coverage; PR #198 hardens cancellation-safe logout cleanup; PR #202 handles invalidated Keystore aliases; PR #212 guards initial/manual cabinet refreshes and account mutations (device revocation, auto-renew, prepaid activation/cancellation, tariff purchase, payment checkout) against stale session responses and delayed errors, including 401s. It also prevents the location-only refresh from overlapping initial dashboard loading and scopes shared busy-state release to the originating session, so an old request cannot unlock a newer account's controls. Keep process-death, reboot, token-expiry, offline and full UI-state verification open until explicitly covered by passing tests.
+- Cabinet presentation: PR #175 contains the personal-cabinet visual refresh, launcher icon, Anime Aero/standard palette selection, visible palette names, and preservation of the current theme when importing older settings backups. PRs #209–#211 add loading/empty states, an error banner, and branded splash/Quick Settings presentation; PR #207 tightens adaptive-icon safe zones. PR #222 builds a clearly labeled `.preview` debug APK with `REMOTE_ACTION_PREVIEW=true`; the preview build blocks remote action catalog/form execution and VK continuation/recovery flows, while core account/VPN integration remains available for testing. A 7-day `alexhost31-android-debug-preview` artifact is uploaded and is visible to readers of this public repository; it is not a production release. The two earlier public debug APK artifacts were deleted. PR #222 also adds a tag-triggered signed APK/AAB release workflow that requires repository signing secrets; it has not been triggered. The cabinet branch also contains account device and location presentation, authenticated device list/register/revoke calls, and location-catalog loading. Account API contract tests cover these routes; end-to-end regional provisioning is not implied.
+- VPN lifecycle: PR #177 implements unexpected-disconnect fallback policy with explicit manual-disconnect exclusions; PR #201 protects existing profile choice during app updates; PR #213 restores the persisted preferred profile once per launcher process and stores manual-disconnect suppression durably. An explicit stop blocks launcher, boot, and background auto-restoration across process restarts, reboots, and app updates until the user explicitly connects again. PR #214 was closed as a superseded duplicate after its manual-stop handling was replaced by the current preferred-profile auto-start gate. The fallback audit confirms that only an already-running secondary profile failing due to network recovery, wake recovery, critical error, or lost VPN interface falls back to VPN1. Manual/shortcut stop, VPN-slot transfer/revocation, slot unavailability, trusted Wi-Fi, access expiry, CAPTCHA cancellation, and restore-preparation failure are intentionally excluded. `ServiceDestroyed` is currently only an `onDestroy` cleanup reason; do not start a replacement tunnel from teardown without a separately designed lifecycle-safe recovery path. Keep permission, reboot, process-recreation and device-level service checks open until verified.
+- Locations/provisioning backend: PR #180 adds the authenticated locations endpoint. PRs #194–#197 build the staged reservation, private mTLS routing and startup integrity checks; PR #203 adds a read-back inspection primitive. These are Draft-only building blocks: profile grant, verified commit, compensation and production region activation remain disabled.
+- Do not duplicate the already-present account device API/UI or the first-launch VPN1 policy. Prefer missing tests, failure-state coverage and safe UI polish while backend-dependent transfer remains gated.
+
+## Existing work to review, not duplicate
+
+- Draft PR #148: encrypted account-session persistence and moving storage operations off the Compose main thread.
+- Draft PR #175: personal-cabinet visual refresh and launcher icon; stacked on #148.
+- Draft PR #23: partial dark visual theme; it does not constitute a complete redesign of every screen.
+- Draft PR #35: WDTT account/subscription import only; it does not migrate WireGuard private keys, payment history, or provision VPN profiles.
+- Draft PR #171: QWDTТ access-management specification only; it is not an implemented issuer or adapter.
+
+## Stage 1 — Authentication and account cabinet
+
+- [ ] Reconcile and validate PRs #148 and #175 against their latest base/head commits.
+- [ ] Verify encrypted session restore after process death, force-stop, device reboot, token expiry, HTTP 401, and offline startup.
+- [ ] Verify logout clears the durable session and does not leave stale account UI.
+- [ ] Verify cabinet balance, plan, subscription status/expiry, traffic, ping, device count, payment history, and location status against API responses.
+- [ ] Add/complete UI and integration tests for loading, empty, expired, offline, and error states, including billing-history labels, status normalization, and signed currency amounts.
+- [ ] Confirm payment and renewal flows do not show success before server confirmation.
+
+## Stage 2 — VPN profile lifecycle
+
+- [ ] Verify VPN1 is the default on first launch; on later launcher launches, reconnect the persisted preferred profile (VPN1 unless the user selected another profile).
+- [ ] Verify the user's explicitly selected profile remains preferred even while VPN1 is used as a temporary fallback.
+- [ ] If an already-running secondary profile fails unexpectedly for a covered transport/tunnel failure reason, fall back to VPN1.
+- [ ] Preserve an explicit user disconnect across process restarts, reboot, and app updates; only an explicit manual connect clears suppression and re-enables preferred-profile restoration.
+- [ ] Verify exclusions for Android VPN-slot transfer/revocation, unavailable VPN permission, trusted Wi-Fi, access expiry, and failures before a tunnel was running.
+- [ ] Test permission revocation, network changes, process recreation, reboot, battery restrictions, and Android background limits.
+- [ ] Add deterministic unit tests for profile-selection state transitions and instrumentation tests for VPN permission/service lifecycle.
+
+## Stage 3 — Locations and devices
+
+- [ ] Load locations and server availability from the central API; no manual server IP entry.
+- [ ] Display location, availability/load, selected server, and actual tunnel state distinctly.
+- [ ] Verify device list, device limits, and device removal are account-scoped and server-confirmed.
+- [ ] Implement account location transfer only with prepare/provision/verify/commit semantics; keep old access until new access is confirmed.
+- [ ] Preserve account identity, tariff, subscription, balance, payment history, and device policy through transfer.
+- [ ] Add API contract, failure/rollback, and UI tests.
+
+## Stage 4 — WDTT/TARVIS backup import
+
+- [ ] Support selecting a backup through Android's document picker. PR #170 implements encrypted TARVIS `.wdtt` document selection and local preview with strict UTF-8/JSON/type validation and memory-only password handling; it does not provision accounts or modify the source file. PR #176 is the execution roadmap plus encrypted transfer-envelope hardening (AES-GCM authenticated metadata v2 with v1 read compatibility) and billing-history presentation tests; it is not the TARVIS parser.
+- [ ] Enter archive password only in a protected local UI; never send it to logs or chat.
+- [ ] Parse and validate the archive without modifying the source file; keep archive credentials and plaintext payloads out of persistent storage, logs, and analytics.
+- [ ] Preview records and show duplicates, expiry, status, and unsupported fields before commit. PR #170 currently covers the local preview boundary.
+- [ ] Add a separately authenticated, idempotent staging/commit API for selected TARVIS records and show per-record success/failure; keep actual account provisioning disabled until regional-agent verification and rollback are implemented.
+- [ ] Keep the separate WDTT account-import flow aligned: PR #228 contains the Android API wizard, per-record override UI and secure one-time-token recovery, including a manual retry with the same idempotency key after re-entering the source password; per-record editing requires the matching server contract in Draft PR #230.
+- [ ] Never claim that private WireGuard keys, wallet balance, payment history, or live VPN access were migrated unless each is actually supported and verified.
+- [ ] Test malformed, oversized, encrypted, wrong-password, duplicate, partial-failure, and retry cases.
+
+## Stage 5 — QWDTТ and VK hash integration (VK Teams excluded)
+
+- [ ] Consume only verified central-API contracts for QWDTТ access and managed VK hash/TURN inventory.
+- [ ] Let users inspect and replace only eligible working options assigned to their own access.
+- [ ] Validate a replacement before switching; retain rollback to the last known working configuration.
+- [ ] Keep guest links, short-lived TURN credentials, QWDTТ access passwords, and per-device WireGuard keypairs as distinct credential types.
+- [ ] Keep VK Teams out of scope. Admin announcements remain a separate desired feature and must use the authenticated central API; do not infer a supported public VK Teams bulk-generation API.
+- [ ] Keep secret values out of logs, analytics, screenshots, and ordinary list endpoints.
+
+## Stage 6 — Design, accessibility, and release readiness
+
+- [ ] Complete AlexHost31 branding, launcher/adaptive/monochrome icons, splash screen, and user-facing strings.
+- [ ] Finish VPN home, locations, statistics, payments, account, devices, profiles, and settings screens.
+- [ ] Validate dark theme contrast, large fonts, screen readers, touch targets, orientation, and small/large displays.
+- [ ] Run unit, instrumentation, lint, dependency/security, and build checks on supported Android API levels.
+- [ ] Keep the Android debug build in CI for validation. PR #222 uploads only a clearly labeled `.preview` debug artifact with remote action/continuation flows disabled; it is public to repository readers and is not a production release. The core account/VPN integration still targets configured services. Publish production APK/AAB artifacts only after integrated tests, security checks, signing validation, and release gates pass.
+
+## Stage 7 — Integration and delivery
+
+- [ ] Reconcile the stacked Android PRs in dependency order; preserve the latest Anime Aero theme, standard/indigo fallback, account-session protections, and VPN1 policy while resolving overlapping file changes.
+- [ ] Run one final Android unit-test and Debug build against the fully integrated branch, plus Go/Account API and Windows compatibility checks for shared code.
+- [ ] Merge completed PRs to `main` in dependency order after required checks and review gates pass.
+- [ ] Produce the signed Android APK and publish the release after verifying signing configuration, versioning, permissions, backup/restore behavior, and release artifacts. Draft PR #222 adds a tag-triggered signed release workflow that validates `android-v<versionCode>` against `main`, runs Go tests plus Android release unit tests/lint, builds four ABI/universal APKs and an AAB, verifies signatures, and publishes SHA-256 checksums. It requires the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`; no release tag has been pushed and the workflow has not yet published a production release. The local `release-audit` executable remains ignored and is not run by this CI workflow, which performs its own artifact-signature checks.
+- [ ] Deploy required backend changes only after database migration review, backup/rollback readiness, and API/region health checks; verify the Android client against the deployed contract.
+- [ ] Record any unavailable signing credentials, infrastructure access, or required external approvals as specific blockers while continuing independent tasks.
+
+## Definition of done
+
+A stage is complete only when code is reviewed, relevant automated checks pass, failure/rollback behavior is covered, and any required device-level verification is documented. After each stage, immediately continue with the next task while unrelated checks remain in progress. Backend-dependent functionality remains disabled or clearly unavailable until the central API and regional adapter pass end-to-end conformance tests.
