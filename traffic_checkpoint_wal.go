@@ -443,6 +443,10 @@ func recoverTrafficCheckpointWAL() error {
 	return nil
 }
 
+func markTrafficCheckpointDirty() {
+	atomic.StoreInt32(&dbTrafficDirty, 1)
+}
+
 func pruneIdleTrafficRuntimes() {
 	accessRuntimes.mu.Lock()
 	defer accessRuntimes.mu.Unlock()
@@ -483,6 +487,7 @@ func checkpointTrafficWAL() error {
 	path := trafficCheckpointWALPath()
 	if trafficWALState != nil && trafficWALState.Sequence <= trafficWALPersistedSequence {
 		if err := removeTrafficCheckpointWAL(path); err != nil {
+			markTrafficCheckpointDirty()
 			trafficWALUnavailable.Store(true)
 			return err
 		}
@@ -506,10 +511,12 @@ func checkpointTrafficWAL() error {
 		sessionID := item.identity.trafficSessionID
 		if item.identity.isMain { sessionID = "admin" }
 		if sessionID != "admin" && !validTrafficSessionID(sessionID) {
+			markTrafficCheckpointDirty()
 			trafficWALUnavailable.Store(true)
 			return errors.New("cannot checkpoint traffic without a valid stable session ID")
 		}
 		if down < 0 || up < 0 {
+			markTrafficCheckpointDirty()
 			trafficWALUnavailable.Store(true)
 			return errors.New("negative pending traffic counter")
 		}
@@ -520,6 +527,7 @@ func checkpointTrafficWAL() error {
 	}
 	newRecords, err := mergeTrafficWALRecords(newRecords)
 	if err != nil {
+		markTrafficCheckpointDirty()
 		trafficWALUnavailable.Store(true)
 		return err
 	}
@@ -542,17 +550,20 @@ func checkpointTrafficWAL() error {
 	var wal trafficCheckpointWAL
 	if trafficWALState != nil {
 		if trafficWALState.Sequence != trafficWALPersistedSequence+1 {
+			markTrafficCheckpointDirty()
 			trafficWALUnavailable.Store(true)
 			return errors.New("traffic WAL sequence does not follow the durable database sequence")
 		}
 		wal = *trafficWALState
 		wal.Records = append([]trafficCheckpointWALRecord(nil), trafficWALState.Records...)
 		if db.TrafficWALSequence != wal.Sequence {
+			markTrafficCheckpointDirty()
 			trafficWALUnavailable.Store(true)
 			return errors.New("in-memory database traffic WAL sequence mismatch")
 		}
 	} else {
 		if db.TrafficWALSequence != trafficWALPersistedSequence {
+			markTrafficCheckpointDirty()
 			trafficWALUnavailable.Store(true)
 			return errors.New("database traffic WAL sequence is not durable")
 		}
@@ -561,16 +572,19 @@ func checkpointTrafficWAL() error {
 
 	if len(newRecords) > 0 {
 		if err := validateTrafficWALRecordsLocked(newRecords); err != nil {
+			markTrafficCheckpointDirty()
 			trafficWALUnavailable.Store(true)
 			return fmt.Errorf("traffic WAL target validation failed: %w", err)
 		}
 		combined := append(append([]trafficCheckpointWALRecord(nil), wal.Records...), newRecords...)
 		wal.Records, err = mergeTrafficWALRecords(combined)
 		if err != nil {
+			markTrafficCheckpointDirty()
 			trafficWALUnavailable.Store(true)
 			return err
 		}
 		if err := writeTrafficCheckpointWAL(path, &wal); err != nil {
+			markTrafficCheckpointDirty()
 			trafficWALUnavailable.Store(true)
 			return fmt.Errorf("persist traffic WAL before database checkpoint: %w", err)
 		}
