@@ -221,6 +221,11 @@ class MainActivity : ComponentActivity() {
     companion object {
         private val remoteDocumentRequests = ConcurrentHashMap.newKeySet<String>()
         private val preferredVpnAutoStartGate = PreferredVpnAutoStartGate()
+
+        internal fun suppressPreferredVpnAutoStartForProcess() {
+            preferredVpnAutoStartGate.claim()
+        }
+
         var activeActivities = 0
         var isForeground: Boolean
             get() = activeActivities > 0
@@ -276,6 +281,10 @@ class MainActivity : ComponentActivity() {
             intent.hasCategory(Intent.CATEGORY_LAUNCHER)
         if (!isLauncherLaunch) return
 
+        // Claim at the first launcher entry, not after asynchronous preparation.
+        // This also prevents a later foreground return from undoing a manual stop.
+        if (!preferredVpnAutoStartGate.claim()) return
+
         lifecycleScope.launch {
             // Capture before any suspension: a manual disconnect while settings or
             // profile preparation is pending must invalidate this queued start.
@@ -301,7 +310,7 @@ class MainActivity : ComponentActivity() {
             // disconnect that happened during that preparation.
             val tunnelBecameActive = TunnelManager.running.value ||
                 TunnelManager.transition.value != TunnelTransition.IDLE
-            if (tunnelBecameActive || !preferredVpnAutoStartGate.claim()) return@launch
+            if (tunnelBecameActive) return@launch
             startActivity(
                 Intent(this@MainActivity, TunnelControlActivity::class.java)
                     .setAction(ACTION_TUNNEL_CONNECT)
