@@ -133,7 +133,7 @@ func runTrafficReporting(ctx context.Context,executor regionagent.AdminExecutor,
    }
    decodeErr:=json.NewDecoder(io.LimitReader(response.Body,16<<10)).Decode(&acknowledgement)
    _=response.Body.Close()
-   if decodeErr!=nil||!acknowledgement.Accepted||(!acknowledgement.Duplicate&&!acknowledgement.Stale&&acknowledgement.Sequence!=snapshot.Sequence){
+   if decodeErr!=nil||!validTrafficSnapshotAcknowledgement(acknowledgement.Accepted,acknowledgement.Duplicate,acknowledgement.Stale,acknowledgement.Sequence,snapshot.Sequence){
     log.Printf("regional traffic snapshot acknowledgement invalid; snapshot retained")
     continue
    }
@@ -144,6 +144,20 @@ func runTrafficReporting(ctx context.Context,executor regionagent.AdminExecutor,
  ticker:=time.NewTicker(30*time.Second)
  defer ticker.Stop()
  for{select{case<-ctx.Done():return;case<-ticker.C:send()}}
+}
+
+
+func validTrafficSnapshotAcknowledgement(accepted, duplicate, stale bool, acknowledgedSequence, sentSequence int64) bool {
+ if !accepted || sentSequence < 1 || (duplicate && stale) {
+  return false
+ }
+ if duplicate {
+  return acknowledgedSequence == sentSequence
+ }
+ if stale {
+  return acknowledgedSequence > sentSequence
+ }
+ return acknowledgedSequence == sentSequence
 }
 
 func requireLoopback(address string)error{
