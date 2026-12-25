@@ -12,8 +12,9 @@ internal fun shouldAttemptPreferredVpnOnProcessLaunch(
     alreadyAttemptedInProcess: Boolean,
     hasActiveTunnel: Boolean,
     selectedProfile: Int,
+    manualDisconnectSuppressed: Boolean = false,
 ): Boolean = isLauncherLaunch && !alreadyAttemptedInProcess && !hasActiveTunnel &&
-    selectedProfile in 0 until VPN_PROFILE_COUNT
+    !manualDisconnectSuppressed && selectedProfile in 0 until VPN_PROFILE_COUNT
 
 /** Process-scoped one-shot gate; recreated only when Android starts a new app process. */
 internal class PreferredVpnAutoStartGate {
@@ -31,6 +32,12 @@ internal class PreferredVpnAutoStartGate {
     @Synchronized
     fun suppress() {
         suppressed = true
+    }
+
+    /** A deliberate manual connect re-enables future launch restoration. */
+    @Synchronized
+    fun allow() {
+        suppressed = false
     }
 
     @Synchronized
