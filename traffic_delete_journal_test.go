@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -69,4 +70,14 @@ func TestAdminDeletePasswordRollsBackWhenTombstoneCannotBeSaved(t *testing.T) {
 	if loaded.Passwords[password]!=entry||entry.DownBytes!=5||entry.UpBytes!=6||len(loaded.DeletedTraffic)!=0{
 		t.Fatalf("failed deletion lost credential or counters: entry=%+v db=%+v",entry,loaded)
 	}
+}
+
+func TestAdminDeletePasswordFailsClosedWhenDeletedTrafficJournalIsFull(t *testing.T) {
+	deleted:=make(map[string]DeletedTrafficCredential,maxDeletedTrafficCredentials)
+	for i:=0;i<maxDeletedTrafficCredentials;i++{deleted[fmt.Sprintf("hash-%d",i)]=DeletedTrafficCredential{TrafficSessionID:"AbCdEf0123456789_-AbCd",TrafficHistory:[]TrafficGenerationSnapshot{{Generation:1,DownBytes:1,UpBytes:1,ObservedAt:100}}}}
+	const password="ABCDEFGHJKLMNPQR"
+	entry:=&PasswordEntry{TrafficSessionID:"ZbCdEf0123456789_-AbCd",TrafficGeneration:2,DownBytes:5,UpBytes:6}
+	loaded:=&Database{Passwords:map[string]*PasswordEntry{password:entry},Devices:map[string]*ClientDevice{},DeletedTraffic:deleted}
+	if _,err:=adminDeletePassword(t.TempDir(),loaded,[]string{"--password="+password});err==nil{t.Fatal("delete unexpectedly exceeded the bounded deleted traffic journal")}
+	if loaded.Passwords[password]!=entry||entry.DownBytes!=5||entry.UpBytes!=6{t.Fatal("failed deletion changed the active credential")}
 }
