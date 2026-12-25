@@ -3955,7 +3955,7 @@ class TunnelService : Service() {
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setSmallIcon(R.drawable.ic_alexhost31_mark)
+            .setSmallIcon(R.drawable.ic_alexhost31_status_mark)
             .setContentIntent(openIntent)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
@@ -4001,7 +4001,7 @@ class TunnelService : Service() {
         extraActions: List<TunnelNotificationAction> = emptyList(),
         deadlineWallMs: Long? = null,
         title: String = notificationProfileTitle,
-        smallIcon: Int = R.drawable.ic_alexhost31_mark,
+        smallIcon: Int = R.drawable.ic_alexhost31_status_mark,
     ): Notification {
         val openIntent = PendingIntent.getActivity(
             this, 0,
@@ -4089,7 +4089,7 @@ class TunnelService : Service() {
     private fun updateNotification(
         text: String,
         title: String = notificationProfileTitle,
-        smallIcon: Int = R.drawable.ic_alexhost31_mark,
+        smallIcon: Int = R.drawable.ic_alexhost31_status_mark,
     ) {
         if (!foregroundNotificationAttached || intentionalStopCompleted || activeInstance !== this) return
         if (sleepTimerNotificationActive) return
