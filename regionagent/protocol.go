@@ -43,7 +43,7 @@ type Response struct {
 	Code string `json:"code,omitempty"`
 }
 
-type localRequest struct {
+type LocalRequest struct {
 	Version int `json:"version"`
 	OperationID string `json:"operation_id"`
 	AccountID string `json:"account_id"`
@@ -51,7 +51,7 @@ type localRequest struct {
 	Action Action `json:"action"`
 }
 
-type localResponse struct {
+type LocalResponse struct {
 	Version int `json:"version"`
 	OK bool `json:"ok"`
 	OperationID string `json:"operation_id,omitempty"`

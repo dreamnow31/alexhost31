@@ -40,9 +40,33 @@ All routes require mTLS and strict bounded JSON. `prepare`, `status` and `abort`
 
 Responses contain only state, safe error codes, reserved IP and public key. Private keys, access passwords, TLS credentials and full VPN profiles are never returned by generic status.
 
+## Central region registry and credentials
+
+Migration `011_region_agent_mtls_config.sql` adds `agent_base_url`,
+`agent_tls_server_name` and `agent_enabled` to the central `regions` table.
+The enable flag defaults to false. The Account API fails closed when the region
+is disabled, unavailable, offline or under maintenance.
+
+The central credential directory is configured by the caller and uses this
+layout:
+
+```text
+/etc/alexhost31/region-agents/
+  de-1/                 # directory mode 0700
+    client.crt
+    client.key          # regular file, mode 0600 or stricter
+    ca.pem
+```
+
+The central router resolves the endpoint and reads the region-scoped identity
+on each call so certificate rotation takes effect without a process restart.
+Credential directories must be private, and files must be regular non-symlink
+files within the size limit. The mTLS router is an internal library component;
+no public account route invokes it yet.
+
 ## Not enabled by this Draft
 
 - The installer does not add a systemd unit or open a firewall port.
-- The central Account API does not yet invoke the mTLS client from a user-facing provisioning flow.
+- The central Account API does not yet invoke the mTLS router from a user-facing provisioning flow.
 - Certificate issuance, rotation, revocation and secret-file deployment must be configured by the operator before any non-production integration test.
 - No production region or VPN server is contacted by CI.

@@ -23,12 +23,12 @@ import (
 const testSPIFFE = "spiffe://alexhost31/control-plane"
 
 type testExecutor struct {
-	request localRequest
-	response localResponse
+	request LocalRequest
+	response LocalResponse
 	err error
 }
 
-func (e *testExecutor) Execute(_ context.Context, request localRequest) (localResponse, error) {
+func (e *testExecutor) Execute(_ context.Context, request LocalRequest) (LocalResponse, error) {
 	e.request = request
 	return e.response, e.err
 }
@@ -192,7 +192,7 @@ func testRegionAgentClient(t *testing.T, server *httptest.Server, pki testPKI, c
 
 func TestRegionAgentClientUsesMutualTLSAndForwardsBoundRequest(t *testing.T) {
 	pki := makeTestPKI(t)
-	executor := &testExecutor{response: localResponse{
+	executor := &testExecutor{response: LocalResponse{
 		Version: ProtocolVersion,
 		OK: true,
 		OperationID: "op-001",
@@ -222,7 +222,7 @@ func TestRegionAgentClientUsesMutualTLSAndForwardsBoundRequest(t *testing.T) {
 
 func TestRegionAgentRejectsClientCertificateWithWrongSPIFFEIdentity(t *testing.T) {
 	pki := makeTestPKI(t)
-	executor := &testExecutor{response: localResponse{Version: ProtocolVersion, OK: true, OperationID: "op-002"}}
+	executor := &testExecutor{response: LocalResponse{Version: ProtocolVersion, OK: true, OperationID: "op-002"}}
 	server := startMTLSTestServer(t, pki, testSPIFFE, executor)
 	client := testRegionAgentClient(t, server, pki, pki.wrongClientCertPEM, pki.wrongClientKeyPEM)
 	_, err := client.Execute(context.Background(), Request{
@@ -274,7 +274,7 @@ func TestRegionAgentClientRejectsUnsafeConfiguration(t *testing.T) {
 
 func TestRegionAgentRejectsWrongRegionBeforeLocalExecution(t *testing.T) {
 	pki := makeTestPKI(t)
-	executor := &testExecutor{response: localResponse{Version: ProtocolVersion, OK: true, OperationID: "op-003"}}
+	executor := &testExecutor{response: LocalResponse{Version: ProtocolVersion, OK: true, OperationID: "op-003"}}
 	server := startMTLSTestServer(t, pki, testSPIFFE, executor)
 	certificate, err := tls.X509KeyPair(pki.clientCertPEM, pki.clientKeyPEM)
 	if err != nil { t.Fatal(err) }
@@ -316,7 +316,7 @@ func TestRegionAgentRejectsWrongRegionBeforeLocalExecution(t *testing.T) {
 
 func TestRegionAgentClientRejectsServerCertificateForDifferentRegion(t *testing.T) {
 	pki := makeTestPKI(t)
-	executor := &testExecutor{response: localResponse{Version: ProtocolVersion, OK: true, OperationID: "op-004"}}
+	executor := &testExecutor{response: LocalResponse{Version: ProtocolVersion, OK: true, OperationID: "op-004"}}
 	server := startMTLSTestServerWithCertificate(t, pki, testSPIFFE, executor, pki.wrongServerCertPEM, pki.wrongServerKeyPEM)
 	client := testRegionAgentClient(t, server, pki, pki.clientCertPEM, pki.clientKeyPEM)
 	_, err := client.Execute(context.Background(), Request{

@@ -86,7 +86,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	local, err := h.executor.Execute(r.Context(), localRequest{
+	local, err := h.executor.Execute(r.Context(), LocalRequest{
 		Version: request.Version,
 		OperationID: request.OperationID,
 		AccountID: request.AccountID,
