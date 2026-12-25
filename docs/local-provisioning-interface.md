@@ -213,7 +213,7 @@ for runtime database synchronization.
 1. Confirm service unit, daemon UID/GID, config directory, and socket lifecycle
    for all installer/deployment modes.
 2. Extract testable daemon-owned provisioning operations and durable journal.
-3. [x] Add the local socket server, restrictive path handling and peer-credential checks; the current endpoint is status-only.
+3. [x] Add the local socket server, restrictive path handling and peer-credential checks; implement durable pending prepare/reserve, safe abort and status.
 4. [in progress] Daemon-owned prepare/reserve and abort are implemented; startup journal integrity validation fails closed. Commit, automatic resume/compensation, checked WireGuard activation and rollback remain disabled.
 5. Add the central region-agent client and authenticated private channel.
 6. Add short-lived, audience/device-bound profile grants and replay protection.
