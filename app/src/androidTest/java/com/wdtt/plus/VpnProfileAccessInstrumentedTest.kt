@@ -184,6 +184,7 @@ class VpnProfileAccessInstrumentedTest {
         val previousActiveProfile = store.activeProfile.first()
         val link = "wdtt://example.com:56000:56001:9000:secure-password:validHash123"
         store.saveActiveProfile(0)
+        val original = store.tunnelProfileSnapshot(0)
         try {
             // Prepare the link while acting as administrator, then verify the
             // transaction rechecks the role at the moment it materializes it.
@@ -197,8 +198,8 @@ class VpnProfileAccessInstrumentedTest {
             assertEquals(before, store.tunnelProfileSnapshot(0))
         } finally {
             store.saveInterfaceRole("admin")
-            store.saveWdttLinkMode(false)
-            store.saveWdttLink("")
+            store.saveWdttLink(original.link)
+            store.saveWdttLinkMode(original.linkMode)
             store.saveInterfaceRole(previousRole)
             store.saveActiveProfile(previousActiveProfile)
         }
