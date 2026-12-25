@@ -11,6 +11,6 @@ ALTER TABLE regions
 COMMENT ON COLUMN regions.agent_base_url IS
     'Private HTTPS origin for the region-agent mTLS service and never returned to account clients.';
 COMMENT ON COLUMN regions.agent_tls_server_name IS
-    'Expected DNS name in the region-agent server certificate; SPIFFE region identity is checked separately.';
+    'Expected DNS name in the region-agent server certificate, with SPIFFE region identity is checked separately.';
 COMMENT ON COLUMN regions.agent_enabled IS
     'Operator-controlled gate. Defaults to false and must remain false until mTLS credentials and private routing are deployed.';
