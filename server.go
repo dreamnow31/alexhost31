@@ -283,6 +283,11 @@ func validTrafficSessionID(value string) bool {
 	return true
 }
 
+type DeletedTrafficCredential struct {
+	TrafficSessionID string `json:"traffic_session_id"`
+	TrafficHistory []TrafficGenerationSnapshot `json:"traffic_history"`
+}
+
 type TrafficGenerationSnapshot struct {
 	Generation uint64 `json:"generation"`
 	DownBytes int64 `json:"down_bytes"`
@@ -353,6 +358,7 @@ type Database struct {
 	AdminTraffic   []TrafficBucket            `json:"admin_traffic,omitempty"`
 	Passwords      map[string]*PasswordEntry  `json:"passwords"`
 	Devices        map[string]*ClientDevice   `json:"devices"`
+	DeletedTraffic map[string]DeletedTrafficCredential `json:"deleted_traffic,omitempty"`
 }
 
 type deviceInfoPayload struct {
