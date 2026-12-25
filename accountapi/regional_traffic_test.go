@@ -132,7 +132,6 @@ func TestRegionalTrafficSnapshotHTTPMapsReplayConflictAndBindingErrors(t *testin
 	cases := []struct{name string; err error; status int}{
 		{"unauthorized",ErrRegionalTrafficUnauthorized,http.StatusUnauthorized},
 		{"missing binding",ErrRegionalTrafficBinding,http.StatusNotFound},
-		{"stale",ErrRegionalTrafficStale,http.StatusConflict},
 		{"conflict",ErrRegionalTrafficConflict,http.StatusConflict},
 		{"bad payload",ErrRegionalTrafficInvalid,http.StatusBadRequest},
 	}
@@ -148,4 +147,17 @@ func TestRegionalTrafficSnapshotHTTPMapsReplayConflictAndBindingErrors(t *testin
 			if rec.Code!=tc.status { t.Fatalf("status=%d want=%d body=%s",rec.Code,tc.status,rec.Body.String()) }
 		})
 	}
+}
+
+func TestRegionalTrafficSnapshotHTTPReturnsStaleAcknowledgement(t *testing.T) {
+	_, base := testAPI(t)
+	store := &regionalTrafficHTTPStore{AccountStore:base,result:RegionalTrafficSnapshotResult{Accepted:true,Stale:true,Sequence:9}}
+	handler := NewHTTPHandler(store)
+	body := `{"remote_account_ref":"central-account-ref","traffic_session_id":"AbCdEf0123456789_-AbCd","counter_generation":0,"sequence":7,"uploaded_bytes":100,"downloaded_bytes":250,"observed_at":"2026-12-24T10:00:00Z"}`
+	req := httptest.NewRequest(http.MethodPost,"/internal/v1/regions/de-frankfurt/traffic-snapshots",strings.NewReader(body))
+	req.Header.Set("Authorization","Bearer "+strings.Repeat("t",40))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec,req)
+	if rec.Code!=http.StatusOK { t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String()) }
+	if !strings.Contains(rec.Body.String(),`"stale":true`) { t.Fatalf("stale acknowledgement missing: %s",rec.Body.String()) }
 }
