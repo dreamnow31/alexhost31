@@ -75,7 +75,7 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	clients := make([]TarvisImportStageClient, 0, len(in.Clients))
-	for i, client := range in.Clients {
+	for _, client := range in.Clients {
 		digest, decodeErr := hex.DecodeString(client.SourceRecordSHA256)
 		if decodeErr != nil || len(digest) != 32 {
 			writeError(w, http.StatusBadRequest, "invalid source record digest")
@@ -101,7 +101,6 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 			UploadQuotaBytes: client.UploadQuotaBytes,
 			SpeedLimitMbps: client.SpeedLimitMbps,
 		})
-		_ = i
 	}
 
 	requestDigest := sha256.Sum256(raw)
