@@ -805,7 +805,12 @@ fun AccountDashboard(
                                 token = token,
                                 logout = { api.logout(it) },
                                 clearSession = {
-                                    withContext(Dispatchers.IO) { sessionStore.clear() }
+                                    // Compare and clear under the session store lock. The
+                                    // earlier UI check alone cannot protect a login that races
+                                    // between that check and this durable write.
+                                    withContext(Dispatchers.IO) {
+                                        token != null && sessionStore.clearIfAccessTokenMatches(token)
+                                    }
                                 },
                                 isCurrentSession = { shouldContinueAccountRefresh(accessToken, token.orEmpty()) },
                             ) ?: return@launch
@@ -1200,7 +1205,7 @@ internal fun shouldFinishAccountDashboardLoad(activeToken: String?, requestToken
 internal suspend fun performAccountLogout(
     token: String?,
     logout: suspend (String) -> Unit,
-    clearSession: suspend () -> Unit,
+    clearSession: suspend () -> Boolean,
     isCurrentSession: () -> Boolean = { true },
 ): Boolean? {
     var serverConfirmed = token == null
@@ -1222,7 +1227,13 @@ internal suspend fun performAccountLogout(
         return null
     }
     // Local revocation must finish even if the screen coroutine is cancelled.
-    withContext(NonCancellable) { clearSession() }
+    // The durable compare-and-clear is the final authority: the in-memory check
+    // above can become stale before this operation obtains the session lock.
+    val sessionWasCleared = withContext(NonCancellable) { clearSession() }
+    if (!sessionWasCleared) {
+        cancellation?.let { throw it }
+        return null
+    }
     cancellation?.let { throw it }
     return serverConfirmed
 }
