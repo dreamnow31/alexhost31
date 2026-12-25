@@ -105,11 +105,11 @@ func TestTrafficResetAndAcknowledgementRollBackOnPersistenceFailure(t *testing.T
 		t.Fatalf("failed reset did not roll back memory: entry=%+v admin=%+v",entry,loaded)
 	}
 
-	entry.TrafficHistory=[]TrafficGenerationSnapshot{{Generation:3,DownBytes:5,UpBytes:6,ObservedAt:100}}
+	entry.TrafficHistory=[]TrafficGenerationSnapshot{{Generation:2,DownBytes:4,UpBytes:5,ObservedAt:90},{Generation:3,DownBytes:5,UpBytes:6,ObservedAt:100},{Generation:4,DownBytes:7,UpBytes:8,ObservedAt:110}}
 	if _,err:=adminAcknowledgeTrafficGeneration(filepath.Join(blockedPath,"child"),loaded,[]string{
 		"--password=ABCDEFGHJKLMNPQR","--session-id="+entry.TrafficSessionID,"--generation=3",
 	});err==nil{t.Fatal("acknowledgement unexpectedly succeeded with an unwritable database path")}
-	if len(entry.TrafficHistory)!=1||entry.TrafficHistory[0].Generation!=3{
+	if len(entry.TrafficHistory)!=3||entry.TrafficHistory[0].Generation!=2||entry.TrafficHistory[1].Generation!=3||entry.TrafficHistory[2].Generation!=4{
 		t.Fatalf("failed acknowledgement did not restore reset history: %+v",entry.TrafficHistory)
 	}
 }
