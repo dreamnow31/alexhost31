@@ -21,6 +21,11 @@ type tarvisStageHTTPTestStore struct {
 	gotToken string
 	gotRequest TarvisImportStageRequest
 	stageCalls int
+	statusResult TarvisImportOperationStatus
+	statusErr error
+	gotStatusToken string
+	gotOperationID string
+	statusCalls int
 }
 
 func (s *tarvisStageHTTPTestStore) IsAdminSession(string) (bool, error) {
@@ -32,6 +37,13 @@ func (s *tarvisStageHTTPTestStore) StageTarvisImport(token string, request Tarvi
 	s.gotToken = token
 	s.gotRequest = request
 	return s.stageResult, s.stageErr
+}
+
+func (s *tarvisStageHTTPTestStore) GetTarvisImportOperation(token, operationID string) (TarvisImportOperationStatus, error) {
+	s.statusCalls++
+	s.gotStatusToken = token
+	s.gotOperationID = operationID
+	return s.statusResult, s.statusErr
 }
 
 func tarvisStageTestHandler(store *tarvisStageHTTPTestStore) http.Handler {
@@ -228,5 +240,106 @@ func TestAdminStageTarvisImportRejectsOversizedRequest(t *testing.T) {
 	}
 	if store.stageCalls != 0 {
 		t.Fatal("oversized request reached storage")
+	}
+}
+
+
+func TestAdminGetTarvisImportStatusRequiresAdminAndCanonicalID(t *testing.T) {
+	store := &tarvisStageHTTPTestStore{adminAllowed: false}
+	handler := tarvisStageTestHandler(store)
+
+	unauthorized := httptest.NewRecorder()
+	handler.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodGet,
+		"/api/v1/admin/tarvis-imports/11111111-1111-4111-8111-111111111111", nil))
+	if unauthorized.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized status=%d, want 401", unauthorized.Code)
+	}
+
+	forbiddenReq := httptest.NewRequest(http.MethodGet,
+		"/api/v1/admin/tarvis-imports/11111111-1111-4111-8111-111111111111", nil)
+	forbiddenReq.Header.Set("Authorization", "Bearer client-token")
+	forbidden := httptest.NewRecorder()
+	handler.ServeHTTP(forbidden, forbiddenReq)
+	if forbidden.Code != http.StatusForbidden {
+		t.Fatalf("client role status=%d, want 403", forbidden.Code)
+	}
+
+	store.adminAllowed = true
+	invalidReq := httptest.NewRequest(http.MethodGet, "/api/v1/admin/tarvis-imports/not-a-uuid", nil)
+	invalidReq.Header.Set("Authorization", "Bearer admin-token")
+	invalid := httptest.NewRecorder()
+	handler.ServeHTTP(invalid, invalidReq)
+	if invalid.Code != http.StatusBadRequest {
+		t.Fatalf("invalid ID status=%d, want 400", invalid.Code)
+	}
+	if store.statusCalls != 0 {
+		t.Fatal("status store was called for an unauthorized or malformed request")
+	}
+}
+
+func TestAdminGetTarvisImportStatusReturnsOnlySafeStatusFields(t *testing.T) {
+	const operationID = "11111111-1111-4111-8111-111111111111"
+	failureCode := "region_unavailable"
+	store := &tarvisStageHTTPTestStore{
+		adminAllowed: true,
+		statusResult: TarvisImportOperationStatus{
+			TarvisImportOperation: TarvisImportOperation{
+				OperationID: operationID,
+				TargetRegionID: "de-1",
+				State: TarvisImportCompensationRequired,
+				ClientCount: 1,
+			},
+			FailureCode: &failureCode,
+			Clients: []TarvisImportClientStatus{{
+				ClientIndex: 0,
+				SourceStatus: "active",
+				State: "compensation_required",
+				FailureCode: &failureCode,
+			}},
+		},
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/tarvis-imports/"+operationID, nil)
+	req.Header.Set("Authorization", "Bearer admin-token")
+	rec := httptest.NewRecorder()
+	tarvisStageTestHandler(store).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if store.statusCalls != 1 || store.gotStatusToken != "admin-token" || store.gotOperationID != operationID {
+		t.Fatalf("unexpected store call: calls=%d token=%q id=%q", store.statusCalls, store.gotStatusToken, store.gotOperationID)
+	}
+	if !strings.Contains(rec.Body.String(), "region_unavailable") ||
+		!strings.Contains(rec.Body.String(), "compensation_required") {
+		t.Fatalf("response omitted safe operation status: %s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "source_record_sha256") ||
+		strings.Contains(rec.Body.String(), "password") ||
+		strings.Contains(rec.Body.String(), "private_key") {
+		t.Fatalf("response contains a secret or source fingerprint field: %s", rec.Body.String())
+	}
+}
+
+func TestAdminGetTarvisImportStatusMapsNotFoundAndStorageErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		err error
+		want int
+	}{
+		{name: "not found", err: ErrTarvisImportOperationNotFound, want: http.StatusNotFound},
+		{name: "expired session", err: errors.New("administrator session required"), want: http.StatusUnauthorized},
+		{name: "storage failure", err: errors.New("database unavailable"), want: http.StatusInternalServerError},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			store := &tarvisStageHTTPTestStore{adminAllowed: true, statusErr: test.err}
+			req := httptest.NewRequest(http.MethodGet,
+				"/api/v1/admin/tarvis-imports/11111111-1111-4111-8111-111111111111", nil)
+			req.Header.Set("Authorization", "Bearer admin-token")
+			rec := httptest.NewRecorder()
+			tarvisStageTestHandler(store).ServeHTTP(rec, req)
+			if rec.Code != test.want {
+				t.Fatalf("status=%d body=%s, want %d", rec.Code, rec.Body.String(), test.want)
+			}
+		})
 	}
 }
