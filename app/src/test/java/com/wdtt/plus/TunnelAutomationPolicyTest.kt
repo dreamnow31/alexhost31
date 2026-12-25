@@ -267,6 +267,28 @@ class TunnelAutomationPolicyTest {
         assertEquals(TunnelControlDecision.STOP, control(TunnelControlCommand.DISCONNECT, desired = 1))
     }
 
+    @Test fun `temporary VPN1 fallback preserves the preferred secondary profile`() {
+        val journal = TunnelAutomationJournal(MemoryPersistence())
+        journal.start(2, 10, 100L)
+        journal.confirm(2)
+
+        val fallback = journal.startFallback(0, 10, 200L)
+        assertEquals(0, fallback.profile)
+        assertEquals(2, fallback.lastProfile)
+        journal.confirm(0)
+        assertEquals(0, journal.snapshot().profile)
+        assertEquals(2, journal.snapshot().lastProfile)
+
+        val restored = journal.acceptBoot(
+            fallback.generation,
+            BootRestoreMode.PREVIOUS,
+            11,
+            300L,
+        )
+        assertEquals(0, restored?.profile)
+        assertEquals(2, restored?.lastProfile)
+    }
+
     @Test fun `unexpected failure of a secondary profile falls back to VPN1`() {
         val failures = listOf(
             TunnelStopReason.NetworkRecoveryFailed,
