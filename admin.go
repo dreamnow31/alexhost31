@@ -2390,7 +2390,8 @@ func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error
 	return adminResponse{OK: true, Message: "Счётчики трафика сброшены", Server: buildAdminServerInfo(configDir, loaded)}, nil
 }
 
-func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args []string, dbLocked bool) (adminResponse, error) {
+func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args []string, dbLockedArg ...bool) (adminResponse, error) {
+	dbLocked := len(dbLockedArg) > 0 && dbLockedArg[0]
 	fs := flag.NewFlagSet("ack-traffic-generation", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	password := fs.String("password", "", "пароль клиента")
