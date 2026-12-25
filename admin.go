@@ -207,6 +207,8 @@ type adminPasswordInfo struct {
 	PurgeAfter          int64              `json:"purge_after,omitempty"`
 	DownBytes           int64              `json:"down_bytes,omitempty"`
 	UpBytes             int64              `json:"up_bytes,omitempty"`
+	BillingDownBytes    int64              `json:"billing_down_bytes,omitempty"`
+	BillingUpBytes      int64              `json:"billing_up_bytes,omitempty"`
 	DeviceID            string             `json:"device_id,omitempty"`
 	DeviceName          string             `json:"device_name,omitempty"`
 	DeviceIP            string             `json:"device_ip,omitempty"`
@@ -1354,6 +1356,8 @@ func buildAdminPasswordInfo(loaded *Database, password string, entry *PasswordEn
 	info.PurgeAfter = entry.PurgeAfter
 	info.DownBytes = entry.DownBytes
 	info.UpBytes = entry.UpBytes
+	info.BillingDownBytes = entry.BillingDownBytes
+	info.BillingUpBytes = entry.BillingUpBytes
 	info.DeviceID = entry.DeviceID
 	info.BindEventsCount = len(entry.BindHistory)
 	info.Traffic = buildAdminTrafficPeriod(entry.Traffic, entry.DownBytes, entry.UpBytes)
