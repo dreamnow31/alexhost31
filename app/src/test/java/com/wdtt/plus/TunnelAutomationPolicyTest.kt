@@ -484,4 +484,32 @@ class TunnelAutomationPolicyTest {
         assertTrue(freshProcessGate.claim())
     }
 
+    @Test
+    fun manualDisconnectOverridesAlwaysBootRestoreAcrossReboots() {
+        val stopped = TunnelAutomationState(
+            profile = null,
+            generation = 8L,
+            bootCount = 10,
+            confirmed = false,
+            lastProfile = 2,
+        )
+        assertTrue(stopped.canRestoreAfterBoot(BootRestoreMode.ALWAYS, 11))
+        assertFalse(
+            shouldRestoreTunnelAfterBoot(
+                state = stopped,
+                mode = BootRestoreMode.ALWAYS,
+                currentBootCount = 11,
+                manualDisconnectSuppressed = true,
+            )
+        )
+        assertTrue(
+            shouldRestoreTunnelAfterBoot(
+                state = stopped,
+                mode = BootRestoreMode.ALWAYS,
+                currentBootCount = 11,
+                manualDisconnectSuppressed = false,
+            )
+        )
+    }
+
 }
