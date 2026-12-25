@@ -136,9 +136,11 @@ func TestAdminStageTarvisImportHashesCanonicalRequestAndStoresAllowlistedMetadat
 			DownloadTrafficBytes: 700,
 			UploadTrafficBytes: 534,
 			QuotaMode: "split",
-			DownloadQuotaBytes: int64Pointer(2000),
-			UploadQuotaBytes: int64Pointer(3000),
-			SpeedLimitMbps: intPointer(25),
+			DownloadQuotaBytes: tarvisInt64Pointer(2000),
+			UploadQuotaBytes: tarvisInt64Pointer(3000),
+			SpeedLimitMbps: tarvisIntPointer(25),
+			DownloadSpeedKbps: 512,
+			UploadSpeedKbps: 256,
 		}},
 	})
 	if err != nil {
@@ -146,7 +148,7 @@ func TestAdminStageTarvisImportHashesCanonicalRequestAndStoresAllowlistedMetadat
 	}
 	wantDigest := sha256.Sum256(canonical)
 	if store.gotRequest.RequestSHA256 != wantDigest {
-		t.Fatal("request digest was not computed from the exact raw request")
+		t.Fatal("request digest was not computed from the canonical request")
 	}
 	if store.gotRequest.TargetRegionID != "de-1" || store.gotRequest.SourceFormatVersion != 4 ||
 		store.gotRequest.IdempotencyKey != "tarvis-import-0001" || len(store.gotRequest.Clients) != 1 {
