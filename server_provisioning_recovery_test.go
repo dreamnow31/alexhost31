@@ -110,6 +110,22 @@ func TestValidateProvisioningRecoveryStateRejectsPreparedReservationCollisionsWi
 	}
 }
 
+func TestValidateProvisioningRecoveryStateRejectsDuplicatePreparedPublicKeys(t *testing.T) {
+	database := validPreparedRecoveryDatabase()
+	second := database.ProvisioningOperations["operation-001"]
+	second.OperationID, second.AccountID, second.DeviceID = "operation-002", "account-002", "device-002"
+	second.ReservedIP = "10.66.66.43"
+	database.ProvisioningOperations[second.OperationID] = second
+	database.Devices[second.DeviceID] = &ClientDevice{
+		DeviceID: second.DeviceID, IP: second.ReservedIP,
+		PrivKey: database.Devices["device-001"].PrivKey,
+		PubKey: second.DevicePublicKey,
+	}
+	if err := validateProvisioningRecoveryState(database); err == nil || !strings.Contains(err.Error(), "reuse the same public key") {
+		t.Fatalf("duplicate public key error = %v", err)
+	}
+}
+
 func TestValidateProvisioningRecoveryStateRejectsDuplicatePreparedReservations(t *testing.T) {
 	database := validPreparedRecoveryDatabase()
 	second := database.ProvisioningOperations["operation-001"]
