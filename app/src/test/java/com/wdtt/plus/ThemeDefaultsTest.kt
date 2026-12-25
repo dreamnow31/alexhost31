@@ -1,5 +1,7 @@
 package com.wdtt.plus
 
+import com.wdtt.plus.ui.paletteDisplayName
+
 import androidx.compose.ui.graphics.Color
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
@@ -155,5 +157,19 @@ class ThemeDefaultsTest {
         assertEquals("dark", values["theme_mode"])
         assertEquals("anime-aero", values["theme_palette"])
         assertEquals(false, values["is_dynamic_color"])
+    }
+    @Test
+    fun standardPaletteHasAnExplicitVisibleName() {
+        assertEquals("Стандартная", paletteDisplayName("indigo"))
+    }
+
+    @Test
+    fun animeAeroPaletteHasAnExplicitVisibleName() {
+        assertEquals("Anime Aero", paletteDisplayName("anime-aero"))
+    }
+
+    @Test
+    fun unknownPaletteNameRemainsReadable() {
+        assertEquals("custom-palette", paletteDisplayName("custom-palette"))
     }
 }
