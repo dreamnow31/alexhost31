@@ -568,7 +568,17 @@ func flushAccessTraffic() {
 		if down == 0 && up == 0 {
 			continue
 		}
-		_ = addTrafficLocked(item.identity.password, item.identity.isMain, down, up)
+		if !addTrafficLocked(item.identity.password, item.identity.isMain, down, up) {
+			// The credential may have been removed or replaced after its runtime
+			// was created. Keep the delta pending: dropping it here would silently
+			// undercount usage. A later flush can apply it if the identity returns.
+			if down > 0 {
+				item.pendingDown.Add(down)
+			}
+			if up > 0 {
+				item.pendingUp.Add(up)
+			}
+		}
 	}
 }
 
