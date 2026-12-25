@@ -130,3 +130,14 @@ The current `past_due` gate must not be weakened as a shortcut. If pay-as-you-go
 5. Only then design a separately gated billing settlement flow.
 
 No production server, central account, payment balance, or active subscription may be changed by these development steps.
+
+
+## Reset and credential deletion journals
+
+The local WDTT database must preserve the final cumulative totals when an administrator resets traffic or deletes a credential. For a reset, append the old generation's non-zero totals before zeroing the counters and incrementing `traffic_generation`. For credential deletion, move all pending generations and the current non-zero totals into a tombstone keyed by a one-way hash of the derived credential; do not retain the plaintext VPN password in the tombstone.
+
+The region agent reads both active credential history and deleted-credential tombstones from one local admin snapshot. It reports each finalized generation through the same per-session/per-generation outbox stream. Only after central acceptance, exact duplicate acknowledgement, or a stale acknowledgement proving that a higher sequence is already stored may it invoke the session-bound local acknowledgement command. Acknowledgements for an older session must never prune a recreated credential's history.
+
+The local reset journal is bounded to 24 unacknowledged generations per credential and 96 deleted-credential tombstones per region. If a bound is reached, reset/deletion fails closed instead of silently discarding unreported counters. The region agent's local admin response remains bounded for the 400-account deployment target.
+
+The remaining durability boundary is the WDTT server's periodic in-memory traffic checkpoint. The reset/deletion journal protects all counters already present in the persisted database; bytes accumulated after the last checkpoint can still be lost if the server or host fails abruptly before that checkpoint.
