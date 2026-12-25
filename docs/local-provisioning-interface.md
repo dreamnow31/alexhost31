@@ -1,6 +1,6 @@
 # Local VPN-daemon provisioning interface
 
-Status: restricted local Unix socket transport and read-only operation status are implemented in a Draft branch. Peer allocation, commit, abort, remote region authentication, profile grants and recovery execution remain disabled.
+Status: restricted local Unix socket transport, durable pending reservation, safe abort and read-only startup journal integrity validation are implemented in Draft branches. Commit, automatic recovery/compensation, profile grants and active WireGuard provisioning remain disabled.
 
 This document defines the boundary required before the account API can provision a
 client on a region. It deliberately does not introduce a second writer for
@@ -20,6 +20,15 @@ config directory). The socket is mode 0600; its parent directory is checked
 and restricted by the existing safe socket-path helper; Linux peer credentials
 must match the daemon effective UID. Requests have a five-second deadline and
 the listener caps concurrent connections.
+
+The daemon now performs a read-only provisioning journal integrity check immediately
+after loading the protected database and before starting WireGuard. Every
+prepared reservation must match exactly one device record, contain valid
+32-byte keys and a managed-pool address, and remain unbound to active access
+or owner-device records. Duplicate pending addresses/devices, invalid journal
+metadata, unknown in-progress states and mismatched records fail startup closed.
+This check never deletes reservations or changes WireGuard state. It is an
+integrity gate, not yet an automatic resume/compensation worker.
 
 The socket supports:
 - `status`: read the durable operation and verify its account/device binding.
@@ -204,8 +213,8 @@ for runtime database synchronization.
 1. Confirm service unit, daemon UID/GID, config directory, and socket lifecycle
    for all installer/deployment modes.
 2. Extract testable daemon-owned provisioning operations and durable journal.
-3. [x] Add the local socket server, restrictive path handling and peer-credential checks; the current endpoint is status-only.
-4. Implement daemon-owned prepare/reserve, commit, abort and startup recovery with checked WireGuard operations and failure compensation.
+3. [x] Add the local socket server, restrictive path handling and peer-credential checks; implement durable pending prepare/reserve, safe abort and status.
+4. [in progress] Daemon-owned prepare/reserve and abort are implemented; startup journal integrity validation fails closed. Commit, automatic resume/compensation, checked WireGuard activation and rollback remain disabled.
 5. Add the central region-agent client and authenticated private channel.
 6. Add short-lived, audience/device-bound profile grants and replay protection.
 7. Connect the central account API and Android controlled-switch flow.

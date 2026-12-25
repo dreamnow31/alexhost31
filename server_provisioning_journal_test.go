@@ -151,12 +151,21 @@ func TestProvisioningJournalPersistenceFailureRollsBackMutations(t *testing.T) {
 	if _, err := journal.prepare(request, now); err != nil {
 		t.Fatal(err)
 	}
+	prepared := database.ProvisioningOperations[request.OperationID]
+	database.MainPassword = "unrelated-field-must-survive-rollback"
+	database.Devices["unrelated-device"] = &ClientDevice{DeviceID: "unrelated-device", IP: "10.66.66.99"}
 	fail = true
 	if _, err := journal.transition(request.OperationID, ProvisioningOperationCommitting, now.Add(time.Minute)); !errors.Is(err, persistErr) {
 		t.Fatalf("transition error = %v, want %v", err, persistErr)
 	}
-	if got := database.ProvisioningOperations[request.OperationID].State; got != ProvisioningOperationPrepared {
-		t.Fatalf("failed transition left state %q, want prepared", got)
+	if got := database.ProvisioningOperations[request.OperationID]; got != prepared {
+		t.Fatalf("failed transition changed journal entry: got %+v, want %+v", got, prepared)
+	}
+	if database.MainPassword != "unrelated-field-must-survive-rollback" {
+		t.Fatal("failed transition rollback overwrote an unrelated database field")
+	}
+	if database.Devices["unrelated-device"] == nil {
+		t.Fatal("failed transition rollback removed an unrelated device record")
 	}
 }
 
