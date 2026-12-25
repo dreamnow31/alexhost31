@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -89,15 +90,16 @@ func TestEnsureTrafficSessionIDsBackfillsOnceAndPreservesExistingIDs(t *testing.
 
 
 func TestFlushAccessTrafficRetainsDeltaWhenCredentialIsMissing(t *testing.T) {
-	previousDB := db
+	previousDB, previousFile := db, dbFile
 	previousRuntimes := accessRuntimes
 	previousDirty := atomic.LoadInt32(&dbTrafficDirty)
 	t.Cleanup(func() {
-		db = previousDB
+		db, dbFile = previousDB, previousFile
 		accessRuntimes = previousRuntimes
 		atomic.StoreInt32(&dbTrafficDirty, previousDirty)
 	})
 
+	dbFile = filepath.Join(t.TempDir(), "passwords.json")
 	db = &Database{Passwords: make(map[string]*PasswordEntry)}
 	accessRuntimes = newAccessRuntimeRegistry()
 	atomic.StoreInt32(&dbTrafficDirty, 0)
