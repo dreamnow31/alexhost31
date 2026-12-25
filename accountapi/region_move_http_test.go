@@ -31,6 +31,45 @@ func TestRegionMoveHTTPRequiresCustomerSession(t *testing.T) {
 	if rec.Code!=http.StatusUnauthorized { t.Fatalf("status=%d body=%s",rec.Code,rec.Body.String()) }
 }
 
+func TestRegionMoveHTTPDistinguishesInvalidSessionFromDatabaseFailure(t *testing.T) {
+	_, baseStore := testAPI(t)
+	for _, endpoint := range []struct {
+		name string
+		method string
+		path string
+		body string
+	}{
+		{name: "request", method: http.MethodPost, path: "/api/v1/account/region/move", body: `{"target_region_id":"nl-new","idempotency_key":"idempotency-key-001"}`},
+		{name: "status", method: http.MethodGet, path: "/api/v1/account/region/move"},
+	} {
+		for _, failure := range []struct {
+			name string
+			err error
+			want int
+		}{
+			{name: "invalid session", err: ErrRegionSessionInvalid, want: http.StatusUnauthorized},
+			{name: "database failure", err: errors.New("database unavailable"), want: http.StatusInternalServerError},
+		} {
+			t.Run(endpoint.name+"/"+failure.name, func(t *testing.T) {
+				events := []string{}
+				coordinator := &RegionMoveCoordinator{Store: &fakeRegionMoveStore{events: &events}, Agents: fakeRegionMoveAgents{}}
+				authStore := regionMoveHTTPStore{AccountStore: baseStore, accountID: "123e4567-e89b-12d3-a456-426614174000", err: failure.err}
+				handler := NewHTTPHandlerWithRegionMove(authStore, YooMoneyConfig{}, false, nil, nil, coordinator)
+				req := httptest.NewRequest(endpoint.method, endpoint.path, strings.NewReader(endpoint.body))
+				req.Header.Set("Authorization", "Bearer test-account-session-token")
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+				if rec.Code != failure.want {
+					t.Fatalf("status=%d body=%s, want %d", rec.Code, rec.Body.String(), failure.want)
+				}
+				if len(events) != 0 {
+					t.Fatalf("region move started before session validation completed: %v", events)
+				}
+			})
+		}
+	}
+}
+
 func TestRegionMoveHTTPQueuesAuthenticatedAccountMove(t *testing.T) {
 	_, accountStore := testAPI(t)
 	token,err:=accountStore.Authenticate("test.user","correct-horse-battery-42")
