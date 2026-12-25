@@ -201,6 +201,16 @@ func TestPostgresTarvisImportStagingSchema(t *testing.T) {
 	if err == nil {
 		t.Fatal("database accepted a non-machine-readable failure code")
 	}
+
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_operations(
+			operation_id,admin_actor_id,target_region_id,idempotency_key,request_sha256,
+			source_format_version,state,client_count,failure_code
+		) VALUES($1::uuid,$2::uuid,'test-de','tarvis-failure-state-01',$3,4,'staged',1,'region_unavailable')
+	`, "20000000-0000-4000-8000-000000000007", adminID, digest)
+	if err == nil {
+		t.Fatal("database accepted a failure code on a non-failure state")
+	}
 }
 
 func bytesOfLength32(seed byte) []byte {
