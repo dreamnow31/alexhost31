@@ -785,7 +785,7 @@ fun FloatingToolbar(
         }
     }
 
-    renamingProfile?.let { profile ->
+    renamingProfile?.takeIf { canEditVpnProfile(it, interfaceRole) }?.let { profile ->
         ProfileMenuDialog(
             profileNameInput = profileNameInput,
             onProfileNameInputChange = { profileNameInput = sanitizeVpnProfileNameInput(it) },
