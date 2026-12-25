@@ -37,8 +37,8 @@ func tarvisStageTestHandler(store *tarvisStageHTTPTestStore) http.Handler {
 	return NewHTTPHandler(store)
 }
 
-func int64Pointer(value int64) *int64 { return &value }
-func intPointer(value int) *int { return &value }
+func tarvisInt64Pointer(value int64) *int64 { return &value }
+func tarvisIntPointer(value int) *int { return &value }
 
 func TestAdminStageTarvisImportRequiresAdminSession(t *testing.T) {
 	store := &tarvisStageHTTPTestStore{}
@@ -66,7 +66,7 @@ func TestAdminStageTarvisImportRequiresAdminSession(t *testing.T) {
 	}
 }
 
-func TestAdminStageTarvisImportHashesExactRequestAndStoresAllowlistedMetadata(t *testing.T) {
+func TestAdminStageTarvisImportHashesCanonicalRequestAndStoresAllowlistedMetadata(t *testing.T) {
 	expires := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
 	sourceDigest := strings.Repeat("ab", 32)
 	body := `{
@@ -146,6 +146,20 @@ func TestAdminStageTarvisImportHashesExactRequestAndStoresAllowlistedMetadata(t 
 	}
 	if strings.Contains(rec.Body.String(), sourceDigest) {
 		t.Fatal("response unexpectedly echoed source fingerprint")
+	}
+
+	// Equivalent JSON with different whitespace must retain the same idempotency digest.
+	compactStore := &tarvisStageHTTPTestStore{adminAllowed: true}
+	compactReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports",
+		strings.NewReader(strings.Join(strings.Fields(body), "")))
+	compactReq.Header.Set("Authorization", "Bearer admin-token")
+	compactRec := httptest.NewRecorder()
+	tarvisStageTestHandler(compactStore).ServeHTTP(compactRec, compactReq)
+	if compactRec.Code != http.StatusOK {
+		t.Fatalf("compact request status=%d body=%s", compactRec.Code, compactRec.Body.String())
+	}
+	if compactStore.gotRequest.RequestSHA256 != wantDigest {
+		t.Fatal("semantically identical JSON with different whitespace produced a different digest")
 	}
 }
 
