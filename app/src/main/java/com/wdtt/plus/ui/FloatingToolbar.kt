@@ -1226,7 +1226,7 @@ fun PaletteCircle(
                 contentDescription = "Палитра: " + when (paletteId) {
                     "anime-aero" -> "Anime Aero"
                     "bright" -> "Яркая"
-                    "indigo" -> "Индиго"
+                    "indigo" -> "Стандартная"
                     "forest" -> "Лесная"
                     "espresso" -> "Эспрессо"
                     else -> paletteId
