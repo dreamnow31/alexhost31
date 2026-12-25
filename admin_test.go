@@ -182,6 +182,7 @@ func TestAdminClientStateMovesTrafficAndBindingHistoryExactlyOnce(t *testing.T) 
 			password: {
 				DownBytes: 8192,
 				UpBytes:   4096,
+				TrafficGeneration: 4,
 				Traffic: []TrafficBucket{
 					{Date: today, DownBytes: 8192, UpBytes: 4096},
 				},
@@ -203,6 +204,9 @@ func TestAdminClientStateMovesTrafficAndBindingHistoryExactlyOnce(t *testing.T) 
 	)
 	if err != nil || exported.ClientState == nil {
 		t.Fatalf("export-client-state failed: response=%#v error=%v", exported, err)
+	}
+	if exported.ClientState.TrafficGeneration != 4 {
+		t.Fatalf("export omitted traffic generation: %d", exported.ClientState.TrafficGeneration)
 	}
 	raw, err := json.Marshal(exported.ClientState)
 	if err != nil {
@@ -230,6 +234,9 @@ func TestAdminClientStateMovesTrafficAndBindingHistoryExactlyOnce(t *testing.T) 
 	entry := target.Passwords[password]
 	if entry.DownBytes != 8192 || entry.UpBytes != 4096 {
 		t.Fatalf("traffic totals changed during import: %#v", entry)
+	}
+	if entry.TrafficGeneration != 4 {
+		t.Fatalf("traffic generation was not preserved during import: %d", entry.TrafficGeneration)
 	}
 	if !reflect.DeepEqual(entry.Traffic, source.Passwords[password].Traffic) {
 		t.Fatalf("daily traffic history was not preserved: %#v", entry.Traffic)
@@ -397,6 +404,7 @@ func TestAdminSocketAppliesClientChangesWithoutRestart(t *testing.T) {
 	db.Passwords[password].DeviceID = "phone"
 	db.Passwords[password].DownBytes = 1024
 	db.Passwords[password].UpBytes = 2048
+	db.Passwords[password].TrafficGeneration = 7
 	if err := saveAdminDB(configDir, db); err != nil {
 		dbMutex.Unlock()
 		t.Fatal(err)
@@ -416,6 +424,13 @@ func TestAdminSocketAppliesClientChangesWithoutRestart(t *testing.T) {
 	request("reset-traffic")
 	if db.Passwords[password].DownBytes != 0 || db.Passwords[password].UpBytes != 0 {
 		t.Fatal("traffic counters were not reset")
+	}
+	if db.Passwords[password].TrafficGeneration != 8 {
+		t.Fatalf("traffic reset did not advance generation: %d", db.Passwords[password].TrafficGeneration)
+	}
+	resetDetails := request("details", "--password", password)
+	if resetDetails.Password == nil || resetDetails.Password.TrafficGeneration != 8 {
+		t.Fatalf("admin details did not expose the new traffic generation: %#v", resetDetails.Password)
 	}
 	request(
 		"merge-client-traffic",
