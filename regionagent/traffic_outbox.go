@@ -234,6 +234,33 @@ func (o *TrafficOutbox) Pending() []TrafficSnapshot {
 	return result
 }
 
+// AcknowledgedFinalized returns finalized streams whose central snapshot
+// was durably acknowledged but whose local cleanup may need a crash retry.
+func (o *TrafficOutbox) AcknowledgedFinalized() []TrafficObservation {
+	if o == nil { return nil }
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	result := make([]TrafficObservation, 0)
+	for _, stream := range o.state.Streams {
+		if !stream.Finalized || stream.Pending != nil { continue }
+		result = append(result, TrafficObservation{
+			RemoteAccountRef: stream.RemoteAccountRef,
+			TrafficSessionID: stream.TrafficSessionID,
+			CounterGeneration: stream.CounterGeneration,
+			UploadedBytes: stream.UploadedBytes,
+			DownloadedBytes: stream.DownloadedBytes,
+			ObservedAt: time.Now().UTC(),
+			Finalized: true,
+		})
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].RemoteAccountRef != result[j].RemoteAccountRef { return result[i].RemoteAccountRef < result[j].RemoteAccountRef }
+		if result[i].TrafficSessionID != result[j].TrafficSessionID { return result[i].TrafficSessionID < result[j].TrafficSessionID }
+		return result[i].CounterGeneration < result[j].CounterGeneration
+	})
+	return result
+}
+
 // ForgetFinalized removes a fully acknowledged finalized stream after the
 // local reset journal has also been cleaned up. Active generations are retained.
 func (o *TrafficOutbox) ForgetFinalized(in TrafficObservation) (bool, error) {
