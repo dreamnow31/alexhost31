@@ -88,6 +88,7 @@ func TestAdminStageTarvisImportHashesCanonicalRequestAndStoresAllowlistedMetadat
 		"source_format_version":4,
 		"clients":[{
 			"source_record_sha256":"` + sourceDigest + `",
+			"source_label":"Imported test client",
 			"source_status":"active",
 			"source_expires_at":"2027-01-02T03:04:05Z",
 			"traffic_bytes":1234,
@@ -96,7 +97,9 @@ func TestAdminStageTarvisImportHashesCanonicalRequestAndStoresAllowlistedMetadat
 			"quota_mode":"split",
 			"download_quota_bytes":2000,
 			"upload_quota_bytes":3000,
-			"speed_limit_mbps":25
+			"speed_limit_mbps":25,
+			"download_speed_kbps":512,
+			"upload_speed_kbps":256
 		}]
 	}`
 	store := &tarvisStageHTTPTestStore{
@@ -126,6 +129,7 @@ func TestAdminStageTarvisImportHashesCanonicalRequestAndStoresAllowlistedMetadat
 		SourceFormatVersion: 4,
 		Clients: []tarvisImportStageHTTPClient{{
 			SourceRecordSHA256: sourceDigest,
+			SourceLabel: "Imported test client",
 			SourceStatus: "active",
 			SourceExpiresAt: &expires,
 			TrafficBytes: 1234,
@@ -150,11 +154,13 @@ func TestAdminStageTarvisImportHashesCanonicalRequestAndStoresAllowlistedMetadat
 	}
 	client := store.gotRequest.Clients[0]
 	if hex.EncodeToString(client.SourceRecordSHA256[:]) != sourceDigest ||
+		client.SourceLabel != "Imported test client" ||
 		client.SourceStatus != "active" || client.SourceExpiresAt == nil || !client.SourceExpiresAt.Equal(expires) ||
 		client.TrafficBytes != 1234 || client.DownloadTrafficBytes != 700 || client.UploadTrafficBytes != 534 ||
 		client.QuotaMode != "split" || client.DownloadQuotaBytes == nil || *client.DownloadQuotaBytes != 2000 ||
 		client.UploadQuotaBytes == nil || *client.UploadQuotaBytes != 3000 ||
-		client.SpeedLimitMbps == nil || *client.SpeedLimitMbps != 25 {
+		client.SpeedLimitMbps == nil || *client.SpeedLimitMbps != 25 ||
+		client.DownloadSpeedKbps != 512 || client.UploadSpeedKbps != 256 {
 		t.Fatalf("unexpected staged client metadata: %+v", client)
 	}
 	if strings.Contains(rec.Body.String(), sourceDigest) {
