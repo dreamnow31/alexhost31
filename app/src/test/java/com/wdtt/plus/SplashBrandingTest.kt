@@ -1,6 +1,7 @@
 package com.wdtt.plus
 
 import java.io.File
+import javax.imageio.ImageIO
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -102,6 +103,42 @@ class SplashBrandingTest {
                 bitmap.getAttribute("android:gravity"),
             )
         }
+    }
+
+    @Test
+    fun densityLauncherBitmapsHaveExpectedDimensionsAndVisibleArtwork() {
+        val expectedSizes = mapOf(
+            "mdpi" to 48,
+            "hdpi" to 72,
+            "xhdpi" to 96,
+            "xxhdpi" to 144,
+            "xxxhdpi" to 192,
+        )
+        expectedSizes.forEach { (density, size) ->
+            listOf("ic_launcher.png", "ic_launcher_round.png").forEach { fileName ->
+                val file = File("src/main/res/mipmap-$density/$fileName").let { candidate ->
+                    if (candidate.isFile) candidate else File("app/src/main/res/mipmap-$density/$fileName")
+                }
+                assertTrue("$density/$fileName must exist", file.isFile)
+                val bitmap = ImageIO.read(file)
+                assertTrue("$density/$fileName must be a readable PNG", bitmap != null)
+                assertEquals("$density/$fileName width", size, bitmap.width)
+                assertEquals("$density/$fileName height", size, bitmap.height)
+                val hasVisiblePixel = (0 until bitmap.height).any { y ->
+                    (0 until bitmap.width).any { x -> (bitmap.getRGB(x, y) ushr 24) != 0 }
+                }
+                assertTrue("$density/$fileName must contain visible artwork", hasVisiblePixel)
+            }
+        }
+
+        val storeIcon = File("src/main/ic_launcher-playstore.png").let { candidate ->
+            if (candidate.isFile) candidate else File("app/src/main/ic_launcher-playstore.png")
+        }
+        assertTrue("Play Store artwork must exist", storeIcon.isFile)
+        val storeBitmap = ImageIO.read(storeIcon)
+        assertTrue("Play Store artwork must be a readable PNG", storeBitmap != null)
+        assertEquals("Play Store artwork width", 512, storeBitmap.width)
+        assertEquals("Play Store artwork height", 512, storeBitmap.height)
     }
 
     private fun parseResource(relativePath: String) = DocumentBuilderFactory.newInstance()
