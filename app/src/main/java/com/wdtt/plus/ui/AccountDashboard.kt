@@ -221,7 +221,9 @@ fun AccountDashboard(
             summary = accountSummary; tariffs = accountTariffs; plans = planCatalog
             devices = accountDevices.devices; devicePolicy = accountDevices; errorMessage = null
             refreshLocations(token)
-            refreshBillingHistory(token)
+            if (shouldContinueAccountRefresh(accessToken, token)) {
+                refreshBillingHistory(token)
+            }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             handleAccountError(error, "Не удалось загрузить данные кабинета.")
@@ -329,14 +331,17 @@ fun AccountDashboard(
                             isBusy = true
                             errorMessage = null
                             try {
-                                summary = api.summary(accessToken!!)
-                                tariffs = api.tariffs(accessToken!!)
+                                val token = accessToken ?: return@launch
+                                summary = api.summary(token)
+                                tariffs = api.tariffs(token)
                                 plans = api.catalog()
-                                val accountDevices = api.devices(accessToken!!)
+                                val accountDevices = api.devices(token)
                                 devices = accountDevices.devices
                                 devicePolicy = accountDevices
-                                refreshLocations(accessToken!!)
-                                refreshBillingHistory(accessToken!!)
+                                refreshLocations(token)
+                                if (shouldContinueAccountRefresh(accessToken, token)) {
+                                    refreshBillingHistory(token)
+                                }
                             }
                             catch (error: Exception) {
                                 if (error is CancellationException) throw error
@@ -1020,6 +1025,9 @@ private fun formatBytes(bytes: Long): String {
     return String.format(Locale.getDefault(), "%.2f ГБ", bytes / 1_000_000_000.0)
 }
 
+
+internal fun shouldContinueAccountRefresh(activeToken: String?, requestToken: String): Boolean =
+    activeToken == requestToken
 
 internal suspend fun performAccountLogout(
     token: String?,
