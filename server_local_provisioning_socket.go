@@ -34,7 +34,7 @@ func localProvisioningSocketPath(configDir string) string {
 // peer allocation and commit stay disabled until their daemon-owned,
 // recoverable WireGuard implementation is complete.
 func startLocalProvisioningSocket(ctx context.Context, configDir string) error {
-	if ctx == nil || strings.TrimSpace(configDir) == "" {
+	if ctx == nil || strings.TrimSpace(configDir) == "" || !filepath.IsAbs(configDir) || filepath.Clean(configDir) != configDir {
 		return errors.New("local provisioning socket requires context and config directory")
 	}
 	path := localProvisioningSocketPath(configDir)
@@ -98,6 +98,9 @@ func startLocalProvisioningSocket(ctx context.Context, configDir string) error {
 func callLocalProvisioningSocket(configDir string, request localProvisioningRequest) (localProvisioningResponse, error) {
 	if err := validateLocalProvisioningRequest(request); err != nil {
 		return localProvisioningResponse{}, err
+	}
+	if strings.TrimSpace(configDir) == "" || !filepath.IsAbs(configDir) || filepath.Clean(configDir) != configDir {
+		return localProvisioningResponse{}, errors.New("invalid local provisioning config directory")
 	}
 	path := localProvisioningSocketPath(configDir)
 	conn, err := net.DialTimeout("unix", path, localProvisioningSocketDeadline)
