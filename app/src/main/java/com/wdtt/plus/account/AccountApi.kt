@@ -216,19 +216,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
 
     suspend fun catalog(): List<AccountPlan> = withContext(Dispatchers.IO) {
         val response = execute(Request.Builder().url("$baseUrl/api/v1/account/plans").get().build())
-        val items = response.optJSONArray("plans") ?: return@withContext emptyList()
-        buildList {
-            for (index in 0 until items.length()) {
-                val item = items.optJSONObject(index) ?: continue
-                val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
-                val name = item.optString("name").takeIf { it.isNotBlank() } ?: continue
-                add(AccountPlan(id, name, item.optString("category", "personal"),
-                    item.optString("billing_interval", "month"), item.optLong("monthly_price_kopecks"),
-                    item.optBoolean("price_on_request"), item.optInt("included_devices"),
-                    item.optInt("max_devices"), item.optLong("extra_device_monthly_kopecks"),
-                    item.optInt("max_members", 1), item.optInt("version", 1)))
-            }
-        }
+        parseAccountPlanCatalog(response)
     }
 
     suspend fun tariffs(accessToken: String): AccountTariffs = withContext(Dispatchers.IO) {
@@ -451,6 +439,50 @@ internal class AccountApi(baseUrlOverride: String? = null) {
                 locations = locations,
                 generatedAt = json.accountOptionalString("generated_at", 64).takeIf { it.isNotBlank() },
             )
+        }
+
+        internal fun parseAccountPlanCatalog(json: JSONObject): List<AccountPlan> {
+            val items = json.opt("plans") as? org.json.JSONArray
+                ?: throw IOException("Ответ тарифов не содержит корректный список.")
+            if (items.length() > 500) throw IOException("Сервер вернул слишком много тарифов.")
+            return buildList {
+                for (index in 0 until items.length()) {
+                    val item = items.optJSONObject(index)
+                        ?: throw IOException("Сервер вернул некорректный тариф.")
+                    val id = item.accountRequiredString("id", 128)
+                    if (!id.matches(Regex("[A-Za-z0-9._-]{1,128}"))) {
+                        throw IOException("Сервер вернул некорректный идентификатор тарифа.")
+                    }
+                    val monthlyPrice = item.accountRequiredLong("monthly_price_kopecks")
+                    val includedDevices = item.accountRequiredInt("included_devices")
+                    val maxDevices = item.accountRequiredInt("max_devices")
+                    val extraDevicePrice = item.accountRequiredLong("extra_device_monthly_kopecks")
+                    val maxMembers = item.accountRequiredInt("max_members")
+                    val version = item.accountRequiredInt("version")
+                    if (monthlyPrice < 0L || extraDevicePrice < 0L ||
+                        includedDevices !in 0..100 || maxDevices !in 1..100 ||
+                        includedDevices > maxDevices || maxMembers !in 1..100 || version < 1
+                    ) {
+                        throw IOException("Сервер вернул некорректные ограничения или стоимость тарифа.")
+                    }
+                    add(
+                        AccountPlan(
+                            id = id,
+                            name = item.accountRequiredString("name", 120),
+                            category = item.accountRequiredString("category", 32),
+                            billingInterval = item.accountRequiredString("billing_interval", 32),
+                            monthlyPriceKopecks = monthlyPrice,
+                            priceOnRequest = item.accountOptionalBoolean("price_on_request")
+                                ?: throw IOException("Сервер не вернул признак цены тарифа."),
+                            includedDevices = includedDevices,
+                            maxDevices = maxDevices,
+                            extraDeviceMonthlyKopecks = extraDevicePrice,
+                            maxMembers = maxMembers,
+                            version = version,
+                        )
+                    )
+                }
+            }
         }
 
         internal fun parseAccountDevices(json: JSONObject): AccountDevices {
