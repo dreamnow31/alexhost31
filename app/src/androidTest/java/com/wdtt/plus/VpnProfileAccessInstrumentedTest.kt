@@ -71,6 +71,20 @@ class VpnProfileAccessInstrumentedTest {
             )
             store.saveTransportExperiment("tcp", 0)
             store.saveConnectionSni("blocked.example", 0)
+            store.saveTunnelOptionsBeforeStart(
+                profileIndex = 0,
+                peer = "launch-options-must-not-write.example",
+                preserveManagedConnection = false,
+                vkHashes = "blockedHash123",
+                secondaryVkHash = "blockedSecondary123",
+                workersPerHash = 24,
+                protocol = "tcp",
+                listenPort = 9040,
+                sni = "blocked-launch.example",
+                noDns = true,
+                captchaMode = "blocked-captcha",
+                captchaSolveMethod = "blocked-solver",
+            )
             assertEquals(before, store.tunnelProfileSnapshot(0))
 
             store.saveInterfaceRole("admin")
