@@ -211,6 +211,26 @@ func TestPostgresTarvisImportStagingSchema(t *testing.T) {
 	if err == nil {
 		t.Fatal("database accepted a failure code on a non-failure state")
 	}
+
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_operations(
+			operation_id,admin_actor_id,target_region_id,idempotency_key,request_sha256,
+			source_format_version,state,client_count,completed_at
+		) VALUES($1::uuid,$2::uuid,'test-de','tarvis-staged-complete-01',$3,4,'staged',1,now())
+	`, "20000000-0000-4000-8000-000000000008", adminID, digest)
+	if err == nil {
+		t.Fatal("database accepted a completion timestamp on a non-terminal state")
+	}
+
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_operations(
+			operation_id,admin_actor_id,target_region_id,idempotency_key,request_sha256,
+			source_format_version,state,client_count
+		) VALUES($1::uuid,$2::uuid,'test-de','tarvis-completed-null-01',$3,4,'completed',1)
+	`, "20000000-0000-4000-8000-000000000009", adminID, digest)
+	if err == nil {
+		t.Fatal("database accepted a terminal state without completion timestamp")
+	}
 }
 
 func bytesOfLength32(seed byte) []byte {
