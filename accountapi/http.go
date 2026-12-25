@@ -191,7 +191,16 @@ func(a *API)createYooMoneyPayment(w http.ResponseWriter,r *http.Request){
  var in struct{AmountKopecks int64 `json:"amount_kopecks"`;IdempotencyKey string `json:"idempotency_key"`}
  if decodeBody(w,r,&in)!=nil{writeError(w,http.StatusBadRequest,"invalid request");return}
  p,e:=store.CreateYooMoneyPayment(token,in.AmountKopecks,in.IdempotencyKey)
- if e!=nil{if strings.Contains(e.Error(),"session"){writeError(w,http.StatusUnauthorized,"session expired or revoked")}else{writeError(w,http.StatusBadRequest,e.Error())};return}
+ switch {
+ case errors.Is(e,ErrAccountSessionInvalid):
+  writeError(w,http.StatusUnauthorized,"session expired or revoked");return
+ case errors.Is(e,ErrPaymentIdempotencyConflict):
+  writeError(w,http.StatusConflict,"payment idempotency key already used");return
+ case errors.Is(e,ErrPaymentAmountInvalid), errors.Is(e,ErrPaymentIdempotencyKeyInvalid):
+  writeError(w,http.StatusBadRequest,e.Error());return
+ case e!=nil:
+  writeError(w,http.StatusInternalServerError,"could not create payment");return
+ }
  p.Receiver=a.yooMoney.Receiver;writeJSON(w,http.StatusCreated,p)
 }
 func(a *API)yooMoneyNotification(w http.ResponseWriter,r *http.Request){
