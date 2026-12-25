@@ -11,10 +11,37 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import java.io.ByteArrayInputStream
 import java.io.IOException
 
 class WdttImportApiTest {
+    @Test
+    fun adminLoginDoesNotAutomaticallyRetryAnAmbiguousPost() {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody("""{"access_token":"unexpected-retry"}"""),
+            )
+            val api = WdttImportApi(
+                baseUrlOverride = server.url("/").toString().trimEnd('/'),
+            )
+            assertThrows(IOException::class.java) {
+                runBlocking { api.loginAdmin("admin@example.com", "password") }
+            }
+            assertEquals(1, server.requestCount)
+        } finally {
+            server.shutdown()
+        }
+    }
+
     @Test
     fun adminLoginAcceptsOnlyARealBoundedAccessTokenString() {
         assertEquals("admin-token", WdttImportApi.parseAdminAccessToken(
