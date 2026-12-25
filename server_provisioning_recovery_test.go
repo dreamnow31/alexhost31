@@ -110,6 +110,18 @@ func TestValidateProvisioningRecoveryStateRejectsPreparedReservationCollisionsWi
 	}
 }
 
+func TestValidateProvisioningRecoveryStateRejectsDeviceIDAlreadyPresentInAnotherRecord(t *testing.T) {
+	database := validPreparedRecoveryDatabase()
+	database.Devices["legacy-record-key"] = &ClientDevice{
+		DeviceID: "device-001",
+		IP: "10.66.66.43",
+		PubKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	}
+	if err := validateProvisioningRecoveryState(database); err == nil || !strings.Contains(err.Error(), "device ID is already assigned") {
+		t.Fatalf("duplicate device ID error = %v", err)
+	}
+}
+
 func TestValidateProvisioningRecoveryStateRejectsDuplicatePreparedPublicKeys(t *testing.T) {
 	database := validPreparedRecoveryDatabase()
 	second := database.ProvisioningOperations["operation-001"]
