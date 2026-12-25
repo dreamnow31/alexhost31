@@ -672,6 +672,7 @@ fun FloatingToolbar(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
+                                PaletteCircle("anime-aero", 0xFF168BCB, currentPalette, onPaletteChange)
                                 PaletteCircle("bright", 0xFFBF4A00, currentPalette, onPaletteChange)
                                 PaletteCircle("indigo", 0xFF5B588D, currentPalette, onPaletteChange)
                                 PaletteCircle("forest", 0xFF5F5D68, currentPalette, onPaletteChange)
@@ -1223,6 +1224,7 @@ fun PaletteCircle(
             .clickable { onClick(paletteId) }
             .semantics {
                 contentDescription = "Палитра: " + when (paletteId) {
+                    "anime-aero" -> "Anime Aero"
                     "bright" -> "Яркая"
                     "indigo" -> "Индиго"
                     "forest" -> "Лесная"
