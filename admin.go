@@ -2251,6 +2251,11 @@ func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error
 		if entry.DownBytes < 0 || entry.UpBytes < 0 {
 			return adminResponse{}, errors.New("traffic counters are invalid; reset was not applied")
 		}
+		for _, pending := range entry.TrafficHistory {
+			if pending.Generation >= entry.TrafficGeneration || pending.DownBytes < 0 || pending.UpBytes < 0 || pending.ObservedAt <= 0 {
+				return adminResponse{}, errors.New("traffic reset journal is invalid; reset was not applied")
+			}
+		}
 		if entry.DownBytes > 0 || entry.UpBytes > 0 || len(entry.TrafficHistory)>0 {
 			if !validTrafficSessionID(entry.TrafficSessionID) {
 				return adminResponse{}, errors.New("traffic session identity is missing; reset was not applied")
