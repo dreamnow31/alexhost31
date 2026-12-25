@@ -664,6 +664,15 @@ func (s *wrapKeyStore) Count() int {
 	return len(s.entries)
 }
 
+func (s *wrapKeyStore) hasMainKey() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, entry := range s.entries {
+		if entry.identity.isMain { return true }
+	}
+	return false
+}
+
 func (s *wrapKeyStore) Unwrap(raw, dst []byte) ([]byte, accessIdentity, int, error) {
 	if !obfsIsRTPPacket(raw) {
 		return nil, accessIdentity{}, 0, errors.New("wrap: non-obfs packet")
@@ -683,7 +692,7 @@ func (s *wrapKeyStore) Unwrap(raw, dst []byte) ([]byte, accessIdentity, int, err
 	return nil, accessIdentity{}, 0, errors.New("wrap: auth failed")
 }
 
-func refreshWrapKeysFromDatabase(loaded *Database) error {
+func refreshWrapKeysFromDatabase(loaded *Database, includeMain bool) error {
 	if loaded == nil {
 		return errors.New("database is required to refresh WRAP keys")
 	}
@@ -698,11 +707,13 @@ func refreshWrapKeysFromDatabase(loaded *Database) error {
 			metadata[password] = trafficIdentityMetadata{SessionID: entry.TrafficSessionID, Generation: entry.TrafficGeneration}
 		}
 	}
-	return serverWrapKeys.SetPasswordsWithTrafficMetadata(loaded.MainPassword, passwords, metadata)
+	mainPassword := ""
+	if includeMain { mainPassword = loaded.MainPassword }
+	return serverWrapKeys.SetPasswordsWithTrafficMetadata(mainPassword, passwords, metadata)
 }
 
 func refreshWrapKeysFromDBLocked() error {
-	return refreshWrapKeysFromDatabase(db)
+	return refreshWrapKeysFromDatabase(db, true)
 }
 
 func rememberAdminDeviceID(profile *AdminProfileEntry, deviceID string) bool {
