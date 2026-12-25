@@ -131,7 +131,7 @@ func TestAccountConnectionReturnsCumulativeTrafficCounters(t *testing.T) {
 	password := deriveClientPassword([]byte(strings.Repeat("k", 32)), account)
 	executor := &recordingExecutor{responses: []AdminResponse{{
 		OK: true,
-		Password: &AdminPassword{Password: password, Ports: "wg", Status: "active", DownBytes: 12345, UpBytes: 6789},
+		Password: &AdminPassword{Password: password, Ports: "wg", Status: "active", DownBytes: 12345, UpBytes: 6789, BillingDownBytes: 11111, BillingUpBytes: 22222},
 	}}}
 	handler, err := NewHandler(Config{RegionID: "eu-central-1", AuthToken: token, AccountKey: []byte(strings.Repeat("k", 32)), ConfigDir: "/unused", AdminBinary: "/unused"}, executor)
 	if err != nil { t.Fatal(err) }
@@ -143,6 +143,7 @@ func TestAccountConnectionReturnsCumulativeTrafficCounters(t *testing.T) {
 	var got AccountResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil { t.Fatal(err) }
 	if got.DownBytes != 12345 || got.UpBytes != 6789 { t.Fatalf("traffic counters=%d/%d, want 12345/6789", got.DownBytes, got.UpBytes) }
+	if got.BillingDownBytes != 11111 || got.BillingUpBytes != 22222 { t.Fatalf("billing counters=%d/%d, want 11111/22222", got.BillingDownBytes, got.BillingUpBytes) }
 	if got.ClientPassword == "" { t.Fatal("connection response omitted the account credential") }
 }
 
