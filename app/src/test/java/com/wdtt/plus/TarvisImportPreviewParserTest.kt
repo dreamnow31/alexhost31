@@ -97,6 +97,32 @@ class TarvisImportPreviewParserTest {
     }
 
     @Test
+    fun rejectsManifestCountMismatchAndMissingRequiredDatabaseFields() {
+        val wrongCount = JSONObject(backup(database())).put("password_count", 1)
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(wrongCount.toString(), 1_800_000_000L)
+        }
+
+        val missingDevices = JSONObject(database()).apply { remove("devices") }
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(missingDevices.toString()), 1_800_000_000L)
+        }
+    }
+
+    @Test
+    fun rejectsInvalidBackupTimestampAndSourceHost() {
+        val invalidTimestamp = JSONObject(backup(database())).put("created_at", "yesterday")
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(invalidTimestamp.toString(), 1_800_000_000L)
+        }
+
+        val invalidHost = JSONObject(backup(database())).put("source_host", "https://example.test/path")
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(invalidHost.toString(), 1_800_000_000L)
+        }
+    }
+
+    @Test
     fun previewDoesNotExposeLegacyKeysOrMainPassword() {
         val result = TarvisImportPreviewParser.parse(backup(database()), 1_800_000_000L)
         val rendered = result.toString()
