@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -799,6 +801,26 @@ func TestAdminSetDeviceLimitRejectsOutOfRangeValues(t *testing.T) {
 	}
 }
 
+
+func TestAdminSetDeviceLimitRestoresMemoryWhenPersistenceFails(t *testing.T) {
+	loaded := &Database{
+		MaxDevices:   120,
+		DefaultPorts: "56000,56001,9000",
+		Passwords:    make(map[string]*PasswordEntry),
+		Devices:      make(map[string]*ClientDevice),
+	}
+	configDir := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(configDir, []byte("block directory creation"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := adminSetDeviceLimit(configDir, loaded, []string{"--value", "3000"}); err == nil {
+		t.Fatal("device limit update unexpectedly succeeded when persistence was unavailable")
+	}
+	if loaded.MaxDevices != 120 {
+		t.Fatalf("failed persistence left an uncommitted in-memory device limit: got %d want 120", loaded.MaxDevices)
+	}
+}
 
 func TestNormalizeRequiredDeviceIDRejectsMissingIdentifiers(t *testing.T) {
 	for _, raw := range []string{"", " ", "\t\n"} {
