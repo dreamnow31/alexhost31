@@ -448,6 +448,9 @@ func restoreTrafficWALDrained(items []*accessRuntime, down, up []int64) {
 		if down[i] != 0 { item.pendingDown.Add(down[i]) }
 		if up[i] != 0 { item.pendingUp.Add(up[i]) }
 	}
+	if len(items) > 0 {
+		atomic.StoreInt32(&dbTrafficDirty, 1)
+	}
 }
 
 func pruneIdleTrafficRuntimes() {
