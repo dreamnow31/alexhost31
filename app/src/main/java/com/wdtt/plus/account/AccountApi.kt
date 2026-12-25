@@ -580,23 +580,31 @@ internal class AccountApi(baseUrlOverride: String? = null) {
             subscriptionId = json.optString("subscription_id").takeIf { it.isNotBlank() && it != "null" },
         )
 
-        internal fun parseAccountSummary(json: JSONObject): AccountSummary = AccountSummary(
-            balanceRub = json.optionalDouble("balance_rub"),
-            subscriptionStatus = json.optString("subscription_status").takeIf { it.isNotBlank() },
-            remainingDays = json.optionalLong("remaining_days"),
-            trafficUsedBytes = json.optionalLong("traffic_used_bytes"),
-            trafficQuotaBytes = json.optionalLong("traffic_quota_bytes"),
-            pingMs = json.optionalLong("ping_ms"),
-            deviceCount = json.optionalInt("device_count"),
-            planName = json.optString("plan_name").takeIf { it.isNotBlank() },
-        )
-
-        private fun JSONObject.optionalLong(name: String): Long? =
-            if (!has(name) || isNull(name)) null else optLong(name)
-        private fun JSONObject.optionalInt(name: String): Int? =
-            if (!has(name) || isNull(name)) null else optInt(name)
-        private fun JSONObject.optionalDouble(name: String): Double? =
-            if (!has(name) || isNull(name)) null else optDouble(name).takeIf { it.isFinite() }
+        internal fun parseAccountSummary(json: JSONObject): AccountSummary {
+            val remainingDays = json.accountOptionalLong("remaining_days")
+            val trafficUsedBytes = json.accountOptionalLong("traffic_used_bytes")
+            val trafficQuotaBytes = json.accountOptionalLong("traffic_quota_bytes")
+            val pingMs = json.accountOptionalLong("ping_ms")
+            val deviceCount = json.accountOptionalInt("device_count")
+            if (remainingDays != null && remainingDays < 0L ||
+                trafficUsedBytes != null && trafficUsedBytes < 0L ||
+                trafficQuotaBytes != null && trafficQuotaBytes < 0L ||
+                pingMs != null && pingMs < 0L ||
+                deviceCount != null && deviceCount < 0
+            ) {
+                throw IOException("Сервер вернул некорректные показатели аккаунта.")
+            }
+            return AccountSummary(
+                balanceRub = json.accountOptionalDouble("balance_rub"),
+                subscriptionStatus = json.accountOptionalString("subscription_status", 32).takeIf { it.isNotBlank() },
+                remainingDays = remainingDays,
+                trafficUsedBytes = trafficUsedBytes,
+                trafficQuotaBytes = trafficQuotaBytes,
+                pingMs = pingMs,
+                deviceCount = deviceCount,
+                planName = json.accountOptionalString("plan_name", 120).takeIf { it.isNotBlank() },
+            )
+        }
     }
 }
 
@@ -614,6 +622,23 @@ private fun JSONObject.accountOptionalString(name: String, maxLength: Int): Stri
     val value = opt(name) as? String
         ?: throw IOException("Сервер вернул некорректное поле $name.")
     if (value.length > maxLength) throw IOException("Сервер вернул слишком длинное поле $name.")
+    return value
+}
+
+private fun JSONObject.accountOptionalLong(name: String): Long? {
+    if (!has(name) || isNull(name)) return null
+    return when (val value = opt(name)) {
+        is Int -> value.toLong()
+        is Long -> value
+        else -> throw IOException("Сервер вернул некорректное поле $name.")
+    }
+}
+
+private fun JSONObject.accountOptionalDouble(name: String): Double? {
+    if (!has(name) || isNull(name)) return null
+    val value = (opt(name) as? Number)?.toDouble()
+        ?: throw IOException("Сервер вернул некорректное поле $name.")
+    if (!value.isFinite()) throw IOException("Сервер вернул некорректное поле $name.")
     return value
 }
 
