@@ -1,5 +1,8 @@
 package com.wdtt.plus
 
+/** Bright appearance used on a fresh install unless the user chooses another mode. */
+internal const val DEFAULT_THEME_MODE = "light"
+
 import android.os.Build
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -232,7 +235,7 @@ object WDTTColors {
 
 @Composable
 fun WDTTTheme(
-    themeMode: String = "system",
+    themeMode: String = DEFAULT_THEME_MODE,
     dynamicColor: Boolean = false,
     themePalette: String = "indigo",
     content: @Composable () -> Unit
