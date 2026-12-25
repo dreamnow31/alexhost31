@@ -33,6 +33,7 @@ class AdaptiveIconSafeZoneTest {
         // Android's centered adaptive-icon safe circle has a 33dp radius.
         // Check the outer shield vertices after scaling around the viewport center.
         val shieldVertices = listOf(
+            54f to 8f,
             17f to 22f,
             91f to 22f,
             91f to 51f,
@@ -45,7 +46,10 @@ class AdaptiveIconSafeZoneTest {
         shieldVertices.forEach { (x, y) ->
             val scaledX = pivotX + (x - pivotX) * scaleX
             val scaledY = pivotY + (y - pivotY) * scaleY
-            val radius = kotlin.math.hypot(scaledX - pivotX, scaledY - pivotY)
+            val radius = kotlin.math.hypot(
+                (scaledX - pivotX).toDouble(),
+                (scaledY - pivotY).toDouble(),
+            )
             assertTrue(
                 "Shield vertex ($x, $y) exceeds the adaptive safe circle: $radius dp",
                 radius <= safeRadius,
