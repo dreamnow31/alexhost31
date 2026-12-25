@@ -750,7 +750,7 @@ fun ServerClientsSection(
                 val activeFilterCount = activeClientFilterCount(statusFilter, bindingFilter, expiryFilter, vkHashFilter)
                 ClientPanel {
                     Text(
-                        "Лимит: ${current.passwordCount}/${current.maxPasswords}\nАдрес сервера для ссылок: ${if (current.publicHost.isBlank()) "определён автоматически: ${current.effectivePublicHost.ifBlank { host }}" else "задан вручную: ${current.publicHost}"}",
+                        "Клиенты: ${current.passwordCount}/${current.maxPasswords} · устройства: ${current.registeredDeviceCount}/${current.maxDevices}\nАдрес сервера для ссылок: ${if (current.publicHost.isBlank()) "определён автоматически: ${current.effectivePublicHost.ifBlank { host }}" else "задан вручную: ${current.publicHost}"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1364,10 +1364,10 @@ fun ServerClientsSection(
                 localAdminProfile = adminProfile,
                 busy = busy,
                 onDismiss = { showServerTools = false },
-                onSaveNetwork = { dns, limit, ports, publicHost ->
+                onSaveNetwork = { dns, limit, maxDevices, ports, publicHost ->
                     showServerTools = false
                     runDirect("Обновляю настройки сервера...") {
-                        ServerAdminClient.updateSettings(target, dns, limit, ports, publicHost, current.settingsRevision)
+                        ServerAdminClient.updateSettings(target, dns, limit, maxDevices, ports, publicHost, current.settingsRevision)
                     }
                 },
                 onRefreshIp = {
@@ -2096,7 +2096,7 @@ private fun ServerToolsDialog(
     localAdminProfile: ServerAdminProfileInfo,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onSaveNetwork: (String, Int, String, String) -> Unit,
+    onSaveNetwork: (String, Int, Int, String, String) -> Unit,
     onRefreshIp: () -> Unit,
     onCleanupExpired: () -> Unit,
     onCleanupOrphans: () -> Unit,
@@ -2106,10 +2106,13 @@ private fun ServerToolsDialog(
     var step by rememberSaveable { mutableStateOf(ServerToolsStep.Overview) }
     var dns by rememberSaveable(state.dns) { mutableStateOf(state.dns) }
     var limitText by rememberSaveable(state.maxPasswords) { mutableStateOf(state.maxPasswords.toString()) }
+    var maxDevicesText by rememberSaveable(state.maxDevices) { mutableStateOf(state.maxDevices.toString()) }
     var ports by rememberSaveable(state.defaultPorts) { mutableStateOf(state.defaultPorts) }
     var publicHost by rememberSaveable(state.publicHost) { mutableStateOf(state.publicHost) }
     val limit = limitText.toIntOrNull()
-    val networkValid = dns.isNotBlank() && limit != null && limit in 1..500 && ports.isPortsSpec()
+    val maxDevices = maxDevicesText.toIntOrNull()
+    val networkValid = dns.isNotBlank() && limit != null && limit in 1..500 &&
+        maxDevices != null && maxDevices in 1..3000 && ports.isPortsSpec()
 
     BoundedAlertDialog(
         scrollableText = false,
@@ -2130,6 +2133,7 @@ private fun ServerToolsDialog(
 	                                ServerToolsStep.Overview -> {
 	                                    Text("Состояние", fontWeight = FontWeight.Bold)
 	                                    InfoLine("Клиенты", "${state.passwordCount}/${state.maxPasswords}")
+                                    InfoLine("Все зарегистрированные устройства", "${state.registeredDeviceCount}/${state.maxDevices}")
                                     InfoLine("Устройства клиентов", state.deviceCount.toString())
                                     InfoLine("Устройства владельца", state.ownerDeviceCount.toString())
                                     InfoLine("Истёкшие", state.expiredCount.toString())
@@ -2195,6 +2199,15 @@ private fun ServerToolsDialog(
                                         label = { Text("Лимит клиентов") },
                                         singleLine = true,
                                         isError = limit == null || limit !in 1..500,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = maxDevicesText,
+                                        onValueChange = { maxDevicesText = it.filter(Char::isDigit).take(4) },
+                                        label = { Text("Общий лимит устройств") },
+                                        supportingText = { Text("Единый для всех аккаунтов · от 1 до 3000") },
+                                        singleLine = true,
+                                        isError = maxDevices == null || maxDevices !in 1..3000,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     OutlinedTextField(
@@ -2295,7 +2308,7 @@ private fun ServerToolsDialog(
 	        confirmButton = {
 	            when (step) {
 	                ServerToolsStep.Network -> {
-	                    Button(onClick = { onSaveNetwork(dns, limit ?: 0, ports, publicHost) }, enabled = !busy && networkValid) { Text("Сохранить") }
+	                    Button(onClick = { onSaveNetwork(dns, limit ?: 0, maxDevices ?: 0, ports, publicHost) }, enabled = !busy && networkValid) { Text("Сохранить") }
 	                }
 	                else -> Unit
 	            }
