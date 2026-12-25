@@ -8,6 +8,7 @@ import (
     "os"
     "path/filepath"
     "strings"
+    "sync"
     "testing"
     "time"
 
@@ -26,7 +27,7 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     cfg, err := pgx.ParseConfig(dsn); if err != nil { t.Fatal(err) }
     cfg.RuntimeParams["search_path"] = schema + ",public"
     db := stdlib.OpenDB(*cfg); defer db.Close()
-    for _, migration := range []string{"001_account_core.sql", "002_regions_and_account_moves.sql", "005_account_region_entitlements.sql", "007_tarvis_import_staging.sql"} {
+    for _, migration := range []string{"001_account_core.sql", "002_regions_and_account_moves.sql", "005_account_region_entitlements.sql", "006_admin_roles_addons.sql", "007_tarvis_import_staging.sql"} {
         raw, e := os.ReadFile(filepath.Join("..", "migrations", "postgres", migration)); if e != nil { t.Fatal(e) }
         var lines []string
         for _, line := range strings.Split(string(raw), "\n") { if !strings.HasPrefix(strings.TrimSpace(line), "--") { lines = append(lines, line) } }
@@ -50,6 +51,44 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     first, err := store.StageTarvisImport(token, req); if err != nil { t.Fatalf("stage: %v", err) }
     replay, err := store.StageTarvisImport(token, req)
     if err != nil || replay.OperationID != first.OperationID { t.Fatalf("idempotent replay=%+v err=%v", replay, err) }
+
+    // Concurrent first submissions with the same key and digest must all
+    // converge on the one durable operation rather than leaking a unique error.
+    concurrentReq := req
+    concurrentReq.IdempotencyKey = "tarvis-concurrent-0001"
+    const workers = 8
+    var wg sync.WaitGroup
+    results := make(chan TarvisImportOperation, workers)
+    failures := make(chan error, workers)
+    for i := 0; i < workers; i++ {
+        wg.Add(1)
+        go func() {
+            defer wg.Done()
+            operation, stageErr := store.StageTarvisImport(token, concurrentReq)
+            if stageErr != nil { failures <- stageErr; return }
+            results <- operation
+        }()
+    }
+    wg.Wait()
+    close(results)
+    close(failures)
+    for stageErr := range failures { t.Errorf("concurrent idempotent stage: %v", stageErr) }
+    var concurrentID string
+    for operation := range results {
+        if concurrentID == "" { concurrentID = operation.OperationID }
+        if operation.OperationID != concurrentID { t.Errorf("concurrent requests created different operations: %s vs %s", operation.OperationID, concurrentID) }
+    }
+    if concurrentID == "" { t.Fatal("no concurrent request returned an operation") }
+
+    if validTarvisFailureCode("region_timeout-2") != true ||
+        validTarvisFailureCode("Region timeout") || validTarvisFailureCode("secret=abc") ||
+        validTarvisFailureCode(strings.Repeat("a", 65)) {
+        t.Fatal("TARVIS failure code allowlist accepted unsafe input")
+    }
+    if validTarvisIdempotencyKey("tarvis-safe_01") != true ||
+        validTarvisIdempotencyKey("bad key!!") || validTarvisIdempotencyKey("short") {
+        t.Fatal("TARVIS idempotency key validation is incorrect")
+    }
     conflict := req; copy(conflict.RequestSHA256[:], tarvisStoreTestBytes32(9))
     if _, err = store.StageTarvisImport(token, conflict); !errors.Is(err, ErrTarvisImportIdempotencyConflict) { t.Fatalf("conflict err=%v", err) }
     moved, err := store.TransitionTarvisImportOperation(token, first.OperationID, TarvisImportProvisioning, "")
