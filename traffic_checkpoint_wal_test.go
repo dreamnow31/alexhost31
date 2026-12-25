@@ -317,6 +317,7 @@ func TestAccessRuntimeRegistrySeparatesTrafficGenerations(t *testing.T) {
 }
 
 func TestAdminTrafficGenerationAckRejectsStaleCumulativeCounters(t *testing.T) {
+	_, _ = withTrafficWALTestFixture(t)
 	configDir := t.TempDir()
 	sessionID := "QwErTy0123456789_-AbCd"
 	loaded := &Database{
