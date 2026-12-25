@@ -191,6 +191,41 @@ class AccountApiTest {
     }
 
     @Test
+    fun tariffCatalogRejectsMissingArraysAndCoercedPurchaseFields() {
+        val validPurchase = JSONObject()
+            .put("id", "33333333-3333-4333-8333-333333333333")
+            .put("plan_id", "pro")
+            .put("plan_name", "Профессиональный")
+            .put("status", "pending_activation")
+            .put("price_kopecks", 19900)
+            .put("purchased_at", "2026-12-20T10:00:00Z")
+        val valid = JSONObject()
+            .put("subscriptions", org.json.JSONArray())
+            .put("pending_activation", org.json.JSONArray().put(validPurchase))
+            .put("purchase_history", org.json.JSONArray().put(validPurchase))
+        assertEquals(1, AccountApi.parseAccountTariffs(valid).pendingActivation.size)
+
+        val invalidResponses = listOf(
+            JSONObject().put("subscriptions", org.json.JSONArray()),
+            JSONObject(valid.toString()).put("subscriptions", "not-an-array"),
+            JSONObject(valid.toString()).put("pending_activation", org.json.JSONArray().put(
+                JSONObject(validPurchase.toString()).put("price_kopecks", "19900"),
+            )),
+            JSONObject(valid.toString()).put("pending_activation", org.json.JSONArray().put(
+                JSONObject(validPurchase.toString()).put("id", 333333),
+            )),
+            JSONObject(valid.toString()).put("pending_activation", org.json.JSONArray().put(
+                JSONObject(validPurchase.toString()).put("status", 12),
+            )),
+        )
+        invalidResponses.forEach { response ->
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                AccountApi.parseAccountTariffs(response)
+            }
+        }
+    }
+
+    @Test
     fun reloadAfterCancellationShowsPurchaseOnlyInHistory() {
         // This is the server response expected on the next dashboard load:
         // the refunded purchase is absent from pending_activation but remains
