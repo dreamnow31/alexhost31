@@ -23,3 +23,7 @@ ALTER TABLE tarvis_import_clients
         CHECK (source_speed_limit_mbps IS NULL OR source_speed_limit_mbps BETWEEN 0 AND 100000),
     ADD CONSTRAINT tarvis_import_client_failure_code_format_chk
         CHECK (failure_code IS NULL OR failure_code ~ '^[a-z0-9_-]{1,64}$');
+
+ALTER TABLE tarvis_import_clients
+    ADD CONSTRAINT tarvis_import_client_digest_nonzero_chk
+        CHECK (source_record_sha256 <> decode(repeat('00', 32), 'hex'));
