@@ -39,6 +39,8 @@ func (s *PostgresStore) ListRegionalTrafficBindings(ctx context.Context, regionI
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT remote_account_ref FROM vpn_account_bindings
 		WHERE region_id=$1 AND status IN ('active','disabled','error')
+		UNION
+		SELECT remote_account_ref FROM regional_traffic_sessions WHERE region_id=$1
 		ORDER BY remote_account_ref`, regionID)
 	if err != nil {
 		return RegionalTrafficBindings{}, fmt.Errorf("list regional traffic account bindings: %w", err)
