@@ -935,15 +935,16 @@ private fun PendingTariffCard(
     }
 }
 
-private val accountHeaderStackBreakpoint = 380.dp
-private val accountSummaryStackBreakpoint = 420.dp
+internal fun accountHeaderUsesCompactLayout(widthDp: Float): Boolean = widthDp < 380f
+
+internal fun accountSummaryUsesSingleColumn(widthDp: Float): Boolean = widthDp < 420f
 
 @Composable
 private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             val statusLabel = if (connected) "ВЫ ВОШЛИ" else "ГОСТЬ"
-            if (maxWidth < accountHeaderStackBreakpoint) {
+            if (accountHeaderUsesCompactLayout(maxWidth.value)) {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1005,7 +1006,7 @@ private fun SummaryPair(
     second: @Composable () -> Unit,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth < accountSummaryStackBreakpoint) {
+        if (accountSummaryUsesSingleColumn(maxWidth.value)) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 first()
                 second()
