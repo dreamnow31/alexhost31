@@ -100,6 +100,8 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
         {"negative_download_traffic", func() TarvisImportStageClient { c := req.Clients[0]; c.DownloadTrafficBytes = -1; return c }()},
         {"negative_download_speed", func() TarvisImportStageClient { c := req.Clients[0]; c.DownloadSpeedKbps = -1; return c }()},
         {"oversized_upload_speed", func() TarvisImportStageClient { c := req.Clients[0]; c.UploadSpeedKbps = 10_000_001; return c }()},
+        {"source_label_over_limit", func() TarvisImportStageClient { c := req.Clients[0]; c.SourceLabel = strings.Repeat("x", 81); return c }()},
+        {"source_label_control_character", func() TarvisImportStageClient { c := req.Clients[0]; c.SourceLabel = "unsafe" + string(rune(10)) + "label"; return c }()},
         {"negative_upload_quota", func() TarvisImportStageClient { c := splitClient; negative := int64(-1); c.UploadQuotaBytes = &negative; return c }()},
     }
     for i, invalid := range invalidCases {
