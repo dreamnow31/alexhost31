@@ -2,7 +2,11 @@ package accountapi
 
 import (
 	"crypto/sha256"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -131,6 +135,34 @@ func TestPostgresRegionRegistryIntegration(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO account_sessions(token_hash, account_id, expires_at)
 		VALUES ($1, $2::uuid, now() + interval '1 hour')`, accountTokenHash[:], accountID); err != nil {
 		t.Fatalf("insert account session: %v", err)
+	}
+	if err := store.ValidateAccountSession(accountToken); err != nil {
+		t.Fatalf("validate active account session: %v", err)
+	}
+	if err := store.ValidateAccountSession("invalid-account-session"); !errors.Is(err, ErrAccountSessionInvalid) {
+		t.Fatalf("invalid account session error = %v, want ErrAccountSessionInvalid", err)
+	}
+
+	locationsRequest := httptest.NewRequest(http.MethodGet, "/api/v1/account/locations", nil)
+	locationsRequest.Header.Set("Authorization", "Bearer "+accountToken)
+	locationsResponse := httptest.NewRecorder()
+	NewHTTPHandler(store).ServeHTTP(locationsResponse, locationsRequest)
+	if locationsResponse.Code != http.StatusOK {
+		t.Fatalf("account locations status=%d body=%s, want 200", locationsResponse.Code, locationsResponse.Body.String())
+	}
+	var locationsPayload struct {
+		Locations []struct {
+			ID string `json:"id"`
+			Status string `json:"status"`
+			LoadPercent int `json:"load_percent"`
+		} `json:"locations"`
+	}
+	if err := json.Unmarshal(locationsResponse.Body.Bytes(), &locationsPayload); err != nil {
+		t.Fatal(err)
+	}
+	if len(locationsPayload.Locations) != 1 || locationsPayload.Locations[0].ID != "de-fra-test" ||
+		locationsPayload.Locations[0].Status != "available" || locationsPayload.Locations[0].LoadPercent != 45 {
+		t.Fatalf("account locations response = %+v, want online Frankfurt test location", locationsPayload)
 	}
 	if _, err := db.Exec(`INSERT INTO vpn_account_bindings
 		(id, account_id, region_id, remote_account_ref, status)
