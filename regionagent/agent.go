@@ -202,6 +202,7 @@ func(h *Handler)accountTraffic(ctx context.Context,accountRef string)(AccountTra
 // and selects only credentials derived from the central region binding list.
 func ReadAccountTrafficSnapshots(ctx context.Context, executor AdminExecutor, accountKey []byte, accountRefs []string) ([]TrafficObservation,error) {
  if executor==nil||len(accountKey)<32{return nil,errors.New("invalid regional traffic read request")}
+ for _,accountRef:=range accountRefs{if !validAccountRef(accountRef){return nil,errors.New("central region binding returned an invalid account reference")}}
  response,err:=executor.Execute(ctx,[]string{"list"})
  if err!=nil{return nil,err}
  byPassword:=make(map[string]AdminPassword,len(response.Passwords))
