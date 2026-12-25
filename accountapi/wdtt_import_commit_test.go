@@ -51,7 +51,7 @@ func TestValidateWDTTImportCommitPerRecordOverrides(t *testing.T) {
 		name string
 		mutate func(*WDTTImportCommitRequest)
 	}{
-		{"missing override", func(v *WDTTImportCommitRequest) { v.UserOverrides = nil }},
+		{"partial override set", func(v *WDTTImportCommitRequest) { v.SelectedSourceKeys = append(v.SelectedSourceKeys, strings.Repeat("b", 64)) }},
 		{"wrong fingerprint", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].SourceFingerprint = strings.Repeat("b", 64) }},
 		{"invalid username", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].Username = "bad username" }},
 		{"invalid plan", func(v *WDTTImportCommitRequest) { v.UserOverrides[0].PlanID = "../main" }},
