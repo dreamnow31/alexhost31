@@ -37,6 +37,7 @@ internal object TunnelAutomationRuntime {
                         .takeIf { it in 0 until VPN_PROFILE_COUNT },
                     bootRestorePending = prefs.getBoolean("boot_restore_pending", false),
                     restartRevision = prefs.getLong("restart_revision", 0L),
+                    manualDisconnectSuppressed = prefs.getBoolean("manual_disconnect_suppressed", false),
                 )
 
                 override fun write(state: TunnelAutomationState) {
@@ -49,7 +50,8 @@ internal object TunnelAutomationRuntime {
                         .putBoolean("confirmed", state.confirmed)
                         .putInt("last_profile", state.lastProfile ?: -1)
                         .putBoolean("boot_restore_pending", state.bootRestorePending)
-                        .putLong("restart_revision", state.restartRevision).commit()) {
+                        .putLong("restart_revision", state.restartRevision)
+                        .putBoolean("manual_disconnect_suppressed", state.manualDisconnectSuppressed).commit()) {
                         "Не удалось сохранить состояние автоматического подключения"
                     }
                 }
