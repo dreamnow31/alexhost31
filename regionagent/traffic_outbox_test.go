@@ -1,6 +1,7 @@
 package regionagent
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -135,4 +136,165 @@ func TestTrafficOutboxMarksExistingPendingSnapshotFinalizedAfterReset(t *testing
 	if err!=nil{t.Fatal(err)}
 	pending=reopened.Pending()
 	if len(pending)!=1||!pending[0].Finalized{t.Fatalf("finalized marker did not survive restart: %+v",pending)}
+}
+
+func TestTrafficOutboxFinalizedSnapshotRejectsStaleAcknowledgement(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "traffic-outbox.json")
+	outbox, err := OpenTrafficOutbox(path)
+	if err != nil { t.Fatal(err) }
+	observation := testTrafficObservation()
+	if _, err := outbox.Observe(observation); err != nil { t.Fatal(err) }
+	stale := outbox.Pending()[0]
+
+	observation.Finalized = true
+	if changed, err := outbox.Observe(observation); err != nil || changed {
+		t.Fatalf("finalization update changed=%v err=%v", changed, err)
+	}
+	reopened, err := OpenTrafficOutbox(path)
+	if err != nil { t.Fatal(err) }
+	pending := reopened.Pending()
+	if len(pending) != 1 || !pending[0].Finalized { t.Fatalf("finalized pending snapshot was not restored: %+v", pending) }
+	if acked, err := reopened.Ack(stale); err != nil || acked {
+		t.Fatalf("stale non-final acknowledgement cleared finalized snapshot: acked=%v err=%v", acked, err)
+	}
+	if len(reopened.Pending()) != 1 { t.Fatal("stale acknowledgement removed the pending finalized snapshot") }
+	if acked, err := reopened.Ack(pending[0]); err != nil || !acked {
+		t.Fatalf("exact finalized acknowledgement failed: acked=%v err=%v", acked, err)
+	}
+}
+
+func TestTrafficOutboxMigratesLegacyStateToChecksum(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "traffic-outbox.json")
+	outbox, err := OpenTrafficOutbox(path)
+	if err != nil { t.Fatal(err) }
+	if _, err := outbox.Observe(testTrafficObservation()); err != nil { t.Fatal(err) }
+
+	var legacy struct {
+		Version int `json:"version"`
+		Streams map[string]trafficOutboxStream `json:"streams"`
+	}
+	data, err := os.ReadFile(path)
+	if err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(data, &legacy); err != nil { t.Fatal(err) }
+	data, err = json.Marshal(legacy)
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, data, 0600); err != nil { t.Fatal(err) }
+
+	reopened, err := OpenTrafficOutbox(path)
+	if err != nil { t.Fatal(err) }
+	if len(reopened.Pending()) != 1 { t.Fatal("legacy pending snapshot was lost during migration") }
+	var upgraded struct { Checksum string `json:"checksum"` }
+	data, err = os.ReadFile(path)
+	if err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(data, &upgraded); err != nil { t.Fatal(err) }
+	if upgraded.Checksum == "" { t.Fatal("legacy outbox was not upgraded with a checksum") }
+}
+
+func TestTrafficOutboxRejectsValidJSONChecksumCorruption(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "traffic-outbox.json")
+	outbox, err := OpenTrafficOutbox(path)
+	if err != nil { t.Fatal(err) }
+	if _, err := outbox.Observe(testTrafficObservation()); err != nil { t.Fatal(err) }
+
+	var state trafficOutboxDiskState
+	data, err := os.ReadFile(path)
+	if err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(data, &state); err != nil { t.Fatal(err) }
+	for key, stream := range state.Streams {
+		stream.UploadedBytes++
+		if stream.Pending != nil {
+			pending := *stream.Pending
+			pending.UploadedBytes++
+			stream.Pending = &pending
+		}
+		state.Streams[key] = stream
+		break
+	}
+	data, err = json.Marshal(state)
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, data, 0600); err != nil { t.Fatal(err) }
+	if _, err := OpenTrafficOutbox(path); !errors.Is(err, ErrTrafficOutboxInvalid) {
+		t.Fatalf("valid-JSON checksum corruption error=%v", err)
+	}
+}
+
+func TestTrafficOutboxForgetsFinalizedStreamOnlyAfterAck(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "traffic-outbox.json")
+	outbox, err := OpenTrafficOutbox(path)
+	if err != nil { t.Fatal(err) }
+	observation := testTrafficObservation()
+	if _, err := outbox.Observe(observation); err != nil { t.Fatal(err) }
+	observation.Finalized = true
+	if _, err := outbox.Observe(observation); err != nil { t.Fatal(err) }
+	pending := outbox.Pending()
+	if len(pending) != 1 || !pending[0].Finalized { t.Fatalf("finalized pending=%+v", pending) }
+	if removed, err := outbox.ForgetFinalized(observation); err != nil || removed {
+		t.Fatalf("pending finalized stream was forgotten before central ack: removed=%v err=%v", removed, err)
+	}
+	if pendingAck := outbox.AcknowledgedFinalized(); len(pendingAck) != 0 {
+		t.Fatalf("pending finalized stream appeared in acknowledged cleanup queue: %+v", pendingAck)
+	}
+	if acked, err := outbox.Ack(pending[0]); err != nil || !acked {
+		t.Fatalf("central acknowledgement acked=%v err=%v", acked, err)
+	}
+	acknowledged := outbox.AcknowledgedFinalized()
+	if len(acknowledged) != 1 || !acknowledged[0].Finalized {
+		t.Fatalf("acknowledged finalized stream was not exposed for crash recovery: %+v", acknowledged)
+	}
+	if removed, err := outbox.ForgetFinalized(observation); err != nil || !removed {
+		t.Fatalf("acknowledged finalized stream cleanup removed=%v err=%v", removed, err)
+	}
+	if remaining := outbox.AcknowledgedFinalized(); len(remaining) != 0 {
+		t.Fatalf("forgotten finalized stream remained in cleanup queue: %+v", remaining)
+	}
+	if len(outbox.Pending()) != 0 { t.Fatalf("pending snapshots after cleanup=%+v", outbox.Pending()) }
+	reopened, err := OpenTrafficOutbox(path)
+	if err != nil { t.Fatal(err) }
+	if len(reopened.state.Streams) != 0 { t.Fatalf("finalized stream remained after durable cleanup: %+v", reopened.state.Streams) }
+}
+
+func TestTrafficOutboxObservePersistenceFailureDoesNotPublishSnapshot(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	path := filepath.Join(dir, "traffic-outbox.json")
+	outbox, err := OpenTrafficOutbox(path)
+	if err != nil { t.Fatal(err) }
+	if err := os.RemoveAll(dir); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(dir, []byte("block"), 0600); err != nil { t.Fatal(err) }
+
+	if changed, err := outbox.Observe(testTrafficObservation()); err == nil || changed {
+		t.Fatalf("Observe on unavailable storage changed=%v err=%v", changed, err)
+	}
+	if pending := outbox.Pending(); len(pending) != 0 {
+		t.Fatalf("failed persistence published an in-memory snapshot: %+v", pending)
+	}
+	if err := os.Remove(dir); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(dir, 0700); err != nil { t.Fatal(err) }
+	if changed, err := outbox.Observe(testTrafficObservation()); err != nil || !changed {
+		t.Fatalf("Observe retry changed=%v err=%v", changed, err)
+	}
+}
+
+func TestTrafficOutboxAckPersistenceFailureRetainsPendingSnapshot(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	path := filepath.Join(dir, "traffic-outbox.json")
+	outbox, err := OpenTrafficOutbox(path)
+	if err != nil { t.Fatal(err) }
+	observation := testTrafficObservation()
+	if _, err := outbox.Observe(observation); err != nil { t.Fatal(err) }
+	snapshot := outbox.Pending()[0]
+
+	if err := os.RemoveAll(dir); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(dir, []byte("block"), 0600); err != nil { t.Fatal(err) }
+	if acked, err := outbox.Ack(snapshot); err == nil || acked {
+		t.Fatalf("Ack on unavailable storage acked=%v err=%v", acked, err)
+	}
+	if pending := outbox.Pending(); len(pending) != 1 || !sameTrafficSnapshot(pending[0], snapshot) {
+		t.Fatalf("failed acknowledgement discarded pending snapshot: %+v", pending)
+	}
+
+	if err := os.Remove(dir); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(dir, 0700); err != nil { t.Fatal(err) }
+	if acked, err := outbox.Ack(snapshot); err != nil || !acked {
+		t.Fatalf("Ack retry acked=%v err=%v", acked, err)
+	}
 }

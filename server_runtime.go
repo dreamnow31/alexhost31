@@ -23,13 +23,25 @@ const (
 )
 
 type accessIdentity struct {
-	id       string
-	password string
-	isMain   bool
+	id                string
+	password          string
+	isMain            bool
+	trafficSessionID  string
+	trafficGeneration uint64
 }
 
 func (i accessIdentity) valid() bool {
 	return i.id != "" && i.password != ""
+}
+
+// Runtime accumulators are generation-scoped. A reset can create a new
+// accumulator while already-open workers continue to report against the old
+// generation until they drain.
+func (i accessIdentity) runtimeKey() string {
+	if i.isMain {
+		return i.id
+	}
+	return fmt.Sprintf("%s:%s:%d", i.id, i.trafficSessionID, i.trafficGeneration)
 }
 
 type wrappedSession struct {
@@ -220,19 +232,29 @@ var accessRuntimes = newAccessRuntimeRegistry()
 func (r *accessRuntimeRegistry) clientConnectionSnapshot(password, deviceID string, now time.Time) (string, int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	item := r.items["pass:"+wrapKeyID(password)]
-	if item == nil || item.identity.isMain || item.identity.password != password {
-		return "offline", 0
-	}
-	for worker := range item.workers {
-		if !worker.retired.Load() && (worker.deviceID == "" || worker.deviceID == deviceID) {
-			return "online", now.Unix()
+	id := "pass:" + wrapKeyID(password)
+	var latestDisconnected time.Time
+	found := false
+	for _, item := range r.items {
+		if item == nil || item.identity.id != id || item.identity.isMain || item.identity.password != password {
+			continue
+		}
+		found = true
+		for worker := range item.workers {
+			if !worker.retired.Load() && (worker.deviceID == "" || worker.deviceID == deviceID) {
+				return "online", now.Unix()
+			}
+		}
+		if !item.disconnectedAt.IsZero() &&
+			(item.clientSession.deviceID == "" || item.clientSession.deviceID == deviceID) &&
+			item.disconnectedAt.After(latestDisconnected) {
+			latestDisconnected = item.disconnectedAt
 		}
 	}
-	if !item.disconnectedAt.IsZero() && (item.clientSession.deviceID == "" || item.clientSession.deviceID == deviceID) {
-		return "offline", item.disconnectedAt.Unix()
+	if !found || latestDisconnected.IsZero() {
+		return "offline", 0
 	}
-	return "offline", 0
+	return "offline", latestDisconnected.Unix()
 }
 
 func configureAccessRuntime(maxWorkers int, clientMbps float64) {
@@ -260,7 +282,8 @@ func configuredAccessRuntimeLimits() (int, float64) {
 }
 
 func (r *accessRuntimeRegistry) getOrCreateLocked(identity accessIdentity) *accessRuntime {
-	if item := r.items[identity.id]; item != nil {
+	key := identity.runtimeKey()
+	if item := r.items[key]; item != nil {
 		return item
 	}
 	bytesPerSecond := r.clientMbps * 1_000_000 / 8
@@ -277,7 +300,7 @@ func (r *accessRuntimeRegistry) getOrCreateLocked(identity accessIdentity) *acce
 		upload:   newTokenBucket(bytesPerSecond, burst),
 		download: newTokenBucket(bytesPerSecond, burst),
 	}
-	r.items[identity.id] = item
+	r.items[key] = item
 	return item
 }
 
@@ -290,6 +313,9 @@ func acquireAccessWorkerSession(
 	identity accessIdentity,
 	connection net.Conn,
 ) (*accessRuntime, *accessWorkerLease, func(), bool) {
+	if trafficWALUnavailable.Load() {
+		return nil, nil, func() {}, false
+	}
 	if !identity.valid() {
 		return nil, nil, func() {}, false
 	}
@@ -552,25 +578,6 @@ func recordAccessTraffic(runtime *accessRuntime, downBytes, upBytes int64) {
 	}
 }
 
-func flushAccessTraffic() {
-	accessRuntimes.mu.Lock()
-	items := make([]*accessRuntime, 0, len(accessRuntimes.items))
-	for _, item := range accessRuntimes.items {
-		items = append(items, item)
-	}
-	accessRuntimes.mu.Unlock()
-
-	dbMutex.Lock()
-	defer dbMutex.Unlock()
-	for _, item := range items {
-		down := item.pendingDown.Swap(0)
-		up := item.pendingUp.Swap(0)
-		if down == 0 && up == 0 {
-			continue
-		}
-		_ = addTrafficLocked(item.identity.password, item.identity.isMain, down, up)
-	}
-}
 
 type accessIdentityState uint8
 

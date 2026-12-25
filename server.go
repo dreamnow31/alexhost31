@@ -359,6 +359,7 @@ type Database struct {
 	Passwords      map[string]*PasswordEntry  `json:"passwords"`
 	Devices        map[string]*ClientDevice   `json:"devices"`
 	DeletedTraffic map[string]DeletedTrafficCredential `json:"deleted_traffic,omitempty"`
+	TrafficWALSequence uint64 `json:"traffic_wal_sequence,omitempty"`
 }
 
 type deviceInfoPayload struct {
@@ -542,7 +543,16 @@ func zeroBytes(b []byte) {
 	}
 }
 
+type trafficIdentityMetadata struct {
+	SessionID string
+	Generation uint64
+}
+
 func (s *wrapKeyStore) SetPasswords(mainPassword string, generated []string) error {
+	return s.SetPasswordsWithTrafficMetadata(mainPassword, generated, nil)
+}
+
+func (s *wrapKeyStore) SetPasswordsWithTrafficMetadata(mainPassword string, generated []string, metadata map[string]trafficIdentityMetadata) error {
 	next := make([]wrapKeyEntry, 0, len(generated)+1)
 	seen := make(map[string]struct{}, len(generated)+1)
 
@@ -552,7 +562,7 @@ func (s *wrapKeyStore) SetPasswords(mainPassword string, generated []string) err
 			return err
 		}
 		next = append(next, wrapKeyEntry{
-			identity: accessIdentity{id: "main", password: mainPassword, isMain: true},
+			identity: accessIdentity{id: "main", password: mainPassword, isMain: true, trafficSessionID: "admin"},
 			key:      key,
 		})
 		seen["main"] = struct{}{}
@@ -573,8 +583,19 @@ func (s *wrapKeyStore) SetPasswords(mainPassword string, generated []string) err
 			}
 			return err
 		}
+		identity := accessIdentity{id: id, password: password}
+		if metadata != nil {
+			meta, ok := metadata[password]
+			if !ok || !validTrafficSessionID(meta.SessionID) {
+				zeroBytes(key)
+				for _, entry := range next { zeroBytes(entry.key) }
+				return fmt.Errorf("missing valid traffic session identity for credential %s", id)
+			}
+			identity.trafficSessionID = meta.SessionID
+			identity.trafficGeneration = meta.Generation
+		}
 		next = append(next, wrapKeyEntry{
-			identity: accessIdentity{id: id, password: password},
+			identity: identity,
 			key:      key,
 		})
 		seen[id] = struct{}{}
@@ -592,6 +613,10 @@ func (s *wrapKeyStore) SetPasswords(mainPassword string, generated []string) err
 }
 
 func (s *wrapKeyStore) AddPassword(password string) error {
+	return s.AddPasswordWithTrafficMetadata(password, "", 0)
+}
+
+func (s *wrapKeyStore) AddPasswordWithTrafficMetadata(password, sessionID string, generation uint64) error {
 	key, err := deriveWrapKey(password)
 	if err != nil {
 		return err
@@ -600,14 +625,16 @@ func (s *wrapKeyStore) AddPassword(password string) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, entry := range s.entries {
-		if entry.identity.id == id {
+	for i := range s.entries {
+		if s.entries[i].identity.id == id {
+			s.entries[i].identity.trafficSessionID = sessionID
+			s.entries[i].identity.trafficGeneration = generation
 			zeroBytes(key)
 			return nil
 		}
 	}
 	s.entries = append(s.entries, wrapKeyEntry{
-		identity: accessIdentity{id: id, password: password},
+		identity: accessIdentity{id: id, password: password, trafficSessionID: sessionID, trafficGeneration: generation},
 		key:      key,
 	})
 	return nil
@@ -637,6 +664,15 @@ func (s *wrapKeyStore) Count() int {
 	return len(s.entries)
 }
 
+func (s *wrapKeyStore) hasMainKey() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, entry := range s.entries {
+		if entry.identity.isMain { return true }
+	}
+	return false
+}
+
 func (s *wrapKeyStore) Unwrap(raw, dst []byte) ([]byte, accessIdentity, int, error) {
 	if !obfsIsRTPPacket(raw) {
 		return nil, accessIdentity{}, 0, errors.New("wrap: non-obfs packet")
@@ -656,14 +692,28 @@ func (s *wrapKeyStore) Unwrap(raw, dst []byte) ([]byte, accessIdentity, int, err
 	return nil, accessIdentity{}, 0, errors.New("wrap: auth failed")
 }
 
-func refreshWrapKeysFromDBLocked() error {
-	passwords := make([]string, 0, len(db.Passwords))
-	for password, entry := range db.Passwords {
+func refreshWrapKeysFromDatabase(loaded *Database, includeMain bool) error {
+	if loaded == nil {
+		return errors.New("database is required to refresh WRAP keys")
+	}
+	passwords := make([]string, 0, len(loaded.Passwords))
+	metadata := make(map[string]trafficIdentityMetadata, len(loaded.Passwords))
+	for password, entry := range loaded.Passwords {
 		if entry != nil && !entry.IsDeactivated && !isPasswordPurgeable(entry) {
+			if !validTrafficSessionID(entry.TrafficSessionID) {
+				return fmt.Errorf("credential %s has no valid traffic session ID", wrapKeyID(password))
+			}
 			passwords = append(passwords, password)
+			metadata[password] = trafficIdentityMetadata{SessionID: entry.TrafficSessionID, Generation: entry.TrafficGeneration}
 		}
 	}
-	return serverWrapKeys.SetPasswords(db.MainPassword, passwords)
+	mainPassword := ""
+	if includeMain { mainPassword = loaded.MainPassword }
+	return serverWrapKeys.SetPasswordsWithTrafficMetadata(mainPassword, passwords, metadata)
+}
+
+func refreshWrapKeysFromDBLocked() error {
+	return refreshWrapKeysFromDatabase(db, true)
 }
 
 func rememberAdminDeviceID(profile *AdminProfileEntry, deviceID string) bool {
@@ -786,6 +836,9 @@ func initDB(dir, mainPass, adminID, botToken, dnsValue string) error {
 	setServerPublicIPOverride(db.PublicIP)
 	if err := saveDB(); err != nil {
 		return err
+	}
+	if err := recoverTrafficCheckpointWAL(); err != nil {
+		return fmt.Errorf("восстановление локального журнала трафика: %w", err)
 	}
 	if err := refreshWrapKeysFromDBLocked(); err != nil {
 		return fmt.Errorf("инициализация ключей обёртки: %w", err)
@@ -1311,17 +1364,7 @@ func addTrafficLocked(password string, isMainPassword bool, downBytes, upBytes i
 }
 
 func checkpointAccessTraffic() error {
-	flushAccessTraffic()
-	dbMutex.Lock()
-	defer dbMutex.Unlock()
-	if atomic.SwapInt32(&dbTrafficDirty, 0) != 1 {
-		return nil
-	}
-	if err := saveTrafficCheckpoint(); err != nil {
-		atomic.StoreInt32(&dbTrafficDirty, 1)
-		return err
-	}
-	return nil
+	return checkpointTrafficWAL()
 }
 
 func statsLoop(ctx context.Context, configDir string) {
@@ -2225,6 +2268,9 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 		}
 	}
 	writeToWG := func(packet []byte) error {
+		if trafficWALUnavailable.Load() {
+			return errTrafficCheckpointUnavailable
+		}
 		if err := runtimeLease.consumeQuota(len(packet)); err != nil {
 			return err
 		}
@@ -2259,6 +2305,9 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 	}
 	var clientWriteMu sync.Mutex
 	writeClientPacket := func(packet []byte) error {
+		if trafficWALUnavailable.Load() {
+			return errTrafficCheckpointUnavailable
+		}
 		if isQuotaDataPacket(packet) {
 			if err := runtimeLease.consumeDirectionalQuota(len(packet), true); err != nil {
 				return err

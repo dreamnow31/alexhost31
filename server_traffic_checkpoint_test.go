@@ -12,6 +12,8 @@ func withTrafficCheckpointFixture(t *testing.T, dbPath string) (*accessRuntime, 
 	t.Helper()
 	oldDB, oldDBFile, oldRegistry := db, dbFile, accessRuntimes
 	oldDirty := atomic.LoadInt32(&dbTrafficDirty)
+	oldWAL, oldPersisted := trafficWALState, trafficWALPersistedSequence
+	oldUnavailable := trafficWALUnavailable.Load()
 	dbFile = dbPath
 	db = &Database{
 		MainPassword: "main-fixture",
@@ -21,14 +23,22 @@ func withTrafficCheckpointFixture(t *testing.T, dbPath string) (*accessRuntime, 
 		Devices: make(map[string]*ClientDevice),
 	}
 	accessRuntimes = newAccessRuntimeRegistry()
-	item := &accessRuntime{identity: accessIdentity{id: "fixture", password: "client-fixture"}}
+	item := &accessRuntime{identity: accessIdentity{
+		id: "fixture", password: "client-fixture",
+		trafficSessionID: "AbCdEf0123456789_-AbCd", trafficGeneration: 0,
+	}}
 	item.pendingDown.Store(1234)
 	item.pendingUp.Store(5678)
-	accessRuntimes.items[item.identity.id] = item
+	accessRuntimes.items[item.identity.runtimeKey()] = item
 	atomic.StoreInt32(&dbTrafficDirty, 0)
+	trafficWALState = nil
+	trafficWALPersistedSequence = 0
+	trafficWALUnavailable.Store(false)
 	return item, func() {
 		db, dbFile, accessRuntimes = oldDB, oldDBFile, oldRegistry
 		atomic.StoreInt32(&dbTrafficDirty, oldDirty)
+		trafficWALState, trafficWALPersistedSequence = oldWAL, oldPersisted
+		trafficWALUnavailable.Store(oldUnavailable)
 	}
 }
 
@@ -75,11 +85,14 @@ func TestCheckpointAccessTrafficKeepsDirtyFlagAfterStorageFailure(t *testing.T) 
 	if atomic.LoadInt32(&dbTrafficDirty) != 1 {
 		t.Fatal("failed checkpoint cleared the dirty flag")
 	}
-	if item.pendingDown.Load() != 0 || item.pendingUp.Load() != 0 {
-		t.Fatalf("durable in-memory delta was unexpectedly re-queued: down=%d up=%d", item.pendingDown.Load(), item.pendingUp.Load())
+	if item.pendingDown.Load() != 1234 || item.pendingUp.Load() != 5678 {
+		t.Fatalf("failed WAL write did not restore pending deltas: down=%d up=%d", item.pendingDown.Load(), item.pendingUp.Load())
 	}
-	if db.Passwords["client-fixture"].DownBytes != 1234 || db.Passwords["client-fixture"].UpBytes != 5678 {
-		t.Fatal("failed checkpoint discarded the in-memory counters")
+	if db.Passwords["client-fixture"].DownBytes != 0 || db.Passwords["client-fixture"].UpBytes != 0 {
+		t.Fatal("traffic was applied before the WAL became durable")
+	}
+	if !trafficWALUnavailable.Load() {
+		t.Fatal("failed WAL write did not enable traffic backpressure")
 	}
 }
 

@@ -1025,6 +1025,9 @@ func startServerBackupScheduler(ctx context.Context, configDir string) {
 				if now < nextServerBackupRunAt(policy, state, now) {
 					continue
 				}
+				if err := checkpointAccessTraffic(); err != nil {
+					continue
+				}
 				dbMutex.Lock()
 				databaseSnapshot, snapshotErr := cloneDatabaseForBackup(db)
 				dbMutex.Unlock()

@@ -76,6 +76,28 @@ func runHeartbeat(ctx context.Context,executor regionagent.AdminExecutor,token s
  for{select{case<-ctx.Done():return;case<-ticker.C:send()}}
 }
 
+type trafficSnapshotAcknowledgement struct {
+ Accepted bool `json:"accepted"`
+ Duplicate bool `json:"duplicate"`
+ Stale bool `json:"stale"`
+ Sequence int64 `json:"sequence"`
+}
+
+func validTrafficSnapshotAcknowledgement(ack trafficSnapshotAcknowledgement, snapshot regionagent.TrafficSnapshot) bool {
+ if !ack.Accepted || (ack.Duplicate && ack.Stale) {
+  return false
+ }
+ if ack.Duplicate {
+  return ack.Sequence == snapshot.Sequence
+ }
+ if ack.Stale {
+  // A stale acknowledgement is safe only when the server proves that a
+  // strictly newer cumulative sequence is already committed.
+  return ack.Sequence > snapshot.Sequence
+ }
+ return ack.Sequence == snapshot.Sequence
+}
+
 func runTrafficReporting(ctx context.Context,executor regionagent.AdminExecutor,accountKey []byte,token,regionID string,outbox *regionagent.TrafficOutbox){
  central:=strings.TrimRight(strings.TrimSpace(os.Getenv("ALEXHOST31_CENTRAL_API_URL")),"/")
  if central==""||strings.TrimSpace(regionID)==""{log.Printf("regional traffic reporting disabled: central API URL or region ID is missing");return}
@@ -106,15 +128,21 @@ func runTrafficReporting(ctx context.Context,executor regionagent.AdminExecutor,
    observations,readErr:=regionagent.ReadAccountTrafficSnapshots(callCtx,executor,accountKey,bindings.RemoteAccountRefs)
    if readErr!=nil{log.Printf("local regional traffic read failed: %v",readErr)}else{
     for _,observation:=range observations{
-     changed,observeErr:=outbox.Observe(observation)
-     if observeErr!=nil{log.Printf("could not persist regional traffic snapshot: %v",observeErr);continue}
-     if !changed&&observation.Finalized&&outbox.IsAcknowledged(observation){
-      acknowledged:=regionagent.TrafficSnapshot{RemoteAccountRef:observation.RemoteAccountRef,TrafficSessionID:observation.TrafficSessionID,CounterGeneration:observation.CounterGeneration}
-      if localAckErr:=regionagent.AcknowledgeTrafficGeneration(callCtx,executor,accountKey,acknowledged);localAckErr!=nil{
-       log.Printf("local traffic reset journal cleanup deferred: %v",localAckErr)
-      }
+     if _,observeErr:=outbox.Observe(observation);observeErr!=nil{
+      log.Printf("could not persist regional traffic snapshot: %v",observeErr)
      }
     }
+   }
+  }
+
+  for _,observation:=range outbox.AcknowledgedFinalized(){
+   acknowledged:=regionagent.TrafficSnapshot{RemoteAccountRef:observation.RemoteAccountRef,TrafficSessionID:observation.TrafficSessionID,CounterGeneration:observation.CounterGeneration,UploadedBytes:observation.UploadedBytes,DownloadedBytes:observation.DownloadedBytes}
+   if localAckErr:=regionagent.AcknowledgeTrafficGeneration(callCtx,executor,accountKey,acknowledged);localAckErr!=nil{
+    log.Printf("local traffic reset journal cleanup deferred: %v",localAckErr)
+    continue
+   }
+   if _,forgetErr:=outbox.ForgetFinalized(observation);forgetErr!=nil{
+    log.Printf("acknowledged finalized traffic stream cleanup deferred: %v",forgetErr)
    }
   }
 
@@ -132,20 +160,26 @@ func runTrafficReporting(ctx context.Context,executor regionagent.AdminExecutor,
     _=response.Body.Close()
     continue
    }
-   var acknowledgement struct{
-    Accepted bool `json:"accepted"`
-    Duplicate bool `json:"duplicate"`
-    Stale bool `json:"stale"`
-    Sequence int64 `json:"sequence"`
-   }
+   var acknowledgement trafficSnapshotAcknowledgement
    decodeErr:=json.NewDecoder(io.LimitReader(response.Body,16<<10)).Decode(&acknowledgement)
    _=response.Body.Close()
-   if decodeErr!=nil||!acknowledgement.Accepted||(!acknowledgement.Duplicate&&!acknowledgement.Stale&&acknowledgement.Sequence!=snapshot.Sequence){
+   if decodeErr!=nil||!validTrafficSnapshotAcknowledgement(acknowledgement,snapshot){
     log.Printf("regional traffic snapshot acknowledgement invalid; snapshot retained")
     continue
    }
    if snapshot.Finalized { if localAckErr:=regionagent.AcknowledgeTrafficGeneration(callCtx,executor,accountKey,snapshot);localAckErr!=nil{log.Printf("local traffic reset journal acknowledgement deferred: %v",localAckErr);continue} }
-   if _,ackErr:=outbox.Ack(snapshot);ackErr!=nil{log.Printf("regional traffic acknowledgement could not be persisted: %v",ackErr)}
+   if acked,ackErr:=outbox.Ack(snapshot);ackErr!=nil{
+    log.Printf("regional traffic acknowledgement could not be persisted: %v",ackErr)
+   }else if acked&&snapshot.Finalized{
+    finalized:=regionagent.TrafficObservation{
+     RemoteAccountRef:snapshot.RemoteAccountRef,TrafficSessionID:snapshot.TrafficSessionID,
+     CounterGeneration:snapshot.CounterGeneration,UploadedBytes:snapshot.UploadedBytes,
+     DownloadedBytes:snapshot.DownloadedBytes,ObservedAt:snapshot.ObservedAt,Finalized:true,
+    }
+    if _,forgetErr:=outbox.ForgetFinalized(finalized);forgetErr!=nil{
+     log.Printf("acknowledged finalized traffic stream cleanup deferred: %v",forgetErr)
+    }
+   }
   }
  }
  send()

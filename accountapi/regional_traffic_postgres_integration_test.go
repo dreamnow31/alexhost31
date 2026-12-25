@@ -110,6 +110,11 @@ func TestPostgresRegionalTrafficIntegrationIdempotencyAndGeneration(t *testing.T
 	if err != nil || !staleResult.Accepted || !staleResult.Stale || staleResult.Sequence != 4 {
 		t.Fatalf("unseen lower sequence acknowledgement=%+v err=%v", staleResult, err)
 	}
+	staleBeyondHighWater := stale
+	staleBeyondHighWater.UploadedBytes = 201
+	if _, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, staleBeyondHighWater); !errors.Is(err, ErrRegionalTrafficConflict) {
+		t.Fatalf("stale snapshot above committed cumulative counters error=%v", err)
+	}
 	decreasing := gap
 	decreasing.Sequence = 5
 	decreasing.UploadedBytes = 199
@@ -166,6 +171,17 @@ func TestPostgresRegionalTrafficIntegrationIdempotencyAndGeneration(t *testing.T
 	// decreasing snapshots contribute no additional usage.
 	if used != 880 {
 		t.Fatalf("monthly traffic usage = %d bytes, want 880", used)
+	}
+
+	// A stream high-water mark without its matching digest row cannot prove
+	// that an equal-sequence payload is the one previously committed.
+	if _, err := store.db.Exec(`DELETE FROM regional_traffic_snapshots
+		WHERE region_id=$1 AND traffic_session_id=$2 AND counter_generation=0 AND sequence=5`,
+		fixture.regionID, fixture.sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, lateOldGeneration); !errors.Is(err, ErrRegionalTrafficConflict) {
+		t.Fatalf("equal high-water sequence without digest row error=%v", err)
 	}
 }
 

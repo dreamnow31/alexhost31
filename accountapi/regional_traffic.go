@@ -91,7 +91,8 @@ func regionalTrafficDigest(regionID string, in RegionalTrafficSnapshot) ([32]byt
 // RecordRegionalTrafficSnapshot authenticates the region and binds each
 // credential lifecycle to one central account. Each reset generation has an
 // independent monotonic sequence so delayed snapshots from an older generation
-// remain deliverable after a reset. This method never bills or updates usage.
+// remain deliverable after a reset. This method records metered usage atomically
+// but never debits a balance or activates a billing action.
 func (s *PostgresStore) RecordRegionalTrafficSnapshot(ctx context.Context, regionID, token string, in RegionalTrafficSnapshot) (RegionalTrafficSnapshotResult, error) {
 	if s == nil || s.db == nil || !regionIDPattern.MatchString(regionID) {
 		return RegionalTrafficSnapshotResult{}, ErrRegionNotFound
@@ -207,6 +208,13 @@ func (s *PostgresStore) RecordRegionalTrafficSnapshot(ctx context.Context, regio
 		return RegionalTrafficSnapshotResult{}, fmt.Errorf("check regional traffic replay: %w", err)
 	}
 	if in.Sequence <= sequence {
+		// A stale acknowledgement is safe only when the committed high-water
+		// mark proves it already covers the snapshot's cumulative counters.
+		// Equal sequence without its digest row is inconsistent and must fail
+		// closed rather than acknowledging an unverifiable payload.
+		if in.Sequence == sequence || in.UploadedBytes > uploaded || in.DownloadedBytes > downloaded {
+			return RegionalTrafficSnapshotResult{}, ErrRegionalTrafficConflict
+		}
 		if err := tx.Commit(); err != nil { return RegionalTrafficSnapshotResult{}, fmt.Errorf("commit stale regional traffic acknowledgement: %w", err) }
 		return RegionalTrafficSnapshotResult{Accepted:true,Stale:true,Sequence:sequence},nil
 	}

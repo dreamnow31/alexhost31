@@ -321,7 +321,7 @@ func runAdminCLI(args []string) int {
 		writeAdminError(errors.New("главный пароль администратора не совпадает"))
 		return 1
 	}
-	response, err := executeAdminCommandGuarded(*configDir, loaded, rest, nil, false)
+	response, err := executeAdminCommandGuarded(*configDir, loaded, rest, nil, false, false)
 	if err != nil {
 		writeAdminError(err)
 		return 1
@@ -365,15 +365,19 @@ func readAdminPasswordLine(reader io.Reader) (string, error) {
 }
 
 func executeAdminCommand(configDir string, loaded *Database, rest []string, wgDev wgDevice, live bool) (adminResponse, error) {
+	return executeAdminCommandWithDBLockState(configDir, loaded, rest, wgDev, live, false)
+}
+
+func executeAdminCommandWithDBLockState(configDir string, loaded *Database, rest []string, wgDev wgDevice, live, dbLocked bool) (adminResponse, error) {
 	unlock, err := guardAdminCommand(configDir, rest)
 	if err != nil {
 		return adminResponse{}, err
 	}
 	defer unlock()
-	return executeAdminCommandGuarded(configDir, loaded, rest, wgDev, live)
+	return executeAdminCommandGuarded(configDir, loaded, rest, wgDev, live, dbLocked)
 }
 
-func executeAdminCommandGuarded(configDir string, loaded *Database, rest []string, wgDev wgDevice, live bool) (adminResponse, error) {
+func executeAdminCommandGuarded(configDir string, loaded *Database, rest []string, wgDev wgDevice, live, dbLocked bool) (adminResponse, error) {
 	var response adminResponse
 	var err error
 	snapshot := captureAdminLiveSnapshot(loaded, rest)
@@ -462,7 +466,7 @@ func executeAdminCommandGuarded(configDir string, loaded *Database, rest []strin
 	case "reset-traffic":
 		response, err = adminResetTraffic(configDir, loaded)
 	case "ack-traffic-generation":
-		response, err = adminAcknowledgeTrafficGeneration(configDir, loaded, rest[1:])
+		response, err = adminAcknowledgeTrafficGeneration(configDir, loaded, rest[1:], dbLocked)
 	case "merge-client-traffic":
 		response, err = adminMergeClientTraffic(configDir, loaded, rest[1:])
 	case "backup-status", "backup-list":
@@ -569,7 +573,11 @@ func applyLiveAdminEffects(configDir string, loaded *Database, args []string, re
 			break
 		}
 		password := response.Password.Password
-		if err := serverWrapKeys.AddPassword(password); err != nil {
+		entry := loaded.Passwords[password]
+		if entry == nil {
+			return errors.New("сервер создал клиента без локального traffic session ID")
+		}
+		if err := serverWrapKeys.AddPasswordWithTrafficMetadata(password, entry.TrafficSessionID, entry.TrafficGeneration); err != nil {
 			delete(loaded.Passwords, password)
 			if rollbackErr := saveAdminDB(configDir, loaded); rollbackErr != nil {
 				return fmt.Errorf("не удалось добавить WRAP-ключ: %v; откат базы также не сохранён: %w", err, rollbackErr)
@@ -591,7 +599,11 @@ func applyLiveAdminEffects(configDir string, loaded *Database, args []string, re
 		}
 		serverWrapKeys.RemovePassword(snapshot.password)
 	case "activate":
-		if err := serverWrapKeys.AddPassword(snapshot.password); err != nil {
+		entry := loaded.Passwords[snapshot.password]
+		if entry == nil {
+			return errors.New("активируемый клиент отсутствует в базе")
+		}
+		if err := serverWrapKeys.AddPasswordWithTrafficMetadata(snapshot.password, entry.TrafficSessionID, entry.TrafficGeneration); err != nil {
 			if entry := loaded.Passwords[snapshot.password]; entry != nil {
 				entry.IsDeactivated = true
 				if rollbackErr := saveAdminDB(configDir, loaded); rollbackErr != nil {
@@ -608,7 +620,7 @@ func applyLiveAdminEffects(configDir string, loaded *Database, args []string, re
 		newPassword := response.Password.Password
 		entry := loaded.Passwords[newPassword]
 		if entry != nil && !entry.IsDeactivated && !isPasswordPurgeable(entry) {
-			if err := serverWrapKeys.AddPassword(newPassword); err != nil {
+			if err := serverWrapKeys.AddPasswordWithTrafficMetadata(newPassword, entry.TrafficSessionID, entry.TrafficGeneration); err != nil {
 				if entry != nil {
 					delete(loaded.Passwords, newPassword)
 					loaded.Passwords[snapshot.password] = entry
@@ -629,7 +641,11 @@ func applyLiveAdminEffects(configDir string, loaded *Database, args []string, re
 		}
 		password := response.Password.Password
 		if response.Password.Status == "active" {
-			if err := serverWrapKeys.AddPassword(password); err != nil {
+			entry := loaded.Passwords[password]
+			if entry == nil {
+				return errors.New("продлённый клиент отсутствует в базе")
+			}
+			if err := serverWrapKeys.AddPasswordWithTrafficMetadata(password, entry.TrafficSessionID, entry.TrafficGeneration); err != nil {
 				return fmt.Errorf("не удалось вернуть WRAP-ключ после продления: %w", err)
 			}
 		} else if response.Password.Status == "deactivated" {
@@ -645,6 +661,10 @@ func applyLiveAdminEffects(configDir string, loaded *Database, args []string, re
 		}
 	case "set-limit":
 		maxGeneratedPasswords = loaded.MaxPasswords
+	case "reset-traffic", "cleanup-expired", "cleanup-orphans":
+		if err := refreshWrapKeysFromDatabase(loaded, serverWrapKeys.hasMainKey()); err != nil {
+			return fmt.Errorf("не удалось обновить идентичности активных сессий трафика: %w", err)
+		}
 	case "set-default-ports":
 		setServerDefaultPorts(loaded.DefaultPorts)
 	case "set-public-ip":
@@ -759,6 +779,17 @@ func executeLiveAdminRequest(configDir string, request adminRequest, wgDev wgDev
 		return adminResponse{}, errors.New("главный пароль администратора не совпадает")
 	}
 	if isServerBackupAdminCommand(request.Args) {
+		dbMutex.Unlock()
+		if err := checkpointAccessTraffic(); err != nil {
+			return adminResponse{}, fmt.Errorf("не удалось сохранить трафик перед резервной копией: %w", err)
+		}
+		dbMutex.Lock()
+		if db == nil || db.MainPassword != request.MainPassword {
+			dbMutex.Unlock()
+			return adminResponse{}, errors.New("главный пароль администратора изменился во время подготовки резервной копии")
+		}
+	}
+	if isServerBackupAdminCommand(request.Args) {
 		// Backup files can be large and live on a slow VPS disk. Keep their I/O
 		// outside dbMutex so client management and the data plane are not held
 		// behind a backup status, export, verification, or snapshot write.
@@ -780,7 +811,7 @@ func executeLiveAdminRequest(configDir string, request adminRequest, wgDev wgDev
 		return adminSafeInspect(configDir, request.Args[1:])
 	}
 	defer dbMutex.Unlock()
-	return executeAdminCommand(configDir, db, request.Args, wgDev, true)
+	return executeAdminCommandWithDBLockState(configDir, db, request.Args, wgDev, true, true)
 }
 
 func isServerBackupAdminCommand(args []string) bool {
@@ -2365,21 +2396,42 @@ func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error
 	return adminResponse{OK: true, Message: "Счётчики трафика сброшены", Server: buildAdminServerInfo(configDir, loaded)}, nil
 }
 
-func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args []string) (adminResponse, error) {
+func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args []string, dbLockedArg ...bool) (adminResponse, error) {
+	dbLocked := len(dbLockedArg) > 0 && dbLockedArg[0]
 	fs := flag.NewFlagSet("ack-traffic-generation", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	password := fs.String("password", "", "пароль клиента")
 	sessionID := fs.String("session-id", "", "идентификатор сессии трафика")
 	generation := fs.Uint64("generation", ^uint64(0), "подтверждённое поколение счётчиков")
+	uploadedBytes := fs.Int64("uploaded-bytes", -1, "подтверждённый объём отдачи")
+	downloadedBytes := fs.Int64("downloaded-bytes", -1, "подтверждённый объём скачивания")
 	if err := fs.Parse(args); err != nil { return adminResponse{}, err }
 	passwordValue:=strings.TrimSpace(*password)
 	sessionValue:=strings.TrimSpace(*sessionID)
-	if passwordValue==""||!validTrafficSessionID(sessionValue)||*generation==^uint64(0){
+	if passwordValue==""||!validTrafficSessionID(sessionValue)||*generation==^uint64(0)||
+		((*uploadedBytes < 0) != (*downloadedBytes < 0)) {
 		return adminResponse{},errors.New("invalid traffic generation acknowledgement")
+	}
+	undrained := false
+	if dbLocked {
+		undrained = trafficGenerationHasUndrainedRuntimeLocked(sessionValue, *generation)
+	} else {
+		undrained = trafficGenerationHasUndrainedRuntime(sessionValue, *generation)
+	}
+	if undrained {
+		return adminResponse{}, errors.New("traffic generation still has active local runtimes or uncheckpointed WAL; retry acknowledgement after drain")
 	}
 	key:=trafficCredentialHistoryKey(passwordValue)
 	if entry:=loaded.Passwords[passwordValue];entry!=nil&&entry.TrafficSessionID==sessionValue{
+		if *generation >= entry.TrafficGeneration {
+			return adminResponse{}, errors.New("cannot acknowledge the active or a future traffic generation")
+		}
 		previous:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
+		if *uploadedBytes >= 0 {
+			if err := validateTrafficGenerationAcknowledgementCounters(entry.TrafficHistory, *generation, *uploadedBytes, *downloadedBytes); err != nil {
+				return adminResponse{}, err
+			}
+		}
 		updated,removed:=removeTrafficGeneration(entry.TrafficHistory,*generation)
 		if !removed{return adminResponse{OK:true,Message:"Traffic generation was already acknowledged"},nil}
 		entry.TrafficHistory=updated
@@ -2391,6 +2443,11 @@ func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args 
 		return adminResponse{OK:true,Message:"Traffic generation acknowledgement is no longer applicable"},nil
 	}
 	previous:=append([]TrafficGenerationSnapshot(nil),tombstone.TrafficHistory...)
+	if *uploadedBytes >= 0 {
+		if err := validateTrafficGenerationAcknowledgementCounters(tombstone.TrafficHistory, *generation, *uploadedBytes, *downloadedBytes); err != nil {
+			return adminResponse{}, err
+		}
+	}
 	updated,removed:=removeTrafficGeneration(tombstone.TrafficHistory,*generation)
 	if !removed{return adminResponse{OK:true,Message:"Traffic generation was already acknowledged"},nil}
 	if len(updated)==0{delete(loaded.DeletedTraffic,key)}else{tombstone.TrafficHistory=updated;loaded.DeletedTraffic[key]=tombstone}
@@ -2400,6 +2457,18 @@ func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args 
 		return adminResponse{},err
 	}
 	return adminResponse{OK:true,Message:"Deleted traffic generation acknowledged"},nil
+}
+
+func validateTrafficGenerationAcknowledgementCounters(history []TrafficGenerationSnapshot, generation uint64, uploadedBytes, downloadedBytes int64) error {
+	for _, item := range history {
+		if item.Generation != generation { continue }
+		if item.UpBytes != uploadedBytes || item.DownBytes != downloadedBytes {
+			return errors.New("traffic generation counters changed after the central snapshot; resend the latest cumulative snapshot before acknowledgement")
+		}
+		return nil
+	}
+	// Missing history is an idempotent acknowledgement retry: it was already removed.
+	return nil
 }
 
 func removeTrafficGeneration(history []TrafficGenerationSnapshot,generation uint64)([]TrafficGenerationSnapshot,bool){

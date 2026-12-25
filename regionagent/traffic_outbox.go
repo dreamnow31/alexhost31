@@ -2,6 +2,8 @@ package regionagent
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,6 +61,7 @@ type trafficOutboxStream struct {
 type trafficOutboxDiskState struct {
 	Version int `json:"version"`
 	Streams map[string]trafficOutboxStream `json:"streams"`
+	Checksum string `json:"checksum,omitempty"`
 }
 
 type TrafficOutbox struct {
@@ -94,6 +97,23 @@ func OpenTrafficOutbox(path string) (*TrafficOutbox, error) {
 	var trailing any
 	if err:=decoder.Decode(&trailing);err!=io.EOF{return nil,ErrTrafficOutboxInvalid}
 	if err:=validateTrafficOutboxState(outbox.state);err!=nil{return nil,err}
+	legacyChecksum := outbox.state.Checksum == ""
+	if !legacyChecksum && outbox.state.Checksum != trafficOutboxChecksum(outbox.state) {
+		return nil, ErrTrafficOutboxInvalid
+	}
+	for key, stream := range outbox.state.Streams {
+		if stream.Pending != nil {
+			pending := *stream.Pending
+			pending.Finalized = stream.Finalized
+			stream.Pending = &pending
+			outbox.state.Streams[key] = stream
+		}
+	}
+	if legacyChecksum {
+		if err := outbox.persistLocked(); err != nil {
+			return nil, fmt.Errorf("upgrade traffic outbox integrity checksum: %w", err)
+		}
+	}
 	return outbox,nil
 }
 
@@ -195,7 +215,7 @@ func (o *TrafficOutbox) IsAcknowledged(in TrafficObservation) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	stream,ok:=o.state.Streams[trafficOutboxKey(in.RemoteAccountRef,in.TrafficSessionID,in.CounterGeneration)]
-	return ok&&stream.Pending==nil&&stream.UploadedBytes==in.UploadedBytes&&stream.DownloadedBytes==in.DownloadedBytes
+	return ok&&stream.Pending==nil&&stream.UploadedBytes==in.UploadedBytes&&stream.DownloadedBytes==in.DownloadedBytes&&(!in.Finalized||stream.Finalized)
 }
 
 func (o *TrafficOutbox) Pending() []TrafficSnapshot {
@@ -212,6 +232,53 @@ func (o *TrafficOutbox) Pending() []TrafficSnapshot {
 		return a.Sequence<b.Sequence
 	})
 	return result
+}
+
+// AcknowledgedFinalized returns finalized streams whose central snapshot
+// was durably acknowledged but whose local cleanup may need a crash retry.
+func (o *TrafficOutbox) AcknowledgedFinalized() []TrafficObservation {
+	if o == nil { return nil }
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	result := make([]TrafficObservation, 0)
+	for _, stream := range o.state.Streams {
+		if !stream.Finalized || stream.Pending != nil { continue }
+		result = append(result, TrafficObservation{
+			RemoteAccountRef: stream.RemoteAccountRef,
+			TrafficSessionID: stream.TrafficSessionID,
+			CounterGeneration: stream.CounterGeneration,
+			UploadedBytes: stream.UploadedBytes,
+			DownloadedBytes: stream.DownloadedBytes,
+			ObservedAt: time.Now().UTC(),
+			Finalized: true,
+		})
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].RemoteAccountRef != result[j].RemoteAccountRef { return result[i].RemoteAccountRef < result[j].RemoteAccountRef }
+		if result[i].TrafficSessionID != result[j].TrafficSessionID { return result[i].TrafficSessionID < result[j].TrafficSessionID }
+		return result[i].CounterGeneration < result[j].CounterGeneration
+	})
+	return result
+}
+
+// ForgetFinalized removes a fully acknowledged finalized stream after the
+// local reset journal has also been cleaned up. Active generations are retained.
+func (o *TrafficOutbox) ForgetFinalized(in TrafficObservation) (bool, error) {
+	if o == nil || !in.Finalized { return false, ErrTrafficOutboxInvalid }
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	key := trafficOutboxKey(in.RemoteAccountRef, in.TrafficSessionID, in.CounterGeneration)
+	stream, ok := o.state.Streams[key]
+	if !ok || !stream.Finalized || stream.Pending != nil ||
+		stream.UploadedBytes != in.UploadedBytes || stream.DownloadedBytes != in.DownloadedBytes {
+		return false, nil
+	}
+	delete(o.state.Streams, key)
+	if err := o.persistLocked(); err != nil {
+		o.state.Streams[key] = stream
+		return false, fmt.Errorf("persist finalized traffic stream cleanup: %w", err)
+	}
+	return true, nil
 }
 
 // Ack removes only the exact pending snapshot acknowledged by the central API.
@@ -236,10 +303,21 @@ func (o *TrafficOutbox) Ack(snapshot TrafficSnapshot) (bool,error) {
 func sameTrafficSnapshot(a,b TrafficSnapshot)bool{
 	return a.RemoteAccountRef==b.RemoteAccountRef&&a.TrafficSessionID==b.TrafficSessionID&&
 		a.CounterGeneration==b.CounterGeneration&&a.Sequence==b.Sequence&&
-		a.UploadedBytes==b.UploadedBytes&&a.DownloadedBytes==b.DownloadedBytes&&a.ObservedAt.Equal(b.ObservedAt)
+		a.UploadedBytes==b.UploadedBytes&&a.DownloadedBytes==b.DownloadedBytes&&a.ObservedAt.Equal(b.ObservedAt)&&a.Finalized==b.Finalized
+}
+
+func trafficOutboxChecksum(state trafficOutboxDiskState) string {
+	payload := struct {
+		Version int `json:"version"`
+		Streams map[string]trafficOutboxStream `json:"streams"`
+	}{Version: state.Version, Streams: state.Streams}
+	data, _ := json.Marshal(payload)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 func (o *TrafficOutbox) persistLocked() error {
+	o.state.Checksum = trafficOutboxChecksum(o.state)
 	data,err:=json.MarshalIndent(o.state,"","  ")
 	if err!=nil{return err}
 	if len(data)>maxTrafficOutboxBytes{return ErrTrafficOutboxInvalid}
