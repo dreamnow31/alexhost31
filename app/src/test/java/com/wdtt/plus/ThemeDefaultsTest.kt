@@ -23,7 +23,7 @@ class ThemeDefaultsTest {
 
     @Test
     fun brightPaletteResolvesToBrightLightAndDarkColors() {
-        assertEquals(Color(0xFFFF6D00), getAppColorScheme("bright", isDark = false).primary)
+        assertEquals(Color(0xFFBF4A00), getAppColorScheme("bright", isDark = false).primary)
         assertEquals(Color(0xFFFFB77D), getAppColorScheme("bright", isDark = true).primary)
     }
 
@@ -38,4 +38,43 @@ class ThemeDefaultsTest {
             getAppColorScheme("espresso", isDark = false).primary
         )
     }
+    @Test
+    fun brightPaletteTextAndActionColorsMeetWcagAaContrast() {
+        listOf(false, true).forEach { isDark ->
+            val scheme = getAppColorScheme("bright", isDark)
+            assertAaContrast("primary", scheme.onPrimary, scheme.primary)
+            assertAaContrast("secondary", scheme.onSecondary, scheme.secondary)
+            assertAaContrast("tertiary", scheme.onTertiary, scheme.tertiary)
+            assertAaContrast("primary container", scheme.onPrimaryContainer, scheme.primaryContainer)
+            assertAaContrast("secondary container", scheme.onSecondaryContainer, scheme.secondaryContainer)
+            assertAaContrast("tertiary container", scheme.onTertiaryContainer, scheme.tertiaryContainer)
+            assertAaContrast("background", scheme.onBackground, scheme.background)
+            assertAaContrast("surface", scheme.onSurface, scheme.surface)
+            assertAaContrast("surface variant", scheme.onSurfaceVariant, scheme.surfaceVariant)
+        }
+    }
+
+    private fun assertAaContrast(label: String, foreground: Color, background: Color) {
+        val foregroundLuminance = relativeLuminance(foreground)
+        val backgroundLuminance = relativeLuminance(background)
+        val lighter = maxOf(foregroundLuminance, backgroundLuminance)
+        val darker = minOf(foregroundLuminance, backgroundLuminance)
+        val ratio = (lighter + 0.05) / (darker + 0.05)
+        org.junit.Assert.assertTrue(
+            "$label contrast ratio $ratio is below WCAG AA 4.5:1",
+            ratio >= 4.5,
+        )
+    }
+
+    private fun relativeLuminance(color: Color): Double {
+        fun linear(channel: Float): Double {
+            val value = channel.toDouble()
+            return if (value <= 0.04045) value / 12.92
+            else Math.pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(color.red) +
+            0.7152 * linear(color.green) +
+            0.0722 * linear(color.blue)
+    }
+
 }
