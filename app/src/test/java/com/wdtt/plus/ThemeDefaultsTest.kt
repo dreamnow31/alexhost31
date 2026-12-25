@@ -8,4 +8,9 @@ class ThemeDefaultsTest {
     fun freshInstallUsesBrightThemeByDefault() {
         assertEquals("light", DEFAULT_THEME_MODE)
     }
+
+    @Test
+    fun freshInstallUsesBrightPaletteByDefault() {
+        assertEquals("bright", DEFAULT_THEME_PALETTE)
+    }
 }
