@@ -273,3 +273,20 @@ func TestCancelTariffPurchaseRouteMapsBusinessErrors(t *testing.T) {
 		})
 	}
 }
+
+
+func TestYooMoneyCheckoutSupportsDocumentedRouteAlias(t *testing.T) {
+	_, store := testAPI(t)
+	handler := NewHTTPHandlerWithYooMoney(store, YooMoneyConfig{})
+	for _, path := range []string{
+		"/api/v1/payments/yoomoney",
+		"/api/v1/account/payments/yoomoney",
+	} {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("route %s status=%d body=%s, want authentication challenge 401", path, rec.Code, rec.Body.String())
+		}
+	}
+}
