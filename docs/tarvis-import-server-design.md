@@ -72,3 +72,16 @@ These are proposed interfaces, not existing routes. Exact route names and payloa
 - Provisioning failure triggers compensation of target-side state only.
 - Source records and backup bytes remain untouched in every success and failure path.
 - Temporary credentials are returned once and cannot be fetched again from operation status.
+
+## Implemented foundation in the current Draft branch
+
+Migration `007_tarvis_import_staging.sql` now adds durable, non-secret PostgreSQL staging tables:
+
+- `tarvis_import_operations` records the administrator actor, target region, request SHA-256, source format version, idempotency key, bounded client count, workflow state and safe failure code.
+- `tarvis_import_clients` records an ordered client slot, source-record digest, allowlisted status/expiry/traffic/quota/speed metadata, staging state and optional target account/binding references.
+- Database constraints enforce administrator-scoped idempotency, digest lengths, supported states, format versions, client-count bounds and non-negative counters.
+- Recovery indexes cover non-terminal operations. No backup bytes, passwords, private keys, WireGuard profiles, temporary credentials or raw source client identifiers are stored.
+
+A PostgreSQL integration test applies the relevant migrations in an isolated schema and verifies successful staging, duplicate idempotency rejection, digest-length validation and non-negative traffic constraints.
+
+**This is schema groundwork only.** No TARVIS HTTP route, account creation, subscription assignment, region-agent call, peer allocation or temporary-password delivery is implemented by this change. Those remain blocked on the authenticated provisioning transport and the complete transaction/recovery workflow described above.
