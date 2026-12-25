@@ -36,6 +36,7 @@ data class TarvisImportPreview(
     val sourceHost: String,
     val createdAt: String,
     val clients: List<TarvisImportPreviewClient>,
+    val sourceFormatVersion: Int = 4,
 ) {
     val activeCount: Int get() = clients.count { it.accessStatus == "active" }
     val expiredCount: Int get() = clients.count { it.accessStatus == "expired" }
@@ -69,7 +70,8 @@ object TarvisImportPreviewParser {
         require(backup.optString("format") == "wdtt-server-backup") {
             "В файле отсутствует база сервера TARVIS."
         }
-        require(backup.optInt("version") in 2..4) {
+        val sourceFormatVersion = backup.optInt("version")
+        require(sourceFormatVersion in 2..4) {
             "Версия базы TARVIS не поддерживается."
         }
         val createdAt = backup.optString("created_at")
@@ -88,7 +90,7 @@ object TarvisImportPreviewParser {
         require(backup.optString("owner_profile_source").let { it.isBlank() || it == "server" }) {
             "Источник профиля владельца в резервной копии не поддерживается."
         }
-        validateBackupAuxiliaryFiles(backup, backup.optInt("version"))
+        validateBackupAuxiliaryFiles(backup, sourceFormatVersion)
         val encoded = backup.optString("passwords_json_b64")
         val expectedHash = backup.optString("passwords_json_sha256")
         require(encoded.isNotBlank() && encoded.length <= 4 * ((MAX_DATABASE_BYTES + 2) / 3)) {
@@ -222,7 +224,7 @@ object TarvisImportPreviewParser {
                 )
                 // Do not retain the legacy key in the preview model.
             }
-            return TarvisImportPreview(sourceHost, createdAt, clients)
+            return TarvisImportPreview(sourceHost, createdAt, clients, sourceFormatVersion)
         } finally {
             database.fill(0)
         }
