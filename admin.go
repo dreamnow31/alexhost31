@@ -2423,6 +2423,9 @@ func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args 
 	}
 	key:=trafficCredentialHistoryKey(passwordValue)
 	if entry:=loaded.Passwords[passwordValue];entry!=nil&&entry.TrafficSessionID==sessionValue{
+		if *generation >= entry.TrafficGeneration {
+			return adminResponse{}, errors.New("cannot acknowledge the active or a future traffic generation")
+		}
 		previous:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
 		if *uploadedBytes >= 0 {
 			if err := validateTrafficGenerationAcknowledgementCounters(entry.TrafficHistory, *generation, *uploadedBytes, *downloadedBytes); err != nil {
