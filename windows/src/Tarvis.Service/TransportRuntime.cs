@@ -841,6 +841,7 @@ internal sealed partial class TransportRuntime : IAsyncDisposable
             else { Event("user_interaction_required", "Запрос CAPTCHA отклонён; повторите подключение", "warning"); CancelProbe(); _ = StopForInteractionAsync(startedGeneration); }
             return;
         }
+        if (desired == null) return;
         if (line == "VPN_INTERFACE_READY_V1")
         {
             Interlocked.Exchange(ref vpnInterfaceReadyGeneration, startedGeneration);
