@@ -198,6 +198,32 @@ func(h *Handler)accountTraffic(ctx context.Context,accountRef string)(AccountTra
   ObservedAt:time.Now().UTC(),
  },nil
 }
+// ReadAccountTrafficSnapshots takes one authenticated local admin list snapshot
+// and selects only credentials derived from the central region binding list.
+func ReadAccountTrafficSnapshots(ctx context.Context, executor AdminExecutor, accountKey []byte, accountRefs []string) ([]TrafficObservation,error) {
+ if executor==nil||len(accountKey)<32{return nil,errors.New("invalid regional traffic read request")}
+ response,err:=executor.Execute(ctx,[]string{"list"})
+ if err!=nil{return nil,err}
+ byPassword:=make(map[string]AdminPassword,len(response.Passwords))
+ for _,entry:=range response.Passwords{if entry.Password!=""{byPassword[entry.Password]=entry}}
+ observations:=make([]TrafficObservation,0,len(accountRefs))
+ observedAt:=time.Now().UTC()
+ for _,accountRef:=range accountRefs{
+  if !validAccountRef(accountRef){return nil,errors.New("central region binding returned an invalid account reference")}
+  entry,ok:=byPassword[deriveClientPassword(accountKey,accountRef)]
+  if !ok{continue}
+  if !trafficSessionIDPattern.MatchString(entry.TrafficSessionID)||entry.TrafficGeneration<0||entry.DownBytes<0||entry.UpBytes<0{
+   return nil,fmt.Errorf("regional admin list has invalid traffic counters for account %s",accountRef)
+  }
+  observations=append(observations,TrafficObservation{
+   RemoteAccountRef:accountRef,TrafficSessionID:entry.TrafficSessionID,
+   CounterGeneration:entry.TrafficGeneration,UploadedBytes:entry.UpBytes,
+   DownloadedBytes:entry.DownBytes,ObservedAt:observedAt,
+  })
+ }
+ return observations,nil
+}
+
 // ReadAccountTrafficSnapshot reads trusted counters from the local WDTT admin
 // interface. The derived client password is used only for the local details
 // command and is never included in the returned observation.
