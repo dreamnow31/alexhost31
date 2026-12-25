@@ -397,6 +397,8 @@ func TestAdminSocketAppliesClientChangesWithoutRestart(t *testing.T) {
 	db.Passwords[password].DeviceID = "phone"
 	db.Passwords[password].DownBytes = 1024
 	db.Passwords[password].UpBytes = 2048
+	db.Passwords[password].BillingDownBytes = 8192
+	db.Passwords[password].BillingUpBytes = 4096
 	if err := saveAdminDB(configDir, db); err != nil {
 		dbMutex.Unlock()
 		t.Fatal(err)
@@ -416,6 +418,9 @@ func TestAdminSocketAppliesClientChangesWithoutRestart(t *testing.T) {
 	request("reset-traffic")
 	if db.Passwords[password].DownBytes != 0 || db.Passwords[password].UpBytes != 0 {
 		t.Fatal("traffic counters were not reset")
+	}
+	if db.Passwords[password].BillingDownBytes != 8192 || db.Passwords[password].BillingUpBytes != 4096 {
+		t.Fatal("billing counters must survive statistics reset")
 	}
 	request(
 		"merge-client-traffic",
