@@ -665,6 +665,9 @@ func TestGlobalDeviceLimitCountsLegacyAdminDevicesMissingFromDeviceMap(t *testin
 	if got := registeredDeviceCount(loaded); got != 3 {
 		t.Fatalf("legacy owner device was omitted from registered count: got %d want 3", got)
 	}
+	if info := buildAdminServerInfo(t.TempDir(), loaded); info.RegisteredDeviceCount != 3 {
+		t.Fatalf("admin response omitted legacy owner device: got %d want 3", info.RegisteredDeviceCount)
+	}
 	if deviceLimitReached(loaded, "legacy-owner-device") {
 		t.Fatal("a known legacy owner device must reconnect even when its device record is missing")
 	}
