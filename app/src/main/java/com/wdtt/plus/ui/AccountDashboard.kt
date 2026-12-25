@@ -511,7 +511,11 @@ fun AccountDashboard(
             }
             SummaryTile(
                 "Устройства",
-                "${summary?.deviceCount ?: devices.size} / ${devicePolicy?.maxDevices ?: 50}",
+                accountDeviceCountLabel(
+                    summaryDeviceCount = summary?.deviceCount,
+                    loadedDeviceCount = devices.size.takeIf { devices.isNotEmpty() || !isDashboardLoading },
+                    maxDevices = devicePolicy?.maxDevices,
+                ),
                 Icons.Filled.Devices,
             )
 
@@ -1138,6 +1142,14 @@ private fun PendingTariffCard(
 }
 
 @Composable
+internal fun accountDeviceCountLabel(
+    summaryDeviceCount: Int?,
+    loadedDeviceCount: Int?,
+    maxDevices: Int?,
+): String {
+    val current = summaryDeviceCount ?: loadedDeviceCount
+    return "${current?.toString() ?: "—"} / ${maxDevices?.toString() ?: "—"}"
+}
 private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Row(
