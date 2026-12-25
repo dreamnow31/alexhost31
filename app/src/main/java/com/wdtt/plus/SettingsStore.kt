@@ -4178,6 +4178,7 @@ class SettingsStore(context: Context) {
     suspend fun finishServerSetup(profileIndex: Int) {
         require(profileIndex in 0 until VPN_PROFILE_COUNT)
         dataStore.edit { prefs ->
+            if (!canEditVpnProfile(profileIndex, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(DEPLOY_SETUP_COMPLETED, profileIndex)] = true
             prefs[getProfileKey(DEPLOY_SETUP_RESULT_PENDING, profileIndex)] = false
         }
@@ -4185,12 +4186,16 @@ class SettingsStore(context: Context) {
 
     suspend fun dismissServerSetupCompletion(profileIndex: Int) {
         require(profileIndex in 0 until VPN_PROFILE_COUNT)
-        dataStore.edit { it[getProfileKey(DEPLOY_SETUP_RESULT_PENDING, profileIndex)] = false }
+        dataStore.edit {
+            if (!canEditVpnProfile(profileIndex, it[INTERFACE_ROLE].orEmpty())) return@edit
+            it[getProfileKey(DEPLOY_SETUP_RESULT_PENDING, profileIndex)] = false
+        }
     }
 
     suspend fun saveDeploy(ip: String, login: String, pass: String, sshPort: String, dns1: String, dns2: String) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(DEPLOY_IP, profile)] = ip
             prefs[getProfileKey(DEPLOY_LOGIN, profile)] = login
             prefs.putSecret(DEPLOY_PASSWORD_ENCRYPTED, DEPLOY_PASSWORD, pass, profile)
@@ -4202,7 +4207,8 @@ class SettingsStore(context: Context) {
 
     suspend fun saveDeploySshKey(privateKey: String, passphrase: String, profileIndex: Int? = null) {
         dataStore.edit { prefs ->
-            val profile = profileIndex ?: prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (profileIndex ?: prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             val normalizedKey = normalizeSshPrivateKey(privateKey)
             if (normalizedKey.isNotBlank()) prefs[getProfileKey(DEPLOY_SSH_AUTH_MODE, profile)] = "key"
             prefs.putSecret(
@@ -4223,14 +4229,16 @@ class SettingsStore(context: Context) {
     suspend fun saveDeploySshAuthMode(mode: String, profileIndex: Int? = null) {
         require(mode == "password" || mode == "key")
         dataStore.edit { prefs ->
-            val profile = profileIndex ?: prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (profileIndex ?: prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(DEPLOY_SSH_AUTH_MODE, profile)] = mode
         }
     }
 
     suspend fun saveWireGuardExitSshKey(privateKey: String, passphrase: String) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             val normalizedKey = normalizeSshPrivateKey(privateKey)
             prefs.putSecret(WG_EXIT_SSH_PRIVATE_KEY_ENCRYPTED, WG_EXIT_SSH_PRIVATE_KEY, normalizedKey, profile)
             prefs.putSecret(
@@ -4245,7 +4253,8 @@ class SettingsStore(context: Context) {
     suspend fun saveWireGuardExitSshAuthMode(mode: String) {
         require(mode == "password" || mode == "key")
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(WG_EXIT_SSH_AUTH_MODE, profile)] = mode
         }
     }
