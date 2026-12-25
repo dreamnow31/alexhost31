@@ -1901,7 +1901,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 	if strings.HasPrefix(firstStr, "GETCONF:") {
 		parts := strings.Split(strings.TrimSpace(strings.TrimPrefix(firstStr, "GETCONF:")), "|")
 		clientPort := "9000"
-		deviceID := "unknown"
+		deviceID := ""
 		password := ""
 		deviceInfo := deviceInfoPayload{}
 		transportSession := ""
@@ -1920,6 +1920,10 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 		}
 		if len(parts) > 4 {
 			transportSession = strings.TrimSpace(parts[4])
+		}
+		if deviceID == "" {
+			_, _ = clientConn.Write([]byte("DENIED:device_id_required"))
+			return
 		}
 		if len(parts) > 5 {
 			ref, valid := pathprobe.ParseWorker(parts[5])
