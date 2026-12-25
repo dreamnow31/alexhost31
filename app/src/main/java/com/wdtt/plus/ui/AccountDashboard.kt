@@ -889,8 +889,10 @@ fun AccountDashboard(
                                 prepaidPurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
                             } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
+                                if (error is CancellationException) throw error
+                                if (shouldContinueAccountRefresh(accessToken, token)) {
+                                    handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
+                                }
                             } finally { isBusy = false }
                         }
                     }) { Text("Впрок") }
