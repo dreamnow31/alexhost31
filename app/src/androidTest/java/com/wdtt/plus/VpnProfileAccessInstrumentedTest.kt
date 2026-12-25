@@ -123,6 +123,30 @@ class VpnProfileAccessInstrumentedTest {
     }
 
     @Test
+    fun userRoleCannotChangeVpn1CaptchaOrRoutingPreferences() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = SettingsStore(context)
+        val previousRole = store.interfaceRole.first()
+        val before = store.tunnelProfileSnapshot(0)
+        val routingBefore = store.exportVpnRoutingSettings(0)
+        try {
+            store.saveInterfaceRole("user")
+            store.saveCaptchaMode("auto")
+            store.saveCaptchaSolveMethod("blocked-solver")
+            store.saveWbvCaptchaSolveMethod("blocked-webview-solver")
+            store.saveIsWhitelist(true, 0)
+            assertEquals(before, store.tunnelProfileSnapshot(0))
+            assertEquals(routingBefore, store.exportVpnRoutingSettings(0))
+        } finally {
+            store.saveInterfaceRole("admin")
+            store.saveCaptchaMode(before.captchaMode)
+            store.saveCaptchaSolveMethod(before.captchaSolveMethod)
+            store.importVpnRoutingSettings(routingBefore, 0)
+            store.saveInterfaceRole(previousRole)
+        }
+    }
+
+    @Test
     fun accessPolicyProtectsOnlyVpn1ForUserRole() {
         assertFalse(canEditVpnProfile(0, "user"))
         assertTrue(canEditVpnProfile(1, "user"))
