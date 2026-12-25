@@ -82,7 +82,10 @@ type trafficWALDayAggregate struct {
 var (
 	trafficWALState *trafficCheckpointWAL
 	trafficWALPersistedSequence uint64
+	trafficWALUnavailable atomic.Bool
 )
+
+var errTrafficCheckpointUnavailable = errors.New("durable traffic checkpoint storage is unavailable")
 
 func trafficCheckpointWALPath() string {
 	if dbFile == "" {
@@ -402,13 +405,17 @@ func recoverTrafficCheckpointWAL() error {
 	if err != nil { return err }
 	trafficWALPersistedSequence = db.TrafficWALSequence
 	trafficWALState = wal
-	if wal == nil { return nil }
+	if wal == nil {
+		trafficWALUnavailable.Store(false)
+		return nil
+	}
 	if wal.Sequence <= db.TrafficWALSequence {
 		if err := removeTrafficCheckpointWAL(path); err != nil {
 			log.Printf("[TRAFFIC] подтверждённый WAL ожидает удаления: %v", err)
 			return nil
 		}
 		trafficWALState = nil
+		trafficWALUnavailable.Store(false)
 		return nil
 	}
 	if wal.Sequence != db.TrafficWALSequence+1 {
@@ -425,12 +432,14 @@ func recoverTrafficCheckpointWAL() error {
 		return fmt.Errorf("persist replayed traffic WAL: %w", err)
 	}
 	trafficWALPersistedSequence = wal.Sequence
+	trafficWALUnavailable.Store(false)
 	atomic.StoreInt32(&dbTrafficDirty, 0)
 	if err := removeTrafficCheckpointWAL(path); err != nil {
 		log.Printf("[TRAFFIC] восстановленный WAL уже сохранён в базе, но ожидает удаления: %v", err)
 		return nil
 	}
 	trafficWALState = nil
+	trafficWALUnavailable.Store(false)
 	return nil
 }
 
@@ -484,10 +493,12 @@ func checkpointTrafficWAL() error {
 		if item.identity.isMain { sessionID = "admin" }
 		if sessionID != "admin" && !validTrafficSessionID(sessionID) {
 			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
+			trafficWALUnavailable.Store(true)
 			return errors.New("cannot checkpoint traffic without a valid stable session ID")
 		}
 		if down < 0 || up < 0 {
 			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
+			trafficWALUnavailable.Store(true)
 			return errors.New("negative pending traffic counter")
 		}
 		newRecords = append(newRecords, trafficCheckpointWALRecord{
@@ -498,6 +509,7 @@ func checkpointTrafficWAL() error {
 	newRecords, err := mergeTrafficWALRecords(newRecords)
 	if err != nil {
 		restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
+		trafficWALUnavailable.Store(true)
 		return err
 	}
 
@@ -516,12 +528,14 @@ func checkpointTrafficWAL() error {
 	if trafficWALState != nil {
 		if trafficWALState.Sequence != trafficWALPersistedSequence+1 {
 			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
+			trafficWALUnavailable.Store(true)
 			return errors.New("traffic WAL sequence does not follow the durable database sequence")
 		}
 		wal = *trafficWALState
 		wal.Records = append([]trafficCheckpointWALRecord(nil), trafficWALState.Records...)
 		if db.TrafficWALSequence != wal.Sequence {
 			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
+			trafficWALUnavailable.Store(true)
 			return errors.New("in-memory database traffic WAL sequence mismatch")
 		}
 	} else {
@@ -535,19 +549,23 @@ func checkpointTrafficWAL() error {
 	if len(newRecords) > 0 {
 		if err := validateTrafficWALRecordsLocked(newRecords); err != nil {
 			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
+			trafficWALUnavailable.Store(true)
 			return fmt.Errorf("traffic WAL target validation failed: %w", err)
 		}
 		combined := append(append([]trafficCheckpointWALRecord(nil), wal.Records...), newRecords...)
 		wal.Records, err = mergeTrafficWALRecords(combined)
 		if err != nil {
 			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
+			trafficWALUnavailable.Store(true)
 			return err
 		}
 		if err := writeTrafficCheckpointWAL(path, &wal); err != nil {
 			restoreTrafficWALDrained(drainedItems, drainedDown, drainedUp)
+			trafficWALUnavailable.Store(true)
 			return fmt.Errorf("persist traffic WAL before database checkpoint: %w", err)
 		}
 		trafficWALState = &wal
+		trafficWALUnavailable.Store(false)
 		applyTrafficWALRecordsLocked(newRecords)
 		db.TrafficWALSequence = wal.Sequence
 		atomic.StoreInt32(&dbTrafficDirty, 1)
