@@ -368,6 +368,11 @@ func registeredDeviceCount(loaded *Database) int {
 	return len(registeredDeviceIDs(loaded))
 }
 
+func normalizeRequiredDeviceID(deviceID string) (string, bool) {
+	deviceID = strings.TrimSpace(deviceID)
+	return deviceID, deviceID != ""
+}
+
 func deviceLimitReached(loaded *Database, deviceID string) bool {
 	deviceID = strings.TrimSpace(deviceID)
 	if loaded == nil || deviceID == "" {
@@ -1921,7 +1926,9 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 		if len(parts) > 4 {
 			transportSession = strings.TrimSpace(parts[4])
 		}
-		if deviceID == "" {
+		var hasDeviceID bool
+		deviceID, hasDeviceID = normalizeRequiredDeviceID(deviceID)
+		if !hasDeviceID {
 			_, _ = clientConn.Write([]byte("DENIED:device_id_required"))
 			return
 		}
