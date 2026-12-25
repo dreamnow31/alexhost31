@@ -55,7 +55,7 @@ func TestUnixSocketExecutorRejectsUnsafeSocketPath(t *testing.T) {
 	if _, err := NewUnixSocketExecutor("relative.sock", time.Second); err == nil {
 		t.Fatal("relative socket path was accepted")
 	}
-	if _, err := NewUnixSocketExecutor(filepath.Join(t.TempDir(), "..", "socket.sock"), time.Second); err == nil {
+	if _, err := NewUnixSocketExecutor(t.TempDir() + string(os.PathSeparator) + ".." + string(os.PathSeparator) + "socket.sock", time.Second); err == nil {
 		t.Fatal("non-canonical socket path was accepted")
 	}
 	if _, err := NewUnixSocketExecutor(filepath.Join(t.TempDir(), "socket.sock"), time.Minute); err == nil {
