@@ -884,6 +884,22 @@ object ServerAdminClient {
             }
         }
         val defaultPorts = server.optString("default_ports", "56000,56001,9000")
+        val calculatedRegisteredDeviceCount = buildSet {
+            clients.map { it.deviceId.trim() }.filter { it.isNotEmpty() }.forEach(::add)
+            val ownerIds = server.optJSONObject("admin_profile")?.optJSONArray("device_ids")
+            if (ownerIds != null) {
+                for (index in 0 until ownerIds.length()) {
+                    ownerIds.optString(index).trim().takeIf { it.isNotEmpty() }?.let(::add)
+                }
+            }
+            val orphanIds = server.optJSONArray("orphan_devices")
+            if (orphanIds != null) {
+                for (index in 0 until orphanIds.length()) {
+                    orphanIds.optJSONObject(index)?.optString("device_id")?.trim()
+                        ?.takeIf { it.isNotEmpty() }?.let(::add)
+                }
+            }
+        }.size
         return ServerAdminState(
             publicHost = server.optString("public_ip", ""),
             effectivePublicHost = server.optString("effective_public_ip", ""),
@@ -915,11 +931,10 @@ object ServerAdminClient {
             settingsRevision = server.optString("settings_revision", ""),
             clientLimitsVersion = server.optInt("client_limits_version", 0),
             clientPresenceVersion = server.optInt("client_presence_version", 0),
-            maxDevices = server.optInt("max_devices", 3000).coerceIn(1, 3000),
+            maxDevices = server.optInt("max_devices", 3000).takeIf { it in 1..3000 } ?: 3000,
             registeredDeviceCount = server.optInt(
                 "registered_device_count",
-                clients.map { it.deviceId.trim() }.filter { it.isNotEmpty() }.distinct().size +
-                    server.optInt("owner_device_count", 0) + server.optInt("orphan_device_count", 0)
+                calculatedRegisteredDeviceCount
             ).coerceAtLeast(0),
         )
     }
