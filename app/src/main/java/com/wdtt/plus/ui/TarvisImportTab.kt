@@ -171,7 +171,15 @@ private fun TarvisImportClientCard(client: TarvisImportPreviewClient) {
                 style = MaterialTheme.typography.bodySmall,
             )
             Text("Трафик: ↓ ${formatImportBytes(client.downBytes)} · ↑ ${formatImportBytes(client.upBytes)}")
-            client.quotaBytes?.let { Text("Квота: ${formatImportBytes(it)}") }
+            if (client.quotaMode == "split") {
+                val downloadQuota = client.downloadQuotaBytes?.let(::formatImportBytes) ?: "без лимита"
+                val uploadQuota = client.uploadQuotaBytes?.let(::formatImportBytes) ?: "без лимита"
+                if (client.downloadQuotaBytes != null || client.uploadQuotaBytes != null) {
+                    Text("Раздельная квота: ↓ $downloadQuota · ↑ $uploadQuota")
+                }
+            } else {
+                client.quotaBytes?.let { Text("Квота: ${formatImportBytes(it)}") }
+            }
             if (client.downloadKbps > 0 || client.uploadKbps > 0) {
                 Text("Скорость: ↓ ${client.downloadKbps} Кбит/с · ↑ ${client.uploadKbps} Кбит/с")
             }
