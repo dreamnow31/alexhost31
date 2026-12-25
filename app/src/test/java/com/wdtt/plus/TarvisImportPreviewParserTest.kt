@@ -109,6 +109,21 @@ class TarvisImportPreviewParserTest {
     }
 
     @Test
+    fun rejectsTamperedAuxiliaryFileChecksums() {
+        val invalidWgKeys = JSONObject(backup(database()))
+            .put("wg_keys_dat_sha256", "0".repeat(64))
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(invalidWgKeys.toString(), 1_800_000_000L)
+        }
+
+        val invalidPolicy = JSONObject(backup(database()))
+            .put("backup_policy_json_sha256", "f".repeat(64))
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(invalidPolicy.toString(), 1_800_000_000L)
+        }
+    }
+
+    @Test
     fun rejectsUnsupportedFormatAndInvalidCounters() {
         val unsupported = JSONObject(backup(database())).put("version", 99)
         assertThrows(IllegalArgumentException::class.java) {
