@@ -1606,7 +1606,7 @@ func adminSetPassword(configDir string, loaded *Database, args []string) (adminR
 	}, nil
 }
 
-const maxDeletedTrafficCredentials = 256
+const maxDeletedTrafficCredentials = 128
 
 func trafficCredentialHistoryKey(password string) string {
 	sum := sha256.Sum256([]byte(password))
@@ -1651,7 +1651,8 @@ func adminDeletePassword(configDir string, loaded *Database, args []string) (adm
 	unbindPasswordDeviceAdmin(loaded,entry)
 	delete(loaded.Passwords,password)
 	if err := saveAdminDB(configDir, loaded); err != nil {
-		loaded.Passwords[password]=&previousEntry
+		loaded.Passwords[password]=entry
+		*entry=previousEntry
 		loaded.Devices=previousDevices
 		if tombstone!=nil{
 			if hadPreviousTombstone{loaded.DeletedTraffic[key]=previousTombstone}else{delete(loaded.DeletedTraffic,key)}
