@@ -37,9 +37,11 @@ class AdaptiveIconSafeZoneTest {
             17f to 22f,
             91f to 22f,
             91f to 51f,
+            91f to 75f,
             76f to 93f,
             54f to 101f,
             32f to 93f,
+            17f to 75f,
             17f to 51f,
         )
         val safeRadius = 33.0
