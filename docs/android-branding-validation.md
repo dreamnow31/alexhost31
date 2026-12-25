@@ -21,7 +21,7 @@
 - The system, light and dark appearance controls remain available; the existing `indigo`, `forest` and `espresso` palettes remain selectable as standard alternatives.
 - Theme mode, dynamic-color preference and palette continue to be stored in Android DataStore, so a user's selection survives process restarts and app updates.
 - A one-time DataStore migration distinguishes a fresh install from an upgraded installation: fresh installs receive bright/light with dynamic colors off; existing installs without explicit theme keys retain the previous system/indigo/dynamic-color defaults. Any already saved user choices always win and are never overwritten.
-- Theme palette defaults in settings import/export remain aligned with the fresh-install default when older settings files do not contain a palette.
+- Theme mode, dynamic-color and palette fallbacks in settings import/export use the same install-aware defaults when older settings files omit those fields.
 - Palette swatches expose localized names and selected state to accessibility services and remote-control focus navigation.
 - Donation/support actions use the active theme's primary/secondary colors with their matching foreground tokens; online-client indicators select contrast-safe green tokens for the active light/dark surface.
 
