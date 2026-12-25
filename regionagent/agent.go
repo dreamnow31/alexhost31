@@ -273,7 +273,8 @@ func ReadAccountTrafficSnapshots(ctx context.Context, executor AdminExecutor, ac
 // after the central API has acknowledged its cumulative report.
 func AcknowledgeTrafficGeneration(ctx context.Context,executor AdminExecutor,accountKey []byte,snapshot TrafficSnapshot)error{
  if executor==nil||len(accountKey)<32||!validAccountRef(snapshot.RemoteAccountRef)||
-  !trafficSessionIDPattern.MatchString(snapshot.TrafficSessionID)||snapshot.CounterGeneration<0{
+  !trafficSessionIDPattern.MatchString(snapshot.TrafficSessionID)||snapshot.CounterGeneration<0||
+  snapshot.UploadedBytes<0||snapshot.DownloadedBytes<0{
   return errors.New("invalid traffic generation acknowledgement")
  }
  password:=deriveClientPassword(accountKey,snapshot.RemoteAccountRef)
