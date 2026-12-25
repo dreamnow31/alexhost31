@@ -10,6 +10,12 @@ class TunnelAutomationPolicyTest {
         override fun write(state: TunnelAutomationState) { this.state = state }
     }
 
+    @Test fun `preferred VPN auto start can be claimed only once per process`() {
+        val gate = PreferredVpnAutoStartGate()
+        assertTrue(gate.claim())
+        assertFalse(gate.claim())
+    }
+
     @Test fun `launcher process start connects the persisted profile unless already active or attempted`() {
         assertTrue(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = true,
