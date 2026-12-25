@@ -365,6 +365,9 @@ object TarvisImportPreviewParser {
         if (!has(key) || isNull(key)) return default
         val number = opt(key) as? Number
             ?: throw IllegalArgumentException("Поле $key должно быть целым числом.")
+        require(number !is Float && number !is Double && number !is BigDecimal) {
+            "Поле $key должно быть целым числом без дробной части."
+        }
         return runCatching { BigDecimal(number.toString()).longValueExact() }
             .getOrElse { throw IllegalArgumentException("Поле $key должно быть целым числом в допустимом диапазоне.") }
     }
