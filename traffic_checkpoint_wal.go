@@ -430,8 +430,8 @@ func recoverTrafficCheckpointWAL() error {
 
 func restoreTrafficWALDrained(items []*accessRuntime, down, up []int64) {
 	for i, item := range items {
-		if down[i] > 0 { item.pendingDown.Add(down[i]) }
-		if up[i] > 0 { item.pendingUp.Add(up[i]) }
+		if down[i] != 0 { item.pendingDown.Add(down[i]) }
+		if up[i] != 0 { item.pendingUp.Add(up[i]) }
 	}
 }
 
