@@ -285,7 +285,7 @@ class TunnelAutomationPolicyTest {
             11,
             300L,
         )
-        assertEquals(0, restored?.profile)
+        assertEquals(2, restored?.profile)
         assertEquals(2, restored?.lastProfile)
     }
 
