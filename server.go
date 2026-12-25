@@ -272,6 +272,17 @@ type PasswordEntry struct {
 	BindHistory    []BindHistoryEntry         `json:"bind_history,omitempty"`
 }
 
+func validTrafficSessionID(value string) bool {
+	if len(value) < 20 || len(value) > 64 { return false }
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') &&
+			!(r >= '0' && r <= '9') && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
 type TrafficGenerationSnapshot struct {
 	Generation uint64 `json:"generation"`
 	DownBytes int64 `json:"down_bytes"`
