@@ -298,6 +298,7 @@ func TestAdminGetTarvisImportStatusReturnsOnlySafeStatusFields(t *testing.T) {
 			FailureCode: &failureCode,
 			Clients: []TarvisImportClientStatus{{
 				ClientIndex: 0,
+				SourceLabel: "Imported test client",
 				SourceStatus: "active",
 				State: "compensation_required",
 				FailureCode: &failureCode,
@@ -315,7 +316,8 @@ func TestAdminGetTarvisImportStatusReturnsOnlySafeStatusFields(t *testing.T) {
 		t.Fatalf("unexpected store call: calls=%d token=%q id=%q", store.statusCalls, store.gotStatusToken, store.gotOperationID)
 	}
 	if !strings.Contains(rec.Body.String(), "region_unavailable") ||
-		!strings.Contains(rec.Body.String(), "compensation_required") {
+		!strings.Contains(rec.Body.String(), "compensation_required") ||
+		!strings.Contains(rec.Body.String(), "Imported test client") {
 		t.Fatalf("response omitted safe operation status: %s", rec.Body.String())
 	}
 	if strings.Contains(rec.Body.String(), "source_record_sha256") ||
