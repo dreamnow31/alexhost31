@@ -463,4 +463,25 @@ class TunnelAutomationPolicyTest {
         }
     }
 
+    @Test
+    fun persistedManualDisconnectSuppressesFreshProcessAutoStartUntilManualConnect() {
+        assertFalse(
+            shouldAttemptPreferredVpnOnProcessLaunch(
+                isLauncherLaunch = true,
+                alreadyAttemptedInProcess = false,
+                hasActiveTunnel = false,
+                selectedProfile = 0,
+                manualDisconnectSuppressed = true,
+            )
+        )
+
+        val freshProcessGate = PreferredVpnAutoStartGate()
+        freshProcessGate.suppress()
+        assertFalse(freshProcessGate.claim())
+
+        // An explicit manual connect clears the persisted suppression and gate.
+        freshProcessGate.allow()
+        assertTrue(freshProcessGate.claim())
+    }
+
 }
