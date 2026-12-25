@@ -1,0 +1,288 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const trafficWALTestSessionID = "AbCdEf0123456789_-AbCd"
+
+func withTrafficWALTestFixture(t *testing.T, path string, generation uint64, history []TrafficGenerationSnapshot, deleted bool) *accessRuntime {
+	t.Helper()
+	oldDB, oldDBFile, oldRegistry := db, dbFile, accessRuntimes
+	oldDirty := atomic.LoadInt32(&dbTrafficDirty)
+	oldWAL, oldPersisted := trafficWALState, trafficWALPersistedSequence
+
+	dbFile = path
+	db = &Database{
+		MainPassword: "wal-test-main",
+		Passwords: make(map[string]*PasswordEntry),
+		Devices: make(map[string]*ClientDevice),
+		DeletedTraffic: make(map[string]DeletedTrafficCredential),
+	}
+	if !deleted {
+		db.Passwords["wal-test-client"] = &PasswordEntry{
+			TrafficSessionID: trafficWALTestSessionID,
+			TrafficGeneration: generation,
+			TrafficHistory: append([]TrafficGenerationSnapshot(nil), history...),
+		}
+	} else {
+		db.DeletedTraffic["deleted-fixture"] = DeletedTrafficCredential{
+			TrafficSessionID: trafficWALTestSessionID,
+			TrafficHistory: append([]TrafficGenerationSnapshot(nil), history...),
+		}
+	}
+	accessRuntimes = newAccessRuntimeRegistry()
+	item := &accessRuntime{
+		identity: accessIdentity{
+			id: "pass:" + wrapKeyID("wal-test-client"),
+			password: "wal-test-client",
+			trafficSessionID: trafficWALTestSessionID,
+			trafficGeneration: generation,
+		},
+		workers: make(map[*accessWorkerLease]struct{}),
+	}
+	accessRuntimes.items[item.identity.runtimeKey()] = item
+	atomic.StoreInt32(&dbTrafficDirty, 0)
+	trafficWALState = nil
+	trafficWALPersistedSequence = db.TrafficWALSequence
+
+	t.Cleanup(func() {
+		db, dbFile, accessRuntimes = oldDB, oldDBFile, oldRegistry
+		atomic.StoreInt32(&dbTrafficDirty, oldDirty)
+		trafficWALState, trafficWALPersistedSequence = oldWAL, oldPersisted
+	})
+	return item
+}
+
+func TestCheckpointTrafficWALPersistsCountersAndSequence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "passwords.json")
+	item := withTrafficWALTestFixture(t, path, 0, nil, false)
+	item.pendingDown.Store(1234)
+	item.pendingUp.Store(5678)
+
+	if err := checkpointTrafficWAL(); err != nil { t.Fatal(err) }
+	if db.Passwords["wal-test-client"].DownBytes != 1234 || db.Passwords["wal-test-client"].UpBytes != 5678 {
+		t.Fatalf("in-memory counters = %d/%d, want 1234/5678", db.Passwords["wal-test-client"].DownBytes, db.Passwords["wal-test-client"].UpBytes)
+	}
+	if db.TrafficWALSequence != 1 || trafficWALPersistedSequence != 1 {
+		t.Fatalf("WAL sequence database=%d persisted=%d, want 1/1", db.TrafficWALSequence, trafficWALPersistedSequence)
+	}
+	if item.pendingDown.Load() != 0 || item.pendingUp.Load() != 0 { t.Fatal("pending counters were not drained") }
+	if _, err := os.Stat(trafficCheckpointWALPath()); !os.IsNotExist(err) {
+		t.Fatalf("WAL should be removed after database checkpoint, stat error=%v", err)
+	}
+	loaded, err := loadDatabaseFile(path)
+	if err != nil { t.Fatal(err) }
+	entry := loaded.Passwords["wal-test-client"]
+	if entry == nil || entry.DownBytes != 1234 || entry.UpBytes != 5678 || loaded.TrafficWALSequence != 1 {
+		t.Fatalf("persisted database entry=%+v sequence=%d", entry, loaded.TrafficWALSequence)
+	}
+}
+
+func TestRecoverTrafficCheckpointWALReplaysBeforeStartup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "passwords.json")
+	withTrafficWALTestFixture(t, path, 0, nil, false)
+	wal := &trafficCheckpointWAL{
+		Version: trafficCheckpointWALVersion,
+		Sequence: 1,
+		Records: []trafficCheckpointWALRecord{{
+			SessionID: trafficWALTestSessionID, Generation: 0, Day: trafficDayKey(time.Now()),
+			DownBytes: 41, UpBytes: 59,
+		}},
+	}
+	if err := writeTrafficCheckpointWAL(trafficCheckpointWALPath(), wal); err != nil { t.Fatal(err) }
+	if err := recoverTrafficCheckpointWAL(); err != nil { t.Fatal(err) }
+	entry := db.Passwords["wal-test-client"]
+	if entry.DownBytes != 41 || entry.UpBytes != 59 || db.TrafficWALSequence != 1 {
+		t.Fatalf("replayed entry=%+v sequence=%d", entry, db.TrafficWALSequence)
+	}
+	if trafficWALState != nil || trafficWALPersistedSequence != 1 {
+		t.Fatalf("recovery state=%+v persisted=%d, want cleared and 1", trafficWALState, trafficWALPersistedSequence)
+	}
+	if _, err := os.Stat(trafficCheckpointWALPath()); !os.IsNotExist(err) {
+		t.Fatalf("replayed WAL should be removed, stat error=%v", err)
+	}
+	loaded, err := loadDatabaseFile(path)
+	if err != nil { t.Fatal(err) }
+	if loaded.Passwords["wal-test-client"].DownBytes != 41 || loaded.Passwords["wal-test-client"].UpBytes != 59 {
+		t.Fatalf("replayed counters were not persisted: %+v", loaded.Passwords["wal-test-client"])
+	}
+	if err := recoverTrafficCheckpointWAL(); err != nil { t.Fatalf("second recovery: %v", err) }
+	if db.Passwords["wal-test-client"].DownBytes != 41 || db.Passwords["wal-test-client"].UpBytes != 59 {
+		t.Fatalf("second recovery duplicated traffic: %+v", db.Passwords["wal-test-client"])
+	}
+}
+
+func TestCheckpointTrafficWALRetainsSnapshotWhenDatabaseSaveFails(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "database-is-a-directory")
+	if err := os.Mkdir(path, 0700); err != nil { t.Fatal(err) }
+	item := withTrafficWALTestFixture(t, path, 0, nil, false)
+	item.pendingDown.Store(10)
+	item.pendingUp.Store(20)
+
+	if err := checkpointTrafficWAL(); err == nil { t.Fatal("database save unexpectedly succeeded") }
+	wal, err := readTrafficCheckpointWAL(trafficCheckpointWALPath())
+	if err != nil { t.Fatal(err) }
+	if wal == nil || wal.Sequence != 1 || len(wal.Records) != 1 || wal.Records[0].DownBytes != 10 || wal.Records[0].UpBytes != 20 {
+		t.Fatalf("durable pending WAL = %+v", wal)
+	}
+	if trafficWALPersistedSequence != 0 || db.TrafficWALSequence != 1 {
+		t.Fatalf("database/WAL sequences persisted=%d memory=%d, want 0/1", trafficWALPersistedSequence, db.TrafficWALSequence)
+	}
+	if item.pendingDown.Load() != 0 || item.pendingUp.Load() != 0 { t.Fatal("durable WAL deltas should not be re-queued") }
+
+	if err := os.Remove(path); err != nil { t.Fatal(err) }
+	if err := checkpointTrafficWAL(); err != nil { t.Fatalf("retry after storage recovery: %v", err) }
+	if trafficWALState != nil || trafficWALPersistedSequence != 1 {
+		t.Fatalf("WAL state after retry=%+v persisted=%d", trafficWALState, trafficWALPersistedSequence)
+	}
+	loaded, err := loadDatabaseFile(path)
+	if err != nil { t.Fatal(err) }
+	if loaded.Passwords["wal-test-client"].DownBytes != 10 || loaded.Passwords["wal-test-client"].UpBytes != 20 {
+		t.Fatalf("retry persisted counters=%+v", loaded.Passwords["wal-test-client"])
+	}
+}
+
+func TestCheckpointTrafficWALRestoresPendingDeltasWhenWALWriteFails(t *testing.T) {
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "not-a-directory")
+	if err := os.WriteFile(blocker, []byte("block"), 0600); err != nil { t.Fatal(err) }
+	item := withTrafficWALTestFixture(t, filepath.Join(blocker, "child", "passwords.json"), 0, nil, false)
+	item.pendingDown.Store(7)
+	item.pendingUp.Store(9)
+
+	if err := checkpointTrafficWAL(); err == nil { t.Fatal("WAL write unexpectedly succeeded below a regular file") }
+	if item.pendingDown.Load() != 7 || item.pendingUp.Load() != 9 {
+		t.Fatalf("failed WAL write lost pending counters: %d/%d", item.pendingDown.Load(), item.pendingUp.Load())
+	}
+	if db.Passwords["wal-test-client"].DownBytes != 0 || db.Passwords["wal-test-client"].UpBytes != 0 {
+		t.Fatal("counters were applied before the WAL became durable")
+	}
+	if trafficWALState != nil || db.TrafficWALSequence != 0 {
+		t.Fatalf("failed WAL write advanced state: state=%+v sequence=%d", trafficWALState, db.TrafficWALSequence)
+	}
+}
+
+func TestCheckpointTrafficWALAppliesLateGenerationToHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "passwords.json")
+	item := withTrafficWALTestFixture(t, path, 0, []TrafficGenerationSnapshot{{
+		Generation: 0, DownBytes: 10, UpBytes: 20, ObservedAt: 100,
+	}}, false)
+	db.Passwords["wal-test-client"].TrafficGeneration = 1
+	item.pendingDown.Store(5)
+	item.pendingUp.Store(7)
+
+	if err := checkpointTrafficWAL(); err != nil { t.Fatal(err) }
+	entry := db.Passwords["wal-test-client"]
+	if entry.DownBytes != 0 || entry.UpBytes != 0 { t.Fatalf("new generation counters changed: %d/%d", entry.DownBytes, entry.UpBytes) }
+	if len(entry.TrafficHistory) != 1 || entry.TrafficHistory[0].Generation != 0 ||
+		entry.TrafficHistory[0].DownBytes != 15 || entry.TrafficHistory[0].UpBytes != 27 {
+		t.Fatalf("late delta was not applied to old generation: %+v", entry.TrafficHistory)
+	}
+}
+
+func TestCheckpointTrafficWALAppliesLateGenerationToDeletedTombstone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "passwords.json")
+	item := withTrafficWALTestFixture(t, path, 0, []TrafficGenerationSnapshot{{
+		Generation: 0, DownBytes: 10, UpBytes: 20, ObservedAt: 100,
+	}}, true)
+	item.pendingDown.Store(5)
+	item.pendingUp.Store(7)
+
+	if err := checkpointTrafficWAL(); err != nil { t.Fatal(err) }
+	tombstone := db.DeletedTraffic["deleted-fixture"]
+	if len(tombstone.TrafficHistory) != 1 || tombstone.TrafficHistory[0].DownBytes != 15 || tombstone.TrafficHistory[0].UpBytes != 27 {
+		t.Fatalf("late delta was not applied to deleted tombstone: %+v", tombstone)
+	}
+}
+
+func TestTrafficGenerationAckWaitsForRuntimeAndUnpersistedWAL(t *testing.T) {
+	item := withTrafficWALTestFixture(t, filepath.Join(t.TempDir(), "passwords.json"), 0, nil, false)
+	accessRuntimes.mu.Lock()
+	item.activeWorkers = 1
+	accessRuntimes.mu.Unlock()
+	if !trafficGenerationHasUndrainedRuntime(trafficWALTestSessionID, 0) { t.Fatal("active runtime should defer acknowledgement") }
+
+	accessRuntimes.mu.Lock()
+	item.activeWorkers = 0
+	accessRuntimes.mu.Unlock()
+	trafficWALState = &trafficCheckpointWAL{Sequence: 1, Records: []trafficCheckpointWALRecord{{
+		SessionID: trafficWALTestSessionID, Generation: 0, Day: trafficDayKey(time.Now()), DownBytes: 1,
+	}}}
+	trafficWALPersistedSequence = 0
+	if !trafficGenerationHasUndrainedRuntime(trafficWALTestSessionID, 0) { t.Fatal("unpersisted WAL should defer acknowledgement") }
+	trafficWALPersistedSequence = 1
+	if trafficGenerationHasUndrainedRuntime(trafficWALTestSessionID, 0) { t.Fatal("persisted WAL with no active runtime should allow acknowledgement") }
+}
+
+func TestReadTrafficCheckpointWALRejectsCorruptChecksum(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "traffic-wal.json")
+	wal := &trafficCheckpointWAL{
+		Version: trafficCheckpointWALVersion, Sequence: 1,
+		Records: []trafficCheckpointWALRecord{{
+			SessionID: trafficWALTestSessionID, Generation: 0, Day: trafficDayKey(time.Now()), DownBytes: 1,
+		}},
+	}
+	if err := writeTrafficCheckpointWAL(path, wal); err != nil { t.Fatal(err) }
+	data, err := os.ReadFile(path)
+	if err != nil { t.Fatal(err) }
+	var stored trafficCheckpointWAL
+	if err := json.Unmarshal(data, &stored); err != nil { t.Fatal(err) }
+	stored.Records[0].DownBytes++
+	data, err = json.Marshal(stored)
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, data, 0600); err != nil { t.Fatal(err) }
+	if _, err := readTrafficCheckpointWAL(path); err == nil { t.Fatal("corrupt WAL checksum was accepted") }
+}
+
+func TestRecoverTrafficCheckpointWALFailsClosedForUnknownSession(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "passwords.json")
+	withTrafficWALTestFixture(t, path, 0, nil, false)
+	wal := &trafficCheckpointWAL{
+		Version: trafficCheckpointWALVersion,
+		Sequence: 1,
+		Records: []trafficCheckpointWALRecord{{
+			SessionID: "ZyXwVu9876543210_-AbCd", Generation: 0, Day: trafficDayKey(time.Now()),
+			DownBytes: 3, UpBytes: 4,
+		}},
+	}
+	if err := writeTrafficCheckpointWAL(trafficCheckpointWALPath(), wal); err != nil { t.Fatal(err) }
+	if err := recoverTrafficCheckpointWAL(); err == nil { t.Fatal("unknown WAL session was accepted") }
+	entry := db.Passwords["wal-test-client"]
+	if entry.DownBytes != 0 || entry.UpBytes != 0 || db.TrafficWALSequence != 0 {
+		t.Fatalf("unknown session changed database: entry=%+v sequence=%d", entry, db.TrafficWALSequence)
+	}
+	if _, err := os.Stat(trafficCheckpointWALPath()); err != nil {
+		t.Fatalf("unreplayed WAL must be retained for safe recovery: %v", err)
+	}
+}
+
+func TestRecoverTrafficCheckpointWALRemovesAlreadyPersistedSnapshot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "passwords.json")
+	withTrafficWALTestFixture(t, path, 0, nil, false)
+	db.Passwords["wal-test-client"].DownBytes = 41
+	db.Passwords["wal-test-client"].UpBytes = 59
+	db.TrafficWALSequence = 1
+	wal := &trafficCheckpointWAL{
+		Version: trafficCheckpointWALVersion,
+		Sequence: 1,
+		Records: []trafficCheckpointWALRecord{{
+			SessionID: trafficWALTestSessionID, Generation: 0, Day: trafficDayKey(time.Now()),
+			DownBytes: 41, UpBytes: 59,
+		}},
+	}
+	if err := writeTrafficCheckpointWAL(trafficCheckpointWALPath(), wal); err != nil { t.Fatal(err) }
+	if err := recoverTrafficCheckpointWAL(); err != nil { t.Fatal(err) }
+	if db.Passwords["wal-test-client"].DownBytes != 41 || db.Passwords["wal-test-client"].UpBytes != 59 {
+		t.Fatalf("already persisted WAL was replayed twice: %+v", db.Passwords["wal-test-client"])
+	}
+	if _, err := os.Stat(trafficCheckpointWALPath()); !os.IsNotExist(err) {
+		t.Fatalf("already persisted WAL was not removed, stat error=%v", err)
+	}
+}
