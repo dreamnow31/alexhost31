@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"regexp"
 	"strings"
 	"time"
@@ -201,7 +200,7 @@ func (s *PostgresStore) RecordRegionalTrafficSnapshot(ctx context.Context, regio
 	}
 	deltaUploaded := in.UploadedBytes - uploaded
 	deltaDownloaded := in.DownloadedBytes - downloaded
-	if deltaUploaded > math.MaxInt64-deltaDownloaded {
+	if deltaUploaded > int64(^uint64(0)>>1)-deltaDownloaded {
 		return RegionalTrafficSnapshotResult{}, ErrRegionalTrafficInvalid
 	}
 	deltaBytes := deltaUploaded + deltaDownloaded
