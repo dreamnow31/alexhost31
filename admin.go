@@ -1193,6 +1193,7 @@ func adminExportClientState(configDir string, loaded *Database, args []string) (
 		Password:       password,
 		DownBytes:      entry.DownBytes,
 		UpBytes:        entry.UpBytes,
+		TrafficGeneration: entry.TrafficGeneration,
 		Traffic:        append([]TrafficBucket(nil), entry.Traffic...),
 		TrafficImports: cloneTrafficImports(entry.TrafficImports),
 		BindHistory:    append([]BindHistoryEntry(nil), entry.BindHistory...),
@@ -1254,6 +1255,7 @@ func adminImportClientState(configDir string, loaded *Database, args []string) (
 	previousLimits := entry.Limits
 	previousDown := entry.DownBytes
 	previousUp := entry.UpBytes
+	previousTrafficGeneration := entry.TrafficGeneration
 	previousTraffic := append([]TrafficBucket(nil), entry.Traffic...)
 	previousImports := cloneTrafficImports(entry.TrafficImports)
 	previousHistory := append([]BindHistoryEntry(nil), entry.BindHistory...)
@@ -1263,6 +1265,7 @@ func adminImportClientState(configDir string, loaded *Database, args []string) (
 	entry.Limits.checkpoint()
 	entry.DownBytes = state.DownBytes
 	entry.UpBytes = state.UpBytes
+	entry.TrafficGeneration = state.TrafficGeneration
 	entry.Traffic = append([]TrafficBucket(nil), state.Traffic...)
 	entry.TrafficImports = cloneTrafficImports(state.TrafficImports)
 	if entry.TrafficImports == nil {
@@ -1274,6 +1277,7 @@ func adminImportClientState(configDir string, loaded *Database, args []string) (
 		entry.Limits = previousLimits
 		entry.DownBytes = previousDown
 		entry.UpBytes = previousUp
+		entry.TrafficGeneration = previousTrafficGeneration
 		entry.Traffic = previousTraffic
 		entry.TrafficImports = previousImports
 		entry.BindHistory = previousHistory
