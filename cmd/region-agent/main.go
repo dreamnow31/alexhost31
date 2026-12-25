@@ -134,6 +134,7 @@ func runTrafficReporting(ctx context.Context,executor regionagent.AdminExecutor,
     log.Printf("regional traffic snapshot acknowledgement invalid; snapshot retained")
     continue
    }
+   if localAckErr:=regionagent.AcknowledgeTrafficGeneration(callCtx,executor,accountKey,snapshot);localAckErr!=nil{log.Printf("local traffic reset journal acknowledgement deferred: %v",localAckErr);continue}
    if _,ackErr:=outbox.Ack(snapshot);ackErr!=nil{log.Printf("regional traffic acknowledgement could not be persisted: %v",ackErr)}
   }
  }
