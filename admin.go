@@ -2285,7 +2285,7 @@ const maxPendingTrafficGenerations = 24
 func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error) {
 	for _, entry := range loaded.Passwords {
 		if entry == nil { continue }
-		if entry.TrafficGeneration == ^uint64(0) {
+		if entry.TrafficGeneration >= uint64(^uint64(0)>>1) {
 			return adminResponse{}, errors.New("traffic counter generation exhausted")
 		}
 		if entry.DownBytes < 0 || entry.UpBytes < 0 {
