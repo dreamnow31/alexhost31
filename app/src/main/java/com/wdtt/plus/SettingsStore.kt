@@ -2340,13 +2340,16 @@ class SettingsStore(context: Context) {
 
     suspend fun resetProfile(profile: Int) {
         val index = profile.coerceIn(0, VPN_PROFILE_COUNT - 1)
-        if (!canEditVpnProfile(index, dataStore.data.first()[INTERFACE_ROLE].orEmpty())) return
-        TeamsGuestStorage.erase(appContext, localContinuationProfile(index).identity)
-        com.wdtt.plus.vk.VkAuthorizedGateway.eraseProfileAccount(appContext, localContinuationProfile(index))
+        var resetApplied = false
         dataStore.edit { prefs ->
             if (!canEditVpnProfile(index, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             resetProfilePreferences(prefs, index)
+            resetApplied = true
         }
+        if (!resetApplied) return
+        val identity = localContinuationProfile(index).identity
+        TeamsGuestStorage.erase(appContext, identity)
+        com.wdtt.plus.vk.VkAuthorizedGateway.eraseProfileAccount(appContext, localContinuationProfile(index))
     }
 
     internal fun vkHashesForProfile(profileIndex: Int): Flow<List<String>> {
