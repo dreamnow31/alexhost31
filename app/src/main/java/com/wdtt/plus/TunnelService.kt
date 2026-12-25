@@ -1522,7 +1522,7 @@ class TunnelService : Service() {
                         !TunnelManager.running.value &&
                         requestedStopReason == effectiveReason
                     ) {
-                        TunnelAutomationRuntime.journal(applicationContext).start(
+                        TunnelAutomationRuntime.journal(applicationContext).startFallback(
                             fallbackProfile,
                             TunnelAutomationRuntime.bootCount(applicationContext),
                             SystemClock.elapsedRealtime(),
