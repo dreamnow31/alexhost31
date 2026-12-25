@@ -800,7 +800,7 @@ fun AccountDashboard(
                     "В тариф включено ${policy.includedDevices} устройств. " +
                         "Дополнительное устройство — ${DecimalFormat("#,##0.00").format(policy.extraDeviceMonthlyKopecks / 100.0)} ₽/мес. " +
                         "Максимум — ${policy.maxDevices} устройств."
-                } ?: "Лимиты устройств пока недоступны.",
+                } ?: if (isDashboardLoading) "Загружаем лимиты устройств…" else "Лимиты устройств пока недоступны.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
