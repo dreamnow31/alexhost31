@@ -186,6 +186,23 @@ func (s *PostgresStore) ClaimClientConfigOperation(ctx context.Context, worker s
 			WHERE attempt_count < max_attempts
 			  AND ((status='pending' AND available_at<=now())
 			       OR (status='processing' AND lease_expires_at<=now()))
+			  AND (
+			      operation_type NOT IN ('prepare','validate','activate')
+			      OR (
+			          EXISTS (
+			              SELECT 1 FROM account_devices d
+			              WHERE d.id=client_configuration_outbox.device_id
+			                AND d.account_id=client_configuration_outbox.account_id
+			                AND d.revoked_at IS NULL AND d.billing_status='active'
+			          )
+			          AND EXISTS (
+			              SELECT 1 FROM subscriptions s
+			              WHERE s.account_id=client_configuration_outbox.account_id
+			                AND s.status IN ('trial','active')
+			                AND s.starts_at<=now() AND (s.ends_at IS NULL OR s.ends_at>now())
+			          )
+			      )
+			  )
 			ORDER BY available_at,id
 			FOR UPDATE SKIP LOCKED LIMIT 1
 		), claimed AS (

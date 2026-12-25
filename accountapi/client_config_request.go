@@ -63,7 +63,8 @@ func (s *PostgresStore) RequestClientConfiguration(ctx context.Context, token st
 
 	var deviceActive bool
 	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM account_devices
-		WHERE id=$1::uuid AND account_id=$2::uuid AND revoked_at IS NULL)`, in.DeviceID, accountID).Scan(&deviceActive)
+		WHERE id=$1::uuid AND account_id=$2::uuid AND revoked_at IS NULL
+		AND billing_status='active')`, in.DeviceID, accountID).Scan(&deviceActive)
 	if err != nil { return ClientConfigRequestResult{}, fmt.Errorf("verify configuration device: %w", err) }
 	if !deviceActive { return ClientConfigRequestResult{}, ErrClientConfigDeviceInvalid }
 
