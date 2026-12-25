@@ -99,6 +99,7 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     moved, err := store.TransitionTarvisImportOperation(token, first.OperationID, TarvisImportProvisioning, "")
     if err != nil || moved.State != TarvisImportProvisioning { t.Fatalf("provision transition=%+v err=%v", moved, err) }
     if _, err = store.TransitionTarvisImportOperation(token, first.OperationID, TarvisImportCompleted, ""); err == nil { t.Fatal("skipped verification and completed operation") }
+    if _, err = store.TransitionTarvisImportOperation(token, first.OperationID, TarvisImportVerifying, "region_timeout"); err == nil { t.Fatal("accepted a failure code for a non-failure state") }
     if _, err = store.TransitionTarvisImportOperation(token, first.OperationID, TarvisImportVerifying, ""); err != nil { t.Fatalf("verify transition: %v", err) }
     completed, err := store.TransitionTarvisImportOperation(token, first.OperationID, TarvisImportCompleted, "")
     if err != nil || completed.State != TarvisImportCompleted || completed.CompletedAt == nil { t.Fatalf("complete transition=%+v err=%v", completed, err) }
