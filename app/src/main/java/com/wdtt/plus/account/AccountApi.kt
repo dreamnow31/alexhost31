@@ -605,7 +605,7 @@ private fun JSONObject.accountOptionalInt(name: String): Int? {
     if (!has(name) || isNull(name)) return null
     return when (val value = opt(name)) {
         is Int -> value
-        is Long -> value.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+        is Long -> value.takeIf { it >= Int.MIN_VALUE.toLong() && it <= Int.MAX_VALUE.toLong() }?.toInt()
             ?: throw IOException("Сервер вернул некорректное поле $name.")
         else -> throw IOException("Сервер вернул некорректное поле $name.")
     }
