@@ -9,7 +9,7 @@ ALTER TABLE regions
     ADD COLUMN IF NOT EXISTS agent_enabled BOOLEAN NOT NULL DEFAULT FALSE;
 
 COMMENT ON COLUMN regions.agent_base_url IS
-    'Private HTTPS origin for the region-agent mTLS service; never returned to account clients.';
+    'Private HTTPS origin for the region-agent mTLS service and never returned to account clients.';
 COMMENT ON COLUMN regions.agent_tls_server_name IS
     'Expected DNS name in the region-agent server certificate; SPIFFE region identity is checked separately.';
 COMMENT ON COLUMN regions.agent_enabled IS
