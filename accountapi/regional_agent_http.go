@@ -72,8 +72,7 @@ func (c *RegionalAgentHTTPClient) ExecuteClientConfigOperation(ctx context.Conte
 	if err != nil { return "regional_target_unavailable", errors.New("regional agent target unavailable") }
 	base, err := validateRegionalAgentTarget(target)
 	if err != nil { return "regional_target_invalid", err }
-	client := c.HTTPClient
-	if client == nil { client = secureRegionalHTTPClient() }
+	client := regionalHTTPClient(c.HTTPClient)
 
 	capabilityURL := base.JoinPath("v1", "capabilities")
 	var caps regionalCapabilityResponse
@@ -135,6 +134,40 @@ func secureRegionalHTTPClient() *http.Client {
 		Transport: transport, Timeout: 12 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+}
+
+
+// regionalHTTPClient applies transport policy even to injected clients. A
+// regional agent must never redirect a bearer-authenticated request to another
+// endpoint, and every call must retain a finite upper bound on its duration.
+func regionalHTTPClient(client *http.Client) *http.Client {
+	if client == nil {
+		return secureRegionalHTTPClient()
+	}
+	safe := *client
+	if safe.Timeout <= 0 || safe.Timeout > 12*time.Second {
+		safe.Timeout = 12 * time.Second
+	}
+	transport := safe.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	if standard, ok := transport.(*http.Transport); ok {
+		cloned := standard.Clone()
+		tlsConfig := &tls.Config{}
+		if cloned.TLSClientConfig != nil {
+			tlsConfig = cloned.TLSClientConfig.Clone()
+		}
+		if tlsConfig.MinVersion < tls.VersionTLS12 {
+			tlsConfig.MinVersion = tls.VersionTLS12
+		}
+		cloned.TLSClientConfig = tlsConfig
+		safe.Transport = cloned
+	}
+	safe.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	return &safe
 }
 
 func (c *RegionalAgentHTTPClient) doJSON(ctx context.Context, client *http.Client, token, method string, endpoint *url.URL, body []byte, out any) error {
