@@ -2521,11 +2521,46 @@ func cleanupExpiredPasswordsManuallyAdminAt(loaded *Database, nowUnix int64) int
 	return cleanupPasswordsAdminAt(loaded, nowUnix, isPasswordManuallyCleanableAt)
 }
 
+func archiveTrafficBeforeCredentialDeletion(loaded *Database,password string,entry *PasswordEntry,nowUnix int64) bool {
+	if loaded==nil||entry==nil{return true}
+	if entry.DownBytes<0||entry.UpBytes<0{return false}
+	if len(entry.TrafficHistory)==0&&entry.DownBytes==0&&entry.UpBytes==0{return true}
+	if !validTrafficSessionID(entry.TrafficSessionID){return false}
+	history:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
+	for _,pending:=range history {
+		if pending.Generation>=entry.TrafficGeneration||pending.DownBytes<0||pending.UpBytes<0||pending.ObservedAt<=0{return false}
+	}
+	if entry.DownBytes>0||entry.UpBytes>0 {
+		if len(history)>=maxPendingTrafficGenerations{return false}
+		observed:=nowUnix
+		if observed<=0{observed=time.Now().Unix()}
+		history=append(history,TrafficGenerationSnapshot{Generation:entry.TrafficGeneration,DownBytes:entry.DownBytes,UpBytes:entry.UpBytes,ObservedAt:observed})
+	}
+	if len(history)>maxPendingTrafficGenerations{return false}
+	key:=trafficCredentialHistoryKey(password)
+	existing,already:=loaded.DeletedTraffic[key]
+	if already {
+		if existing.TrafficSessionID!=entry.TrafficSessionID{return false}
+		merged:=append([]TrafficGenerationSnapshot(nil),existing.TrafficHistory...)
+		seen:=make(map[uint64]struct{},len(merged))
+		for _,item:=range merged{seen[item.Generation]=struct{}{}}
+		for _,item:=range history{if _,ok:=seen[item.Generation];!ok{merged=append(merged,item);seen[item.Generation]=struct{}{}}}
+		history=merged
+		if len(history)>maxPendingTrafficGenerations{return false}
+	} else if len(loaded.DeletedTraffic)>=maxDeletedTrafficCredentials {
+		return false
+	}
+	if loaded.DeletedTraffic==nil{loaded.DeletedTraffic=make(map[string]DeletedTrafficCredential)}
+	loaded.DeletedTraffic[key]=DeletedTrafficCredential{TrafficSessionID:entry.TrafficSessionID,TrafficHistory:history}
+	return true
+}
+
 func cleanupPasswordsAdminAt(loaded *Database, nowUnix int64, shouldRemove func(*PasswordEntry, int64) bool) int {
 	removed := 0
 	deviceCandidates := make(map[string]struct{})
 	for password, entry := range loaded.Passwords {
 		if shouldRemove(entry, nowUnix) {
+			if entry!=nil&&!archiveTrafficBeforeCredentialDeletion(loaded,password,entry,nowUnix){continue}
 			if entry != nil && entry.DeviceID != "" {
 				markActiveBindUnbound(entry, entry.DeviceID, nowUnix)
 				deviceCandidates[entry.DeviceID] = struct{}{}
