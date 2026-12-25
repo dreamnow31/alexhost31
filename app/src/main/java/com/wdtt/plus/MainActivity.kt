@@ -223,7 +223,7 @@ class MainActivity : ComponentActivity() {
         private val preferredVpnAutoStartGate = PreferredVpnAutoStartGate()
 
         internal fun suppressPreferredVpnAutoStartForProcess() {
-            preferredVpnAutoStartGate.claim()
+            preferredVpnAutoStartGate.suppress()
         }
 
         var activeActivities = 0
@@ -305,6 +305,10 @@ class MainActivity : ComponentActivity() {
             val start = withContext(Dispatchers.IO) {
                 buildTunnelStartIntentFromSettings(this@MainActivity, selectedProfile)
             } ?: return@launch
+            // A manual disconnect can happen after the process gate was claimed
+            // but before this coroutine first runs. Suppression is independent of
+            // the one-shot claim and remains visible across every suspension.
+            if (!preferredVpnAutoStartGate.mayStart()) return@launch
             // Recheck because a connection may have started while configuration
             // was being prepared. The captured generation also rejects a manual
             // disconnect that happened during that preparation.
