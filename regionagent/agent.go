@@ -43,7 +43,15 @@ type AdminPassword struct {
  UpBytes int64 `json:"up_bytes"`
  TrafficGeneration int64 `json:"traffic_generation"`
  TrafficSessionID string `json:"traffic_session_id"`
+ TrafficHistory []AdminTrafficGenerationSnapshot `json:"traffic_history"`
 }
+type AdminTrafficGenerationSnapshot struct {
+ Generation int64 `json:"generation"`
+ DownBytes int64 `json:"down_bytes"`
+ UpBytes int64 `json:"up_bytes"`
+ ObservedAt int64 `json:"observed_at"`
+}
+
 type AdminServer struct {
  PublicIP string `json:"public_ip"`
  EffectivePublicIP string `json:"effective_public_ip"`
@@ -215,6 +223,16 @@ func ReadAccountTrafficSnapshots(ctx context.Context, executor AdminExecutor, ac
   if !trafficSessionIDPattern.MatchString(entry.TrafficSessionID)||entry.TrafficGeneration<0||entry.DownBytes<0||entry.UpBytes<0{
    return nil,fmt.Errorf("regional admin list has invalid traffic counters for account %s",accountRef)
   }
+  for _,history:=range entry.TrafficHistory {
+   if history.Generation<0||history.Generation>=entry.TrafficGeneration||history.DownBytes<0||history.UpBytes<0||history.ObservedAt<=0 {
+    return nil,fmt.Errorf("regional admin list has invalid reset history for account %s",accountRef)
+   }
+   observations=append(observations,TrafficObservation{
+    RemoteAccountRef:accountRef,TrafficSessionID:entry.TrafficSessionID,
+    CounterGeneration:history.Generation,UploadedBytes:history.UpBytes,
+    DownloadedBytes:history.DownBytes,ObservedAt:time.Unix(history.ObservedAt,0).UTC(),
+   })
+  }
   observations=append(observations,TrafficObservation{
    RemoteAccountRef:accountRef,TrafficSessionID:entry.TrafficSessionID,
    CounterGeneration:entry.TrafficGeneration,UploadedBytes:entry.UpBytes,
@@ -222,6 +240,23 @@ func ReadAccountTrafficSnapshots(ctx context.Context, executor AdminExecutor, ac
   })
  }
  return observations,nil
+}
+
+// AcknowledgeTrafficGeneration removes a finalized local reset snapshot only
+// after the central API has acknowledged its cumulative report.
+func AcknowledgeTrafficGeneration(ctx context.Context,executor AdminExecutor,accountKey []byte,snapshot TrafficSnapshot)error{
+ if executor==nil||len(accountKey)<32||!validAccountRef(snapshot.RemoteAccountRef)||
+  !trafficSessionIDPattern.MatchString(snapshot.TrafficSessionID)||snapshot.CounterGeneration<0{
+  return errors.New("invalid traffic generation acknowledgement")
+ }
+ password:=deriveClientPassword(accountKey,snapshot.RemoteAccountRef)
+ _,err:=executor.Execute(ctx,[]string{
+  "ack-traffic-generation",
+  "--password="+password,
+  "--session-id="+snapshot.TrafficSessionID,
+  "--generation="+strconv.FormatInt(snapshot.CounterGeneration,10),
+ })
+ return err
 }
 
 // ReadAccountTrafficSnapshot reads trusted counters from the local WDTT admin
