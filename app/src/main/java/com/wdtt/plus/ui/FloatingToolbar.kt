@@ -679,6 +679,13 @@ fun FloatingToolbar(
                                 PaletteCircle("forest", 0xFF5F5D68, currentPalette, onPaletteChange)
                                 PaletteCircle("espresso", 0xFF6D4C41, currentPalette, onPaletteChange)
                             }
+                            Text(
+                                text = "Выбрана: ${paletteDisplayName(currentPalette)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp),
+                                textAlign = TextAlign.Start,
+                            )
                             Spacer(modifier = Modifier.height(6.dp))
                         }
                     }
@@ -1222,14 +1229,7 @@ fun PaletteCircle(
             .remoteCompactFocus(CircleShape)
             .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onClick(paletteId) })
             .semantics {
-                contentDescription = "Палитра: " + when (paletteId) {
-                    "anime-aero" -> "Anime Aero"
-                    "bright" -> "Яркая"
-                    "indigo" -> "Стандартная"
-                    "forest" -> "Лесная"
-                    "espresso" -> "Эспрессо"
-                    else -> paletteId
-                }
+                contentDescription = "Палитра: " + paletteDisplayName(paletteId)
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -1244,4 +1244,14 @@ fun PaletteCircle(
                 )
         )
     }
+}
+
+
+internal fun paletteDisplayName(paletteId: String): String = when (paletteId) {
+    "anime-aero" -> "Anime Aero"
+    "bright" -> "Яркая"
+    "indigo" -> "Стандартная"
+    "forest" -> "Лесная"
+    "espresso" -> "Эспрессо"
+    else -> paletteId
 }
