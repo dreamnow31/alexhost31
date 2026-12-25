@@ -337,6 +337,27 @@ class AccountApiTest {
 
 
     @Test
+    fun accountApiDoesNotForwardRequestsThroughRedirects() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(302)
+                    .setHeader("Location", server.url("/redirected").toString()),
+            )
+            val api = AccountApi(server.url("/").toString())
+            val failure = runCatching { api.summary("sensitive-access-token") }.exceptionOrNull()
+            assertEquals(true, failure is AccountApiException)
+            assertEquals(302, (failure as AccountApiException).httpStatusCode)
+            assertEquals(1, server.requestCount)
+            assertEquals("Bearer sensitive-access-token", server.takeRequest().getHeader("Authorization"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun unauthorizedAccountResponseExposesHttpStatusForSessionRecovery() = runBlocking {
         val server = MockWebServer()
         server.enqueue(
