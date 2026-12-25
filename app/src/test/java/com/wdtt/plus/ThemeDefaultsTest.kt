@@ -31,15 +31,15 @@ class ThemeDefaultsTest {
     }
 
     @Test
-    fun legacyPalettesRemainDistinctFromBrightPalette() {
-        assertNotEquals(
-            getAppColorScheme("bright", isDark = false).primary,
-            getAppColorScheme("indigo", isDark = false).primary
-        )
-        assertNotEquals(
-            getAppColorScheme("bright", isDark = false).primary,
-            getAppColorScheme("espresso", isDark = false).primary
-        )
+    fun standardAndAlternativePalettesRemainDistinctFromAnimeAero() {
+        assertEquals(Color(0xFF5B588D), getAppColorScheme("indigo", isDark = false).primary)
+        listOf("bright", "indigo", "forest", "espresso").forEach { palette ->
+            assertNotEquals(
+                "$palette must remain distinct from Anime Aero",
+                getAppColorScheme("anime-aero", isDark = false).primary,
+                getAppColorScheme(palette, isDark = false).primary,
+            )
+        }
     }
     @Test
     fun animeAeroPaletteTextAndActionColorsMeetWcagAaContrast() {
