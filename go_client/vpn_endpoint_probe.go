@@ -82,13 +82,21 @@ func probeEndpointDNSAt(ctx context.Context, local netip.Addr, server netip.Addr
 	return nil
 }
 
-func probeConfiguredEndpointDNS(ctx context.Context, local netip.Addr, servers []netip.Addr) bool {
+func probeConfiguredEndpointDNSWith(
+	ctx context.Context,
+	local netip.Addr,
+	servers []netip.Addr,
+	probe func(context.Context, netip.Addr, netip.Addr) error,
+) bool {
+	if probe == nil {
+		return false
+	}
 	for _, server := range servers {
 		if !server.IsValid() || !server.Is4() || server.IsUnspecified() || server.IsMulticast() {
 			continue
 		}
 		probeCtx, cancel := context.WithTimeout(ctx, endpointDNSProbeTimeout)
-		err := probeEndpointDNSAt(probeCtx, local, netip.AddrPortFrom(server, 53))
+		err := probe(probeCtx, local, server)
 		cancel()
 		if err == nil {
 			return true
@@ -98,6 +106,16 @@ func probeConfiguredEndpointDNS(ctx context.Context, local netip.Addr, servers [
 		}
 	}
 	return false
+}
+
+func probeConfiguredEndpointDNS(ctx context.Context, local netip.Addr, servers []netip.Addr) bool {
+	return probeConfiguredEndpointDNSWith(ctx, local, servers, func(
+		probeCtx context.Context,
+		localAddress netip.Addr,
+		server netip.Addr,
+	) error {
+		return probeEndpointDNSAt(probeCtx, localAddress, netip.AddrPortFrom(server, 53))
+	})
 }
 
 func waitForConfiguredEndpointDNS(ctx context.Context, local netip.Addr, servers []netip.Addr, timeout time.Duration) bool {
