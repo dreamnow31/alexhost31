@@ -1606,7 +1606,7 @@ func adminSetPassword(configDir string, loaded *Database, args []string) (adminR
 	}, nil
 }
 
-const maxDeletedTrafficCredentials = 128
+const maxDeletedTrafficCredentials = 96
 
 func trafficCredentialHistoryKey(password string) string {
 	sum := sha256.Sum256([]byte(password))
@@ -2280,7 +2280,7 @@ func adminCleanupOrphans(configDir string, loaded *Database, wgDev wgDevice, liv
 	return adminResponse{OK: true, Message: fmt.Sprintf("Удалено забытых устройств: %d", removed), Server: buildAdminServerInfo(configDir, loaded)}, nil
 }
 
-const maxPendingTrafficGenerations = 32
+const maxPendingTrafficGenerations = 24
 
 func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error) {
 	for _, entry := range loaded.Passwords {
