@@ -371,7 +371,7 @@ fun AccountDashboard(
                 Text("Сводка аккаунта", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 Spacer(Modifier.weight(1f))
                 OutlinedButton(
-                    enabled = !isBusy,
+                    enabled = !isBusy && !isDashboardLoading,
                     onClick = {
                         scope.launch {
                             isBusy = true
