@@ -1,0 +1,221 @@
+package accountapi
+
+import (
+	"crypto/subtle"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+var (
+	ErrTarvisImportIdempotencyConflict = errors.New("TARVIS import idempotency key already used with different request")
+	ErrTarvisImportOperationNotFound   = errors.New("TARVIS import operation not found")
+	ErrTarvisImportRegionUnavailable   = errors.New("TARVIS import target region unavailable")
+)
+
+type TarvisImportStageClient struct {
+	SourceRecordSHA256 [32]byte
+	SourceStatus       string
+	SourceExpiresAt    *time.Time
+	TrafficBytes       int64
+	QuotaBytes         *int64
+	SpeedLimitMbps     *int
+}
+
+type TarvisImportStageRequest struct {
+	TargetRegionID     string
+	IdempotencyKey     string
+	RequestSHA256      [32]byte
+	SourceFormatVersion int
+	Clients            []TarvisImportStageClient
+}
+
+type TarvisImportOperation struct {
+	OperationID string                    `json:"operation_id"`
+	TargetRegionID string                 `json:"target_region_id"`
+	State       TarvisImportOperationState `json:"state"`
+	ClientCount int                       `json:"client_count"`
+	CreatedAt   time.Time                 `json:"created_at"`
+	UpdatedAt   time.Time                 `json:"updated_at"`
+	CompletedAt *time.Time                `json:"completed_at,omitempty"`
+}
+
+// StageTarvisImport atomically records only validated, allowlisted metadata.
+// It never stores backup bytes, passwords, private keys or generated credentials.
+// Replays with the same administrator-scoped idempotency key and digest return
+// the original operation; a different digest is a conflict.
+func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStageRequest) (TarvisImportOperation, error) {
+	if strings.TrimSpace(request.TargetRegionID) == "" || len(request.TargetRegionID) > 64 {
+		return TarvisImportOperation{}, errors.New("invalid TARVIS target region")
+	}
+	if len(request.IdempotencyKey) < 8 || len(request.IdempotencyKey) > 128 || strings.TrimSpace(request.IdempotencyKey) != request.IdempotencyKey {
+		return TarvisImportOperation{}, errors.New("invalid TARVIS idempotency key")
+	}
+	if request.SourceFormatVersion < 2 || request.SourceFormatVersion > 4 {
+		return TarvisImportOperation{}, errors.New("unsupported TARVIS source format version")
+	}
+	if len(request.Clients) == 0 || len(request.Clients) > 500 {
+		return TarvisImportOperation{}, errors.New("TARVIS import must contain 1-500 clients")
+	}
+	for i, client := range request.Clients {
+		if client.SourceStatus != "active" && client.SourceStatus != "expired" && client.SourceStatus != "disabled" {
+			return TarvisImportOperation{}, fmt.Errorf("invalid TARVIS source status at client %d", i)
+		}
+		if client.TrafficBytes < 0 || (client.QuotaBytes != nil && *client.QuotaBytes < 0) ||
+			(client.SpeedLimitMbps != nil && (*client.SpeedLimitMbps < 0 || *client.SpeedLimitMbps > 100000)) {
+			return TarvisImportOperation{}, fmt.Errorf("invalid TARVIS counters or limits at client %d", i)
+		}
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return TarvisImportOperation{}, fmt.Errorf("begin TARVIS staging transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	actorID, err := adminActorID(tx, token)
+	if err != nil {
+		return TarvisImportOperation{}, err
+	}
+
+	var existing TarvisImportOperation
+	var existingDigest []byte
+	err = tx.QueryRow(`
+		SELECT operation_id::text, target_region_id, state, client_count, created_at, updated_at, completed_at, request_sha256
+		FROM tarvis_import_operations
+		WHERE admin_actor_id=$1::uuid AND idempotency_key=$2
+		FOR UPDATE
+	`, actorID, request.IdempotencyKey).Scan(
+		&existing.OperationID, &existing.TargetRegionID, &existing.State, &existing.ClientCount,
+		&existing.CreatedAt, &existing.UpdatedAt, &existing.CompletedAt, &existingDigest,
+	)
+	if err == nil {
+		if len(existingDigest) != len(request.RequestSHA256) ||
+			subtle.ConstantTimeCompare(existingDigest, request.RequestSHA256[:]) != 1 {
+			return TarvisImportOperation{}, ErrTarvisImportIdempotencyConflict
+		}
+		return existing, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return TarvisImportOperation{}, fmt.Errorf("check TARVIS idempotency key: %w", err)
+	}
+
+	var regionEnabled bool
+	err = tx.QueryRow("SELECT is_enabled FROM regions WHERE id=$1 FOR SHARE", request.TargetRegionID).Scan(&regionEnabled)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !regionEnabled) {
+		return TarvisImportOperation{}, ErrTarvisImportRegionUnavailable
+	}
+	if err != nil {
+		return TarvisImportOperation{}, fmt.Errorf("validate TARVIS target region: %w", err)
+	}
+
+	operationID, err := newUUID()
+	if err != nil {
+		return TarvisImportOperation{}, err
+	}
+	_, err = tx.Exec(`
+		INSERT INTO tarvis_import_operations(
+			operation_id, admin_actor_id, target_region_id, idempotency_key, request_sha256,
+			source_format_version, state, client_count
+		) VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,'staged',$7)
+	`, operationID, actorID, request.TargetRegionID, request.IdempotencyKey,
+		request.RequestSHA256[:], request.SourceFormatVersion, len(request.Clients))
+	if err != nil {
+		return TarvisImportOperation{}, fmt.Errorf("insert TARVIS import operation: %w", err)
+	}
+
+	for index, client := range request.Clients {
+		_, err = tx.Exec(`
+			INSERT INTO tarvis_import_clients(
+				operation_id, client_index, source_record_sha256, source_status, source_expires_at,
+				source_traffic_bytes, source_quota_bytes, source_speed_limit_mbps, state
+			) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,'staged')
+		`, operationID, index, client.SourceRecordSHA256[:], client.SourceStatus, client.SourceExpiresAt,
+			client.TrafficBytes, client.QuotaBytes, client.SpeedLimitMbps)
+		if err != nil {
+			return TarvisImportOperation{}, fmt.Errorf("stage TARVIS client %d: %w", index, err)
+		}
+	}
+
+	if err = writeAdminAudit(tx, actorID, "", "tarvis_import.staged", map[string]any{
+		"operation_id": operationID, "target_region_id": request.TargetRegionID,
+		"client_count": len(request.Clients), "source_format_version": request.SourceFormatVersion,
+	}); err != nil {
+		return TarvisImportOperation{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return TarvisImportOperation{}, fmt.Errorf("commit TARVIS import staging: %w", err)
+	}
+
+	now := time.Now().UTC()
+	return TarvisImportOperation{
+		OperationID: operationID, TargetRegionID: request.TargetRegionID,
+		State: TarvisImportStaged, ClientCount: len(request.Clients), CreatedAt: now, UpdatedAt: now,
+	}, nil
+}
+
+// TransitionTarvisImportOperation performs a role-checked, row-locked state
+// transition and audit write in one transaction. It performs no provisioning.
+func (s *PostgresStore) TransitionTarvisImportOperation(token, operationID string, next TarvisImportOperationState, failureCode string) (TarvisImportOperation, error) {
+	if !isCanonicalUUID(operationID) || !validTarvisImportState(next) {
+		return TarvisImportOperation{}, errors.New("invalid TARVIS operation ID or state")
+	}
+	if len(failureCode) > 64 || strings.ContainsAny(failureCode, "\r\n") {
+		return TarvisImportOperation{}, errors.New("invalid TARVIS failure code")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return TarvisImportOperation{}, fmt.Errorf("begin TARVIS transition: %w", err)
+	}
+	defer tx.Rollback()
+	actorID, err := adminActorID(tx, token)
+	if err != nil {
+		return TarvisImportOperation{}, err
+	}
+	var operation TarvisImportOperation
+	var current TarvisImportOperationState
+	err = tx.QueryRow(`
+		SELECT operation_id::text,target_region_id,state,client_count,created_at,updated_at,completed_at
+		FROM tarvis_import_operations WHERE operation_id=$1::uuid FOR UPDATE
+	`, operationID).Scan(&operation.OperationID, &operation.TargetRegionID, &current,
+		&operation.ClientCount, &operation.CreatedAt, &operation.UpdatedAt, &operation.CompletedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return TarvisImportOperation{}, ErrTarvisImportOperationNotFound
+	}
+	if err != nil {
+		return TarvisImportOperation{}, fmt.Errorf("load TARVIS operation: %w", err)
+	}
+	if !validTarvisImportTransition(current, next) {
+		return TarvisImportOperation{}, fmt.Errorf("TARVIS state transition %q to %q is not allowed", current, next)
+	}
+	if current != next {
+		_, err = tx.Exec(`
+			UPDATE tarvis_import_operations
+			SET state=$2, failure_code=NULLIF($3,''), updated_at=now(),
+			    completed_at=CASE WHEN $2 IN ('completed','rolled_back','failed') THEN now() ELSE NULL END
+			WHERE operation_id=$1::uuid
+		`, operationID, string(next), failureCode)
+		if err != nil {
+			return TarvisImportOperation{}, fmt.Errorf("update TARVIS operation state: %w", err)
+		}
+		if err = writeAdminAudit(tx, actorID, "", "tarvis_import.state_changed", map[string]any{
+			"operation_id": operationID, "from": current, "to": next, "failure_code": failureCode,
+		}); err != nil {
+			return TarvisImportOperation{}, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return TarvisImportOperation{}, fmt.Errorf("commit TARVIS state transition: %w", err)
+	}
+	operation.State = next
+	if current != next {
+		operation.UpdatedAt = time.Now().UTC()
+		if next == TarvisImportCompleted || next == TarvisImportRolledBack || next == TarvisImportFailed {
+			completed := operation.UpdatedAt
+			operation.CompletedAt = &completed
+		}
+	}
+	return operation, nil
+}
