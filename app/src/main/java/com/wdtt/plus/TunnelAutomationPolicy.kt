@@ -96,6 +96,13 @@ internal data class TunnelAutomationState(
         else restartElapsedMs + normalizePeriodicRestartMinutes(interval) * 60_000L
 }
 
+internal fun shouldRestoreTunnelAfterBoot(
+    state: TunnelAutomationState,
+    mode: BootRestoreMode,
+    currentBootCount: Int,
+    manualDisconnectSuppressed: Boolean,
+): Boolean = !manualDisconnectSuppressed && state.canRestoreAfterBoot(mode, currentBootCount)
+
 internal interface TunnelAutomationPersistence {
     fun read(): TunnelAutomationState
     fun write(state: TunnelAutomationState)
