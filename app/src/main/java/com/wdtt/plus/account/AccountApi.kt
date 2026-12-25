@@ -10,7 +10,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.security.KeyStore
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
@@ -134,6 +138,51 @@ internal data class AccountBillingHistory(
 )
 
 
+private const val MAX_ACCOUNT_API_RESPONSE_BYTES = 4 * 1024 * 1024
+
+private class WipingAccountApiBuffer : ByteArrayOutputStream() {
+    fun wipe() {
+        buf.fill(0)
+        reset()
+    }
+}
+
+internal fun readBoundedAccountApiResponse(input: InputStream): String {
+    val output = WipingAccountApiBuffer()
+    val buffer = ByteArray(8192)
+    try {
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (count == 0) continue
+            total += count
+            if (total > MAX_ACCOUNT_API_RESPONSE_BYTES) {
+                throw IOException("Ответ личного кабинета слишком большой.")
+            }
+            output.write(buffer, 0, count)
+        }
+        if (total == 0) return ""
+        val bytes = output.toByteArray()
+        try {
+            return try {
+                Charsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString()
+            } catch (failure: Exception) {
+                throw IOException("Ответ личного кабинета содержит некорректный UTF-8.", failure)
+            }
+        } finally {
+            bytes.fill(0)
+        }
+    } finally {
+        buffer.fill(0)
+        output.wipe()
+    }
+}
+
 internal class AccountApi(baseUrlOverride: String? = null) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -255,34 +304,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
             Request.Builder().url("$baseUrl/api/v1/account/locations")
                 .header("Authorization", "Bearer $accessToken").get().build()
         )
-        val items = response.optJSONArray("locations")
-        val locations = buildList {
-            if (items != null) {
-                for (index in 0 until items.length()) {
-                    val item = items.optJSONObject(index) ?: continue
-                    val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
-                    val name = item.optString("name").takeIf { it.isNotBlank() } ?: continue
-                    val status = item.optString("status")
-                    if (status !in setOf("available", "busy", "maintenance", "offline")) continue
-                    val rawLoad = if (item.isNull("load_percent")) null else item.optInt("load_percent", -1)
-                    add(
-                        AccountLocation(
-                            id = id,
-                            name = name,
-                            countryCode = item.optString("country_code"),
-                            city = item.optString("city"),
-                            status = status,
-                            loadPercent = rawLoad?.takeIf { it in 0..100 },
-                            maintenance = item.optBoolean("maintenance"),
-                        )
-                    )
-                }
-            }
-        }
-        AccountLocations(
-            locations = locations,
-            generatedAt = response.optString("generated_at").takeIf { it.isNotBlank() },
-        )
+        parseAccountLocations(response)
     }
 
     suspend fun billingHistory(accessToken: String): AccountBillingHistory = withContext(Dispatchers.IO) {
@@ -349,7 +371,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
     private fun execute(request: Request): JSONObject {
         try {
             client.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
+            val raw = response.body?.byteStream()?.use(::readBoundedAccountApiResponse).orEmpty()
             val payload = runCatching { JSONObject(raw) }.getOrNull()
             if (!response.isSuccessful) {
                 val serverMessage = payload?.optString("message").orEmpty()
@@ -390,6 +412,43 @@ internal class AccountApi(baseUrlOverride: String? = null) {
                 .filterNot { it.id == cancelled.id } + cancelled,
         )
 
+
+        internal fun parseAccountLocations(json: JSONObject): AccountLocations {
+            val items = json.opt("locations") as? org.json.JSONArray
+                ?: throw IOException("Ответ локаций не содержит корректный список.")
+            if (items.length() > 500) throw IOException("Сервер вернул слишком много локаций.")
+            val locations = buildList {
+                for (index in 0 until items.length()) {
+                    val item = items.optJSONObject(index)
+                        ?: throw IOException("Сервер вернул некорректную локацию.")
+                    val id = item.accountRequiredString("id", 128)
+                    val name = item.accountRequiredString("name", 120)
+                    val status = item.accountRequiredString("status", 32)
+                    if (status !in setOf("available", "busy", "maintenance", "offline")) {
+                        throw IOException("Сервер вернул неизвестный статус локации.")
+                    }
+                    val loadPercent = item.accountOptionalInt("load_percent")
+                    if (loadPercent != null && loadPercent !in 0..100) {
+                        throw IOException("Сервер вернул некорректную нагрузку локации.")
+                    }
+                    add(
+                        AccountLocation(
+                            id = id,
+                            name = name,
+                            countryCode = item.accountOptionalString("country_code", 3),
+                            city = item.accountOptionalString("city", 120),
+                            status = status,
+                            loadPercent = loadPercent,
+                            maintenance = item.accountOptionalBoolean("maintenance") ?: false,
+                        )
+                    )
+                }
+            }
+            return AccountLocations(
+                locations = locations,
+                generatedAt = json.accountOptionalString("generated_at", 64).takeIf { it.isNotBlank() },
+            )
+        }
 
         internal fun parseAccountDevices(json: JSONObject): AccountDevices = AccountDevices(
             devices = buildList {
@@ -516,6 +575,39 @@ internal class AccountApi(baseUrlOverride: String? = null) {
             if (!has(name) || isNull(name)) null else optInt(name)
         private fun JSONObject.optionalDouble(name: String): Double? =
             if (!has(name) || isNull(name)) null else optDouble(name).takeIf { it.isFinite() }
+    }
+}
+
+private fun JSONObject.accountRequiredString(name: String, maxLength: Int): String {
+    val value = opt(name) as? String
+        ?: throw IOException("Сервер вернул некорректное поле $name.")
+    if (value.isBlank() || value.length > maxLength) {
+        throw IOException("Сервер вернул некорректное поле $name.")
+    }
+    return value
+}
+
+private fun JSONObject.accountOptionalString(name: String, maxLength: Int): String {
+    if (!has(name) || isNull(name)) return ""
+    val value = opt(name) as? String
+        ?: throw IOException("Сервер вернул некорректное поле $name.")
+    if (value.length > maxLength) throw IOException("Сервер вернул слишком длинное поле $name.")
+    return value
+}
+
+private fun JSONObject.accountOptionalBoolean(name: String): Boolean? {
+    if (!has(name) || isNull(name)) return null
+    return opt(name) as? Boolean
+        ?: throw IOException("Сервер вернул некорректное поле $name.")
+}
+
+private fun JSONObject.accountOptionalInt(name: String): Int? {
+    if (!has(name) || isNull(name)) return null
+    return when (val value = opt(name)) {
+        is Int -> value
+        is Long -> value.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+            ?: throw IOException("Сервер вернул некорректное поле $name.")
+        else -> throw IOException("Сервер вернул некорректное поле $name.")
     }
 }
 
