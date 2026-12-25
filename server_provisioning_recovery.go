@@ -2,7 +2,7 @@ package main
 
 import (
 	"bytes"
-	"crypto/curve25519"
+	"golang.org/x/crypto/curve25519"
 	"encoding/base64"
 	"errors"
 	"fmt"
