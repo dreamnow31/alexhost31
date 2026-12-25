@@ -62,7 +62,10 @@ Room creation accepts settings including:
 - `guest_access` — enables guest entry for users with the room link or dial-in details;
 - `waiting_room` — sends joining users to a waiting room for moderator approval;
 - `access_only_with_moderators` — prevents the room from starting/continuing without the owner or a moderator;
+- `access_code_for_guests` / `access_code_for_all` — require an access code from guests or all participants;
 - `is_on_cloud` — selects DION cloud media servers when true. Setting it false requires the organization's hybrid DION deployment to be configured; it is not a generic way to send media through an arbitrary AlexHost31 server.
+
+For persistent managed rooms that need waiting-room or access-code settings, do not use `is_temporary=true`: DION documents temporary links as quick links that do not support the additional room settings. Use a regular room (`is_temporary=false` or the documented default).
 
 The DION moderator interface supports room security, participant management, waiting-room admission, moderator assignment and participant removal. AlexHost31 should use DION's supported controls rather than attempting to reproduce undocumented signaling or moderation calls.
 
