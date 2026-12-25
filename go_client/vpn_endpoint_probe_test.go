@@ -148,18 +148,25 @@ func TestProbeEndpointDNSAtRejectsInvalidAddresses(t *testing.T) {
 }
 
 func TestProbeConfiguredEndpointDNSSkipsInvalidResolvers(t *testing.T) {
-	server := startEndpointProbeDNSServer(t, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	resolvers := []netip.Addr{
 		netip.MustParseAddr("::1"),
 		netip.MustParseAddr("0.0.0.0"),
+		netip.MustParseAddr("224.0.0.1"),
 		netip.MustParseAddr("127.0.0.1"),
 	}
-	if !probeConfiguredEndpointDNS(ctx, netip.MustParseAddr("127.0.0.1"), resolvers) {
+	var probed []netip.Addr
+	probe := func(_ context.Context, _ netip.Addr, server netip.Addr) error {
+		probed = append(probed, server)
+		return nil
+	}
+	if !probeConfiguredEndpointDNSWith(ctx, netip.MustParseAddr("127.0.0.1"), resolvers, probe) {
 		t.Fatal("valid resolver after invalid entries was not probed")
 	}
-	_ = server
+	if len(probed) != 1 || probed[0] != netip.MustParseAddr("127.0.0.1") {
+		t.Fatalf("probed resolvers = %v, want only 127.0.0.1", probed)
+	}
 }
 
 func TestProbeConfiguredEndpointDNSFailsClosedWithoutResolvers(t *testing.T) {
