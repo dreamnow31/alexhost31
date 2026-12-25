@@ -538,13 +538,16 @@ fun AccountDashboard(
                 Text("Локации VPN", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 Spacer(Modifier.weight(1f))
                 OutlinedButton(
-                    enabled = !isBusy,
+                    enabled = !isBusy && !isDashboardLoading,
                     onClick = {
                         val token = accessToken
                         if (token != null) scope.launch {
                             isBusy = true
-                            refreshLocations(token)
-                            isBusy = false
+                            try {
+                                refreshLocations(token)
+                            } finally {
+                                isBusy = false
+                            }
                         }
                     },
                 ) { Text("Обновить") }
