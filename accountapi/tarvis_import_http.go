@@ -180,3 +180,28 @@ func (a *API) adminGetTarvisImportStatus(w http.ResponseWriter, r *http.Request)
 	}
 	writeJSON(w, http.StatusOK, result)
 }
+
+
+func (a *API) adminListTarvisImportRegions(w http.ResponseWriter, r *http.Request) {
+	token, ok := a.requireAdminRequest(w, r)
+	if !ok {
+		return
+	}
+	store, ok := a.store.(interface {
+		ListAdminImportRegions(string) ([]AdminImportRegion, error)
+	})
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "TARVIS target regions require PostgreSQL storage")
+		return
+	}
+	regions, err := store.ListAdminImportRegions(token)
+	if err != nil {
+		if err.Error() == "administrator session required" {
+			writeError(w, http.StatusUnauthorized, "administrator session expired or revoked")
+		} else {
+			writeError(w, http.StatusInternalServerError, "could not list TARVIS target regions")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"regions": regions})
+}
