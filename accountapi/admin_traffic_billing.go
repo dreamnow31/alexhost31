@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 )
 
 var (
@@ -75,9 +74,9 @@ func (a *API) adminUpdateTrafficPaygPolicy(w http.ResponseWriter, r *http.Reques
 	if !ok { return }
 	var in struct {
 		ExpectedVersion int64 `json:"expected_version"`
-		Policy TrafficPaygPolicy `json:"policy"`
+		Policy *TrafficPaygPolicy `json:"policy"`
 	}
-	if decodeBody(w, r, &in) != nil || in.ExpectedVersion < 1 || validateTrafficPaygPolicy(in.Policy) != nil {
+	if decodeBody(w, r, &in) != nil || in.ExpectedVersion < 1 || in.Policy == nil || validateTrafficPaygPolicy(*in.Policy) != nil {
 		writeError(w, http.StatusBadRequest, "invalid traffic billing policy or expected_version")
 		return
 	}
@@ -86,7 +85,7 @@ func (a *API) adminUpdateTrafficPaygPolicy(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusUnauthorized, "administrator authentication required")
 		return
 	}
-	err := store.UpdateAdminTrafficPaygPolicy(in.ExpectedVersion, in.Policy, actor, adminRequestID(r))
+	err := store.UpdateAdminTrafficPaygPolicy(in.ExpectedVersion, *in.Policy, actor, adminRequestID(r))
 	if errors.Is(err, ErrTrafficPaygPolicyNotFound) {
 		writeError(w, http.StatusServiceUnavailable, "traffic billing policy migration is not applied")
 		return
@@ -99,7 +98,7 @@ func (a *API) adminUpdateTrafficPaygPolicy(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "could not save traffic billing policy")
 		return
 	}
-	writeJSON(w, http.StatusOK, VersionedTrafficPaygPolicy{TrafficPaygPolicy: in.Policy, Version: in.ExpectedVersion + 1})
+	writeJSON(w, http.StatusOK, VersionedTrafficPaygPolicy{TrafficPaygPolicy: *in.Policy, Version: in.ExpectedVersion + 1})
 }
 
 func (s *PostgresStore) AdminTrafficPaygPolicy() (VersionedTrafficPaygPolicy, error) {
@@ -148,6 +147,3 @@ func (s *PostgresStore) UpdateAdminTrafficPaygPolicy(expectedVersion int64, poli
 	return nil
 }
 
-func trafficPaygPriceRubles(policy TrafficPaygPolicy) string {
-	return strings.TrimSpace(fmt.Sprintf("%.2f", float64(policy.PriceKopecksPerGB)/100))
-}
