@@ -796,9 +796,11 @@ fun AccountDashboard(
             }
 
             Text(
-                "В тариф включено ${devicePolicy?.includedDevices ?: 5} устройств. " +
-                    "Дополнительное устройство — ${DecimalFormat("#,##0.00").format((devicePolicy?.extraDeviceMonthlyKopecks ?: 2000L) / 100.0)} ₽/мес. " +
-                    "Максимум — ${devicePolicy?.maxDevices ?: 50} устройств.",
+                devicePolicy?.let { policy ->
+                    "В тариф включено ${policy.includedDevices} устройств. " +
+                        "Дополнительное устройство — ${DecimalFormat("#,##0.00").format(policy.extraDeviceMonthlyKopecks / 100.0)} ₽/мес. " +
+                        "Максимум — ${policy.maxDevices} устройств."
+                } ?: "Лимиты устройств пока недоступны.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
