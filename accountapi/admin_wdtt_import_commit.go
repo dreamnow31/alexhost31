@@ -73,7 +73,9 @@ func(a *API)adminCommitWDTTImport(w http.ResponseWriter,r *http.Request) {
  case err==ErrWDTTImportAlreadyCommitted,err==ErrWDTTImportSourceAlreadyImported:
   writeError(w,http.StatusConflict,"this WDTT source or import batch has already been imported")
  case err==ErrWDTTImportPlanInvalid:
-  writeError(w,http.StatusConflict,"selected plan is unavailable or cannot support the imported device limits and tariff")
+  writeError(w,http.StatusUnprocessableEntity,"selected plan is unavailable or cannot support the imported device limits and tariff")
+ case err==ErrWDTTImportUsernameConflict:
+  writeError(w,http.StatusUnprocessableEntity,"one or more destination usernames already exist; edit the conflicting usernames and retry")
  case err==ErrWDTTImportSelectionInvalid:
   writeError(w,http.StatusBadRequest,"selected WDTT accounts are invalid or require review")
  default:
