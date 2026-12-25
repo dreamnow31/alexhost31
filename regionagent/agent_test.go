@@ -3,6 +3,7 @@ package regionagent
 import (
  "context"
  "encoding/json"
+ "errors"
  "net/http"
  "net/http/httptest"
  "strings"
@@ -55,9 +56,11 @@ func TestCapabilitiesDoNotAdvertiseUnverifiedAdapters(t *testing.T) {
 type recordingExecutor struct {
 	calls [][]string
 	responses []AdminResponse
+	err error
 }
 func (e *recordingExecutor) Execute(_ context.Context,args []string)(AdminResponse,error) {
 	e.calls=append(e.calls,append([]string(nil),args...))
+	if e.err != nil { return AdminResponse{}, e.err }
 	if len(e.responses)==0 { return AdminResponse{OK:true},nil }
 	response:=e.responses[0]
 	e.responses=e.responses[1:]
@@ -120,4 +123,52 @@ func TestRenewExistingAccountAsPerpetualClearsExpiry(t *testing.T) {
 		for _,arg:=range args { if arg=="--expires-at=0" { found=true } }
 	}
 	if !found { t.Fatalf("renewal did not clear expiry: %#v",executor.calls) }
+}
+
+func TestAccountConnectionReturnsCumulativeTrafficCounters(t *testing.T) {
+	token := strings.Repeat("t", 32)
+	account := "123e4567-e89b-12d3-a456-426614174000"
+	password := deriveClientPassword([]byte(strings.Repeat("k", 32)), account)
+	executor := &recordingExecutor{responses: []AdminResponse{{
+		OK: true,
+		Password: &AdminPassword{Password: password, Ports: "wg", Status: "active", DownBytes: 12345, UpBytes: 6789},
+	}}}
+	handler, err := NewHandler(Config{RegionID: "eu-central-1", AuthToken: token, AccountKey: []byte(strings.Repeat("k", 32)), ConfigDir: "/unused", AdminBinary: "/unused"}, executor)
+	if err != nil { t.Fatal(err) }
+	request := httptest.NewRequest(http.MethodGet, "/v1/accounts/"+account+"/connection", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK { t.Fatalf("status=%d body=%s", response.Code, response.Body.String()) }
+	var got AccountResponse
+	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil { t.Fatal(err) }
+	if got.DownBytes != 12345 || got.UpBytes != 6789 { t.Fatalf("traffic counters=%d/%d, want 12345/6789", got.DownBytes, got.UpBytes) }
+	if got.ClientPassword == "" { t.Fatal("connection response omitted the account credential") }
+}
+
+func TestAccountConnectionDistinguishesMissingAccountFromAdminFailure(t *testing.T) {
+	token := strings.Repeat("t", 32)
+	account := "123e4567-e89b-12d3-a456-426614174000"
+	newHandler := func(executor *recordingExecutor) http.Handler {
+		handler, err := NewHandler(Config{RegionID: "eu-central-1", AuthToken: token, AccountKey: []byte(strings.Repeat("k", 32)), ConfigDir: "/unused", AdminBinary: "/unused"}, executor)
+		if err != nil { t.Fatal(err) }
+		return handler
+	}
+	for _, tc := range []struct {
+		name string
+		executor *recordingExecutor
+		want int
+	}{
+		{name: "missing account", executor: &recordingExecutor{responses: []AdminResponse{{OK: true}}}, want: http.StatusNotFound},
+		{name: "admin unavailable", executor: &recordingExecutor{err: errors.New("admin command unavailable")}, want: http.StatusBadGateway},
+		{name: "invalid counters", executor: &recordingExecutor{responses: []AdminResponse{{OK: true, Password: &AdminPassword{Password: deriveClientPassword([]byte(strings.Repeat("k", 32)), account), Ports: "wg", Status: "active", DownBytes: -1}}}}, want: http.StatusBadGateway},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, "/v1/accounts/"+account+"/connection", nil)
+			request.Header.Set("Authorization", "Bearer "+token)
+			response := httptest.NewRecorder()
+			newHandler(tc.executor).ServeHTTP(response, request)
+			if response.Code != tc.want { t.Fatalf("status=%d body=%s, want %d", response.Code, response.Body.String(), tc.want) }
+		})
+	}
 }
