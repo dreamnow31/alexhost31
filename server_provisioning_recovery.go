@@ -97,6 +97,9 @@ func validateProvisioningRecoveryState(database *Database) error {
 			if otherID == operation.DeviceID || other == nil {
 				continue
 			}
+			if other.DeviceID == operation.DeviceID {
+				return fmt.Errorf("provisioning operation %q device ID is already assigned to device record %q", operation.OperationID, otherID)
+			}
 			if other.IP == operation.ReservedIP {
 				return fmt.Errorf("provisioning operation %q address is already assigned to device %q", operation.OperationID, otherID)
 			}
