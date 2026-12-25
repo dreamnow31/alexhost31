@@ -17,6 +17,11 @@ class ThemeDefaultsTest {
     }
 
     @Test
+    fun freshInstallKeepsBrandPaletteInsteadOfSystemDynamicColors() {
+        assertEquals(false, DEFAULT_DYNAMIC_COLOR)
+    }
+
+    @Test
     fun brightPaletteResolvesToBrightLightAndDarkColors() {
         assertEquals(Color(0xFFFF6D00), getAppColorScheme("bright", isDark = false).primary)
         assertEquals(Color(0xFFFFB77D), getAppColorScheme("bright", isDark = true).primary)
