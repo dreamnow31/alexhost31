@@ -2942,6 +2942,7 @@ class SettingsStore(context: Context) {
         val profiles = root.optJSONArray("profiles")
             ?: throw IllegalArgumentException("В файле нет профилей VPN.")
         require(profiles.length() == VPN_PROFILE_COUNT) { "Файл должен содержать три профиля VPN." }
+        val importedTheme = parseImportedThemeSettings(root)
 
         dataStore.edit { prefs ->
             repeat(VPN_PROFILE_COUNT) { profile ->
@@ -3110,9 +3111,9 @@ class SettingsStore(context: Context) {
                 }
             }
             prefs[ACTIVE_PROFILE] = root.optInt("activeProfile", 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
-            prefs[THEME_MODE] = root.optString("themeMode", initialThemeDefaults.mode)
-            prefs[IS_DYNAMIC_COLOR] = root.optBoolean("dynamicColor", initialThemeDefaults.dynamicColor)
-            prefs[THEME_PALETTE] = root.optString("themePalette", initialThemeDefaults.palette)
+            importedTheme.mode?.let { prefs[THEME_MODE] = it }
+            importedTheme.dynamicColor?.let { prefs[IS_DYNAMIC_COLOR] = it }
+            importedTheme.palette?.let { prefs[THEME_PALETTE] = it }
             prefs[SHOW_SYSTEM_APPS] = root.optBoolean("showSystemApps")
             prefs[LOGGING_ENABLED] = root.optBoolean("loggingEnabled", true)
             val updateIntervalMinutes = when {
@@ -5375,4 +5376,32 @@ fun isStandardVpnProfileName(name: String): Boolean {
 fun vpnProfileRestorableName(name: String): String {
     val clean = normalizeVpnProfileName(name)
     return clean.takeUnless { it.isBlank() || isStandardVpnProfileName(it) }.orEmpty()
+}
+
+
+internal data class ImportedThemeSettings(
+    val mode: String?,
+    val dynamicColor: Boolean?,
+    val palette: String?,
+)
+
+/** Missing or unknown theme fields in older backups must not overwrite the user's current choice. */
+internal fun parseImportedThemeSettings(root: JSONObject): ImportedThemeSettings {
+    fun optionalString(key: String, allowed: Set<String>): String? {
+        if (!root.has(key) || root.isNull(key)) return null
+        val value = root.opt(key) as? String
+            ?: throw IllegalArgumentException("Поле $key в резервной копии должно быть строкой.")
+        return value.takeIf { it in allowed }
+    }
+    val dynamicColor = if (!root.has("dynamicColor") || root.isNull("dynamicColor")) {
+        null
+    } else {
+        root.opt("dynamicColor") as? Boolean
+            ?: throw IllegalArgumentException("Поле dynamicColor в резервной копии должно быть логическим.")
+    }
+    return ImportedThemeSettings(
+        mode = optionalString("themeMode", setOf("system", "light", "dark")),
+        dynamicColor = dynamicColor,
+        palette = optionalString("themePalette", setOf("anime-aero", "bright", "indigo", "forest", "espresso")),
+    )
 }
