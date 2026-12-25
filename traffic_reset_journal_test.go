@@ -113,3 +113,10 @@ func TestTrafficResetAndAcknowledgementRollBackOnPersistenceFailure(t *testing.T
 		t.Fatalf("failed acknowledgement did not restore reset history: %+v",entry.TrafficHistory)
 	}
 }
+
+func TestAdminResetTrafficRejectsGenerationOutsideCentralBigintRange(t *testing.T) {
+	entry:=&PasswordEntry{TrafficGeneration:uint64(^uint64(0)>>1)}
+	loaded:=&Database{Passwords:map[string]*PasswordEntry{"ABCDEFGHJKLMNPQR":entry},Devices:map[string]*ClientDevice{}}
+	if _,err:=adminResetTraffic(t.TempDir(),loaded);err==nil{t.Fatal("reset allowed generation to exceed central BIGINT range")}
+	if entry.TrafficGeneration!=uint64(^uint64(0)>>1){t.Fatalf("generation changed on rejected reset: %d",entry.TrafficGeneration)}
+}
