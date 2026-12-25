@@ -1879,7 +1879,7 @@ class SettingsStore(context: Context) {
     val themeMode: Flow<String> = preferencesFlow.map { it[THEME_MODE] ?: DEFAULT_THEME_MODE }
     val isDynamicColor: Flow<Boolean> = preferencesFlow.map { it[IS_DYNAMIC_COLOR] ?: (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) }
     val dynamicColorUiSetting = booleanUiSetting(IS_DYNAMIC_COLOR, Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-    val themePalette: Flow<String> = preferencesFlow.map { it[THEME_PALETTE] ?: "bright" }
+    val themePalette: Flow<String> = preferencesFlow.map { it[THEME_PALETTE] ?: DEFAULT_THEME_PALETTE }
 
     // ═══ Fingerprint & Client IDs ═══
     val selectedFingerprint: Flow<String> = preferencesFlow.map { prefs ->
@@ -2882,7 +2882,7 @@ class SettingsStore(context: Context) {
             put("activeProfile", (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1))
             put("themeMode", prefs[THEME_MODE] ?: DEFAULT_THEME_MODE)
             put("dynamicColor", prefs[IS_DYNAMIC_COLOR] ?: false)
-            put("themePalette", prefs[THEME_PALETTE] ?: "bright")
+            put("themePalette", prefs[THEME_PALETTE] ?: DEFAULT_THEME_PALETTE)
             put("showSystemApps", prefs[SHOW_SYSTEM_APPS] ?: false)
             put("loggingEnabled", prefs[LOGGING_ENABLED] ?: true)
             put(
@@ -3076,7 +3076,7 @@ class SettingsStore(context: Context) {
             prefs[ACTIVE_PROFILE] = root.optInt("activeProfile", 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
             prefs[THEME_MODE] = root.optString("themeMode", DEFAULT_THEME_MODE)
             prefs[IS_DYNAMIC_COLOR] = root.optBoolean("dynamicColor")
-            prefs[THEME_PALETTE] = root.optString("themePalette", "bright")
+            prefs[THEME_PALETTE] = root.optString("themePalette", DEFAULT_THEME_PALETTE)
             prefs[SHOW_SYSTEM_APPS] = root.optBoolean("showSystemApps")
             prefs[LOGGING_ENABLED] = root.optBoolean("loggingEnabled", true)
             val updateIntervalMinutes = when {
