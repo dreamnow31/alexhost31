@@ -536,49 +536,88 @@ internal class AccountApi(baseUrlOverride: String? = null) {
         )
 
         internal fun parseAccountTariffs(json: JSONObject): AccountTariffs {
+            val subscriptionsJson = json.opt("subscriptions") as? org.json.JSONArray
+                ?: throw IOException("Ответ подписок не содержит корректный список.")
+            val pendingJson = json.opt("pending_activation") as? org.json.JSONArray
+                ?: throw IOException("Ответ покупок не содержит корректный список.")
+            val historyJson = json.opt("purchase_history") as? org.json.JSONArray
+                ?: throw IOException("Ответ истории покупок не содержит корректный список.")
+            if (subscriptionsJson.length() > 500 || pendingJson.length() > 500 || historyJson.length() > 2_000) {
+                throw IOException("Сервер вернул слишком много записей аккаунта.")
+            }
             val subscriptions = buildList {
-                val items = json.optJSONArray("subscriptions") ?: return@buildList
-                for (index in 0 until items.length()) {
-                    val item = items.optJSONObject(index) ?: continue
-                    add(AccountSubscription(
-                        id = item.optString("id"),
-                        planId = item.optString("plan_id"),
-                        planName = item.optString("plan_name"),
-                        status = item.optString("status"),
-                        startsAt = item.optString("starts_at"),
-                        endsAt = item.optString("ends_at").takeIf { it.isNotBlank() && it != "null" },
-                        autoRenew = item.optBoolean("auto_renew"),
-                        priceKopecks = item.optLong("price_kopecks"),
-                    ))
+                for (index in 0 until subscriptionsJson.length()) {
+                    val item = subscriptionsJson.optJSONObject(index)
+                        ?: throw IOException("Сервер вернул некорректную подписку.")
+                    add(parseAccountSubscription(item))
                 }
             }
             val pending = buildList {
-                val items = json.optJSONArray("pending_activation") ?: return@buildList
-                for (index in 0 until items.length()) {
-                    val item = items.optJSONObject(index) ?: continue
+                for (index in 0 until pendingJson.length()) {
+                    val item = pendingJson.optJSONObject(index)
+                        ?: throw IOException("Сервер вернул некорректную покупку.")
                     add(parseTariffPurchase(item))
                 }
             }
             val history = buildList {
-                val items = json.optJSONArray("purchase_history") ?: return@buildList
-                for (index in 0 until items.length()) {
-                    val item = items.optJSONObject(index) ?: continue
+                for (index in 0 until historyJson.length()) {
+                    val item = historyJson.optJSONObject(index)
+                        ?: throw IOException("Сервер вернул некорректную запись истории.")
                     add(parseTariffPurchase(item))
                 }
             }
             return AccountTariffs(subscriptions, pending, history)
         }
 
-        internal fun parseTariffPurchase(json: JSONObject): TariffPurchase = TariffPurchase(
-            id = json.optString("id"),
-            planId = json.optString("plan_id"),
-            planName = json.optString("plan_name"),
-            status = json.optString("status"),
-            priceKopecks = json.optLong("price_kopecks"),
-            purchasedAt = json.optString("purchased_at"),
-            activatedAt = json.optString("activated_at").takeIf { it.isNotBlank() && it != "null" },
-            subscriptionId = json.optString("subscription_id").takeIf { it.isNotBlank() && it != "null" },
-        )
+        private fun parseAccountSubscription(json: JSONObject): AccountSubscription {
+            val id = json.accountRequiredString("id", 36)
+            if (!id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) {
+                throw IOException("Сервер вернул некорректный идентификатор подписки.")
+            }
+            val planId = json.accountRequiredString("plan_id", 128)
+            if (!planId.matches(Regex("[A-Za-z0-9._-]{1,128}"))) {
+                throw IOException("Сервер вернул некорректный тариф.")
+            }
+            val price = json.accountRequiredLong("price_kopecks")
+            if (price < 0L) throw IOException("Сервер вернул некорректную стоимость подписки.")
+            return AccountSubscription(
+                id = id,
+                planId = planId,
+                planName = json.accountRequiredString("plan_name", 120),
+                status = json.accountRequiredString("status", 32),
+                startsAt = json.accountRequiredString("starts_at", 64),
+                endsAt = json.accountOptionalString("ends_at", 64).takeIf { it.isNotBlank() },
+                autoRenew = json.accountOptionalBoolean("auto_renew")
+                    ?: throw IOException("Сервер не вернул состояние автопродления."),
+                priceKopecks = price,
+            )
+        }
+        internal fun parseTariffPurchase(json: JSONObject): TariffPurchase {
+            val id = json.accountRequiredString("id", 36)
+            if (!id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) {
+                throw IOException("Сервер вернул некорректный идентификатор покупки.")
+            }
+            val planId = json.accountRequiredString("plan_id", 128)
+            if (!planId.matches(Regex("[A-Za-z0-9._-]{1,128}"))) {
+                throw IOException("Сервер вернул некорректный тариф покупки.")
+            }
+            val price = json.accountRequiredLong("price_kopecks")
+            if (price < 0L) throw IOException("Сервер вернул некорректную стоимость покупки.")
+            val subscriptionId = json.accountOptionalString("subscription_id", 36).takeIf { it.isNotBlank() }
+            if (subscriptionId != null && !subscriptionId.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) {
+                throw IOException("Сервер вернул некорректную подписку покупки.")
+            }
+            return TariffPurchase(
+                id = id,
+                planId = planId,
+                planName = json.accountRequiredString("plan_name", 120),
+                status = json.accountRequiredString("status", 32),
+                priceKopecks = price,
+                purchasedAt = json.accountRequiredString("purchased_at", 64),
+                activatedAt = json.accountOptionalString("activated_at", 64).takeIf { it.isNotBlank() },
+                subscriptionId = subscriptionId,
+            )
+        }
 
         internal fun parseAccountSummary(json: JSONObject): AccountSummary {
             val remainingDays = json.accountOptionalLong("remaining_days")
