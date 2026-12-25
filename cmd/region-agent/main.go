@@ -32,10 +32,13 @@ func main(){
  listen:=env("ALEXHOST31_REGION_AGENT_LISTEN","127.0.0.1:8787")
  if err:=requireLoopback(listen);err!=nil{log.Fatal(err)}
  executor:=&regionagent.LocalAdminExecutor{ConfigDir:configDir,AdminBinary:adminBinary}
- stateDir:=env("ALEXHOST31_REGION_AGENT_STATE_DIR","/var/lib/alexhost31-region-agent")
- outbox,err:=regionagent.OpenTrafficOutbox(filepath.Join(stateDir,"traffic-outbox.json"))
- if err!=nil{log.Fatalf("regional traffic outbox unavailable: %v",err)}
  regionID:=strings.TrimSpace(os.Getenv("ALEXHOST31_REGION_ID"))
+ var outbox *regionagent.TrafficOutbox
+ if strings.TrimSpace(os.Getenv("ALEXHOST31_CENTRAL_API_URL"))!=""&&regionID!=""{
+  stateDir:=env("ALEXHOST31_REGION_AGENT_STATE_DIR","/var/lib/alexhost31-region-agent")
+  outbox,err=regionagent.OpenTrafficOutbox(filepath.Join(stateDir,"traffic-outbox.json"))
+  if err!=nil{log.Fatalf("regional traffic outbox unavailable: %v",err)}
+ }
  handler,err:=regionagent.NewHandler(regionagent.Config{RegionID:regionID,AuthToken:token,AccountKey:accountKey,ConfigDir:configDir,AdminBinary:adminBinary},executor)
  if err!=nil{log.Fatal(err)}
  server:=&http.Server{Addr:listen,Handler:handler,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:100*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10}
