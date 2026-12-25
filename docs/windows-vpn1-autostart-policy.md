@@ -4,7 +4,7 @@
 
 - A fresh profile store selects slot 0 (VPN1) by default; the startup coordinator uses the persisted selection for interactive launch.
 - A user-selected VPN2/VPN3 profile remains preferred while available.
-- If the selected VPN endpoint is unavailable or fails its health check, startup can try the configured VPN fallback candidates without replacing the saved preferred slot.
+- If the selected non-VPN1 endpoint is unavailable or fails its health check, VPN1 is tried first; other configured VPN endpoints may be tried only if VPN1 is unavailable. The saved preferred slot is not replaced.
 
 ## Manual disconnect
 
