@@ -1,0 +1,206 @@
+package com.wdtt.plus.ui
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.wdtt.plus.TarvisImportPreview
+import com.wdtt.plus.TarvisImportPreviewClient
+import com.wdtt.plus.TarvisImportPreviewParser
+import com.wdtt.plus.WdttTransferCodec
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val MAX_TARVIS_FILE_BYTES = 24_000_000
+
+@Composable
+fun TarvisImportTab() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var selectedUri by remember { mutableStateOf<Uri?>(null) }
+    var password by remember { mutableStateOf("") }
+    var preview by remember { mutableStateOf<TarvisImportPreview?>(null) }
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    val documentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        selectedUri = uri
+        preview = null
+        error = ""
+        password = ""
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Импорт резервной копии TARVIS", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Выберите зашифрованный файл .wdtt. Файл расшифровывается только в памяти устройства; пароль и исходные ключи клиентов не сохраняются.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        OutlinedButton(
+            onClick = { documentPicker.launch(arrayOf("*/*")) },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (selectedUri == null) "Выбрать файл резервной копии" else "Выбрать другой файл") }
+
+        selectedUri?.let {
+            Text("Файл выбран", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Пароль резервной копии") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                enabled = !busy,
+            )
+            Button(
+                onClick = {
+                    val uri = selectedUri ?: return@Button
+                    val secret = password.toCharArray()
+                    password = ""
+                    busy = true
+                    error = ""
+                    preview = null
+                    scope.launch {
+                        try {
+                            preview = withContext(Dispatchers.IO) {
+                                val encryptedBytes = readBoundedDocument(context, uri)
+                                try {
+                                    val encryptedDocument = encryptedBytes.toString(Charsets.UTF_8)
+                                    val decrypted = WdttTransferCodec.decryptServerBackup(encryptedDocument, secret)
+                                    TarvisImportPreviewParser.parse(
+                                        decrypted,
+                                        System.currentTimeMillis() / 1000L,
+                                    )
+                                } finally {
+                                    encryptedBytes.fill(0)
+                                    secret.fill('\u0000')
+                                }
+                            }
+                        } catch (failure: Exception) {
+                            secret.fill('\u0000')
+                            error = failure.message ?: "Не удалось прочитать резервную копию."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                enabled = !busy && selectedUri != null && password.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (busy) "Проверка резервной копии..." else "Расшифровать и показать предпросмотр") }
+        }
+
+        if (busy) CircularProgressIndicator()
+        if (error.isNotBlank()) {
+            Text(error, color = MaterialTheme.colorScheme.error)
+        }
+
+        preview?.let { result ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Источник: ${result.sourceHost}", style = MaterialTheme.typography.titleMedium)
+                    Text("Создана: ${result.createdAt}")
+                    Text("Клиентов: ${result.clients.size}")
+                    Text("Активных: ${result.activeCount} · Истекших: ${result.expiredCount} · Отключённых: ${result.disabledCount}")
+                }
+            }
+            Text(
+                "Безопасный предпросмотр. На сервер ничего не отправлено и учётные записи не изменены.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(result.clients, key = { it.rowId }) { client ->
+                    TarvisImportClientCard(client)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TarvisImportClientCard(client: TarvisImportPreviewClient) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(client.label.ifBlank { "Клиент без названия" }, style = MaterialTheme.typography.titleMedium)
+            Text(
+                when (client.accessStatus) {
+                    "active" -> "Активен"
+                    "expired" -> "Срок истёк"
+                    else -> "Отключён"
+                },
+                color = if (client.accessStatus == "active") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                if (client.neverExpires) "Срок: бессрочно"
+                else "Окончание: ${client.expiresAtUnix ?: "не указано"}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text("Трафик: ↓ ${formatImportBytes(client.downBytes)} · ↑ ${formatImportBytes(client.upBytes)}")
+            client.quotaBytes?.let { Text("Квота: ${formatImportBytes(it)}") }
+            if (client.downloadKbps > 0 || client.uploadKbps > 0) {
+                Text("Скорость: ↓ ${client.downloadKbps} Кбит/с · ↑ ${client.uploadKbps} Кбит/с")
+            }
+        }
+    }
+}
+
+private fun readBoundedDocument(context: Context, uri: Uri): ByteArray {
+    val input = context.contentResolver.openInputStream(uri)
+        ?: throw IllegalArgumentException("Не удалось открыть выбранный файл.")
+    input.use { stream ->
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val count = stream.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total in 1..MAX_TARVIS_FILE_BYTES) { "Файл резервной копии слишком большой." }
+            output.write(buffer, 0, count)
+        }
+        buffer.fill(0)
+        return output.toByteArray()
+    }
+}
+
+private fun formatImportBytes(value: Long): String = when {
+    value >= 1_000_000_000L -> "${value / 1_000_000_000.0} GB"
+    value >= 1_000_000L -> "${value / 1_000_000.0} MB"
+    else -> "$value B"
+}
