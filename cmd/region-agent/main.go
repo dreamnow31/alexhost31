@@ -7,12 +7,14 @@ import (
  "encoding/json"
  "errors"
  "fmt"
+ "io"
  "log"
  "net"
  "net/http"
  "net/url"
  "os"
  "os/signal"
+ "path/filepath"
  "strings"
  "syscall"
  "time"
@@ -30,12 +32,17 @@ func main(){
  listen:=env("ALEXHOST31_REGION_AGENT_LISTEN","127.0.0.1:8787")
  if err:=requireLoopback(listen);err!=nil{log.Fatal(err)}
  executor:=&regionagent.LocalAdminExecutor{ConfigDir:configDir,AdminBinary:adminBinary}
- handler,err:=regionagent.NewHandler(regionagent.Config{RegionID:strings.TrimSpace(os.Getenv("ALEXHOST31_REGION_ID")),AuthToken:token,AccountKey:accountKey,ConfigDir:configDir,AdminBinary:adminBinary},executor)
+ stateDir:=env("ALEXHOST31_REGION_AGENT_STATE_DIR","/var/lib/alexhost31-region-agent")
+ outbox,err:=regionagent.OpenTrafficOutbox(filepath.Join(stateDir,"traffic-outbox.json"))
+ if err!=nil{log.Fatalf("regional traffic outbox unavailable: %v",err)}
+ regionID:=strings.TrimSpace(os.Getenv("ALEXHOST31_REGION_ID"))
+ handler,err:=regionagent.NewHandler(regionagent.Config{RegionID:regionID,AuthToken:token,AccountKey:accountKey,ConfigDir:configDir,AdminBinary:adminBinary},executor)
  if err!=nil{log.Fatal(err)}
  server:=&http.Server{Addr:listen,Handler:handler,ReadHeaderTimeout:5*time.Second,ReadTimeout:15*time.Second,WriteTimeout:100*time.Second,IdleTimeout:60*time.Second,MaxHeaderBytes:16<<10}
  ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
  go func(){<-ctx.Done();shutdown,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel();_=server.Shutdown(shutdown)}()
  go runHeartbeat(ctx,executor,token)
+ go runTrafficReporting(ctx,executor,accountKey,token,regionID,outbox)
  log.Printf("AlexHost31 region agent listening on loopback %s",listen)
  if err:=server.ListenAndServe();err!=nil&&!errors.Is(err,http.ErrServerClosed){log.Fatal(err)}
 }
@@ -63,6 +70,76 @@ func runHeartbeat(ctx context.Context,executor regionagent.AdminExecutor,token s
  }
  send()
  ticker:=time.NewTicker(30*time.Second);defer ticker.Stop()
+ for{select{case<-ctx.Done():return;case<-ticker.C:send()}}
+}
+
+func runTrafficReporting(ctx context.Context,executor regionagent.AdminExecutor,accountKey []byte,token,regionID string,outbox *regionagent.TrafficOutbox){
+ central:=strings.TrimRight(strings.TrimSpace(os.Getenv("ALEXHOST31_CENTRAL_API_URL")),"/")
+ if central==""||strings.TrimSpace(regionID)==""{log.Printf("regional traffic reporting disabled: central API URL or region ID is missing");return}
+ parsed,err:=url.Parse(central)
+ if err!=nil||parsed.Scheme!="https"||parsed.Host==""||parsed.User!=nil||parsed.RawQuery!=""||parsed.Fragment!=""{log.Printf("regional traffic reporting disabled: central API URL must be a plain HTTPS origin/path");return}
+ client:=&http.Client{Timeout:12*time.Second,CheckRedirect:func(req *http.Request,via []*http.Request)error{if len(via)>=3||req.URL.Scheme!="https"||req.URL.Host!=parsed.Host{return errors.New("unsafe central API redirect")};return nil}}
+ base:=central+"/internal/v1/regions/"+url.PathEscape(regionID)
+ send:=func(){
+  callCtx,cancel:=context.WithTimeout(ctx,2*time.Minute)
+  defer cancel()
+
+  var bindings struct{RemoteAccountRefs []string `json:"remote_account_refs"`}
+  request,err:=http.NewRequestWithContext(callCtx,http.MethodGet,base+"/traffic-bindings",nil)
+  if err==nil{
+   request.Header.Set("Authorization","Bearer "+token)
+   response,requestErr:=client.Do(request)
+   if requestErr!=nil{log.Printf("regional traffic binding refresh failed: %v",requestErr)}else{
+    if response.StatusCode>=200&&response.StatusCode<300{
+     decoder:=json.NewDecoder(io.LimitReader(response.Body,1<<20))
+     decoder.DisallowUnknownFields()
+     if decodeErr:=decoder.Decode(&bindings);decodeErr!=nil{log.Printf("regional traffic binding response invalid: %v",decodeErr)}
+    }else{log.Printf("regional traffic binding refresh rejected: HTTP %d",response.StatusCode)}
+    _=response.Body.Close()
+   }
+  }else{log.Printf("regional traffic binding request invalid: %v",err)}
+
+  if bindings.RemoteAccountRefs!=nil{
+   observations,readErr:=regionagent.ReadAccountTrafficSnapshots(callCtx,executor,accountKey,bindings.RemoteAccountRefs)
+   if readErr!=nil{log.Printf("local regional traffic read failed: %v",readErr)}else{
+    for _,observation:=range observations{
+     if _,observeErr:=outbox.Observe(observation);observeErr!=nil{log.Printf("could not persist regional traffic snapshot: %v",observeErr)}
+    }
+   }
+  }
+
+  for _,snapshot:=range outbox.Pending(){
+   body,marshalErr:=json.Marshal(snapshot)
+   if marshalErr!=nil{log.Printf("could not encode pending regional traffic snapshot: %v",marshalErr);continue}
+   req,requestErr:=http.NewRequestWithContext(callCtx,http.MethodPost,base+"/traffic-snapshots",bytes.NewReader(body))
+   if requestErr!=nil{log.Printf("regional traffic snapshot request invalid: %v",requestErr);continue}
+   req.Header.Set("Authorization","Bearer "+token)
+   req.Header.Set("Content-Type","application/json")
+   response,sendErr:=client.Do(req)
+   if sendErr!=nil{log.Printf("regional traffic snapshot delivery deferred: %v",sendErr);continue}
+   if response.StatusCode<200||response.StatusCode>=300{
+    log.Printf("regional traffic snapshot delivery deferred: HTTP %d",response.StatusCode)
+    _=response.Body.Close()
+    continue
+   }
+   var acknowledgement struct{
+    Accepted bool `json:"accepted"`
+    Duplicate bool `json:"duplicate"`
+    Stale bool `json:"stale"`
+    Sequence int64 `json:"sequence"`
+   }
+   decodeErr:=json.NewDecoder(io.LimitReader(response.Body,16<<10)).Decode(&acknowledgement)
+   _=response.Body.Close()
+   if decodeErr!=nil||!acknowledgement.Accepted||(!acknowledgement.Duplicate&&!acknowledgement.Stale&&acknowledgement.Sequence!=snapshot.Sequence){
+    log.Printf("regional traffic snapshot acknowledgement invalid; snapshot retained")
+    continue
+   }
+   if _,ackErr:=outbox.Ack(snapshot);ackErr!=nil{log.Printf("regional traffic acknowledgement could not be persisted: %v",ackErr)}
+  }
+ }
+ send()
+ ticker:=time.NewTicker(30*time.Second)
+ defer ticker.Stop()
  for{select{case<-ctx.Done():return;case<-ticker.C:send()}}
 }
 
