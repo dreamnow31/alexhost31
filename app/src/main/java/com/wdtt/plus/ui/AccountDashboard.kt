@@ -549,7 +549,7 @@ fun AccountDashboard(
                             try {
                                 refreshLocations(token)
                             } finally {
-                                isBusy = false
+                                if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false
                             }
                         }
                     },
