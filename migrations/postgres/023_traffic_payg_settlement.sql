@@ -26,7 +26,10 @@ CREATE TABLE IF NOT EXISTS traffic_payg_access_outbox (
     last_error_code TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CHECK ((status = 'in_progress') = (lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL))
+    CHECK (
+        (status = 'in_progress' AND lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL)
+        OR (status <> 'in_progress' AND lease_owner IS NULL AND lease_expires_at IS NULL)
+    )
 );
 
 CREATE INDEX IF NOT EXISTS traffic_payg_access_outbox_due_idx
