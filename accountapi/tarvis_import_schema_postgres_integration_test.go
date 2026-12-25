@@ -46,6 +46,7 @@ func TestPostgresTarvisImportStagingSchema(t *testing.T) {
 		"002_regions_and_account_moves.sql",
 		"005_account_region_entitlements.sql",
 		"007_tarvis_import_staging.sql",
+		"008_tarvis_import_invariants.sql",
 	} {
 		raw, readErr := os.ReadFile(filepath.Join("..", "migrations", "postgres", migration))
 		if readErr != nil {
@@ -94,6 +95,35 @@ func TestPostgresTarvisImportStagingSchema(t *testing.T) {
 	`, operationID, adminID, digest)
 	if err != nil {
 		t.Fatalf("insert durable import operation: %v", err)
+	}
+
+	// Database-level guards duplicate the service allowlists.
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_operations(
+			operation_id,admin_actor_id,target_region_id,idempotency_key,request_sha256,
+			source_format_version,state,client_count
+		) VALUES($1::uuid,$2::uuid,'test-de','bad key!!',$3,4,'staged',1)
+	`, "20000000-0000-4000-8000-000000000003", adminID, digest)
+	if err == nil {
+		t.Fatal("database accepted an invalid idempotency key")
+	}
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_operations(
+			operation_id,admin_actor_id,target_region_id,idempotency_key,request_sha256,
+			source_format_version,state,client_count
+		) VALUES($1::uuid,$2::uuid,'test-de','tarvis-zero-digest-01',$3,4,'staged',1)
+	`, "20000000-0000-4000-8000-000000000004", adminID, make([]byte, 32))
+	if err == nil {
+		t.Fatal("database accepted an all-zero request digest")
+	}
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_operations(
+			operation_id,admin_actor_id,target_region_id,idempotency_key,request_sha256,
+			source_format_version,state,client_count
+		) VALUES($1::uuid,$2::uuid,'test-de','tarvis-zero-count-01',$3,4,'staged',0)
+	`, "20000000-0000-4000-8000-000000000005", adminID, digest)
+	if err == nil {
+		t.Fatal("database accepted an empty import")
 	}
 
 	// The same administrator cannot create a second operation with the same key.
