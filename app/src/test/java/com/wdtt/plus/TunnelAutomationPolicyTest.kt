@@ -60,6 +60,19 @@ class TunnelAutomationPolicyTest {
         assertTrue(shouldAttemptLauncherAutoConnect(true, false, journal.snapshot().manualDisconnectSuppressed))
     }
 
+    @Test fun `late profile refresh cannot clear manual disconnect suppression`() {
+        val journal = TunnelAutomationJournal(MemoryPersistence())
+        journal.start(profile = 2, bootCount = 3, elapsedMs = 100L)
+        journal.confirm(2)
+        journal.stop(manual = true)
+        val stopped = journal.snapshot()
+
+        journal.remember(profile = 2, bootCount = 3, elapsedMs = 300L)
+
+        assertEquals(stopped, journal.snapshot())
+        assertTrue(journal.snapshot().manualDisconnectSuppressed)
+    }
+
     @Test fun `accepted boot restore clears launcher suppression`() {
         val journal = TunnelAutomationJournal(MemoryPersistence())
         journal.start(profile = 1, bootCount = 3, elapsedMs = 100L)
