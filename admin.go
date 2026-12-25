@@ -2260,6 +2260,25 @@ func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error
 			}
 		}
 	}
+	type previousTrafficState struct {
+		entry *PasswordEntry
+		generation uint64
+		downBytes int64
+		upBytes int64
+		traffic []TrafficBucket
+		history []TrafficGenerationSnapshot
+	}
+	previous := make([]previousTrafficState,0,len(loaded.Passwords))
+	for _,entry:=range loaded.Passwords {
+		if entry==nil { continue }
+		previous=append(previous,previousTrafficState{
+			entry:entry,generation:entry.TrafficGeneration,downBytes:entry.DownBytes,upBytes:entry.UpBytes,
+			traffic:append([]TrafficBucket(nil),entry.Traffic...),
+			history:append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...),
+		})
+	}
+	previousAdminDown,previousAdminUp:=loaded.AdminDownBytes,loaded.AdminUpBytes
+	previousAdminTraffic:=append([]TrafficBucket(nil),loaded.AdminTraffic...)
 	now := time.Now().Unix()
 	loaded.AdminDownBytes = 0
 	loaded.AdminUpBytes = 0
@@ -2280,6 +2299,14 @@ func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error
 		entry.Traffic = nil
 	}
 	if err := saveAdminDB(configDir, loaded); err != nil {
+		loaded.AdminDownBytes,loaded.AdminUpBytes=previousAdminDown,previousAdminUp
+		loaded.AdminTraffic=previousAdminTraffic
+		for _,state:=range previous {
+			state.entry.TrafficGeneration=state.generation
+			state.entry.DownBytes,state.entry.UpBytes=state.downBytes,state.upBytes
+			state.entry.Traffic=state.traffic
+			state.entry.TrafficHistory=state.history
+		}
 		return adminResponse{}, err
 	}
 	return adminResponse{OK: true, Message: "Счётчики трафика сброшены", Server: buildAdminServerInfo(configDir, loaded)}, nil
@@ -2316,8 +2343,12 @@ func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args 
 	if !removed {
 		return adminResponse{OK:true,Message:"Traffic generation was already acknowledged"},nil
 	}
+	previousHistory:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
 	entry.TrafficHistory = entry.TrafficHistory[:write]
-	if err := saveAdminDB(configDir, loaded); err != nil { return adminResponse{}, err }
+	if err := saveAdminDB(configDir, loaded); err != nil {
+		entry.TrafficHistory=previousHistory
+		return adminResponse{}, err
+	}
 	return adminResponse{OK:true,Message:"Traffic generation acknowledged",Password:ptrAdminPasswordInfo(buildAdminPasswordInfo(loaded,passwordValue,entry))},nil
 }
 
