@@ -239,6 +239,8 @@ func removeTrafficCheckpointWAL(path string) error {
 	return nil
 }
 
+var removeTrafficCheckpointWALFile = removeTrafficCheckpointWAL
+
 func findTrafficWALTargetLocked(record trafficCheckpointWALRecord) (trafficWALTarget, error) {
 	if db == nil { return trafficWALTarget{}, errors.New("traffic WAL database is unavailable") }
 	if record.SessionID == "admin" {
@@ -409,7 +411,7 @@ func recoverTrafficCheckpointWAL() error {
 		return nil
 	}
 	if wal.Sequence <= db.TrafficWALSequence {
-		if err := removeTrafficCheckpointWAL(path); err != nil {
+		if err := removeTrafficCheckpointWALFile(path); err != nil {
 			log.Printf("[TRAFFIC] подтверждённый WAL ожидает удаления: %v", err)
 			trafficWALUnavailable.Store(true)
 			return nil
@@ -434,7 +436,7 @@ func recoverTrafficCheckpointWAL() error {
 	trafficWALPersistedSequence = wal.Sequence
 	trafficWALUnavailable.Store(false)
 	atomic.StoreInt32(&dbTrafficDirty, 0)
-	if err := removeTrafficCheckpointWAL(path); err != nil {
+	if err := removeTrafficCheckpointWALFile(path); err != nil {
 		log.Printf("[TRAFFIC] восстановленный WAL уже сохранён в базе, но ожидает удаления: %v", err)
 		return nil
 	}
@@ -486,7 +488,7 @@ func checkpointTrafficWAL() error {
 	if db == nil { return errors.New("database is unavailable for traffic checkpoint") }
 	path := trafficCheckpointWALPath()
 	if trafficWALState != nil && trafficWALState.Sequence <= trafficWALPersistedSequence {
-		if err := removeTrafficCheckpointWAL(path); err != nil {
+		if err := removeTrafficCheckpointWALFile(path); err != nil {
 			markTrafficCheckpointDirty()
 			trafficWALUnavailable.Store(true)
 			return err
@@ -613,7 +615,7 @@ func checkpointTrafficWAL() error {
 		atomic.StoreInt32(&dbTrafficDirty, 0)
 	}
 	if trafficWALState != nil && trafficWALState.Sequence <= trafficWALPersistedSequence {
-		if err := removeTrafficCheckpointWAL(path); err != nil {
+		if err := removeTrafficCheckpointWALFile(path); err != nil {
 			log.Printf("[TRAFFIC] контрольная точка сохранена, WAL ожидает удаления: %v", err)
 			trafficWALUnavailable.Store(true)
 		} else {
