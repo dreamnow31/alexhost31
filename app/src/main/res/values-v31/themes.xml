@@ -5,7 +5,7 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">@drawable/splash_legacy</item>
         <item name="android:windowSplashScreenBackground">@color/alexhost_splash_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_alexhost31_adaptive</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
     </style>
     <style name="Theme.WDTTClient.Control" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
