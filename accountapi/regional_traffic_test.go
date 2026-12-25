@@ -18,7 +18,7 @@ func validRegionalTrafficSnapshot() RegionalTrafficSnapshot {
 		Sequence: 1,
 		UploadedBytes: 100,
 		DownloadedBytes: 250,
-		ObservedAt: time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC),
+		ObservedAt: time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC),
 	}
 }
 
@@ -115,7 +115,7 @@ func TestRegionalTrafficSnapshotHTTPAcceptsAuthenticatedSnapshot(t *testing.T) {
 	handler := NewHTTPHandler(store)
 	snapshot := validRegionalTrafficSnapshot()
 	snapshot.Sequence = 7
-	body := `{"remote_account_ref":"central-account-ref","traffic_session_id":"AbCdEf0123456789_-AbCd","counter_generation":0,"sequence":7,"uploaded_bytes":100,"downloaded_bytes":250,"observed_at":"2026-12-25T10:00:00Z"}`
+	body := `{"remote_account_ref":"central-account-ref","traffic_session_id":"AbCdEf0123456789_-AbCd","counter_generation":0,"sequence":7,"uploaded_bytes":100,"downloaded_bytes":250,"observed_at":"2026-12-24T10:00:00Z"}`
 	req := httptest.NewRequest(http.MethodPost, "/internal/v1/regions/de-frankfurt/traffic-snapshots", strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+strings.Repeat("t", 40))
 	rec := httptest.NewRecorder()
