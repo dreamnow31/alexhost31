@@ -396,4 +396,28 @@ class TunnelAutomationPolicyTest {
         }
         assertNull(fallbackProfileAfterUnexpectedStop(TunnelStopReason.User, 0))
     }
+
+    @Test fun `fallback covers every valid secondary profile and rejects invalid indices`() {
+        for (profile in 1 until VPN_PROFILE_COUNT) {
+            assertEquals(
+                0,
+                fallbackProfileAfterUnexpectedStop(
+                    TunnelStopReason.CriticalError,
+                    profile,
+                ),
+            )
+        }
+        assertNull(
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.CriticalError,
+                VPN_PROFILE_COUNT,
+            ),
+        )
+        assertNull(
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.CriticalError,
+                -1,
+            ),
+        )
+    }
 }
