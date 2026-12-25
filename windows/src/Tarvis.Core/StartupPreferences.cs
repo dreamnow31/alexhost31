@@ -14,6 +14,7 @@ public sealed record StartupPreferences
     public bool ModeSelected { get; init; }
     public int? ProfileSlot { get; init; }
     public StartupResume? Resume { get; init; }
+    public bool ManualDisconnectSuppressed { get; init; }
 
     public void Validate()
     {
@@ -21,15 +22,15 @@ public sealed record StartupPreferences
             (r.Slot is < 0 or > 2 || r.RecordedAt <= 0 || r.Identity == null || r.Identity.Length != 64 || !r.Identity.All(Uri.IsHexDigit)))
             throw new InvalidDataException("Настройки автозапуска повреждены.");
     }
-    public int? Target(ProfileStore store) => Mode switch {
+    public int? Target(ProfileStore store) => ManualDisconnectSuppressed ? null : Mode switch {
         StartupConnectionMode.Always => ProfileSlot ?? store.SelectedSlot,
         StartupConnectionMode.Restore => Resume?.Slot,
         _ => null
     };
-    // An interactive app launch always targets the persisted selection.
-    // Background Windows logon still obeys the explicit autostart mode/receipt.
+    // An interactive app launch always targets the persisted selection unless
+    // the user explicitly disconnected; the same suppression applies at logon.
     public int? TargetForLaunch(ProfileStore store, bool backgroundStartup) =>
-        backgroundStartup ? Target(store) : store.SelectedSlot;
+        ManualDisconnectSuppressed ? null : backgroundStartup ? Target(store) : store.SelectedSlot;
     public static ProfileStore AtSlot(ProfileStore store, int slot)
     {
         if (slot is < 0 or > 2) throw new InvalidDataException();
