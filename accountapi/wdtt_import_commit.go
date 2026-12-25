@@ -29,6 +29,21 @@ var (
  wdttIdempotencyPattern=regexp.MustCompile("^[A-Za-z0-9._:-]{16,128}$")
 )
 
+type WDTTImportUserOverride struct {
+ SourceFingerprint string `json:"source_fingerprint"`
+ Username string `json:"username"`
+ PlanID string `json:"plan_id,omitempty"`
+ ExpiresAt string `json:"expires_at"`
+ TargetDeviceLimit int `json:"target_device_limit"`
+ QuotaBytes int64 `json:"quota_bytes"`
+}
+
+type WDTTImportCommitUser struct {
+ Source wdttimport.PreviewUser
+ Target wdttimport.PreviewUser
+ PlanID string
+}
+
 type WDTTImportCommitRequest struct {
  PanelURL string `json:"panel_url"`
  Username string `json:"username"`
@@ -36,6 +51,7 @@ type WDTTImportCommitRequest struct {
  PlanID string `json:"plan_id"`
  IdempotencyKey string `json:"idempotency_key"`
  SelectedSourceKeys []string `json:"selected_source_keys"`
+ UserOverrides []WDTTImportUserOverride `json:"user_overrides,omitempty"`
 }
 type WDTTImportAccountResult struct {
  Username string `json:"username"`
@@ -50,7 +66,7 @@ type WDTTImportCommitResult struct {
  Accounts []WDTTImportAccountResult `json:"accounts"`
 }
 type WDTTImportCommitter interface {
- ImportWDTTAccounts(context.Context,string,string,string,AdminIdentity,string,[]wdttimport.PreviewUser)(WDTTImportCommitResult,error)
+ ImportWDTTAccounts(context.Context,string,string,string,AdminIdentity,string,[]WDTTImportCommitUser)(WDTTImportCommitResult,error)
  CompleteImportedAccountSetup(string,string)error
  ReissueImportedAccountSetupToken(string,string,AdminIdentity,string)(WDTTImportAccountResult,error)
 }
@@ -61,6 +77,23 @@ func validateWDTTImportCommit(in WDTTImportCommitRequest)error{
   len(in.SelectedSourceKeys)==0||len(in.SelectedSourceKeys)>20{return ErrWDTTImportSelectionInvalid}
  seen:=map[string]bool{}
  for _,key:=range in.SelectedSourceKeys{if !wdttFingerprintPattern.MatchString(key)||seen[key]{return ErrWDTTImportSelectionInvalid};seen[key]=true}
+ if len(in.UserOverrides)>0 {
+  if len(in.UserOverrides)!=len(in.SelectedSourceKeys){return ErrWDTTImportSelectionInvalid}
+  overrideKeys:=map[string]bool{}
+  usernames:=map[string]bool{}
+  for _,override:=range in.UserOverrides{
+   if !wdttFingerprintPattern.MatchString(override.SourceFingerprint)||!seen[override.SourceFingerprint]||overrideKeys[override.SourceFingerprint]||
+    !usernamePattern.MatchString(override.Username)||usernames[strings.ToLower(override.Username)]||
+    (override.PlanID!=""&&!planIDPattern.MatchString(override.PlanID))||
+    override.TargetDeviceLimit<1||override.TargetDeviceLimit>wdttimport.WDTTMaxDevices||override.QuotaBytes<0||
+    len(override.ExpiresAt)>64 {
+    return ErrWDTTImportSelectionInvalid
+   }
+   if override.ExpiresAt!="" {if _,err:=time.Parse(time.RFC3339,override.ExpiresAt);err!=nil{return ErrWDTTImportSelectionInvalid}}
+   overrideKeys[override.SourceFingerprint]=true
+   usernames[strings.ToLower(override.Username)]=true
+  }
+ }
  return nil
 }
 
