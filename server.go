@@ -961,6 +961,7 @@ func cleanupPasswordsLockedAt(wgDev wgDevice, nowUnix int64, shouldRemove func(*
 	deviceCandidates := make(map[string]struct{})
 	for p, entry := range db.Passwords {
 		if shouldRemove(entry, nowUnix) {
+			if entry!=nil&&!archiveTrafficBeforeCredentialDeletion(db,p,entry,nowUnix){continue}
 			if entry != nil && entry.DeviceID != "" {
 				markActiveBindUnbound(entry, entry.DeviceID, nowUnix)
 				deviceCandidates[entry.DeviceID] = struct{}{}
