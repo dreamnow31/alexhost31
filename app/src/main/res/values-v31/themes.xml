@@ -6,4 +6,11 @@
         <item name="android:windowSplashScreenBackground">#14234A</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_alexhost31_adaptive</item>
     </style>
+    <style name="Theme.WDTTClient.Control" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>
