@@ -30,6 +30,7 @@ data class TarvisImportPreviewClient(
     val uploadQuotaBytes: Long?,
     val downloadKbps: Long,
     val uploadKbps: Long,
+    val sourceRecordSha256: String = "",
 )
 
 data class TarvisImportPreview(
@@ -139,9 +140,11 @@ object TarvisImportPreviewParser {
                     "В базе TARVIS найдена повреждённая запись устройства."
                 }
             }
+            val legacyKeys = mutableListOf<String>()
             val keys = passwords.keys()
-            while (keys.hasNext()) {
-                val legacyKey = keys.next()
+            while (keys.hasNext()) legacyKeys += keys.next()
+            legacyKeys.sort()
+            for ((clientIndex, legacyKey) in legacyKeys.withIndex()) {
                 require(legacyKey.isNotBlank()) { "В базе найден пустой идентификатор клиента." }
                 val record = passwords.optJSONObject(legacyKey)
                     ?: throw IllegalArgumentException("В базе найден повреждённый клиент.")
@@ -207,9 +210,29 @@ object TarvisImportPreviewParser {
                     expires > 0L && nowUnixSeconds >= expires -> "expired"
                     else -> "active"
                 }
+                val safeLabel = record.optString("label").filterNot { it.isISOControl() }.take(80)
+                val fingerprintFields = listOf(
+                    expectedHash.lowercase(),
+                    clientIndex.toString(),
+                    safeLabel,
+                    status,
+                    expires.toString(),
+                    down.toString(),
+                    up.toString(),
+                    quotaMode.ifBlank { "total" },
+                    quota.takeIf { it > 0L && quotaMode != "split" }?.toString().orEmpty(),
+                    downloadQuota.takeIf { it > 0L && quotaMode == "split" }?.toString().orEmpty(),
+                    uploadQuota.takeIf { it > 0L && quotaMode == "split" }?.toString().orEmpty(),
+                    downloadKbps.toString(),
+                    uploadKbps.toString(),
+                )
+                val fingerprintMaterial = fingerprintFields.joinToString(separator = "") { "${it.length}:$it;" }
+                val sourceRecordSha256 = MessageDigest.getInstance("SHA-256")
+                    .digest(fingerprintMaterial.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
                 clients += TarvisImportPreviewClient(
                     rowId = UUID.randomUUID().toString(),
-                    label = record.optString("label").filterNot { it.isISOControl() }.take(80),
+                    label = safeLabel,
                     accessStatus = status,
                     expiresAtUnix = expires.takeIf { it > 0L },
                     neverExpires = expires == 0L,
@@ -221,6 +244,7 @@ object TarvisImportPreviewParser {
                     uploadQuotaBytes = uploadQuota.takeIf { it > 0L && quotaMode == "split" },
                     downloadKbps = downloadKbps,
                     uploadKbps = uploadKbps,
+                    sourceRecordSha256 = sourceRecordSha256,
                 )
                 // Do not retain the legacy key in the preview model.
             }
