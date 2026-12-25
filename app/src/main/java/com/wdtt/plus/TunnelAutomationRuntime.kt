@@ -31,12 +31,14 @@ internal object TunnelAutomationRuntime {
     fun isManualDisconnectSuppressed(context: Context): Boolean =
         preferences(context).getBoolean(KEY_MANUAL_DISCONNECT_SUPPRESSED, false)
 
-    fun setManualDisconnectSuppressed(context: Context, suppressed: Boolean) {
-        check(preferences(context).edit()
+    fun setManualDisconnectSuppressed(context: Context, suppressed: Boolean): Boolean {
+        val saved = preferences(context).edit()
             .putBoolean(KEY_MANUAL_DISCONNECT_SUPPRESSED, suppressed)
-            .commit()) {
-            "Не удалось сохранить состояние ручного отключения VPN"
+            .commit()
+        if (!saved) {
+            Log.e("TunnelAutomationRuntime", "Не удалось сохранить состояние ручного отключения VPN")
         }
+        return saved
     }
 
     fun journal(context: Context): TunnelAutomationJournal = journal ?: synchronized(this) {
