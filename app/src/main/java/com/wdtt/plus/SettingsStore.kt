@@ -30,7 +30,6 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-import android.os.Build
 import java.util.UUID
 
 internal const val DEFAULT_SLEEP_PAUSE_DELAY_MINUTES = 5
@@ -1877,8 +1876,8 @@ class SettingsStore(context: Context) {
 
     // ═══ Theme Mode ═══
     val themeMode: Flow<String> = preferencesFlow.map { it[THEME_MODE] ?: DEFAULT_THEME_MODE }
-    val isDynamicColor: Flow<Boolean> = preferencesFlow.map { it[IS_DYNAMIC_COLOR] ?: (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) }
-    val dynamicColorUiSetting = booleanUiSetting(IS_DYNAMIC_COLOR, Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+    val isDynamicColor: Flow<Boolean> = preferencesFlow.map { it[IS_DYNAMIC_COLOR] ?: DEFAULT_DYNAMIC_COLOR }
+    val dynamicColorUiSetting = booleanUiSetting(IS_DYNAMIC_COLOR, DEFAULT_DYNAMIC_COLOR)
     val themePalette: Flow<String> = preferencesFlow.map { it[THEME_PALETTE] ?: DEFAULT_THEME_PALETTE }
 
     // ═══ Fingerprint & Client IDs ═══
