@@ -69,6 +69,143 @@ func (d *kernelWGDevice) IpcSet(configuration string) error {
 	return nil
 }
 
+
+func (d *kernelWGDevice) IpcGet() (string, error) {
+	if d == nil || d.iface == "" {
+		return "", errors.New("kernel WireGuard is not initialized")
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	output, err := runCmd("wg", "show", d.iface, "dump")
+	if err != nil {
+		return "", fmt.Errorf("inspect kernel WireGuard peers: %s", output)
+	}
+	return wireGuardDumpToIPC(output)
+}
+
+// wgDeviceInspector is optional so a backend without a verified read-back
+// implementation cannot accidentally be treated as a successful commit.
+type wgDeviceInspector interface {
+	IpcGet() (string, error)
+}
+
+// wireGuardDumpToIPC converts the public, non-secret columns from
+// "wg show <iface> dump" into the peer subset of WireGuard's IPC format.
+// Private and preshared keys are deliberately never copied into the result.
+func wireGuardDumpToIPC(dump string) (string, error) {
+	lines := strings.Split(strings.TrimSpace(dump), "\n")
+	if len(lines) == 0 || strings.TrimSpace(lines[0]) == "" {
+		return "", errors.New("WireGuard dump is empty")
+	}
+	interfaceFields := strings.Split(lines[0], "\t")
+	if len(interfaceFields) < 4 {
+		return "", errors.New("WireGuard dump has an invalid interface row")
+	}
+
+	var result strings.Builder
+	for lineIndex, line := range lines[1:] {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		fields := strings.Split(line, "\t")
+		if len(fields) < 8 {
+			return "", fmt.Errorf("WireGuard dump peer row %d has %d fields", lineIndex+1, len(fields))
+		}
+		publicHex, err := wireGuardBase64ToHex(fields[0])
+		if err != nil {
+			return "", fmt.Errorf("WireGuard dump peer row %d public key: %w", lineIndex+1, err)
+		}
+		result.WriteString("public_key=")
+		result.WriteString(publicHex)
+		result.WriteByte('\n')
+		allowedIPs := strings.TrimSpace(fields[3])
+		if allowedIPs != "" && allowedIPs != "(none)" {
+			for _, allowedIP := range strings.Split(allowedIPs, ",") {
+				allowedIP = strings.TrimSpace(allowedIP)
+				if allowedIP == "" {
+					return "", fmt.Errorf("WireGuard dump peer row %d has an empty allowed IP", lineIndex+1)
+				}
+				result.WriteString("allowed_ip=")
+				result.WriteString(allowedIP)
+				result.WriteByte('\n')
+			}
+		}
+		result.WriteByte('\n')
+	}
+	return result.String(), nil
+}
+
+func wireGuardBase64ToHex(value string) (string, error) {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(value))
+	if err != nil {
+		return "", err
+	}
+	if len(raw) != 32 {
+		return "", fmt.Errorf("key length %d != 32", len(raw))
+	}
+	return hex.EncodeToString(raw), nil
+}
+
+func verifyWireGuardPeerIPC(ipcState, publicKey, allowedIP string) error {
+	publicHex, err := wireGuardBase64ToHex(publicKey)
+	if err != nil {
+		return fmt.Errorf("expected WireGuard public key: %w", err)
+	}
+	peers := make(map[string][]string)
+	currentPeer := ""
+	for _, line := range strings.Split(ipcState, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		switch key {
+		case "public_key":
+			if value == "" {
+				return errors.New("WireGuard IPC contains an empty public key")
+			}
+			if _, duplicate := peers[value]; duplicate {
+				return errors.New("WireGuard IPC contains a duplicate peer")
+			}
+			currentPeer = value
+			peers[currentPeer] = nil
+		case "allowed_ip":
+			if currentPeer == "" || value == "" {
+				return errors.New("WireGuard IPC contains an unbound allowed IP")
+			}
+			peers[currentPeer] = append(peers[currentPeer], value)
+		}
+	}
+	allowed, found := peers[publicHex]
+	if !found {
+		return errors.New("WireGuard peer is absent after update")
+	}
+	if len(allowed) != 1 || allowed[0] != allowedIP {
+		return fmt.Errorf("WireGuard peer allowed IP mismatch: got %v, want [%s]", allowed, allowedIP)
+	}
+	return nil
+}
+
+// inspectWireGuardPeer fails closed when the active backend cannot read back
+// its peer state. A successful IpcSet alone is not proof of activation.
+func inspectWireGuardPeer(wgDev wgDevice, dev *ClientDevice) error {
+	if wgDev == nil {
+		return errors.New("WireGuard backend is not initialized")
+	}
+	if dev == nil || dev.PubKey == "" || net.ParseIP(dev.IP) == nil || net.ParseIP(dev.IP).To4() == nil {
+		return errors.New("WireGuard peer identity is invalid")
+	}
+	inspector, ok := wgDev.(wgDeviceInspector)
+	if !ok {
+		return errors.New("WireGuard backend does not support peer inspection")
+	}
+	state, err := inspector.IpcGet()
+	if err != nil {
+		return fmt.Errorf("read WireGuard peer state: %w", err)
+	}
+	return verifyWireGuardPeerIPC(state, dev.PubKey, dev.IP+"/32")
+}
+
 func wireGuardHexToBase64(value string) (string, error) {
 	raw, err := hex.DecodeString(value)
 	if err != nil {
