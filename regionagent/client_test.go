@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"testing"
 	"time"
+	"strings"
 )
 
 const testSPIFFE = "spiffe://alexhost31/control-plane"
@@ -36,6 +37,8 @@ type testPKI struct {
 	caPEM []byte
 	serverCertPEM []byte
 	serverKeyPEM []byte
+	wrongServerCertPEM []byte
+	wrongServerKeyPEM []byte
 	clientCertPEM []byte
 	clientKeyPEM []byte
 	wrongClientCertPEM []byte
@@ -90,6 +93,25 @@ func makeTestPKI(t *testing.T) testPKI {
 	if err != nil { t.Fatal(err) }
 	serverKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: serverKeyDER})
 
+	wrongServerKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil { t.Fatal(err) }
+	wrongServerURI, err := url.Parse("spiffe://alexhost31/region/de-2")
+	if err != nil { t.Fatal(err) }
+	wrongServerTemplate := &x509.Certificate{
+		SerialNumber: big.NewInt(5),
+		Subject: pkix.Name{CommonName: "region.test"},
+		DNSNames: []string{"region.test"},
+		URIs: []*url.URL{wrongServerURI},
+		NotBefore: now.Add(-time.Hour),
+		NotAfter: now.Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	wrongServerCertPEM := makeTestCertificate(t, ca, caKey, wrongServerTemplate, wrongServerKey)
+	wrongServerKeyDER, err := x509.MarshalPKCS8PrivateKey(wrongServerKey)
+	if err != nil { t.Fatal(err) }
+	wrongServerKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: wrongServerKeyDER})
+
 	makeClient := func(serial int64, uri string) ([]byte, []byte) {
 		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if err != nil { t.Fatal(err) }
@@ -115,6 +137,8 @@ func makeTestPKI(t *testing.T) testPKI {
 		caPEM: caPEM,
 		serverCertPEM: serverCertPEM,
 		serverKeyPEM: serverKeyPEM,
+		wrongServerCertPEM: wrongServerCertPEM,
+		wrongServerKeyPEM: wrongServerKeyPEM,
 		clientCertPEM: clientCert,
 		clientKeyPEM: clientKey,
 		wrongClientCertPEM: wrongCert,
@@ -123,6 +147,10 @@ func makeTestPKI(t *testing.T) testPKI {
 }
 
 func startMTLSTestServer(t *testing.T, pki testPKI, expectedSPIFFE string, executor LocalExecutor) *httptest.Server {
+	return startMTLSTestServerWithCertificate(t, pki, expectedSPIFFE, executor, pki.serverCertPEM, pki.serverKeyPEM)
+}
+
+func startMTLSTestServerWithCertificate(t *testing.T, pki testPKI, expectedSPIFFE string, executor LocalExecutor, certPEM, keyPEM []byte) *httptest.Server {
 	t.Helper()
 	handler, err := NewHandler(HandlerConfig{
 		RegionID: "de-1",
@@ -130,7 +158,7 @@ func startMTLSTestServer(t *testing.T, pki testPKI, expectedSPIFFE string, execu
 		Executor: executor,
 	})
 	if err != nil { t.Fatal(err) }
-	serverCert, err := tls.X509KeyPair(pki.serverCertPEM, pki.serverKeyPEM)
+	serverCert, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil { t.Fatal(err) }
 	clientCAs := x509.NewCertPool()
 	if !clientCAs.AppendCertsFromPEM(pki.caPEM) { t.Fatal("failed to load test CA") }
@@ -282,5 +310,27 @@ func TestRegionAgentRejectsWrongRegionBeforeLocalExecution(t *testing.T) {
 	}
 	if executor.request.OperationID != "" {
 		t.Fatal("wrong-region request reached the local daemon executor")
+	}
+}
+
+
+func TestRegionAgentClientRejectsServerCertificateForDifferentRegion(t *testing.T) {
+	pki := makeTestPKI(t)
+	executor := &testExecutor{response: localResponse{Version: ProtocolVersion, OK: true, OperationID: "op-004"}}
+	server := startMTLSTestServerWithCertificate(t, pki, testSPIFFE, executor, pki.wrongServerCertPEM, pki.wrongServerKeyPEM)
+	client := testRegionAgentClient(t, server, pki, pki.clientCertPEM, pki.clientKeyPEM)
+	_, err := client.Execute(context.Background(), Request{
+		Version: ProtocolVersion,
+		RegionID: "de-1",
+		OperationID: "op-004",
+		AccountID: "account-001",
+		DeviceID: "device-001",
+		Action: ActionStatus,
+	})
+	if err == nil || !strings.Contains(err.Error(), "SPIFFE identity") {
+		t.Fatalf("server certificate for another region was accepted: %v", err)
+	}
+	if executor.request.OperationID != "" {
+		t.Fatal("wrong-region server certificate reached the local executor")
 	}
 }
