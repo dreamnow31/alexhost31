@@ -2482,7 +2482,8 @@ class SettingsStore(context: Context) {
 
     suspend fun saveWdttLink(link: String) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(WDTT_LINK, profile)] = link
             val importedProfileName = vpnProfileRestorableName(WdttDeepLink.parse(link)?.profileName.orEmpty())
             if (importedProfileName.isNotBlank()) {
@@ -3111,7 +3112,9 @@ class SettingsStore(context: Context) {
     ): WdttDeepLinkApplyResult? {
         val parts = WdttDeepLink.parse(plan.link, allowMissingHashes = true) ?: return null
         val profile = plan.targetProfile.coerceIn(0, VPN_PROFILE_COUNT - 1)
+        var applied = false
         dataStore.edit { prefs ->
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             if (prefs.protectsRemoteProfileFromReplacement(profile)) {
                 throw IllegalStateException(
                     "Действующий готовый профиль нельзя заменить другим подключением."
@@ -3126,7 +3129,9 @@ class SettingsStore(context: Context) {
                 remoteManaged = remoteManaged,
                 preserveVkHashes = preserveVkHashes,
             )
+            applied = true
         }
+        if (!applied) return null
         return WdttDeepLinkApplyResult(
             targetProfile = profile,
             overwritten = plan.requiresConfirmation,
@@ -3444,7 +3449,8 @@ class SettingsStore(context: Context) {
 
     suspend fun saveWdttLinkMode(enabled: Boolean) {
         dataStore.edit { prefs ->
-            val profile = prefs[ACTIVE_PROFILE] ?: 0
+            val profile = (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(WDTT_LINK_MODE, profile)] = enabled
         }
     }
@@ -4396,9 +4402,11 @@ class SettingsStore(context: Context) {
             ),
         )
 
+        var saved = false
         dataStore.edit { prefs ->
             val profile = profileIndex?.coerceIn(0, VPN_PROFILE_COUNT - 1)
                 ?: (prefs[ACTIVE_PROFILE] ?: 0).coerceIn(0, VPN_PROFILE_COUNT - 1)
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(IS_WHITELIST, profile)] = document.isWhitelist
             prefs[getProfileKey(BLACKLIST_APPS, profile)] = document.blacklistApps.joinToString(",")
             prefs[getProfileKey(WHITELIST_APPS, profile)] = document.whitelistApps.joinToString(",")
@@ -4406,7 +4414,9 @@ class SettingsStore(context: Context) {
                 encodeVpnAddressRules(document.blacklistAddresses)
             prefs[getProfileKey(WHITELIST_ADDRESSES, profile)] =
                 encodeVpnAddressRules(document.whitelistAddresses)
+            saved = true
         }
+        if (!saved) return VpnRoutingImportResult(0, 0, 0, 0, document.isWhitelist)
         return VpnRoutingImportResult(
             blacklistAppCount = document.blacklistApps.size,
             whitelistAppCount = document.whitelistApps.size,
