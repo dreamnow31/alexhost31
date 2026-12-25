@@ -1430,6 +1430,9 @@ class TunnelService : Service() {
     }
 
     private fun stopTunnel(reason: TunnelStopReason = TunnelStopReason.User) {
+        // Capture the active session before stop cleanup clears the selected profile.
+        val wasRunningBeforeStop = TunnelManager.running.value
+        val profileBeforeStop = connectionProfileIndex ?: TunnelManager.activeTunnelProfile.value
         bootRestoreGeneration = null
         TunnelAutomationRuntime.journal(applicationContext).stop()
         TunnelAutomationRuntime.cancelRestart(applicationContext)
@@ -1499,12 +1502,46 @@ class TunnelService : Service() {
         // Иначе быстрый повторный тап создаёт новую службу, пока прежний транспорт
         // ещё завершается, а onDestroy ошибочно записывает системную остановку.
         stopSequenceJob = serviceScope.launch {
+            var fallbackStartRequested = false
             try {
                 TunnelManager.stopAndWait(effectiveReason)
+                val fallbackProfile = fallbackProfileAfterUnexpectedStop(
+                    reason = effectiveReason,
+                    activeProfile = profileBeforeStop,
+                    wasRunning = wasRunningBeforeStop,
+                )
+                if (fallbackProfile != null && activeInstance === this@TunnelService) {
+                    val fallbackParams = withContext(Dispatchers.IO) {
+                        buildTunnelParamsFromSettings(applicationContext, fallbackProfile)
+                    }
+                    // Do not reuse the failed profile's in-memory parameters: VPN1
+                    // must be reconstructed from its own current saved settings.
+                    if (fallbackParams != null &&
+                        activeInstance === this@TunnelService &&
+                        !TunnelManager.running.value &&
+                        requestedStopReason == effectiveReason
+                    ) {
+                        TunnelAutomationRuntime.journal(applicationContext).start(
+                            fallbackProfile,
+                            TunnelAutomationRuntime.bootCount(applicationContext),
+                            SystemClock.elapsedRealtime(),
+                        )
+                        requestedStopReason = null
+                        intentionalStopCompleted = false
+                        // Release the stop-job guard before asynchronous access checks;
+                        // a denied access decision must be able to schedule its own stop.
+                        stopSequenceJob = null
+                        updateNotification("Переключение на VPN1…")
+                        requestTunnelStart(fallbackParams)
+                        fallbackStartRequested = true
+                    }
+                }
             } finally {
-                intentionalStopCompleted = true
-                removeTunnelNotification()
-                stopSelf()
+                if (!fallbackStartRequested) {
+                    intentionalStopCompleted = true
+                    removeTunnelNotification()
+                    stopSelf()
+                }
             }
         }
     }
