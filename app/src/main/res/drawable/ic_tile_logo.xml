@@ -5,8 +5,8 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group
-        android:scaleX="0.66"
-        android:scaleY="0.66"
+        android:scaleX="0.90"
+        android:scaleY="0.90"
         android:pivotX="54"
         android:pivotY="54">
         <path
