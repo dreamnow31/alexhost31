@@ -10,7 +10,9 @@ Status: public documentation and source review only. No live OK.ru or DION API c
 
 ## OK.ru findings
 
-The official Graph/Bot API supports sending messages and describes a `CALL` attachment as metadata about an audio/video call. Its documentation explicitly says that creating this attachment through Bot API is not supported. The reviewed public API material documents OAuth, profile/group access and messaging, but no public call-room creation or participant-management API.
+The official Graph/Bot API supports sending messages and describes a `CALL` attachment as metadata about an audio/video call. Its documentation explicitly says that creating this attachment through Bot API is not supported. The reviewed public API material does not document a public call-room creation or media-participant API.
+
+There is, however, a useful **chat control-plane API**: `POST graph.user.messages` can add and remove members of an OK chat. AlexHost31 could optionally use an OK group chat to manage membership or distribute DION invite links. That would make OK.ru a messaging/invitation channel only; DION would still host the actual audio/video conference.
 
 The current OK developer guidance also marks the old app-registration instructions as outdated and directs new games/mini-apps to VK Mini Apps. In addition, the OK platform rules state that apps published on the OK platform must not function as video chats or messengers. That restriction applies to apps published within OK; it is separate from the API limitation for an independently distributed AlexHost31 app.
 
@@ -79,6 +81,7 @@ The repository identifies a **PolyForm Noncommercial 1.0.0** license; its publis
 3. Expose authenticated AlexHost31 endpoints for room creation, room details, invite creation/revocation, registered-member allowlist management and session reporting.
 4. Enforce AlexHost31 RBAC: only authorized room admins can create/delete rooms, invite users, add/remove allowlist members or change security settings.
 5. For registered DION members, use the DION allowlist API. For external guests, issue individual expiring invite links and store the DION invite hash plus AlexHost31 user mapping.
+6. Optional: use the OK Graph API only as a control/notification channel (group-chat membership and DION-link delivery); keep DION room access and invite revocation authoritative.
 6. Return only the room link or individual invite to the authorized client. Do not return DION integration credentials or mTLS material.
 7. Apply a server-side rate limiter below DION's published limits and use idempotency/reconciliation for create/invite/delete operations.
 8. Keep an audit trail of room and invite metadata without recording bearer invite URLs, access tokens or certificate material.
