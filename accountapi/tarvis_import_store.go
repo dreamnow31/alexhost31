@@ -326,6 +326,7 @@ func validTarvisFailureCode(value string) bool {
 
 type TarvisImportClientStatus struct {
 	ClientIndex int     `json:"client_index"`
+	SourceLabel string  `json:"source_label"`
 	SourceStatus string `json:"source_status"`
 	State string        `json:"state"`
 	FailureCode *string `json:"failure_code,omitempty"`
@@ -381,7 +382,7 @@ func (s *PostgresStore) GetTarvisImportOperation(token, operationID string) (Tar
 	result.Clients = make([]TarvisImportClientStatus, 0, operation.ClientCount)
 
 	rows, err := tx.Query(`
-		SELECT client_index, source_status, state, failure_code
+		SELECT client_index, source_label, source_status, state, failure_code
 		FROM tarvis_import_clients
 		WHERE operation_id=$1::uuid
 		ORDER BY client_index
@@ -393,7 +394,7 @@ func (s *PostgresStore) GetTarvisImportOperation(token, operationID string) (Tar
 	for rows.Next() {
 		var client TarvisImportClientStatus
 		var failure sql.NullString
-		if err = rows.Scan(&client.ClientIndex, &client.SourceStatus, &client.State, &failure); err != nil {
+		if err = rows.Scan(&client.ClientIndex, &client.SourceLabel, &client.SourceStatus, &client.State, &failure); err != nil {
 			return TarvisImportOperationStatus{}, fmt.Errorf("scan TARVIS client status: %w", err)
 		}
 		if failure.Valid {
