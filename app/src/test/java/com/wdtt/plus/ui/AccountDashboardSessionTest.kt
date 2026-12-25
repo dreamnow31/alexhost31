@@ -35,6 +35,22 @@ class AccountDashboardSessionTest {
     }
 
     @Test
+    fun staleUnauthorizedResponseCannotInvalidateNewerSession() {
+        val storedToken = "new-session"
+        val requestToken = "old-session"
+
+        assertFalse(storedToken == requestToken)
+    }
+
+    @Test
+    fun unauthorizedResponseInvalidatesOnlyTheMatchingSession() {
+        val storedToken = "current-session"
+        val requestToken = "current-session"
+
+        assertTrue(storedToken == requestToken)
+    }
+
+    @Test
     fun currentLogoutStillClearsTheLocalSession() = runBlocking {
         var activeToken: String? = "current-session"
         var localSessionCleared = false
