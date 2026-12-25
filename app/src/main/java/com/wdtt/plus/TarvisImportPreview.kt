@@ -4,6 +4,8 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
+import java.time.Instant
+import java.util.regex.Pattern
 
 /**
  * Sanitized, in-memory preview row for an encrypted TARVIS server backup.
@@ -42,6 +44,8 @@ object TarvisImportPreviewParser {
     private const val MAX_COUNTER = (1L shl 61) - 1
     private const val MAX_QUOTA = 1_000_000_000_000_000L
     private const val MAX_RATE_KBPS = 10_000_000L
+    private const val MAX_UNIX_SECONDS = 253_402_300_799L
+    private val hostLabel = Pattern.compile("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 
     /**
      * Accepts only the authenticated/decrypted inner server-backup JSON returned
@@ -60,6 +64,22 @@ object TarvisImportPreviewParser {
         }
         require(backup.optInt("version") in 2..4) {
             "Версия базы TARVIS не поддерживается."
+        }
+        val createdAt = backup.optString("created_at")
+        require(runCatching { Instant.parse(createdAt) }.isSuccess) {
+            "Дата резервной копии TARVIS некорректна."
+        }
+        val sourceHost = backup.optString("source_host")
+        require(isValidSourceHost(sourceHost)) {
+            "Адрес исходного сервера TARVIS некорректен."
+        }
+        val expectedClients = backup.optInt("password_count", -1)
+        val expectedDevices = backup.optInt("device_count", -1)
+        require(expectedClients in 0..MAX_CLIENTS && expectedDevices in 0..2048) {
+            "Счётчики резервной копии TARVIS некорректны."
+        }
+        require(backup.optString("owner_profile_source").let { it.isBlank() || it == "server" }) {
+            "Источник профиля владельца в резервной копии не поддерживается."
         }
         val encoded = backup.optString("passwords_json_b64")
         val expectedHash = backup.optString("passwords_json_sha256")
@@ -85,12 +105,31 @@ object TarvisImportPreviewParser {
 
             val root = runCatching { JSONObject(database.toString(Charsets.UTF_8)) }
                 .getOrElse { throw IllegalArgumentException("База клиентов TARVIS имеет неверный формат.") }
+            require(root.has("main_password") && root.opt("main_password") is String) {
+                "В базе TARVIS отсутствует пароль владельца."
+            }
             val passwords = root.optJSONObject("passwords")
                 ?: throw IllegalArgumentException("В базе TARVIS отсутствует список клиентов.")
+            val devices = root.optJSONObject("devices")
+                ?: throw IllegalArgumentException("В базе TARVIS отсутствует список устройств.")
+            require(passwords.length() == expectedClients) {
+                "Количество клиентов не совпадает с манифестом резервной копии."
+            }
+            require(devices.length() == expectedDevices) {
+                "Количество устройств не совпадает с манифестом резервной копии."
+            }
             require(passwords.length() <= MAX_CLIENTS) {
                 "В резервной копии больше $MAX_CLIENTS клиентов."
             }
             val clients = ArrayList<TarvisImportPreviewClient>(passwords.length())
+            val referencedDevices = mutableSetOf<String>()
+            val deviceKeys = devices.keys()
+            while (deviceKeys.hasNext()) {
+                val deviceId = deviceKeys.next()
+                require(deviceId.isNotBlank() && devices.optJSONObject(deviceId) != null) {
+                    "В базе TARVIS найдена повреждённая запись устройства."
+                }
+            }
             val keys = passwords.keys()
             while (keys.hasNext()) {
                 val legacyKey = keys.next()
@@ -99,16 +138,43 @@ object TarvisImportPreviewParser {
                     ?: throw IllegalArgumentException("В базе найден повреждённый клиент.")
                 val limits = record.optJSONObject("limits") ?: JSONObject()
                 val expires = record.optLong("expires_at", 0L)
-                require(expires >= 0L) { "В базе найден некорректный срок доступа." }
+                require(expires in 0..MAX_UNIX_SECONDS) { "В базе найден некорректный срок доступа." }
+                record.optString("device_id").trim().takeIf { it.isNotEmpty() }?.let(referencedDevices::add)
+                val history = record.optJSONArray("bind_history")
+                if (history != null) {
+                    for (historyIndex in 0 until history.length()) {
+                        val binding = history.optJSONObject(historyIndex)
+                            ?: throw IllegalArgumentException("История привязки устройства повреждена.")
+                        val deviceId = binding.optString("device_id").trim()
+                        val status = binding.optString("status")
+                        val boundAt = binding.optLong("bound_at", 0L)
+                        if (deviceId.isNotEmpty() && status != "denied_mismatch" &&
+                            (boundAt > 0L || status == "active" || status == "unbound")) {
+                            referencedDevices += deviceId
+                        }
+                    }
+                }
                 val down = record.optLong("down_bytes", 0L)
                 val up = record.optLong("up_bytes", 0L)
+                val quotaMode = limits.optString("quota_mode")
+                require(quotaMode.isBlank() || quotaMode == "total" || quotaMode == "split") {
+                    "В базе найден неизвестный режим ограничения трафика."
+                }
                 val quota = limits.optLong("quota_bytes", 0L)
+                val downloadQuota = limits.optLong("download_quota_bytes", 0L)
+                val uploadQuota = limits.optLong("upload_quota_bytes", 0L)
+                val used = limits.optLong("used_bytes", 0L)
+                val downloadUsed = limits.optLong("download_used_bytes", 0L)
+                val uploadUsed = limits.optLong("upload_used_bytes", 0L)
                 val downloadKbps = limits.optLong("download_kbps", 0L)
                 val uploadKbps = limits.optLong("upload_kbps", 0L)
                 require(down in 0..MAX_COUNTER && up in 0..MAX_COUNTER) {
                     "В базе найдены некорректные счётчики трафика."
                 }
-                require(quota in 0..MAX_QUOTA &&
+                require(quota in 0..MAX_QUOTA && downloadQuota in 0..MAX_QUOTA &&
+                    uploadQuota in 0..MAX_QUOTA && used in 0..MAX_COUNTER &&
+                    downloadUsed >= 0L && uploadUsed >= 0L &&
+                    downloadUsed <= used && uploadUsed <= used - downloadUsed &&
                     downloadKbps in 0..MAX_RATE_KBPS && uploadKbps in 0..MAX_RATE_KBPS) {
                     "В базе найдены некорректные ограничения клиента."
                 }
@@ -132,12 +198,22 @@ object TarvisImportPreviewParser {
                 )
                 // Do not retain the legacy key in the preview model.
             }
-            val createdAt = backup.optString("created_at")
-            val sourceHost = backup.optString("source_host")
-                .takeIf { it.isNotBlank() } ?: "не указан"
+            require(referencedDevices.size == expectedDevices) {
+                "Количество привязанных устройств не совпадает с манифестом резервной копии."
+            }
             return TarvisImportPreview(sourceHost, createdAt, clients)
         } finally {
             database.fill(0)
+        }
+    }
+
+    private fun isValidSourceHost(value: String): Boolean {
+        val host = value.trim().removeSuffix(".")
+        if (host.isEmpty() || host.length > 253 || host.any { it.isWhitespace() || it.isISOControl() || it == '/' }) {
+            return false
+        }
+        return host.split('.').all { label ->
+            label.isNotEmpty() && label.length <= 63 && hostLabel.matcher(label).matches()
         }
     }
 
