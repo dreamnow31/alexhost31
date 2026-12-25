@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -62,6 +63,26 @@ func TestProvisioningJournalPrepareIsDurableAndIdempotent(t *testing.T) {
 	}
 	if database.ProvisioningOperations == nil {
 		t.Fatal("operation was not added to live database")
+	}
+}
+
+func TestProvisioningJournalIdempotencyDigestIsCaseInsensitive(t *testing.T) {
+	_, journal := testProvisioningJournal(t, func(*Database) error { return nil })
+	now := time.Unix(1_800_000_000, 0)
+	request := validProvisioningRequest()
+	first, err := journal.prepare(request, now)
+	if err != nil {
+		t.Fatalf("prepare() error = %v", err)
+	}
+
+	retry := request
+	retry.RequestDigest = strings.ToUpper(retry.RequestDigest)
+	second, err := journal.prepare(retry, now.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("same digest with uppercase hex was not idempotent: %v", err)
+	}
+	if second != first {
+		t.Fatalf("case-insensitive retry changed operation: got %+v, want %+v", second, first)
 	}
 }
 
