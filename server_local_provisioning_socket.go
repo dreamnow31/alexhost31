@@ -294,6 +294,14 @@ func localProvisioningPrepareLocked(request localProvisioningRequest, digest str
 			State: string(existing.State),
 		}
 	}
+	if provisioningDeviceInUseLocked(request.DeviceID) {
+		return localProvisioningResponse{
+			Version: localProvisioningProtocolVersion,
+			OK: false,
+			OperationID: request.OperationID,
+			Code: "device_already_exists",
+		}
+	}
 	if _, exists := db.Devices[request.DeviceID]; exists {
 		return localProvisioningResponse{
 			Version: localProvisioningProtocolVersion,
