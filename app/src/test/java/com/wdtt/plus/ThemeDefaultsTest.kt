@@ -1,6 +1,9 @@
 package com.wdtt.plus
 
 import androidx.compose.ui.graphics.Color
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.mutablePreferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -108,6 +111,49 @@ class ThemeDefaultsTest {
         assertEquals("light", defaults.mode)
         assertEquals("bright", defaults.palette)
         assertEquals(false, defaults.dynamicColor)
+    }
+
+    @Test
+    fun themeMigrationFillsOnlyMissingValuesAndPreservesSavedUserChoice() {
+        val prefs = mutablePreferencesOf(
+            stringPreferencesKey("theme_mode") to "dark",
+            stringPreferencesKey("theme_palette") to "forest",
+            booleanPreferencesKey("is_dynamic_color") to false,
+        )
+        SettingsStore.initializeThemePreferenceDefaults(
+            prefs,
+            resolveThemePreferenceDefaults(isExistingInstall = false, supportsDynamicColor = true),
+        )
+        val values = prefs.asMap().entries.associate { it.key.name to it.value }
+        assertEquals("dark", values["theme_mode"])
+        assertEquals("forest", values["theme_palette"])
+        assertEquals(false, values["is_dynamic_color"])
+    }
+
+    @Test
+    fun themeMigrationRestoresLegacyDefaultsForExistingInstallWithoutPreferences() {
+        val prefs = mutablePreferencesOf()
+        SettingsStore.initializeThemePreferenceDefaults(
+            prefs,
+            resolveThemePreferenceDefaults(isExistingInstall = true, supportsDynamicColor = true),
+        )
+        val values = prefs.asMap().entries.associate { it.key.name to it.value }
+        assertEquals("system", values["theme_mode"])
+        assertEquals("indigo", values["theme_palette"])
+        assertEquals(true, values["is_dynamic_color"])
+    }
+
+    @Test
+    fun themeMigrationUsesBrightDefaultsForFreshInstallWithoutPreferences() {
+        val prefs = mutablePreferencesOf()
+        SettingsStore.initializeThemePreferenceDefaults(
+            prefs,
+            resolveThemePreferenceDefaults(isExistingInstall = false, supportsDynamicColor = true),
+        )
+        val values = prefs.asMap().entries.associate { it.key.name to it.value }
+        assertEquals("light", values["theme_mode"])
+        assertEquals("bright", values["theme_palette"])
+        assertEquals(false, values["is_dynamic_color"])
     }
 
 }
