@@ -10,26 +10,48 @@ class TunnelAutomationPolicyTest {
         override fun write(state: TunnelAutomationState) { this.state = state }
     }
 
-    @Test fun `first-launch VPN1 is skipped for upgrades and repeated launches`() {
-        assertTrue(shouldAttemptFirstLaunchVpn(
+    @Test fun `launcher process start connects the persisted profile unless already active or attempted`() {
+        assertTrue(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = true,
-            isUpdatedInstall = false,
-            alreadyAttempted = false,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = 0,
         ))
-        assertFalse(shouldAttemptFirstLaunchVpn(
+        assertTrue(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = 2,
+        ))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = false,
-            isUpdatedInstall = false,
-            alreadyAttempted = false,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = 0,
         ))
-        assertFalse(shouldAttemptFirstLaunchVpn(
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = true,
-            isUpdatedInstall = true,
-            alreadyAttempted = false,
+            alreadyAttemptedInProcess = true,
+            hasActiveTunnel = false,
+            selectedProfile = 0,
         ))
-        assertFalse(shouldAttemptFirstLaunchVpn(
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = true,
-            isUpdatedInstall = false,
-            alreadyAttempted = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = true,
+            selectedProfile = 0,
+        ))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = -1,
+        ))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = VPN_PROFILE_COUNT,
         ))
     }
 
