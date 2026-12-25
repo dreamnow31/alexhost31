@@ -184,6 +184,15 @@ func TestPostgresTarvisImportStagingSchema(t *testing.T) {
 	}
 
 	_, err = db.Exec(`
+		INSERT INTO tarvis_import_clients(
+			operation_id,client_index,source_record_sha256,source_status,state
+		) VALUES($1::uuid,4,$2,'active','staged')
+	`, operationID, make([]byte, 32))
+	if err == nil {
+		t.Fatal("all-zero source record digest was accepted")
+	}
+
+	_, err = db.Exec(`
 		INSERT INTO tarvis_import_operations(
 			operation_id,admin_actor_id,target_region_id,idempotency_key,request_sha256,
 			source_format_version,state,client_count,failure_code,completed_at
