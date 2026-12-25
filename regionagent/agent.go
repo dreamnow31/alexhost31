@@ -230,7 +230,7 @@ func ReadAccountTrafficSnapshots(ctx context.Context, executor AdminExecutor, ac
    observations=append(observations,TrafficObservation{
     RemoteAccountRef:accountRef,TrafficSessionID:entry.TrafficSessionID,
     CounterGeneration:history.Generation,UploadedBytes:history.UpBytes,
-    DownloadedBytes:history.DownBytes,ObservedAt:time.Unix(history.ObservedAt,0).UTC(),
+    DownloadedBytes:history.DownBytes,ObservedAt:time.Unix(history.ObservedAt,0).UTC(),Finalized:true,
    })
   }
   observations=append(observations,TrafficObservation{
