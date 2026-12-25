@@ -1467,6 +1467,15 @@ class TunnelService : Service() {
         proxyVpnCaptureConfirmationJob = null
         invalidatePendingStart()
         val effectiveReason = requestedStopReason ?: reason
+        if (effectiveReason == TunnelStopReason.User ||
+            effectiveReason == TunnelStopReason.Shortcut ||
+            effectiveReason == TunnelStopReason.VpnStoppedExternally ||
+            effectiveReason == TunnelStopReason.VpnSlotTransferred
+        ) {
+            // Any explicit user/system handoff must suppress same-process auto-start,
+            // regardless of whether it came from the app, notification, shortcut, or tile.
+            MainActivity.suppressPreferredVpnAutoStartForProcess()
+        }
         requestedStopReason = effectiveReason
         updateJob?.cancel()
         profileNameJob?.cancel()
