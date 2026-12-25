@@ -6,8 +6,8 @@
     android:viewportHeight="108">
     <!-- A matching shield/lock silhouette for themed Android launcher icons. -->
     <group
-        android:scaleX="0.70"
-        android:scaleY="0.70"
+        android:scaleX="0.66"
+        android:scaleY="0.66"
         android:pivotX="54"
         android:pivotY="54">
         <path
