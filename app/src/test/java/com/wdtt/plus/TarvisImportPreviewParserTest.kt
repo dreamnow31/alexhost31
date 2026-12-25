@@ -273,6 +273,51 @@ class TarvisImportPreviewParserTest {
     }
 
     @Test
+    fun rejectsWrongJsonTypesForEncodedFilesAndOptionalClientMetadata() {
+        val invalidDatabaseEncoding = JSONObject(backup(database()))
+            .put("passwords_json_b64", 123)
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(invalidDatabaseEncoding.toString(), 1_800_000_000L)
+        }
+
+        val invalidDatabaseHash = JSONObject(backup(database()))
+            .put("passwords_json_sha256", JSONObject().put("value", "hash"))
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(invalidDatabaseHash.toString(), 1_800_000_000L)
+        }
+
+        val invalidAuxiliaryFile = JSONObject(backup(database()))
+            .put("outbound_profile_env_b64", JSONObject())
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(invalidAuxiliaryFile.toString(), 1_800_000_000L)
+        }
+
+        val invalidHistory = JSONObject(database())
+        invalidHistory.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-1")
+            .put("traffic", JSONObject())
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidHistory.toString()), 1_800_000_000L)
+        }
+
+        val invalidLimits = JSONObject(database())
+        invalidLimits.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-1")
+            .put("limits", "unlimited")
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidLimits.toString()), 1_800_000_000L)
+        }
+
+        val invalidLabel = JSONObject(database())
+        invalidLabel.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-1")
+            .put("label", 42)
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidLabel.toString()), 1_800_000_000L)
+        }
+    }
+
+    @Test
     fun previewDoesNotExposeLegacyKeysOrMainPassword() {
         val result = TarvisImportPreviewParser.parse(backup(database()), 1_800_000_000L)
         val rendered = result.toString()
