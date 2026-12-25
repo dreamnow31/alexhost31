@@ -84,7 +84,7 @@ func (s *PostgresStore) RecordRegionalTrafficSnapshot(ctx context.Context, regio
 	digest, err := regionalTrafficDigest(regionID, in)
 	if err != nil { return RegionalTrafficSnapshotResult{}, err }
 	tokenHash := sha256.Sum256([]byte(token))
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil { return RegionalTrafficSnapshotResult{}, fmt.Errorf("begin regional traffic snapshot: %w", err) }
 	defer tx.Rollback()
 
