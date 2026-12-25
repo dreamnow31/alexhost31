@@ -72,20 +72,20 @@ func TestPostgresClientConfigIntegrationOutboxDefersIneligibleAccessGrantOperati
 	if _, err := store.db.Exec(`
 		INSERT INTO client_configuration_outbox(
 			operation_id, configuration_id, account_id, device_id, region_id,
-			operation_type, config_version, payload
-		) VALUES($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, 'prepare', 1, '{}'::jsonb)`,
+			protocol_mode, operation_type, config_version, payload
+		) VALUES($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, 'srtp-wrap-a', 'prepare', 1, '{}'::jsonb)`,
 		operationID, configurationID, accountID, deviceID, regionID); err != nil { t.Fatal(err) }
 	if _, err := store.db.Exec(`
 		INSERT INTO client_configuration_outbox(
 			operation_id, configuration_id, account_id, device_id, region_id,
-			operation_type, config_version, payload
-		) VALUES($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, 'activate', 1, '{}'::jsonb)`,
+			protocol_mode, operation_type, config_version, payload
+		) VALUES($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, 'srtp-wrap-a', 'activate', 1, '{}'::jsonb)`,
 		activateOperationID, configurationID, accountID, deviceID, regionID); err != nil { t.Fatal(err) }
 	if _, err := store.db.Exec(`
 		INSERT INTO client_configuration_outbox(
 			operation_id, configuration_id, account_id, device_id, region_id,
-			operation_type, config_version, payload
-		) VALUES($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, 'validate', 1, '{}'::jsonb)`,
+			protocol_mode, operation_type, config_version, payload
+		) VALUES($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, 'srtp-wrap-a', 'validate', 1, '{}'::jsonb)`,
 		validateOperationID, configurationID, accountID, deviceID, regionID); err != nil { t.Fatal(err) }
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
