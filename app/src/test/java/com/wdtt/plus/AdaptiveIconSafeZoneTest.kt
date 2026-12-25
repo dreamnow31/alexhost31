@@ -13,7 +13,7 @@ class AdaptiveIconSafeZoneTest {
         val resource = sequenceOf(
             File("src/main/res/drawable/ic_alexhost31_brand.xml"),
             File("app/src/main/res/drawable/ic_alexhost31_brand.xml"),
-        ).firstOrNull(File::isFile)
+        ).firstOrNull { it.isFile }
             ?: error("Unable to locate ic_alexhost31_brand.xml from the Gradle test working directory.")
 
         val document = DocumentBuilderFactory.newInstance()
