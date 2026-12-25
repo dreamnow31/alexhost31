@@ -7,6 +7,8 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.IOException
 
 class AccountApiTest {
     @Test
@@ -22,6 +24,59 @@ class AccountApiTest {
         assertEquals(false, AccountApi.isValidPurchaseId("33333333-3333-4333-8333-33333333333Z"))
         assertEquals(false, AccountApi.isValidPurchaseId("../../../cancel"))
         assertEquals(false, AccountApi.isValidPurchaseId(""))
+    }
+
+    @Test
+    fun accountApiResponseReaderIsBoundedAndStrictUtf8() {
+        val expected = """{"ok":true,"title":"Локации"}"""
+        assertEquals(
+            expected,
+            readBoundedAccountApiResponse(ByteArrayInputStream(expected.toByteArray(Charsets.UTF_8))),
+        )
+        assertEquals("", readBoundedAccountApiResponse(ByteArrayInputStream(ByteArray(0))))
+        org.junit.Assert.assertThrows(IOException::class.java) {
+            readBoundedAccountApiResponse(ByteArrayInputStream(ByteArray(4 * 1024 * 1024 + 1)))
+        }
+        org.junit.Assert.assertThrows(IOException::class.java) {
+            readBoundedAccountApiResponse(ByteArrayInputStream(byteArrayOf(0xC3.toByte(), 0x28)))
+        }
+    }
+
+    @Test
+    fun locationCatalogRequiresStrictTypedBoundedFields() {
+        val valid = AccountApi.parseAccountLocations(
+            JSONObject().put("generated_at", "2026-12-26T00:00:00Z")
+                .put("locations", org.json.JSONArray().put(
+                    JSONObject().put("id", "de-frankfurt").put("name", "Frankfurt")
+                        .put("country_code", "DE").put("city", "Frankfurt")
+                        .put("status", "available").put("load_percent", 42)
+                        .put("maintenance", false),
+                )),
+        )
+        assertEquals(1, valid.locations.size)
+        assertEquals("DE", valid.locations.single().countryCode)
+        assertEquals(42, valid.locations.single().loadPercent)
+        assertEquals(false, valid.locations.single().maintenance)
+
+        val invalidResponses = listOf(
+            JSONObject(),
+            JSONObject().put("locations", "not-an-array"),
+            JSONObject().put("locations", org.json.JSONArray().put(JSONObject()
+                .put("id", 123).put("name", "Frankfurt").put("status", "available"))),
+            JSONObject().put("locations", org.json.JSONArray().put(JSONObject()
+                .put("id", "de-frankfurt").put("name", "Frankfurt").put("status", "unknown"))),
+            JSONObject().put("locations", org.json.JSONArray().put(JSONObject()
+                .put("id", "de-frankfurt").put("name", "Frankfurt").put("status", "available")
+                .put("load_percent", "42"))),
+            JSONObject().put("locations", org.json.JSONArray().put(JSONObject()
+                .put("id", "de-frankfurt").put("name", "Frankfurt").put("status", "available")
+                .put("maintenance", "false"))),
+        )
+        invalidResponses.forEach { response ->
+            org.junit.Assert.assertThrows(IOException::class.java) {
+                AccountApi.parseAccountLocations(response)
+            }
+        }
     }
 
     @Test
