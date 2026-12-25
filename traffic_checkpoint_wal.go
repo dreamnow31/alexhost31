@@ -264,6 +264,9 @@ func findTrafficWALTargetLocked(record trafficCheckpointWALRecord) (trafficWALTa
 			}
 		}
 		if index < 0 {
+			if len(entry.TrafficHistory) >= maxPendingTrafficGenerations {
+				return trafficWALTarget{}, errors.New("active traffic history is full; cannot safely restore a late WAL generation")
+			}
 			target = trafficWALTarget{kind: trafficWALTargetHistory, entry: entry, historyIndex: -1}
 		} else {
 			history := entry.TrafficHistory[index]
@@ -282,6 +285,9 @@ func findTrafficWALTargetLocked(record trafficCheckpointWALRecord) (trafficWALTa
 			}
 		}
 		if index < 0 {
+			if len(deleted.TrafficHistory) >= maxPendingTrafficGenerations {
+				return trafficWALTarget{}, errors.New("deleted traffic history is full; cannot safely restore a late WAL generation")
+			}
 			target = trafficWALTarget{kind: trafficWALTargetDeleted, deletedKey: key, historyIndex: -1}
 		} else {
 			history := deleted.TrafficHistory[index]
