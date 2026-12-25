@@ -896,7 +896,7 @@ private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
-                if (connected) "ONLINE" else "ACCOUNT",
+                if (connected) "ВЫ ВОШЛИ" else "ГОСТЬ",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
