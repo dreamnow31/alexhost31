@@ -272,8 +272,6 @@ class TunnelAutomationPolicyTest {
             TunnelStopReason.NetworkRecoveryFailed,
             TunnelStopReason.WakeRecoveryFailed,
             TunnelStopReason.CriticalError,
-            TunnelStopReason.RestoreFailed,
-            TunnelStopReason.ServiceDestroyed,
             TunnelStopReason.VpnInterfaceLost,
         )
         failures.forEach { reason ->
@@ -294,6 +292,8 @@ class TunnelAutomationPolicyTest {
             TunnelStopReason.CaptchaCancelled,
             TunnelStopReason.TrustedWifi,
             TunnelStopReason.AccessExpired,
+            TunnelStopReason.RestoreFailed,
+            TunnelStopReason.ServiceDestroyed,
         )
         excluded.forEach { reason ->
             assertNull("$reason", fallbackProfileAfterUnexpectedStop(reason, 2))
