@@ -877,7 +877,7 @@ class TunnelService : Service() {
             }
             "STOP" -> {
                 // Notification, shortcut, and tile stop actions are explicit user disconnects.
-                MainActivity.suppressPreferredVpnAutoStartForProcess()
+                MainActivity.suppressPreferredVpnAutoStartForProcess(applicationContext)
                 stopTunnel(
                     if (intent.getBooleanExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, false))
                         TunnelStopReason.Shortcut else TunnelStopReason.User
@@ -1277,6 +1277,10 @@ class TunnelService : Service() {
         params: TunnelParams,
         preservePreferredProfile: Boolean = false,
     ) {
+        if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) {
+            Log.i("TunnelService", "Manual disconnect is persisted; refusing automatic tunnel start")
+            return
+        }
         if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(params.profileIndex)) return
         val generation = startRequestGate.next()
         pendingStartJob?.cancel()
@@ -1470,7 +1474,7 @@ class TunnelService : Service() {
         if (shouldSuppressPreferredVpnAutoStartForStopReason(effectiveReason)) {
             // Any explicit user/system handoff must suppress same-process auto-start,
             // regardless of whether it came from the app, notification, shortcut, or tile.
-            MainActivity.suppressPreferredVpnAutoStartForProcess()
+            MainActivity.suppressPreferredVpnAutoStartForProcess(applicationContext)
         }
         requestedStopReason = effectiveReason
         updateJob?.cancel()
