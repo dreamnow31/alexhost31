@@ -262,6 +262,7 @@ type PasswordEntry struct {
 	UpBytes        int64                      `json:"up_bytes"`              // отдано клиентом
 	TrafficGeneration uint64                 `json:"traffic_generation,omitempty"`
 	TrafficSessionID string                  `json:"traffic_session_id,omitempty"`
+	TrafficAppliedSequence uint64             `json:"traffic_applied_sequence,omitempty"`
 	Traffic        []TrafficBucket            `json:"traffic,omitempty"`
 	TrafficImports map[string]TrafficImport   `json:"traffic_imports,omitempty"`
 	Label          string                     `json:"label,omitempty"`
@@ -332,6 +333,7 @@ type Database struct {
 	AdminDownBytes int64                      `json:"admin_down_bytes,omitempty"`
 	AdminUpBytes   int64                      `json:"admin_up_bytes,omitempty"`
 	AdminTraffic   []TrafficBucket            `json:"admin_traffic,omitempty"`
+	AdminTrafficAppliedSequence uint64        `json:"admin_traffic_applied_sequence,omitempty"`
 	Passwords      map[string]*PasswordEntry  `json:"passwords"`
 	Devices        map[string]*ClientDevice   `json:"devices"`
 }
@@ -354,6 +356,7 @@ var (
 	db      *Database
 	dbMutex sync.Mutex
 	dbFile  string
+	trafficOutbox *trafficSnapshotOutbox
 )
 
 var dbTrafficDirty int32
@@ -761,6 +764,9 @@ func initDB(dir, mainPass, adminID, botToken, dnsValue string) error {
 	setServerPublicIPOverride(db.PublicIP)
 	if err := saveDB(); err != nil {
 		return err
+	}
+	if err := initTrafficSnapshotOutbox(); err != nil {
+		return fmt.Errorf("инициализация очереди снимков трафика: %w", err)
 	}
 	if err := refreshWrapKeysFromDBLocked(); err != nil {
 		return fmt.Errorf("инициализация ключей обёртки: %w", err)
