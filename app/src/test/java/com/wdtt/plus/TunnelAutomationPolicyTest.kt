@@ -10,27 +10,11 @@ class TunnelAutomationPolicyTest {
         override fun write(state: TunnelAutomationState) { this.state = state }
     }
 
-    @Test fun `first-launch VPN1 is skipped for upgrades and repeated launches`() {
-        assertTrue(shouldAttemptFirstLaunchVpn(
-            isLauncherLaunch = true,
-            isUpdatedInstall = false,
-            alreadyAttempted = false,
-        ))
-        assertFalse(shouldAttemptFirstLaunchVpn(
-            isLauncherLaunch = false,
-            isUpdatedInstall = false,
-            alreadyAttempted = false,
-        ))
-        assertFalse(shouldAttemptFirstLaunchVpn(
-            isLauncherLaunch = true,
-            isUpdatedInstall = true,
-            alreadyAttempted = false,
-        ))
-        assertFalse(shouldAttemptFirstLaunchVpn(
-            isLauncherLaunch = true,
-            isUpdatedInstall = false,
-            alreadyAttempted = true,
-        ))
+    @Test fun `launcher auto-connect uses selected profile unless manually suppressed`() {
+        assertTrue(shouldAttemptLauncherAutoConnect(true, false, false))
+        assertFalse(shouldAttemptLauncherAutoConnect(false, false, false))
+        assertFalse(shouldAttemptLauncherAutoConnect(true, true, false))
+        assertFalse(shouldAttemptLauncherAutoConnect(true, false, true))
     }
 
     @Test fun `fresh install and disabled settings never restore or restart`() {
@@ -55,6 +39,41 @@ class TunnelAutomationPolicyTest {
         assertNull(coldJournal.acceptBoot(active.generation, BootRestoreMode.PREVIOUS, 11, 9_000L))
         assertFalse(accepted.canRestoreAfterBoot(BootRestoreMode.PREVIOUS, 11))
         assertFalse(accepted.canRestoreAfterBoot(BootRestoreMode.PREVIOUS, -1))
+    }
+
+    @Test fun `manual disconnect suppresses launcher auto-connect until a new explicit start`() {
+        val journal = TunnelAutomationJournal(MemoryPersistence())
+        journal.start(profile = 2, bootCount = 3, elapsedMs = 100L)
+        journal.confirm(2)
+
+        journal.stop(manual = true)
+        assertTrue(journal.snapshot().manualDisconnectSuppressed)
+        assertFalse(shouldAttemptLauncherAutoConnect(true, false, journal.snapshot().manualDisconnectSuppressed))
+
+        // Service cleanup after the explicit command must preserve the marker.
+        journal.stop()
+        assertTrue(journal.snapshot().manualDisconnectSuppressed)
+
+        // A new connection clears the suppression marker.
+        journal.start(profile = 1, bootCount = 3, elapsedMs = 200L)
+        assertFalse(journal.snapshot().manualDisconnectSuppressed)
+        assertTrue(shouldAttemptLauncherAutoConnect(true, false, journal.snapshot().manualDisconnectSuppressed))
+    }
+
+    @Test fun `accepted boot restore clears launcher suppression`() {
+        val journal = TunnelAutomationJournal(MemoryPersistence())
+        journal.start(profile = 1, bootCount = 3, elapsedMs = 100L)
+        journal.confirm(1)
+        journal.stop(manual = true)
+
+        val accepted = journal.acceptBoot(
+            generation = journal.snapshot().generation,
+            mode = BootRestoreMode.ALWAYS,
+            bootCount = 4,
+            elapsedMs = 200L,
+        )
+        assertNotNull(accepted)
+        assertFalse(checkNotNull(accepted).manualDisconnectSuppressed)
     }
 
     @Test fun `manual stop or VPN transfer invalidates an already queued boot request`() {
