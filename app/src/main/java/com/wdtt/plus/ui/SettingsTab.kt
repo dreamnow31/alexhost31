@@ -1155,7 +1155,7 @@ fun SettingsTabContent(
                 remoteManaged = false
             )
             if (result == null) {
-                Toast.makeText(context, "Ссылка TARVIS не распознана.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "VPN1 доступен только для подключения. Выберите другой профиль, чтобы импортировать ссылку TARVIS.", Toast.LENGTH_LONG).show()
             } else {
                 userConnectionMethod = "link"
                 userLinkInput = ""
