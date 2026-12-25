@@ -98,6 +98,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -1538,6 +1539,8 @@ private fun ClientConnectionPresence(client: ServerClientInfo) {
         }
     }
     val state = client.connectionStateAt(now)
+    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val onlineIndicatorColor = if (isDarkTheme) WDTTColors.onConnectedDark else WDTTColors.onConnected
     val label = when (state) {
         "online" -> "Онлайн"
         "offline" -> "Офлайн"
@@ -1546,7 +1549,7 @@ private fun ClientConnectionPresence(client: ServerClientInfo) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             if (state == "online") "●" else if (state == "offline") "○" else "—",
-            color = if (state == "online") Color(0xFF388E3C) else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (state == "online") onlineIndicatorColor else MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
