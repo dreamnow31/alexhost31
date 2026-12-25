@@ -103,7 +103,14 @@ func runTrafficReporting(ctx context.Context,executor regionagent.AdminExecutor,
    observations,readErr:=regionagent.ReadAccountTrafficSnapshots(callCtx,executor,accountKey,bindings.RemoteAccountRefs)
    if readErr!=nil{log.Printf("local regional traffic read failed: %v",readErr)}else{
     for _,observation:=range observations{
-     if _,observeErr:=outbox.Observe(observation);observeErr!=nil{log.Printf("could not persist regional traffic snapshot: %v",observeErr)}
+     changed,observeErr:=outbox.Observe(observation)
+     if observeErr!=nil{log.Printf("could not persist regional traffic snapshot: %v",observeErr);continue}
+     if !changed&&outbox.IsAcknowledged(observation){
+      acknowledged:=regionagent.TrafficSnapshot{RemoteAccountRef:observation.RemoteAccountRef,TrafficSessionID:observation.TrafficSessionID,CounterGeneration:observation.CounterGeneration}
+      if localAckErr:=regionagent.AcknowledgeTrafficGeneration(callCtx,executor,accountKey,acknowledged);localAckErr!=nil{
+       log.Printf("local traffic reset journal cleanup deferred: %v",localAckErr)
+      }
+     }
     }
    }
   }
