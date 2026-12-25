@@ -1,0 +1,193 @@
+package accountapi
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+type tarvisStageHTTPTestStore struct {
+	AccountStore
+	adminAllowed bool
+	adminErr error
+	stageResult TarvisImportOperation
+	stageErr error
+	gotToken string
+	gotRequest TarvisImportStageRequest
+	stageCalls int
+}
+
+func (s *tarvisStageHTTPTestStore) IsAdminSession(string) (bool, error) {
+	return s.adminAllowed, s.adminErr
+}
+
+func (s *tarvisStageHTTPTestStore) StageTarvisImport(token string, request TarvisImportStageRequest) (TarvisImportOperation, error) {
+	s.stageCalls++
+	s.gotToken = token
+	s.gotRequest = request
+	return s.stageResult, s.stageErr
+}
+
+func tarvisStageTestHandler(store *tarvisStageHTTPTestStore) http.Handler {
+	return NewHTTPHandler(store)
+}
+
+func TestAdminStageTarvisImportRequiresAdminSession(t *testing.T) {
+	store := &tarvisStageHTTPTestStore{}
+	handler := tarvisStageTestHandler(store)
+
+	unauthorized := httptest.NewRecorder()
+	handler.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports", strings.NewReader("{}")))
+	if unauthorized.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized status=%d, want 401", unauthorized.Code)
+	}
+	if store.stageCalls != 0 {
+		t.Fatal("staging was called without authentication")
+	}
+
+	store.adminAllowed = false
+	forbiddenReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports", strings.NewReader("{}"))
+	forbiddenReq.Header.Set("Authorization", "Bearer client-token")
+	forbidden := httptest.NewRecorder()
+	handler.ServeHTTP(forbidden, forbiddenReq)
+	if forbidden.Code != http.StatusForbidden {
+		t.Fatalf("client role status=%d, want 403", forbidden.Code)
+	}
+	if store.stageCalls != 0 {
+		t.Fatal("staging was called for a non-admin session")
+	}
+}
+
+func TestAdminStageTarvisImportHashesExactRequestAndStoresAllowlistedMetadata(t *testing.T) {
+	expires := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
+	sourceDigest := strings.Repeat("ab", 32)
+	body := `{
+		"target_region_id":"de-1",
+		"idempotency_key":"tarvis-import-0001",
+		"source_format_version":4,
+		"clients":[{
+			"source_record_sha256":"` + sourceDigest + `",
+			"source_status":"active",
+			"source_expires_at":"2027-01-02T03:04:05Z",
+			"traffic_bytes":1234,
+			"download_traffic_bytes":700,
+			"upload_traffic_bytes":534,
+			"quota_mode":"split",
+			"download_quota_bytes":2000,
+			"upload_quota_bytes":3000,
+			"speed_limit_mbps":25
+		}]
+	}`
+	store := &tarvisStageHTTPTestStore{
+		adminAllowed: true,
+		stageResult: TarvisImportOperation{
+			OperationID: "11111111-1111-4111-8111-111111111111",
+			TargetRegionID: "de-1",
+			State: TarvisImportStaged,
+			ClientCount: 1,
+		},
+	}
+	handler := tarvisStageTestHandler(store)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer admin-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if store.stageCalls != 1 || store.gotToken != "admin-token" {
+		t.Fatalf("stage calls=%d token=%q", store.stageCalls, store.gotToken)
+	}
+	wantDigest := sha256.Sum256([]byte(body))
+	if store.gotRequest.RequestSHA256 != wantDigest {
+		t.Fatal("request digest was not computed from the exact raw request")
+	}
+	if store.gotRequest.TargetRegionID != "de-1" || store.gotRequest.SourceFormatVersion != 4 ||
+		store.gotRequest.IdempotencyKey != "tarvis-import-0001" || len(store.gotRequest.Clients) != 1 {
+		t.Fatalf("unexpected staged request: %+v", store.gotRequest)
+	}
+	client := store.gotRequest.Clients[0]
+	if hex.EncodeToString(client.SourceRecordSHA256[:]) != sourceDigest ||
+		client.SourceStatus != "active" || client.SourceExpiresAt == nil || !client.SourceExpiresAt.Equal(expires) ||
+		client.TrafficBytes != 1234 || client.DownloadTrafficBytes != 700 || client.UploadTrafficBytes != 534 ||
+		client.QuotaMode != "split" || client.DownloadQuotaBytes == nil || *client.DownloadQuotaBytes != 2000 ||
+		client.UploadQuotaBytes == nil || *client.UploadQuotaBytes != 3000 ||
+		client.SpeedLimitMbps == nil || *client.SpeedLimitMbps != 25 {
+		t.Fatalf("unexpected staged client metadata: %+v", client)
+	}
+	if strings.Contains(rec.Body.String(), sourceDigest) {
+		t.Fatal("response unexpectedly echoed source fingerprint")
+	}
+}
+
+func TestAdminStageTarvisImportRejectsMalformedAndSecretBearingPayloads(t *testing.T) {
+	store := &tarvisStageHTTPTestStore{adminAllowed: true}
+	handler := tarvisStageTestHandler(store)
+	bodies := []string{
+		`{"target_region_id":"de-1","idempotency_key":"tarvis-import-0001","source_format_version":4,"clients":[],"password":"legacy-secret"}`,
+		`{"target_region_id":"de-1","idempotency_key":"tarvis-import-0001","source_format_version":4,"clients":[],"unexpected":true}`,
+		`{"target_region_id":"de-1","idempotency_key":"tarvis-import-0001","source_format_version":4,"clients":[{"source_record_sha256":"00"}]}`,
+		`{"target_region_id":"de-1","idempotency_key":"tarvis-import-0001","source_format_version":4,"clients":[{"source_record_sha256":"` + strings.Repeat("00", 32) + `"}]}`,
+		`{"target_region_id":"de-1","idempotency_key":"tarvis-import-0001","source_format_version":4,"clients":[]}`,
+		`{} {}`,
+	}
+	for _, body := range bodies {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer admin-token")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("body=%s status=%d, want 400; response=%s", body, rec.Code, rec.Body.String())
+		}
+	}
+	if store.stageCalls != 0 {
+		t.Fatalf("staging called %d times for invalid payloads", store.stageCalls)
+	}
+}
+
+func TestAdminStageTarvisImportMapsStorageErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		err error
+		want int
+	}{
+		{name: "idempotency conflict", err: ErrTarvisImportIdempotencyConflict, want: http.StatusConflict},
+		{name: "region unavailable", err: ErrTarvisImportRegionUnavailable, want: http.StatusConflict},
+		{name: "invalid session", err: ErrInvalidAccountSession, want: http.StatusUnauthorized},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			store := &tarvisStageHTTPTestStore{adminAllowed: true, stageErr: test.err}
+			handler := tarvisStageTestHandler(store)
+			body := `{"target_region_id":"de-1","idempotency_key":"tarvis-import-0001","source_format_version":4,"clients":[{"source_record_sha256":"` + strings.Repeat("ab", 32) + `","source_status":"active"}]}`
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports", strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer admin-token")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != test.want {
+				t.Fatalf("status=%d body=%s, want %d", rec.Code, rec.Body.String(), test.want)
+			}
+		})
+	}
+}
+
+func TestAdminStageTarvisImportRejectsOversizedRequest(t *testing.T) {
+	store := &tarvisStageHTTPTestStore{adminAllowed: true}
+	handler := tarvisStageTestHandler(store)
+	body := `{"payload":"` + strings.Repeat("x", maxTarvisStageRequestBytes) + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer admin-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d, want 400", rec.Code)
+	}
+	if store.stageCalls != 0 {
+		t.Fatal("oversized request reached storage")
+	}
+}
