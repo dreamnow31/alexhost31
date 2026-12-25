@@ -68,6 +68,15 @@ func TestPostgresRegionalTrafficIntegrationIdempotencyAndGeneration(t *testing.T
 	first, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, base)
 	if err != nil || !first.Accepted || first.Duplicate { t.Fatalf("first snapshot result=%+v err=%v", first, err) }
 
+	// A region shutdown must not strand an already-associated session, but
+	// it must not permit creation of a new account/session association.
+	if _, err := store.db.Exec("UPDATE regions SET is_enabled=FALSE WHERE id=$1", fixture.regionID); err != nil { t.Fatal(err) }
+	newSession := base
+	newSession.TrafficSessionID = "Z" + fixture.sessionID[:21]
+	if _, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, newSession); !errors.Is(err, ErrRegionNotFound) {
+		t.Fatalf("disabled region accepted a new session: %v", err)
+	}
+
 	retry, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, base)
 	if err != nil || !retry.Accepted || !retry.Duplicate { t.Fatalf("exact retry result=%+v err=%v", retry, err) }
 
