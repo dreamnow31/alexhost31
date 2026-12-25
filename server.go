@@ -261,6 +261,7 @@ type PasswordEntry struct {
 	DownBytes      int64                      `json:"down_bytes"`            // скачано клиентом
 	UpBytes        int64                      `json:"up_bytes"`              // отдано клиентом
 	TrafficGeneration uint64                 `json:"traffic_generation,omitempty"`
+	TrafficSessionID string                  `json:"traffic_session_id,omitempty"`
 	Traffic        []TrafficBucket            `json:"traffic,omitempty"`
 	TrafficImports map[string]TrafficImport   `json:"traffic_imports,omitempty"`
 	Label          string                     `json:"label,omitempty"`
@@ -665,6 +666,37 @@ func adminDeviceIDSet(loaded *Database) map[string]struct{} {
 	return result
 }
 
+func newTrafficSessionID() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", fmt.Errorf("generate traffic session ID: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
+}
+
+// ensureTrafficSessionIDs upgrades legacy credential records in place. IDs
+// survive password renames and restarts; deleting and recreating a credential
+// creates a new ID. Imported client state deliberately does not overwrite the
+// target credential's locally assigned session identity.
+func ensureTrafficSessionIDs(loaded *Database) (int, error) {
+	if loaded == nil {
+		return 0, errors.New("database is required")
+	}
+	created := 0
+	for _, entry := range loaded.Passwords {
+		if entry == nil || strings.TrimSpace(entry.TrafficSessionID) != "" {
+			continue
+		}
+		id, err := newTrafficSessionID()
+		if err != nil {
+			return created, err
+		}
+		entry.TrafficSessionID = id
+		created++
+	}
+	return created, nil
+}
+
 func initDB(dir, mainPass, adminID, botToken, dnsValue string) error {
 	dbFile = filepath.Join(dir, "passwords.json")
 	loaded, err := loadDatabaseFile(dbFile)
@@ -690,6 +722,9 @@ func initDB(dir, mainPass, adminID, botToken, dnsValue string) error {
 		return err
 	}
 	db = loaded
+	if _, err := ensureTrafficSessionIDs(db); err != nil {
+		return fmt.Errorf("инициализация идентификаторов сессий трафика: %w", err)
+	}
 	// Legacy units can still contain startup defaults or obsolete credentials.
 	// Once a database exists, management changes from any client take priority.
 	if firstInstall {

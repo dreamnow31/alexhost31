@@ -209,6 +209,7 @@ type adminPasswordInfo struct {
 	DownBytes           int64              `json:"down_bytes,omitempty"`
 	UpBytes             int64              `json:"up_bytes,omitempty"`
 	TrafficGeneration    uint64             `json:"traffic_generation,omitempty"`
+	TrafficSessionID     string             `json:"traffic_session_id,omitempty"`
 	DeviceID            string             `json:"device_id,omitempty"`
 	DeviceName          string             `json:"device_name,omitempty"`
 	DeviceIP            string             `json:"device_ip,omitempty"`
@@ -1361,6 +1362,7 @@ func buildAdminPasswordInfo(loaded *Database, password string, entry *PasswordEn
 	info.DownBytes = entry.DownBytes
 	info.UpBytes = entry.UpBytes
 	info.TrafficGeneration = entry.TrafficGeneration
+	info.TrafficSessionID = entry.TrafficSessionID
 	info.DeviceID = entry.DeviceID
 	info.BindEventsCount = len(entry.BindHistory)
 	info.Traffic = buildAdminTrafficPeriod(entry.Traffic, entry.DownBytes, entry.UpBytes)
@@ -1518,8 +1520,13 @@ func adminCreatePassword(configDir string, loaded *Database, args []string) (adm
 	if password == "" {
 		return adminResponse{}, errors.New("не удалось создать уникальный пароль")
 	}
+	sessionID, err := newTrafficSessionID()
+	if err != nil {
+		return adminResponse{}, err
+	}
 	entry := &PasswordEntry{
-		Limits:        limits,
+		TrafficSessionID: sessionID,
+		Limits:           limits,
 		Label:         normalizePasswordLabel(*label),
 		VkHash:        normalizedHash,
 		Ports:         normalizedPorts,

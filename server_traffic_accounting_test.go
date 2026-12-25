@@ -46,3 +46,43 @@ func TestAddTrafficLockedPreservesFinalUsageAfterExpiryOrDeactivation(t *testing
 		t.Fatal("retained traffic must mark the durable traffic checkpoint dirty")
 	}
 }
+
+func TestEnsureTrafficSessionIDsBackfillsOnceAndPreservesExistingIDs(t *testing.T) {
+	const existing = "existing-session-identity"
+	db := &Database{Passwords: map[string]*PasswordEntry{
+		"legacy-a": {},
+		"legacy-b": {},
+		"existing": {TrafficSessionID: existing},
+		"nil-entry": nil,
+	}}
+
+	created, err := ensureTrafficSessionIDs(db)
+	if err != nil {
+		t.Fatalf("ensureTrafficSessionIDs() error = %v", err)
+	}
+	if created != 2 {
+		t.Fatalf("created = %d, want 2", created)
+	}
+	a := db.Passwords["legacy-a"].TrafficSessionID
+	b := db.Passwords["legacy-b"].TrafficSessionID
+	if a == "" || b == "" || a == b {
+		t.Fatalf("legacy credentials need distinct non-empty IDs: %q, %q", a, b)
+	}
+	if db.Passwords["existing"].TrafficSessionID != existing {
+		t.Fatal("existing session identity was changed")
+	}
+
+	created, err = ensureTrafficSessionIDs(db)
+	if err != nil {
+		t.Fatalf("second ensureTrafficSessionIDs() error = %v", err)
+	}
+	if created != 0 {
+		t.Fatalf("second backfill created %d IDs, want 0", created)
+	}
+	if db.Passwords["legacy-a"].TrafficSessionID != a || db.Passwords["legacy-b"].TrafficSessionID != b {
+		t.Fatal("session identities changed across repeated initialization")
+	}
+	if _, err := ensureTrafficSessionIDs(nil); err == nil {
+		t.Fatal("nil database must be rejected")
+	}
+}
