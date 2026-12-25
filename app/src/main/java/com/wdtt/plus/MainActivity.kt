@@ -195,8 +195,6 @@ class MainActivity : ComponentActivity() {
     private var wdttConnectFlow by mutableStateOf<WdttConnectFlow?>(null)
     private var pendingAdminTransfer by mutableStateOf<String?>(null)
     private var connectActionJob: Job? = null
-    private var launcherAutoConnectAttempted = false
-    private var launcherAutoConnectInFlight = false
     private lateinit var settingsStore: SettingsStore
     private var externalIntentConsumed = false
     @Volatile
@@ -221,6 +219,9 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        // Process-scoped so Activity recreation cannot duplicate the launcher start.
+        @Volatile private var launcherAutoConnectAttempted = false
+        @Volatile private var launcherAutoConnectInFlight = false
         private val remoteDocumentRequests = ConcurrentHashMap.newKeySet<String>()
         var activeActivities = 0
         var isForeground: Boolean
