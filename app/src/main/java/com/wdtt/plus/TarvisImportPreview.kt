@@ -81,6 +81,7 @@ object TarvisImportPreviewParser {
         require(backup.optString("owner_profile_source").let { it.isBlank() || it == "server" }) {
             "Источник профиля владельца в резервной копии не поддерживается."
         }
+        validateBackupAuxiliaryFiles(backup, backup.optInt("version"))
         val encoded = backup.optString("passwords_json_b64")
         val expectedHash = backup.optString("passwords_json_sha256")
         require(encoded.isNotBlank() && encoded.length <= 4 * ((MAX_DATABASE_BYTES + 2) / 3)) {
@@ -205,6 +206,106 @@ object TarvisImportPreviewParser {
         } finally {
             database.fill(0)
         }
+    }
+
+
+    private fun validateBackupAuxiliaryFiles(backup: JSONObject, version: Int) {
+        val wgKeys = decodeVerifiedFile(
+            backup, "wg_keys_dat_b64", "wg_keys_dat_sha256", 4096, required = true,
+        )
+        try {
+            val lines = wgKeys.toString(Charsets.UTF_8).trim().split(Regex("\\s+"))
+            require(lines.size == 4 && lines.all { line ->
+                val decoded = runCatching { Base64.getDecoder().decode(line) }.getOrNull()
+                val valid = decoded?.size == 32 &&
+                    Base64.getEncoder().encodeToString(decoded) == line
+                decoded?.fill(0)
+                valid
+            }) { "Файл ключей WireGuard в резервной копии повреждён." }
+        } finally {
+            wgKeys.fill(0)
+        }
+
+        val policyEncoded = backup.optString("backup_policy_json_b64")
+        if (version >= 3 || policyEncoded.isNotBlank()) {
+            val policy = decodeVerifiedFile(
+                backup, "backup_policy_json_b64", "backup_policy_json_sha256",
+                65_536, required = true,
+            )
+            try {
+                require(runCatching { JSONObject(policy.toString(Charsets.UTF_8)) }.isSuccess) {
+                    "Политика резервного копирования TARVIS повреждена."
+                }
+            } finally {
+                policy.fill(0)
+            }
+        }
+
+        val outboundEncoded = backup.optString("outbound_profile_env_b64")
+        if (outboundEncoded.isNotBlank()) {
+            val outbound = decodeVerifiedFile(
+                backup, "outbound_profile_env_b64", "outbound_profile_env_sha256",
+                2 * 1024 * 1024, required = true, allowMissingHash = version == 2,
+            )
+            try {
+                val text = outbound.toString(Charsets.UTF_8)
+                require(!text.contains('\u0000')) { "Профиль исходящего подключения повреждён." }
+                text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
+                    val key = line.substringBefore('=', "")
+                    require('=' in line && key.isNotEmpty() && key.length <= 64 &&
+                        key.allIndexed { index, char ->
+                            char in 'A'..'Z' || index > 0 && (char in '0'..'9' || char == '_')
+                        }) { "Профиль исходящего подключения имеет неверный формат." }
+                }
+            } finally {
+                outbound.fill(0)
+            }
+        }
+    }
+
+    private fun decodeVerifiedFile(
+        backup: JSONObject,
+        dataField: String,
+        hashField: String,
+        maxBytes: Int,
+        required: Boolean,
+        allowMissingHash: Boolean = false,
+    ): ByteArray {
+        val encoded = backup.optString(dataField)
+        if (encoded.isBlank()) {
+            require(!required) { "В резервной копии отсутствует обязательный файл." }
+            return ByteArray(0)
+        }
+        require(encoded.length <= 4 * ((maxBytes + 2) / 3)) {
+            "Вложенный файл резервной копии слишком большой."
+        }
+        val bytes = runCatching { Base64.getDecoder().decode(encoded) }
+            .getOrElse { throw IllegalArgumentException("Вложенный файл резервной копии повреждён.") }
+        try {
+            require(bytes.isNotEmpty() && bytes.size <= maxBytes &&
+                Base64.getEncoder().encodeToString(bytes) == encoded) {
+                "Размер или кодировка вложенного файла резервной копии недопустимы."
+            }
+            val hash = backup.optString(hashField)
+            if (hash.isBlank() && allowMissingHash) return bytes
+            require(hash.matches(Regex("^[0-9a-fA-F]{64}$"))) {
+                "Для вложенного файла резервной копии отсутствует контрольная сумма."
+            }
+            val expected = hexToBytes(hash)
+            val actual = MessageDigest.getInstance("SHA-256").digest(bytes)
+            require(MessageDigest.isEqual(actual, expected)) {
+                "Контрольная сумма вложенного файла резервной копии не совпадает."
+            }
+            return bytes
+        } catch (failure: Exception) {
+            bytes.fill(0)
+            throw failure
+        }
+    }
+
+    private inline fun CharSequence.allIndexed(predicate: (Int, Char) -> Boolean): Boolean {
+        for (index in indices) if (!predicate(index, this[index])) return false
+        return true
     }
 
     private fun isValidSourceHost(value: String): Boolean {
