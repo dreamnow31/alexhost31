@@ -277,6 +277,9 @@ class MainActivity : ComponentActivity() {
         if (!isLauncherLaunch) return
 
         lifecycleScope.launch {
+            // Capture before any suspension: a manual disconnect while settings or
+            // profile preparation is pending must invalidate this queued start.
+            val generation = TunnelAutomationRuntime.journal(applicationContext).snapshot().generation
             val selectedProfile = withContext(Dispatchers.IO) {
                 settingsStore.activeProfile.first()
             }.coerceIn(0, VPN_PROFILE_COUNT - 1)
@@ -293,10 +296,12 @@ class MainActivity : ComponentActivity() {
             val start = withContext(Dispatchers.IO) {
                 buildTunnelStartIntentFromSettings(this@MainActivity, selectedProfile)
             } ?: return@launch
-            // Claim only after all suspendable preparation has finished. If this
-            // Activity is recreated during preparation, its replacement can retry.
-            if (!preferredVpnAutoStartGate.claim()) return@launch
-            val generation = TunnelAutomationRuntime.journal(applicationContext).snapshot().generation
+            // Recheck because a connection may have started while configuration
+            // was being prepared. The captured generation also rejects a manual
+            // disconnect that happened during that preparation.
+            val tunnelBecameActive = TunnelManager.running.value ||
+                TunnelManager.transition.value != TunnelTransition.IDLE
+            if (tunnelBecameActive || !preferredVpnAutoStartGate.claim()) return@launch
             startActivity(
                 Intent(this@MainActivity, TunnelControlActivity::class.java)
                     .setAction(ACTION_TUNNEL_CONNECT)
