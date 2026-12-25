@@ -85,6 +85,13 @@ class TunnelAutomationPolicyTest {
             hasActiveTunnel = false,
             selectedProfile = VPN_PROFILE_COUNT,
         ))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = 2,
+            manualDisconnectSuppressed = true,
+        ))
     }
 
     @Test fun `fresh install and disabled settings never restore or restart`() {
