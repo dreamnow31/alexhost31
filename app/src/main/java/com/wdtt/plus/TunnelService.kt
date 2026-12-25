@@ -1518,7 +1518,7 @@ class TunnelService : Service() {
                 ?: settingsStore.activeProfile.first().coerceIn(0, 2)
             settingsStore.profileNames.collect { profileNames ->
                 val profileLabel = vpnProfileDisplayName(profile, profileNames)
-                notificationProfileTitle = "AlexHost31 · $profileLabel"
+                notificationProfileTitle = tunnelNotificationTitle(profileLabel)
                 if (trustedWifiWaiting) {
                     updateTrustedWifiNotification()
                 } else if (TunnelManager.running.value && !isTunnelPaused) {
@@ -3327,7 +3327,7 @@ class TunnelService : Service() {
                     }
                     return@launch
                 }
-                // Сетевое событие могло прийти во время рукопожатия TARVIS.
+                // Сетевое событие могло прийти во время рукопожатия AlexHost31.
                 // Дожидаемся PROXY_READY, чтобы не потерять новый LAN-адрес.
                 delay(1_000L)
             }
@@ -4197,3 +4197,6 @@ class TunnelService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 }
+
+internal fun tunnelNotificationTitle(profileLabel: String): String =
+    "AlexHost31 · $profileLabel"
