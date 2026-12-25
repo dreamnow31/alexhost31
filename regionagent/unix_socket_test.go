@@ -15,13 +15,13 @@ func TestUnixSocketExecutorUsesBoundLocalProtocol(t *testing.T) {
 	listener, err := net.Listen("unix", path)
 	if err != nil { t.Fatal(err) }
 	defer listener.Close()
-	received := make(chan localRequest, 1)
+	received := make(chan LocalRequest, 1)
 	serverErr := make(chan error, 1)
 	go func() {
 		conn, err := listener.Accept()
 		if err != nil { serverErr <- err; return }
 		defer conn.Close()
-		var request localRequest
+		var request LocalRequest
 		if err := json.NewDecoder(conn).Decode(&request); err != nil {
 			serverErr <- err
 			return
@@ -32,7 +32,7 @@ func TestUnixSocketExecutorUsesBoundLocalProtocol(t *testing.T) {
 	}()
 	executor, err := NewUnixSocketExecutor(path, time.Second)
 	if err != nil { t.Fatal(err) }
-	response, err := executor.Execute(context.Background(), localRequest{
+	response, err := executor.Execute(context.Background(), LocalRequest{
 		Version: ProtocolVersion,
 		OperationID: "op-1",
 		AccountID: "account-1",
