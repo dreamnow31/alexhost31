@@ -1221,6 +1221,25 @@ func pruneTrafficBuckets(buckets []TrafficBucket, now time.Time) []TrafficBucket
 	return buckets[:write]
 }
 
+func addBillingTrafficCounters(entry *PasswordEntry, downBytes, upBytes int64) bool {
+	if entry == nil || downBytes < 0 || upBytes < 0 ||
+		entry.BillingDownBytes < 0 || entry.BillingDownBytes > maxClientCounterBytes ||
+		entry.BillingUpBytes < 0 || entry.BillingUpBytes > maxClientCounterBytes {
+		return false
+	}
+	if downBytes >= maxClientCounterBytes-entry.BillingDownBytes {
+		entry.BillingDownBytes = maxClientCounterBytes
+	} else {
+		entry.BillingDownBytes += downBytes
+	}
+	if upBytes >= maxClientCounterBytes-entry.BillingUpBytes {
+		entry.BillingUpBytes = maxClientCounterBytes
+	} else {
+		entry.BillingUpBytes += upBytes
+	}
+	return true
+}
+
 func addTrafficLocked(password string, isMainPassword bool, downBytes, upBytes int64) bool {
 	if password == "" {
 		return true
@@ -1237,21 +1256,11 @@ func addTrafficLocked(password string, isMainPassword bool, downBytes, upBytes i
 	if !ok || entry == nil || isPasswordExpired(entry) || entry.IsDeactivated {
 		return false
 	}
-	if downBytes < 0 || upBytes < 0 {
+	if !addBillingTrafficCounters(entry, downBytes, upBytes) {
 		return false
 	}
 	entry.DownBytes += downBytes
 	entry.UpBytes += upBytes
-	if downBytes >= maxClientCounterBytes-entry.BillingDownBytes {
-		entry.BillingDownBytes = maxClientCounterBytes
-	} else {
-		entry.BillingDownBytes += downBytes
-	}
-	if upBytes >= maxClientCounterBytes-entry.BillingUpBytes {
-		entry.BillingUpBytes = maxClientCounterBytes
-	} else {
-		entry.BillingUpBytes += upBytes
-	}
 	entry.Traffic = addTrafficBucket(entry.Traffic, day, downBytes, upBytes)
 	atomic.StoreInt32(&dbTrafficDirty, 1)
 	return true
