@@ -29,10 +29,10 @@ func localProvisioningSocketPath(configDir string) string {
 	return filepath.Join(configDir, "provisioning.sock")
 }
 
-// startLocalProvisioningSocket exposes only the versioned provisioning
-// envelope. The first transport milestone intentionally serves status only:
-// peer allocation and commit stay disabled until their daemon-owned,
-// recoverable WireGuard implementation is complete.
+// startLocalProvisioningSocket exposes the versioned provisioning envelope.
+// Status, pending address/key reservation and safe abort are supported. Commit
+// remains disabled until profile grants, checked WireGuard activation and
+// restart compensation are implemented.
 func startLocalProvisioningSocket(ctx context.Context, configDir string) error {
 	if ctx == nil || strings.TrimSpace(configDir) == "" || !filepath.IsAbs(configDir) || filepath.Clean(configDir) != configDir {
 		return errors.New("local provisioning socket requires context and config directory")
