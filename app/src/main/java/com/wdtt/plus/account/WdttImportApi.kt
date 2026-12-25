@@ -534,7 +534,8 @@ internal class WdttImportApi(
             )
             if (result.username.isBlank() || result.setupToken.length !in 32..128 ||
                 !result.sourceFingerprint.matches(Regex("[0-9a-f]{64}")) ||
-                result.setupTokenExpiresAt.isBlank()) {
+                result.setupTokenExpiresAt.length > 64 ||
+                runCatching { OffsetDateTime.parse(result.setupTokenExpiresAt) }.isFailure)
                 throw IOException("WDTT import API returned an invalid one-time setup credential.")
             }
             return result
