@@ -33,6 +33,27 @@ class SplashBrandingTest {
         )
     }
 
+
+    @Test
+    fun standardAndRoundLauncherIconsUseTheInsetAnimeForeground() {
+        listOf("ic_launcher.xml", "ic_launcher_round.xml").forEach { resourceName ->
+            val launcher = parseResource("mipmap-anydpi-v26/$resourceName")
+            val foreground = launcher.getElementsByTagName("foreground").item(0) as Element
+            assertEquals(
+                "$resourceName foreground",
+                "@drawable/ic_launcher_anime_foreground",
+                foreground.getAttribute("android:drawable"),
+            )
+        }
+
+        val animeForeground = parseResource("drawable/ic_launcher_anime_foreground.xml")
+            .documentElement
+        listOf("android:insetLeft", "android:insetTop", "android:insetRight", "android:insetBottom")
+            .forEach { attribute ->
+                assertEquals("$attribute keeps the artwork in the adaptive safe area", "22dp", animeForeground.getAttribute(attribute))
+            }
+    }
+
     private fun parseResource(relativePath: String) = DocumentBuilderFactory.newInstance()
         .newDocumentBuilder()
         .parse(
