@@ -123,6 +123,23 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     if persisted != 0 {
         t.Fatalf("failed audit left %d durable TARVIS operations", persisted)
     }
+
+    // A failed state-change audit must leave the previous state intact.
+    if _, err = db.Exec(`ALTER TABLE account_audit_events
+        ADD CONSTRAINT reject_tarvis_state_audit_test
+        CHECK (event_type <> 'tarvis_import.state_changed')`); err != nil {
+        t.Fatal(err)
+    }
+    if _, err = store.TransitionTarvisImportOperation(token, concurrentID, TarvisImportProvisioning, ""); err == nil {
+        t.Fatal("state transition succeeded despite a rejected audit event")
+    }
+    var state string
+    if err = db.QueryRow(`SELECT state FROM tarvis_import_operations WHERE operation_id=$1::uuid`, concurrentID).Scan(&state); err != nil {
+        t.Fatal(err)
+    }
+    if state != string(TarvisImportStaged) {
+        t.Fatalf("failed state audit left operation in %q, want %q", state, TarvisImportStaged)
+    }
 }
 
 func tarvisStoreTestBytes32(seed byte) []byte {
