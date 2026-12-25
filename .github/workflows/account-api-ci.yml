@@ -52,3 +52,5 @@ jobs:
         run: go build -o /tmp/alexhost31-account-admin ./cmd/account-admin
       - name: Build PostgreSQL migration runner
         run: go build -o /tmp/alexhost31-account-migrate ./cmd/account-migrate
+      - name: Build private region agent
+        run: go build -o /tmp/alexhost31-region-agent ./cmd/region-agent
