@@ -206,6 +206,9 @@ func TestAdminClientStateMovesTrafficAndBindingHistoryExactlyOnce(t *testing.T) 
 	if err != nil || exported.ClientState == nil {
 		t.Fatalf("export-client-state failed: response=%#v error=%v", exported, err)
 	}
+	if exported.Password == nil || exported.Password.BillingDownBytes != 16384 || exported.Password.BillingUpBytes != 8192 {
+		t.Fatalf("admin account details omitted billing counters: %#v", exported.Password)
+	}
 	raw, err := json.Marshal(exported.ClientState)
 	if err != nil {
 		t.Fatal(err)
