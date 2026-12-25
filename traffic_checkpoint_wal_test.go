@@ -420,3 +420,30 @@ func TestPruneIdleTrafficRuntimesPreservesOnlyRetainedGenerationStatus(t *testin
 		t.Fatal("runtime metadata remained after its generation was acknowledged")
 	}
 }
+
+func TestReadTrafficCheckpointWALRejectsPartialFilesAndSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	partial := filepath.Join(dir, "partial.json")
+	if err := os.WriteFile(partial, []byte("{"), 0600); err != nil { t.Fatal(err) }
+	if _, err := readTrafficCheckpointWAL(partial); err == nil {
+		t.Fatal("partial WAL JSON was accepted")
+	}
+
+	target := filepath.Join(dir, "target.json")
+	wal := &trafficCheckpointWAL{
+		Version: trafficCheckpointWALVersion, Sequence: 1,
+		Records: []trafficCheckpointWALRecord{{
+			SessionID: trafficWALTestSessionID, Generation: 0,
+			Day: trafficDayKey(time.Now()), DownBytes: 1, UpBytes: 2,
+		}},
+	}
+	if err := writeTrafficCheckpointWAL(target, wal); err != nil { t.Fatal(err) }
+	link := filepath.Join(dir, "link.json")
+	if err := os.Symlink(target, link); err != nil { t.Skipf("symlink unavailable: %v", err) }
+	if _, err := readTrafficCheckpointWAL(link); err == nil {
+		t.Fatal("symlink WAL was accepted")
+	}
+	if _, err := readTrafficCheckpointWAL(dir); err == nil {
+		t.Fatal("directory was accepted as a WAL file")
+	}
+}
