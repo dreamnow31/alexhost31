@@ -2330,6 +2330,7 @@ func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args 
 	if entry == nil || entry.TrafficSessionID != sessionValue {
 		return adminResponse{OK:true,Message:"Traffic generation acknowledgement is no longer applicable"},nil
 	}
+	previousHistory:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
 	write := 0
 	removed := false
 	for _, item := range entry.TrafficHistory {
@@ -2343,7 +2344,6 @@ func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args 
 	if !removed {
 		return adminResponse{OK:true,Message:"Traffic generation was already acknowledged"},nil
 	}
-	previousHistory:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
 	entry.TrafficHistory = entry.TrafficHistory[:write]
 	if err := saveAdminDB(configDir, loaded); err != nil {
 		entry.TrafficHistory=previousHistory
