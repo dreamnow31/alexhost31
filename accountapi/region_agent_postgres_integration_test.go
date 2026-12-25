@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -29,14 +30,18 @@ func TestPostgresRegionAgentEndpointRequiresExplicitEnablementAndHealthyRegion(t
 	defer db.Close()
 	_, err = db.Exec(`CREATE TABLE regions (
 		id TEXT PRIMARY KEY,
-		agent_enabled BOOLEAN NOT NULL DEFAULT FALSE,
 		is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
 		maintenance BOOLEAN NOT NULL DEFAULT FALSE,
-		status TEXT NOT NULL DEFAULT 'available',
-		agent_base_url TEXT,
-		agent_tls_server_name TEXT
+		status TEXT NOT NULL DEFAULT 'available'
 	)`)
 	if err != nil { t.Fatal(err) }
+	migration, err := os.ReadFile(filepath.Join("..", "migrations", "postgres", "011_region_agent_mtls_config.sql"))
+	if err != nil { t.Fatal(err) }
+	for _, statement := range strings.Split(string(migration), ";") {
+		statement = strings.TrimSpace(statement)
+		if statement == "" { continue }
+		if _, err := db.Exec(statement); err != nil { t.Fatalf("apply region-agent migration: %v", err) }
+	}
 	_, err = db.Exec(`INSERT INTO regions(id,agent_enabled,is_enabled,maintenance,status,agent_base_url,agent_tls_server_name) VALUES
 		('de-1',TRUE,TRUE,FALSE,'available','https://agent.de-1.internal:56010','agent.de-1.internal'),
 		('de-disabled',FALSE,TRUE,FALSE,'available','https://agent-disabled.internal','agent-disabled.internal'),
