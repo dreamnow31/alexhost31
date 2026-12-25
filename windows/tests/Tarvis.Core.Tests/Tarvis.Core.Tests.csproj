@@ -4,6 +4,7 @@
   <ItemGroup><ProjectReference Include="../../src/Tarvis.Core/Tarvis.Core.csproj" /><Using Include="Xunit" /></ItemGroup>
   <ItemGroup><None Include="../../contracts/*.json" Link="contracts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/Tarvis.Setup/SetupWorkflow.cs" Link="SetupWorkflow.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../src/Tarvis.App/AccountApiClient.cs" Link="AccountApiClient.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/Tarvis.Setup/SetupVersionInfo.cs" Link="SetupVersionInfo.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/Tarvis.Setup/SetupWindowSizing.cs" Link="SetupWindowSizing.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../../src/Tarvis.Setup/WebViewDownload.cs" Link="WebViewDownload.cs" /></ItemGroup>
