@@ -4,6 +4,8 @@
 
 Design contract only. This document does not enable traffic billing, add an ingestion endpoint, change a tariff, or alter any VPN server. The current clients expose local/session traffic statistics, but those values are not an authoritative billing source. The production region-agent command currently installs no verified per-device VPN adapter, so per-device server counters are not yet available through the regional provisioning contract.
 
+The existing PostgreSQL schema does contain a legacy `traffic_usage` table keyed only by `(account_id, period_start)`, and `SummaryForToken` reads its monthly `bytes_used` value. In the reviewed repository paths, no trusted server-side writer or ingestion endpoint for that table was found. It therefore must not be treated as evidence that authoritative metering is already operational; it also cannot attribute usage to individual devices.
+
 ## Goals
 
 - Meter bytes at the VPN server or trusted regional dataplane, not from a customer-controlled client.
