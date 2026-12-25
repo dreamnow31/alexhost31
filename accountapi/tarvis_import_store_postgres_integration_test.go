@@ -109,6 +109,20 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     replay, err := store.StageTarvisImport(token, req)
     if err != nil || replay.OperationID != first.OperationID { t.Fatalf("idempotent replay=%+v err=%v", replay, err) }
 
+    stagedStatus, err := store.GetTarvisImportOperation(token, first.OperationID)
+    if err != nil { t.Fatalf("read staged TARVIS status: %v", err) }
+    if stagedStatus.OperationID != first.OperationID || stagedStatus.State != TarvisImportStaged ||
+        len(stagedStatus.Clients) != 1 || stagedStatus.Clients[0].ClientIndex != 0 ||
+        stagedStatus.Clients[0].SourceStatus != "active" || stagedStatus.Clients[0].State != "staged" {
+        t.Fatalf("unexpected staged TARVIS status: %+v", stagedStatus)
+    }
+    if _, err = store.GetTarvisImportOperation(token, "not-a-uuid"); err == nil {
+        t.Fatal("accepted malformed TARVIS status operation ID")
+    }
+    if _, err = store.GetTarvisImportOperation(token, "22222222-2222-4222-8222-222222222222"); !errors.Is(err, ErrTarvisImportOperationNotFound) {
+        t.Fatalf("missing TARVIS operation error=%v", err)
+    }
+
     // Concurrent first submissions with the same key and digest must all
     // converge on the one durable operation rather than leaking a unique error.
     concurrentReq := req
@@ -155,6 +169,10 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     if _, err = store.TransitionTarvisImportOperation(token, first.OperationID, TarvisImportVerifying, ""); err != nil { t.Fatalf("verify transition: %v", err) }
     completed, err := store.TransitionTarvisImportOperation(token, first.OperationID, TarvisImportCompleted, "")
     if err != nil || completed.State != TarvisImportCompleted || completed.CompletedAt == nil { t.Fatalf("complete transition=%+v err=%v", completed, err) }
+    completedStatus, err := store.GetTarvisImportOperation(token, first.OperationID)
+    if err != nil || completedStatus.State != TarvisImportCompleted || completedStatus.CompletedAt == nil {
+        t.Fatalf("completed TARVIS status=%+v err=%v", completedStatus, err)
+    }
 
     // Reject only new TARVIS audit events; existing audit history remains valid.
     if _, err = db.Exec(`CREATE FUNCTION reject_tarvis_audit_test() RETURNS trigger
