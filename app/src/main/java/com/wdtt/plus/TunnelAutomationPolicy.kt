@@ -6,12 +6,12 @@ internal enum class BootRestoreMode(val storedValue: Int) {
     OFF(0), PREVIOUS(1), ALWAYS(2);
 }
 
-/** Only a fresh launcher start may consume the one-time VPN1 auto-connect. */
-internal fun shouldAttemptFirstLaunchVpn(
+/** A launcher process may connect the selected profile once unless the user explicitly stopped it. */
+internal fun shouldAttemptLauncherAutoConnect(
     isLauncherLaunch: Boolean,
-    isUpdatedInstall: Boolean,
-    alreadyAttempted: Boolean,
-): Boolean = isLauncherLaunch && !isUpdatedInstall && !alreadyAttempted
+    alreadyAttemptedThisProcess: Boolean,
+    manualDisconnectSuppressed: Boolean,
+): Boolean = isLauncherLaunch && !alreadyAttemptedThisProcess && !manualDisconnectSuppressed
 
 internal fun resolveBootRestoreMode(value: Int?, legacyEnabled: Boolean): BootRestoreMode =
     if (value == null) {
@@ -41,6 +41,7 @@ internal data class TunnelAutomationState(
     val lastProfile: Int? = profile,
     val bootRestorePending: Boolean = false,
     val restartRevision: Long = 0L,
+    val manualDisconnectSuppressed: Boolean = false,
 ) {
     fun canAcceptControlStart(expectedGeneration: Long): Boolean = generation == expectedGeneration
 
@@ -81,7 +82,8 @@ internal class TunnelAutomationJournal(private val persistence: TunnelAutomation
         val old = persistence.read()
         return old.copy(profile = profile, generation = old.generation + 1L,
             bootCount = bootCount, restartElapsedMs = elapsedMs, confirmed = false,
-            lastProfile = profile, bootRestorePending = false).also(persistence::write)
+            lastProfile = profile, bootRestorePending = false,
+            manualDisconnectSuppressed = false).also(persistence::write)
     }
 
     /** Start a temporary fallback without replacing the user's preferred profile. */
@@ -102,10 +104,11 @@ internal class TunnelAutomationJournal(private val persistence: TunnelAutomation
     }
 
     @Synchronized
-    fun stop() {
+    fun stop(manual: Boolean = false) {
         val old = persistence.read()
         persistence.write(old.copy(profile = null, generation = old.generation + 1L,
-            restartElapsedMs = 0L, confirmed = false, bootRestorePending = false))
+            restartElapsedMs = 0L, confirmed = false, bootRestorePending = false,
+            manualDisconnectSuppressed = old.manualDisconnectSuppressed || manual))
     }
 
     @Synchronized
@@ -117,7 +120,8 @@ internal class TunnelAutomationJournal(private val persistence: TunnelAutomation
         require(profile in 0 until VPN_PROFILE_COUNT)
         return old.copy(profile = profile, lastProfile = profile,
             generation = old.generation + 1L, bootCount = bootCount,
-            restartElapsedMs = elapsedMs, bootRestorePending = true).also(persistence::write)
+            restartElapsedMs = elapsedMs, bootRestorePending = true,
+            manualDisconnectSuppressed = false).also(persistence::write)
     }
 
     @Synchronized
