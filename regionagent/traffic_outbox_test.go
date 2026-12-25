@@ -231,11 +231,21 @@ func TestTrafficOutboxForgetsFinalizedStreamOnlyAfterAck(t *testing.T) {
 	if removed, err := outbox.ForgetFinalized(observation); err != nil || removed {
 		t.Fatalf("pending finalized stream was forgotten before central ack: removed=%v err=%v", removed, err)
 	}
+	if pendingAck := outbox.AcknowledgedFinalized(); len(pendingAck) != 0 {
+		t.Fatalf("pending finalized stream appeared in acknowledged cleanup queue: %+v", pendingAck)
+	}
 	if acked, err := outbox.Ack(pending[0]); err != nil || !acked {
 		t.Fatalf("central acknowledgement acked=%v err=%v", acked, err)
 	}
+	acknowledged := outbox.AcknowledgedFinalized()
+	if len(acknowledged) != 1 || !acknowledged[0].Finalized {
+		t.Fatalf("acknowledged finalized stream was not exposed for crash recovery: %+v", acknowledged)
+	}
 	if removed, err := outbox.ForgetFinalized(observation); err != nil || !removed {
 		t.Fatalf("acknowledged finalized stream cleanup removed=%v err=%v", removed, err)
+	}
+	if remaining := outbox.AcknowledgedFinalized(); len(remaining) != 0 {
+		t.Fatalf("forgotten finalized stream remained in cleanup queue: %+v", remaining)
 	}
 	if len(outbox.Pending()) != 0 { t.Fatalf("pending snapshots after cleanup=%+v", outbox.Pending()) }
 	reopened, err := OpenTrafficOutbox(path)
