@@ -321,7 +321,7 @@ func runAdminCLI(args []string) int {
 		writeAdminError(errors.New("главный пароль администратора не совпадает"))
 		return 1
 	}
-	response, err := executeAdminCommandGuarded(*configDir, loaded, rest, nil, false)
+	response, err := executeAdminCommandGuarded(*configDir, loaded, rest, nil, false, false)
 	if err != nil {
 		writeAdminError(err)
 		return 1
