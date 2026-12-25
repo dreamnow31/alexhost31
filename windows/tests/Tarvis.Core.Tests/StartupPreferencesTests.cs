@@ -54,6 +54,18 @@ public sealed class StartupPreferencesTests : IDisposable
         Assert.False(restore.MatchesResume(store, 0)); Assert.False(restore.MatchesResume(store, 2));
     }
     [Fact]
+    public void InteractiveLaunchUsesPersistedSelectionWhileBackgroundLaunchHonorsAutostartMode()
+    {
+        var store = Profiles();
+        Assert.Equal(2, new StartupPreferences { Mode = StartupConnectionMode.None }.TargetForLaunch(store, backgroundStartup: false));
+        Assert.Null(new StartupPreferences { Mode = StartupConnectionMode.None }.TargetForLaunch(store, backgroundStartup: true));
+        Assert.Null(new StartupPreferences { Mode = StartupConnectionMode.Restore }.TargetForLaunch(store, backgroundStartup: true));
+        Assert.Equal(1, new StartupPreferences { Mode = StartupConnectionMode.Always, ProfileSlot = 1 }
+            .TargetForLaunch(store, backgroundStartup: true));
+        store.SelectedSlot = 0;
+        Assert.Equal(0, new StartupPreferences().TargetForLaunch(store, backgroundStartup: false));
+    }
+    [Fact]
     public void ProtectedSettingsRoundTripAndConsumedReceiptStaysConsumedAcrossRestart()
     {
         var value = new StartupPreferences { Mode = StartupConnectionMode.Restore, ProfileSlot = 1,
