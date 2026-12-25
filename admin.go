@@ -2307,6 +2307,9 @@ func adminMergeClientTraffic(configDir string, loaded *Database, args []string) 
 	if entry.Limits.exhausted() && !previous.Limits.exhausted() {
 		entry.Limits.event("quota_exhausted", "warning")
 	}
+	if !addBillingTrafficCounters(entry, *downBytes, *upBytes) {
+		return adminResponse{}, errors.New("billing traffic counters are invalid or exceed the supported limit")
+	}
 	entry.DownBytes += *downBytes
 	entry.UpBytes += *upBytes
 	entry.Traffic = addTrafficBucket(
