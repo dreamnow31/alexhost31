@@ -32,6 +32,7 @@ internal const val ACTION_TUNNEL_DISCONNECT = "com.wdtt.plus.action.DISCONNECT"
 internal const val EXTRA_IDEMPOTENT_CONNECT = "idempotent_connect"
 internal const val EXTRA_CONTROL_GENERATION = "control_generation"
 internal const val EXTRA_DISCONNECT_FROM_SHORTCUT = "disconnect_from_shortcut"
+internal const val EXTRA_PREFERRED_AUTO_START = "preferred_vpn_auto_start"
 
 internal object TunnelControlShortcuts {
     fun label(command: TunnelControlCommand): String = when (command) {
@@ -111,13 +112,16 @@ class TunnelControlActivity : ComponentActivity() {
                 }
                 when (decision) {
                     TunnelControlDecision.STOP -> {
-                        MainActivity.suppressPreferredVpnAutoStartForProcess()
+                        MainActivity.suppressPreferredVpnAutoStartForProcess(this@TunnelControlActivity)
                         TunnelAutomationRuntime.journal(applicationContext).stop()
                         TunnelAutomationRuntime.cancelRestart(applicationContext)
                         startService(Intent(this@TunnelControlActivity, TunnelService::class.java).setAction("STOP")
                             .putExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, true))
                     }
                     TunnelControlDecision.START -> {
+                        if (!intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false)) {
+                            MainActivity.allowPreferredVpnAutoStartAfterManualConnect(this@TunnelControlActivity)
+                        }
                         val requestedProfile = intent.getIntExtra(TUNNEL_PROFILE_INDEX_EXTRA, -1)
                             .takeIf { it in 0 until VPN_PROFILE_COUNT }
                         val start = buildTunnelStartIntentFromSettings(
