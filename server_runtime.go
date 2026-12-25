@@ -630,6 +630,8 @@ func flushAccessTraffic() {
 		if err := saveTrafficCheckpoint(); err != nil {
 			atomic.StoreInt32(&dbTrafficDirty, 1)
 			log.Printf("[TRAFFIC] контрольная точка сохранена не была; снимки остаются в очереди: %v", err)
+		} else {
+			atomic.StoreInt32(&dbTrafficDirty, 0)
 		}
 	}
 }
