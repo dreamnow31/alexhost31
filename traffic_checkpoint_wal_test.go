@@ -582,3 +582,27 @@ func TestCheckpointTrafficWALPreservesConcurrentIncrementsAfterDurableWrite(t *t
 	}
 	if db.TrafficWALSequence != 2 { t.Fatalf("second durable sequence=%d", db.TrafficWALSequence) }
 }
+
+
+func TestCheckpointTrafficWALBackpressuresWhenDatabaseSaveFailsWithoutPendingTraffic(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "database-is-a-directory")
+	if err := os.Mkdir(path, 0700); err != nil { t.Fatal(err) }
+	withTrafficWALTestFixture(t, path, 0, nil, false)
+	atomic.StoreInt32(&dbTrafficDirty, 1)
+
+	if err := checkpointTrafficWAL(); err == nil {
+		t.Fatal("database checkpoint unexpectedly succeeded")
+	}
+	if !trafficWALUnavailable.Load() {
+		t.Fatal("data plane was not backpressured after database checkpoint failure")
+	}
+
+	if err := os.Remove(path); err != nil { t.Fatal(err) }
+	if err := checkpointTrafficWAL(); err != nil {
+		t.Fatalf("retry database checkpoint after storage recovery: %v", err)
+	}
+	if trafficWALUnavailable.Load() {
+		t.Fatal("data plane remained backpressured after database checkpoint recovery")
+	}
+}
