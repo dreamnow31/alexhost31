@@ -324,18 +324,50 @@ func runPlatformVPN(ctx context.Context, raw, endpoint string, bind conn.Bind, c
 		}
 	}
 	if err = ctx.Err(); err != nil {
-		return err
+		return nil
+	}
+	// The interface and routes exist, but that alone does not prove that the
+	// configured WireGuard peer can carry traffic. The service uses this
+	// generation-scoped event to arm fallback without showing "connected".
+	fmt.Fprintln(os.Stdout, "VPN_INTERFACE_READY_V1")
+	stage = "endpoint_probe"
+	if !waitForConfiguredEndpointDNS(ctx, config.addresses[0], config.dns, 30*time.Second) {
+		if ctx.Err() != nil {
+			return nil
+		}
+		fmt.Fprintln(os.Stdout, "VPN_ENDPOINT_UNAVAILABLE_V1")
+		return nil
 	}
 	fmt.Fprintf(os.Stdout, "VPN_READY_V1|%d|ipv4|dns=1|firewall=1|ipv6=blocked\n", iface.InterfaceIndex)
 	var guardFailed <-chan struct{}
 	if hostGuard != nil {
 		guardFailed = hostGuard.failed
 	}
-	select {
-	case <-ctx.Done():
-		return nil
-	case <-guardFailed:
-		stage = "firewall"
-		return errors.New("application relay guard cleanup failed")
+	probeTicker := time.NewTicker(20 * time.Second)
+	defer probeTicker.Stop()
+	failedProbes := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-guardFailed:
+			stage = "firewall"
+			return errors.New("application relay guard cleanup failed")
+		case <-probeTicker.C:
+			probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			healthy := probeConfiguredEndpointDNS(probeCtx, config.addresses[0], config.dns)
+			cancel()
+			if healthy {
+				failedProbes = 0
+				continue
+			}
+			failedProbes++
+			// A single DNS timeout is not enough to tear down a working tunnel.
+			// Require three consecutive failed probes before requesting fallback.
+			if failedProbes >= 3 {
+				fmt.Fprintln(os.Stdout, "VPN_ENDPOINT_UNAVAILABLE_V1")
+				return nil
+			}
+		}
 	}
 }

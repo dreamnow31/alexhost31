@@ -37,6 +37,20 @@ public sealed class VpnFallbackCoordinatorTests
     }
 
     [Fact]
+    public async Task ConfirmedServerUnavailableStartsReservedVpn1()
+    {
+        var store = CreateStore();
+        var coordinator = new VpnFallbackCoordinator();
+        Assert.True(coordinator.Begin(23, RuntimeSettings.CreateStart(store, 2),
+            [RuntimeSettings.CreateStart(store, 0)]));
+        StartRequest? started = null;
+        Task<bool> Start(StartRequest value, CancellationToken _) { started = value; return Task.FromResult(true); }
+
+        Assert.True(await coordinator.TryFailoverAsync(23, VpnFallbackFailure.ServerUnavailable, 100, Start, default));
+        Assert.Equal(0, started!.Slot);
+    }
+
+    [Fact]
     public async Task FailedCandidateIsNotRepeatedAndNextConfiguredCandidateCanBeTried()
     {
         var store = CreateStore();

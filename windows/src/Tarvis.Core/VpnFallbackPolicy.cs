@@ -26,6 +26,14 @@ public sealed record VpnFallbackDecision(string Kind, int? Slot = null, long? Re
 
 public static class VpnFallbackPolicy
 {
+    public static bool IsConfirmedEndpointFailure(
+        long interfaceReadyGeneration,
+        long endpointUnavailableGeneration,
+        long expectedGeneration) =>
+        expectedGeneration > 0 &&
+        interfaceReadyGeneration == expectedGeneration &&
+        endpointUnavailableGeneration == expectedGeneration;
+
     private static readonly HashSet<VpnFallbackFailure> Retryable =
     [
         VpnFallbackFailure.TransportLost,
