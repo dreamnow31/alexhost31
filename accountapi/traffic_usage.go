@@ -136,7 +136,7 @@ func (s *PostgresStore) RecordRegionalTrafficSample(ctx context.Context, sample 
 			var hasActiveSubscription bool
 			err = tx.QueryRowContext(ctx, `SELECT EXISTS(
 				SELECT 1 FROM subscriptions
-				WHERE account_id=$1::uuid AND status IN ('trial','active') AND ends_at>$2
+				WHERE account_id=$1::uuid AND status IN ('trial','active') AND (ends_at IS NULL OR ends_at>$2)
 			)`, sample.AccountID, observedAt).Scan(&hasActiveSubscription)
 			if err != nil {
 				return RegionalTrafficDelta{}, fmt.Errorf("check active subscription for traffic billing: %w", err)
