@@ -1623,6 +1623,9 @@ func adminDeletePassword(configDir string, loaded *Database, args []string) (adm
 	key:=trafficCredentialHistoryKey(password)
 	if entry.DownBytes<0||entry.UpBytes<0{return adminResponse{},errors.New("traffic counters are invalid; client was not deleted")}
 	if len(entry.TrafficHistory)>0||entry.DownBytes>0||entry.UpBytes>0 {
+		for _,pending:=range entry.TrafficHistory {
+			if pending.Generation>=entry.TrafficGeneration||pending.DownBytes<0||pending.UpBytes<0||pending.ObservedAt<=0{return adminResponse{},errors.New("traffic reset journal is invalid; client was not deleted")}
+		}
 		if !validTrafficSessionID(entry.TrafficSessionID){return adminResponse{},errors.New("traffic session identity is missing; client was not deleted")}
 		history:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
 		if entry.DownBytes>0||entry.UpBytes>0 {
