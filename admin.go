@@ -1635,13 +1635,18 @@ func adminDeletePassword(configDir string, loaded *Database, args []string) (adm
 			history=append(history,TrafficGenerationSnapshot{Generation:entry.TrafficGeneration,DownBytes:entry.DownBytes,UpBytes:entry.UpBytes,ObservedAt:time.Now().Unix()})
 		}
 		if len(history)>maxPendingTrafficGenerations{return adminResponse{},errors.New("pending traffic reset history is full; deliver and acknowledge snapshots before deleting this client")}
-		if loaded.DeletedTraffic==nil{loaded.DeletedTraffic=make(map[string]DeletedTrafficCredential)}
-		if _,already:=loaded.DeletedTraffic[key];!already&&len(loaded.DeletedTraffic)>=maxDeletedTrafficCredentials{
+		if existing,already:=loaded.DeletedTraffic[key];already {
+			if existing.TrafficSessionID!=entry.TrafficSessionID{return adminResponse{},errors.New("a prior deleted traffic session is still awaiting acknowledgement")}
+			merged:=append([]TrafficGenerationSnapshot(nil),existing.TrafficHistory...)
+			seen:=make(map[uint64]struct{},len(merged))
+			for _,item:=range merged{seen[item.Generation]=struct{}{}}
+			for _,item:=range history{if _,ok:=seen[item.Generation];!ok{merged=append(merged,item);seen[item.Generation]=struct{}{}}}
+			history=merged
+			if len(history)>maxPendingTrafficGenerations{return adminResponse{},errors.New("pending traffic reset history is full; deliver and acknowledge snapshots before deleting this client")}
+		} else if len(loaded.DeletedTraffic)>=maxDeletedTrafficCredentials {
 			return adminResponse{},errors.New("deleted traffic journal is full; deliver and acknowledge older snapshots before deleting another client")
 		}
-		if existing,already:=loaded.DeletedTraffic[key];already&&existing.TrafficSessionID!=entry.TrafficSessionID{
-			return adminResponse{},errors.New("a prior deleted traffic session is still awaiting acknowledgement")
-		}
+		if loaded.DeletedTraffic==nil{loaded.DeletedTraffic=make(map[string]DeletedTrafficCredential)}
 		tombstone=&DeletedTrafficCredential{TrafficSessionID:entry.TrafficSessionID,TrafficHistory:history}
 	}
 
