@@ -28,6 +28,7 @@ func TestValidateWDTTImportCommit(t *testing.T) {
 
 func TestValidateWDTTImportCommitPerRecordOverrides(t *testing.T) {
 	validKey := strings.Repeat("a", 64)
+	expiry := "2027-01-01T00:00:00Z"
 	base := WDTTImportCommitRequest{
 		PanelURL: "https://wdtt.example/wdtt",
 		Username: "admin",
