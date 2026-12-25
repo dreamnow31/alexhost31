@@ -164,4 +164,4 @@ jobs:
       - name: Run registration and outbox integration tests
         env:
           ALEXHOST31_TEST_DATABASE_URL: postgres://alexhost31:ci-only-password@localhost:5432/alexhost31_ci?sslmode=disable
-        run: go test ./accountapi -run '^TestPostgres(Registration|RegionMove|Community|Traffic)Integration' -count=1 -v
+        run: go test ./accountapi -run '^TestPostgres(Registration|RegionMove|Community|TrafficBilling|Traffic)Integration' -count=1 -v
