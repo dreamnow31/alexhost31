@@ -317,6 +317,9 @@ type BindHistoryEntry struct {
 	Note        string                     `json:"note,omitempty"`
 }
 
+const defaultMaxDevices = 3000
+const maxAllowedDevices = 3000
+
 type Database struct {
 	ExtraFields    map[string]json.RawMessage `json:"-"` // Preserve compatible fields written by another server/client version.
 	MainPassword   string                     `json:"main_password"`
@@ -324,6 +327,7 @@ type Database struct {
 	BotToken       string                     `json:"bot_token"`
 	DNS            string                     `json:"dns,omitempty"`
 	MaxPasswords   int                        `json:"max_passwords,omitempty"`
+	MaxDevices     int                        `json:"max_devices,omitempty"`
 	DefaultPorts   string                     `json:"default_ports,omitempty"`
 	PublicIP       string                     `json:"public_ip,omitempty"`
 	AdminProfile   AdminProfileEntry          `json:"admin_profile,omitempty"`
@@ -332,6 +336,22 @@ type Database struct {
 	AdminTraffic   []TrafficBucket            `json:"admin_traffic,omitempty"`
 	Passwords      map[string]*PasswordEntry  `json:"passwords"`
 	Devices        map[string]*ClientDevice   `json:"devices"`
+}
+
+// deviceLimitReached is called while dbMutex is held. Existing devices can
+// reconnect at capacity; only a genuinely new device consumes a global slot.
+func deviceLimitReached(loaded *Database, deviceID string) bool {
+	if loaded == nil || deviceID == "" {
+		return false
+	}
+	if _, exists := loaded.Devices[deviceID]; exists {
+		return false
+	}
+	limit := loaded.MaxDevices
+	if limit < 1 || limit > maxAllowedDevices {
+		limit = defaultMaxDevices
+	}
+	return len(loaded.Devices) >= limit
 }
 
 type deviceInfoPayload struct {
@@ -714,6 +734,11 @@ func initDB(dir, mainPass, adminID, botToken, dnsValue string) error {
 		}
 	}
 	db.MaxPasswords = maxGeneratedPasswords
+	if db.MaxDevices < 1 {
+		db.MaxDevices = defaultMaxDevices
+	} else if db.MaxDevices > maxAllowedDevices {
+		db.MaxDevices = maxAllowedDevices
+	}
 	if strings.TrimSpace(db.DefaultPorts) == "" {
 		db.DefaultPorts = "56000,56001,9000"
 	}
@@ -1920,6 +1945,11 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 				deviceLogRef(entry.DeviceID),
 				deviceLogRef(deviceID),
 			)
+			dbMutex.Unlock()
+		} else if valid && deviceLimitReached(db, deviceID) {
+			clientConn.Write([]byte("DENIED:device_limit"))
+			log.Printf("[WG] Отказ: общий лимит устройств %d достигнут; новое устройство %s",
+				db.MaxDevices, deviceLogRef(deviceID))
 			dbMutex.Unlock()
 		} else if valid {
 			newlyBound := false
