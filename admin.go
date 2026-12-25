@@ -29,6 +29,7 @@ type adminResponse struct {
 	Server          *adminServerInfo       `json:"server,omitempty"`
 	Password        *adminPasswordInfo     `json:"password,omitempty"`
 	Passwords       []adminPasswordInfo    `json:"passwords,omitempty"`
+	DeletedTraffic  map[string]DeletedTrafficCredential `json:"deleted_traffic,omitempty"`
 	ClientState     *adminClientState      `json:"client_state,omitempty"`
 	BackupStatus    *serverBackupStatus    `json:"backup_status,omitempty"`
 	Backup          *serverBackupSummary   `json:"backup,omitempty"`
@@ -210,6 +211,7 @@ type adminPasswordInfo struct {
 	UpBytes             int64              `json:"up_bytes,omitempty"`
 	TrafficGeneration    uint64             `json:"traffic_generation,omitempty"`
 	TrafficSessionID     string             `json:"traffic_session_id,omitempty"`
+	TrafficHistory       []TrafficGenerationSnapshot `json:"traffic_history,omitempty"`
 	DeviceID            string             `json:"device_id,omitempty"`
 	DeviceName          string             `json:"device_name,omitempty"`
 	DeviceIP            string             `json:"device_ip,omitempty"`
@@ -402,9 +404,10 @@ func executeAdminCommandGuarded(configDir string, loaded *Database, rest []strin
 		}
 	case "list":
 		response = adminResponse{
-			OK:        true,
-			Server:    buildAdminServerInfo(configDir, loaded),
-			Passwords: buildAdminPasswordList(loaded),
+			OK:             true,
+			Server:         buildAdminServerInfo(configDir, loaded),
+			Passwords:      buildAdminPasswordList(loaded),
+			DeletedTraffic: loaded.DeletedTraffic,
 		}
 	case "details":
 		response, err = adminPasswordDetails(configDir, loaded, rest[1:])
@@ -458,6 +461,8 @@ func executeAdminCommandGuarded(configDir string, loaded *Database, rest []strin
 		response, err = adminCleanupOrphans(configDir, loaded, wgDev, live)
 	case "reset-traffic":
 		response, err = adminResetTraffic(configDir, loaded)
+	case "ack-traffic-generation":
+		response, err = adminAcknowledgeTrafficGeneration(configDir, loaded, rest[1:])
 	case "merge-client-traffic":
 		response, err = adminMergeClientTraffic(configDir, loaded, rest[1:])
 	case "backup-status", "backup-list":
@@ -1363,6 +1368,7 @@ func buildAdminPasswordInfo(loaded *Database, password string, entry *PasswordEn
 	info.UpBytes = entry.UpBytes
 	info.TrafficGeneration = entry.TrafficGeneration
 	info.TrafficSessionID = entry.TrafficSessionID
+	info.TrafficHistory = append([]TrafficGenerationSnapshot(nil), entry.TrafficHistory...)
 	info.DeviceID = entry.DeviceID
 	info.BindEventsCount = len(entry.BindHistory)
 	info.Traffic = buildAdminTrafficPeriod(entry.Traffic, entry.DownBytes, entry.UpBytes)
@@ -1472,7 +1478,9 @@ func adminCreatePassword(configDir string, loaded *Database, args []string) (adm
 		return adminResponse{}, err
 	}
 	limits.recordCreation()
-	cleanupExpiredPasswordsAdmin(loaded)
+	if removed:=cleanupExpiredPasswordsAdmin(loaded);removed>0 {
+		if err:=saveAdminDB(configDir,loaded);err!=nil{return adminResponse{},err}
+	}
 	if len(loaded.Passwords) >= loaded.MaxPasswords {
 		return adminResponse{}, newAdminCommandError("capacity_full", fmt.Sprintf("лимит клиентов: максимум %d", loaded.MaxPasswords))
 	}
@@ -1600,26 +1608,69 @@ func adminSetPassword(configDir string, loaded *Database, args []string) (adminR
 	}, nil
 }
 
+const maxDeletedTrafficCredentials = 96
+
+func trafficCredentialHistoryKey(password string) string {
+	sum := sha256.Sum256([]byte(password))
+	return fmt.Sprintf("%x",sum[:])
+}
+
 func adminDeletePassword(configDir string, loaded *Database, args []string) (adminResponse, error) {
 	password, err := adminPasswordArg("delete", args)
-	if err != nil {
-		return adminResponse{}, err
-	}
+	if err != nil { return adminResponse{}, err }
 	entry, exists := loaded.Passwords[password]
-	if !exists || entry == nil {
-		return adminResponse{}, errors.New("пароль не найден")
+	if !exists || entry == nil { return adminResponse{}, errors.New("пароль не найден") }
+
+	var tombstone *DeletedTrafficCredential
+	key:=trafficCredentialHistoryKey(password)
+	if entry.TrafficGeneration>maxCentralTrafficGeneration||entry.DownBytes<0||entry.UpBytes<0{return adminResponse{},errors.New("traffic counters or generation are invalid; client was not deleted")}
+	if len(entry.TrafficHistory)>0||entry.DownBytes>0||entry.UpBytes>0 {
+		for _,pending:=range entry.TrafficHistory {
+			if pending.Generation>=entry.TrafficGeneration||pending.Generation>maxCentralTrafficGeneration||pending.DownBytes<0||pending.UpBytes<0||pending.ObservedAt<=0{return adminResponse{},errors.New("traffic reset journal is invalid; client was not deleted")}
+		}
+		if !validTrafficSessionID(entry.TrafficSessionID){return adminResponse{},errors.New("traffic session identity is missing; client was not deleted")}
+		history:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
+		if entry.DownBytes>0||entry.UpBytes>0 {
+			if len(history)>=maxPendingTrafficGenerations{return adminResponse{},errors.New("pending traffic reset history is full; deliver and acknowledge snapshots before deleting this client")}
+			history=append(history,TrafficGenerationSnapshot{Generation:entry.TrafficGeneration,DownBytes:entry.DownBytes,UpBytes:entry.UpBytes,ObservedAt:time.Now().Unix()})
+		}
+		if len(history)>maxPendingTrafficGenerations{return adminResponse{},errors.New("pending traffic reset history is full; deliver and acknowledge snapshots before deleting this client")}
+		if existing,already:=loaded.DeletedTraffic[key];already {
+			if existing.TrafficSessionID!=entry.TrafficSessionID{return adminResponse{},errors.New("a prior deleted traffic session is still awaiting acknowledgement")}
+			merged:=append([]TrafficGenerationSnapshot(nil),existing.TrafficHistory...)
+			seen:=make(map[uint64]struct{},len(merged))
+			for _,item:=range merged{seen[item.Generation]=struct{}{}}
+			for _,item:=range history{if _,ok:=seen[item.Generation];!ok{merged=append(merged,item);seen[item.Generation]=struct{}{}}}
+			history=merged
+			if len(history)>maxPendingTrafficGenerations{return adminResponse{},errors.New("pending traffic reset history is full; deliver and acknowledge snapshots before deleting this client")}
+		} else if len(loaded.DeletedTraffic)>=maxDeletedTrafficCredentials {
+			return adminResponse{},errors.New("deleted traffic journal is full; deliver and acknowledge older snapshots before deleting another client")
+		}
+		if loaded.DeletedTraffic==nil{loaded.DeletedTraffic=make(map[string]DeletedTrafficCredential)}
+		tombstone=&DeletedTrafficCredential{TrafficSessionID:entry.TrafficSessionID,TrafficHistory:history}
 	}
-	unbindPasswordDeviceAdmin(loaded, entry)
-	delete(loaded.Passwords, password)
+
+	previousEntry:=*entry
+	previousDevices:=make(map[string]*ClientDevice,len(loaded.Devices))
+	for id,device:=range loaded.Devices{if device==nil{previousDevices[id]=nil}else{copyOfDevice:=*device;previousDevices[id]=&copyOfDevice}}
+	previousDeleted:=loaded.DeletedTraffic
+	var previousTombstone DeletedTrafficCredential
+	var hadPreviousTombstone bool
+	if previousDeleted!=nil{previousTombstone,hadPreviousTombstone=previousDeleted[key]}
+	if tombstone!=nil{loaded.DeletedTraffic[key]=*tombstone}
+	unbindPasswordDeviceAdmin(loaded,entry)
+	delete(loaded.Passwords,password)
 	if err := saveAdminDB(configDir, loaded); err != nil {
+		loaded.Passwords[password]=entry
+		*entry=previousEntry
+		loaded.Devices=previousDevices
+		if tombstone!=nil{
+			if hadPreviousTombstone{loaded.DeletedTraffic[key]=previousTombstone}else{delete(loaded.DeletedTraffic,key)}
+			if previousDeleted==nil{loaded.DeletedTraffic=nil}
+		}
 		return adminResponse{}, err
 	}
-	return adminResponse{
-		OK:              true,
-		Message:         "Клиент удалён",
-		RestartRequired: true,
-		Server:          buildAdminServerInfo(configDir, loaded),
-	}, nil
+	return adminResponse{OK:true,Message:"Клиент удалён",RestartRequired:true,Server:buildAdminServerInfo(configDir,loaded)},nil
 }
 
 func adminUnbindPassword(configDir string, loaded *Database, args []string) (adminResponse, error) {
@@ -2236,18 +2287,64 @@ func adminCleanupOrphans(configDir string, loaded *Database, wgDev wgDevice, liv
 	return adminResponse{OK: true, Message: fmt.Sprintf("Удалено забытых устройств: %d", removed), Server: buildAdminServerInfo(configDir, loaded)}, nil
 }
 
+const maxCentralTrafficGeneration = uint64(^uint64(0) >> 1)
+const maxPendingTrafficGenerations = 24
+
 func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error) {
 	for _, entry := range loaded.Passwords {
-		if entry != nil && entry.TrafficGeneration == ^uint64(0) {
+		if entry == nil { continue }
+		if entry.TrafficGeneration >= maxCentralTrafficGeneration {
 			return adminResponse{}, errors.New("traffic counter generation exhausted")
 		}
+		if entry.TrafficGeneration > maxCentralTrafficGeneration || entry.DownBytes < 0 || entry.UpBytes < 0 {
+			return adminResponse{}, errors.New("traffic counters are invalid; reset was not applied")
+		}
+		for _, pending := range entry.TrafficHistory {
+			if pending.Generation >= entry.TrafficGeneration || pending.Generation > maxCentralTrafficGeneration || pending.DownBytes < 0 || pending.UpBytes < 0 || pending.ObservedAt <= 0 {
+				return adminResponse{}, errors.New("traffic reset journal is invalid; reset was not applied")
+			}
+		}
+		if entry.DownBytes > 0 || entry.UpBytes > 0 || len(entry.TrafficHistory)>0 {
+			if !validTrafficSessionID(entry.TrafficSessionID) {
+				return adminResponse{}, errors.New("traffic session identity is missing; reset was not applied")
+			}
+			if len(entry.TrafficHistory) >= maxPendingTrafficGenerations {
+				return adminResponse{}, errors.New("pending traffic reset history is full; deliver and acknowledge older snapshots before resetting again")
+			}
+		}
 	}
+	type previousTrafficState struct {
+		entry *PasswordEntry
+		generation uint64
+		downBytes int64
+		upBytes int64
+		traffic []TrafficBucket
+		history []TrafficGenerationSnapshot
+	}
+	previous := make([]previousTrafficState,0,len(loaded.Passwords))
+	for _,entry:=range loaded.Passwords {
+		if entry==nil { continue }
+		previous=append(previous,previousTrafficState{
+			entry:entry,generation:entry.TrafficGeneration,downBytes:entry.DownBytes,upBytes:entry.UpBytes,
+			traffic:append([]TrafficBucket(nil),entry.Traffic...),
+			history:append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...),
+		})
+	}
+	previousAdminDown,previousAdminUp:=loaded.AdminDownBytes,loaded.AdminUpBytes
+	previousAdminTraffic:=append([]TrafficBucket(nil),loaded.AdminTraffic...)
+	now := time.Now().Unix()
 	loaded.AdminDownBytes = 0
 	loaded.AdminUpBytes = 0
 	loaded.AdminTraffic = nil
 	for _, entry := range loaded.Passwords {
-		if entry == nil {
-			continue
+		if entry == nil { continue }
+		if entry.DownBytes > 0 || entry.UpBytes > 0 {
+			entry.TrafficHistory = append(entry.TrafficHistory, TrafficGenerationSnapshot{
+				Generation: entry.TrafficGeneration,
+				DownBytes: entry.DownBytes,
+				UpBytes: entry.UpBytes,
+				ObservedAt: now,
+			})
 		}
 		entry.TrafficGeneration++
 		entry.DownBytes = 0
@@ -2255,9 +2352,61 @@ func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error
 		entry.Traffic = nil
 	}
 	if err := saveAdminDB(configDir, loaded); err != nil {
+		loaded.AdminDownBytes,loaded.AdminUpBytes=previousAdminDown,previousAdminUp
+		loaded.AdminTraffic=previousAdminTraffic
+		for _,state:=range previous {
+			state.entry.TrafficGeneration=state.generation
+			state.entry.DownBytes,state.entry.UpBytes=state.downBytes,state.upBytes
+			state.entry.Traffic=state.traffic
+			state.entry.TrafficHistory=state.history
+		}
 		return adminResponse{}, err
 	}
 	return adminResponse{OK: true, Message: "Счётчики трафика сброшены", Server: buildAdminServerInfo(configDir, loaded)}, nil
+}
+
+func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args []string) (adminResponse, error) {
+	fs := flag.NewFlagSet("ack-traffic-generation", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	password := fs.String("password", "", "пароль клиента")
+	sessionID := fs.String("session-id", "", "идентификатор сессии трафика")
+	generation := fs.Uint64("generation", ^uint64(0), "подтверждённое поколение счётчиков")
+	if err := fs.Parse(args); err != nil { return adminResponse{}, err }
+	passwordValue:=strings.TrimSpace(*password)
+	sessionValue:=strings.TrimSpace(*sessionID)
+	if passwordValue==""||!validTrafficSessionID(sessionValue)||*generation==^uint64(0){
+		return adminResponse{},errors.New("invalid traffic generation acknowledgement")
+	}
+	key:=trafficCredentialHistoryKey(passwordValue)
+	if entry:=loaded.Passwords[passwordValue];entry!=nil&&entry.TrafficSessionID==sessionValue{
+		previous:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
+		updated,removed:=removeTrafficGeneration(entry.TrafficHistory,*generation)
+		if !removed{return adminResponse{OK:true,Message:"Traffic generation was already acknowledged"},nil}
+		entry.TrafficHistory=updated
+		if err:=saveAdminDB(configDir,loaded);err!=nil{entry.TrafficHistory=previous;return adminResponse{},err}
+		return adminResponse{OK:true,Message:"Traffic generation acknowledged",Password:ptrAdminPasswordInfo(buildAdminPasswordInfo(loaded,passwordValue,entry))},nil
+	}
+	tombstone,ok:=loaded.DeletedTraffic[key]
+	if !ok||tombstone.TrafficSessionID!=sessionValue{
+		return adminResponse{OK:true,Message:"Traffic generation acknowledgement is no longer applicable"},nil
+	}
+	previous:=append([]TrafficGenerationSnapshot(nil),tombstone.TrafficHistory...)
+	updated,removed:=removeTrafficGeneration(tombstone.TrafficHistory,*generation)
+	if !removed{return adminResponse{OK:true,Message:"Traffic generation was already acknowledged"},nil}
+	if len(updated)==0{delete(loaded.DeletedTraffic,key)}else{tombstone.TrafficHistory=updated;loaded.DeletedTraffic[key]=tombstone}
+	if err:=saveAdminDB(configDir,loaded);err!=nil{
+		tombstone.TrafficHistory=previous
+		loaded.DeletedTraffic[key]=tombstone
+		return adminResponse{},err
+	}
+	return adminResponse{OK:true,Message:"Deleted traffic generation acknowledged"},nil
+}
+
+func removeTrafficGeneration(history []TrafficGenerationSnapshot,generation uint64)([]TrafficGenerationSnapshot,bool){
+	updated:=make([]TrafficGenerationSnapshot,0,len(history))
+	removed:=false
+	for _,item:=range history{if item.Generation==generation{removed=true;continue};updated=append(updated,item)}
+	return updated,removed
 }
 
 func adminMergeClientTraffic(configDir string, loaded *Database, args []string) (adminResponse, error) {
@@ -2380,11 +2529,46 @@ func cleanupExpiredPasswordsManuallyAdminAt(loaded *Database, nowUnix int64) int
 	return cleanupPasswordsAdminAt(loaded, nowUnix, isPasswordManuallyCleanableAt)
 }
 
+func archiveTrafficBeforeCredentialDeletion(loaded *Database,password string,entry *PasswordEntry,nowUnix int64) bool {
+	if loaded==nil||entry==nil{return true}
+	if entry.TrafficGeneration>maxCentralTrafficGeneration||entry.DownBytes<0||entry.UpBytes<0{return false}
+	if len(entry.TrafficHistory)==0&&entry.DownBytes==0&&entry.UpBytes==0{return true}
+	if !validTrafficSessionID(entry.TrafficSessionID){return false}
+	history:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
+	for _,pending:=range history {
+		if pending.Generation>=entry.TrafficGeneration||pending.Generation>maxCentralTrafficGeneration||pending.DownBytes<0||pending.UpBytes<0||pending.ObservedAt<=0{return false}
+	}
+	if entry.DownBytes>0||entry.UpBytes>0 {
+		if len(history)>=maxPendingTrafficGenerations{return false}
+		observed:=nowUnix
+		if observed<=0{observed=time.Now().Unix()}
+		history=append(history,TrafficGenerationSnapshot{Generation:entry.TrafficGeneration,DownBytes:entry.DownBytes,UpBytes:entry.UpBytes,ObservedAt:observed})
+	}
+	if len(history)>maxPendingTrafficGenerations{return false}
+	key:=trafficCredentialHistoryKey(password)
+	existing,already:=loaded.DeletedTraffic[key]
+	if already {
+		if existing.TrafficSessionID!=entry.TrafficSessionID{return false}
+		merged:=append([]TrafficGenerationSnapshot(nil),existing.TrafficHistory...)
+		seen:=make(map[uint64]struct{},len(merged))
+		for _,item:=range merged{seen[item.Generation]=struct{}{}}
+		for _,item:=range history{if _,ok:=seen[item.Generation];!ok{merged=append(merged,item);seen[item.Generation]=struct{}{}}}
+		history=merged
+		if len(history)>maxPendingTrafficGenerations{return false}
+	} else if len(loaded.DeletedTraffic)>=maxDeletedTrafficCredentials {
+		return false
+	}
+	if loaded.DeletedTraffic==nil{loaded.DeletedTraffic=make(map[string]DeletedTrafficCredential)}
+	loaded.DeletedTraffic[key]=DeletedTrafficCredential{TrafficSessionID:entry.TrafficSessionID,TrafficHistory:history}
+	return true
+}
+
 func cleanupPasswordsAdminAt(loaded *Database, nowUnix int64, shouldRemove func(*PasswordEntry, int64) bool) int {
 	removed := 0
 	deviceCandidates := make(map[string]struct{})
 	for password, entry := range loaded.Passwords {
 		if shouldRemove(entry, nowUnix) {
+			if entry!=nil&&!archiveTrafficBeforeCredentialDeletion(loaded,password,entry,nowUnix){continue}
 			if entry != nil && entry.DeviceID != "" {
 				markActiveBindUnbound(entry, entry.DeviceID, nowUnix)
 				deviceCandidates[entry.DeviceID] = struct{}{}

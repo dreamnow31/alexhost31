@@ -31,6 +31,7 @@ type TrafficObservation struct {
 	UploadedBytes int64
 	DownloadedBytes int64
 	ObservedAt time.Time
+	Finalized bool
 }
 
 type TrafficSnapshot struct {
@@ -41,6 +42,7 @@ type TrafficSnapshot struct {
 	UploadedBytes int64 `json:"uploaded_bytes"`
 	DownloadedBytes int64 `json:"downloaded_bytes"`
 	ObservedAt time.Time `json:"observed_at"`
+	Finalized bool `json:"-"`
 }
 
 type trafficOutboxStream struct {
@@ -51,6 +53,7 @@ type trafficOutboxStream struct {
 	UploadedBytes int64 `json:"uploaded_bytes"`
 	DownloadedBytes int64 `json:"downloaded_bytes"`
 	Pending *TrafficSnapshot `json:"pending,omitempty"`
+	Finalized bool `json:"finalized,omitempty"`
 }
 
 type trafficOutboxDiskState struct {
@@ -152,20 +155,29 @@ func (o *TrafficOutbox) Observe(in TrafficObservation) (bool,error) {
 		next=trafficOutboxStream{
 			RemoteAccountRef:in.RemoteAccountRef,TrafficSessionID:in.TrafficSessionID,
 			CounterGeneration:in.CounterGeneration,Sequence:1,
-			UploadedBytes:in.UploadedBytes,DownloadedBytes:in.DownloadedBytes,
+			UploadedBytes:in.UploadedBytes,DownloadedBytes:in.DownloadedBytes,Finalized:in.Finalized,
 		}
 	} else {
 		if in.UploadedBytes<old.UploadedBytes||in.DownloadedBytes<old.DownloadedBytes{return false,ErrTrafficOutboxRollback}
-		if in.UploadedBytes==old.UploadedBytes&&in.DownloadedBytes==old.DownloadedBytes{return false,nil}
+		if in.UploadedBytes==old.UploadedBytes&&in.DownloadedBytes==old.DownloadedBytes{
+			if in.Finalized&&!old.Finalized {
+				next.Finalized=true
+				if next.Pending!=nil { pending:=*next.Pending;pending.Finalized=true;next.Pending=&pending }
+				o.state.Streams[key]=next
+				if err:=o.persistLocked();err!=nil{o.state.Streams[key]=old;return false,fmt.Errorf("persist finalized traffic state: %w",err)}
+			}
+			return false,nil
+		}
 		if old.Sequence==int64(^uint64(0)>>1){return false,ErrTrafficOutboxInvalid}
 		next.Sequence++
 		next.UploadedBytes=in.UploadedBytes
 		next.DownloadedBytes=in.DownloadedBytes
+		if in.Finalized { next.Finalized=true }
 	}
 	next.Pending=&TrafficSnapshot{
 		RemoteAccountRef:in.RemoteAccountRef,TrafficSessionID:in.TrafficSessionID,
 		CounterGeneration:in.CounterGeneration,Sequence:next.Sequence,
-		UploadedBytes:in.UploadedBytes,DownloadedBytes:in.DownloadedBytes,ObservedAt:in.ObservedAt.UTC(),
+		UploadedBytes:in.UploadedBytes,DownloadedBytes:in.DownloadedBytes,ObservedAt:in.ObservedAt.UTC(),Finalized:next.Finalized,
 	}
 	o.state.Streams[key]=next
 	if err:=o.persistLocked();err!=nil{
@@ -175,12 +187,23 @@ func (o *TrafficOutbox) Observe(in TrafficObservation) (bool,error) {
 	return true,nil
 }
 
+// IsAcknowledged reports whether the exact cumulative counters for this
+// generation were already durably acknowledged. It lets the agent finish a
+// local reset-journal cleanup if a prior process crashed after outbox ack.
+func (o *TrafficOutbox) IsAcknowledged(in TrafficObservation) bool {
+	if o==nil{return false}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	stream,ok:=o.state.Streams[trafficOutboxKey(in.RemoteAccountRef,in.TrafficSessionID,in.CounterGeneration)]
+	return ok&&stream.Pending==nil&&stream.UploadedBytes==in.UploadedBytes&&stream.DownloadedBytes==in.DownloadedBytes
+}
+
 func (o *TrafficOutbox) Pending() []TrafficSnapshot {
 	if o==nil{return nil}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	result:=make([]TrafficSnapshot,0)
-	for _,stream:=range o.state.Streams{if stream.Pending!=nil{result=append(result,*stream.Pending)}}
+	for _,stream:=range o.state.Streams{if stream.Pending!=nil{snapshot:=*stream.Pending;snapshot.Finalized=stream.Finalized;result=append(result,snapshot)}}
 	sort.Slice(result,func(i,j int)bool{
 		a,b:=result[i],result[j]
 		if a.RemoteAccountRef!=b.RemoteAccountRef{return a.RemoteAccountRef<b.RemoteAccountRef}

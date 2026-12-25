@@ -43,7 +43,20 @@ type AdminPassword struct {
  UpBytes int64 `json:"up_bytes"`
  TrafficGeneration int64 `json:"traffic_generation"`
  TrafficSessionID string `json:"traffic_session_id"`
+ TrafficHistory []AdminTrafficGenerationSnapshot `json:"traffic_history"`
 }
+type AdminDeletedTrafficCredential struct {
+ TrafficSessionID string `json:"traffic_session_id"`
+ TrafficHistory []AdminTrafficGenerationSnapshot `json:"traffic_history"`
+}
+
+type AdminTrafficGenerationSnapshot struct {
+ Generation int64 `json:"generation"`
+ DownBytes int64 `json:"down_bytes"`
+ UpBytes int64 `json:"up_bytes"`
+ ObservedAt int64 `json:"observed_at"`
+}
+
 type AdminServer struct {
  PublicIP string `json:"public_ip"`
  EffectivePublicIP string `json:"effective_public_ip"`
@@ -61,6 +74,7 @@ type AdminResponse struct {
  Message string `json:"message"`
  Password *AdminPassword `json:"password"`
  Passwords []AdminPassword `json:"passwords"`
+ DeletedTraffic map[string]AdminDeletedTrafficCredential `json:"deleted_traffic"`
  Server *AdminServer `json:"server"`
 }
 type AdminExecutor interface { Execute(context.Context,[]string)(AdminResponse,error) }
@@ -88,7 +102,7 @@ type AccountResponse struct {
 }
 type accountActionRequest struct { AccountRef string `json:"account_ref"` }
 
-const AgentVersion = "1.2.0"
+const AgentVersion = "1.3.0"
 const ContractVersion = "2"
 
 type CapabilityResponse struct {
@@ -200,6 +214,11 @@ func(h *Handler)accountTraffic(ctx context.Context,accountRef string)(AccountTra
 }
 // ReadAccountTrafficSnapshots takes one authenticated local admin list snapshot
 // and selects only credentials derived from the central region binding list.
+func trafficCredentialHistoryKey(password string) string {
+ sum:=sha256.Sum256([]byte(password))
+ return fmt.Sprintf("%x",sum[:])
+}
+
 func ReadAccountTrafficSnapshots(ctx context.Context, executor AdminExecutor, accountKey []byte, accountRefs []string) ([]TrafficObservation,error) {
  if executor==nil||len(accountKey)<32{return nil,errors.New("invalid regional traffic read request")}
  for _,accountRef:=range accountRefs{if !validAccountRef(accountRef){return nil,errors.New("central region binding returned an invalid account reference")}}
@@ -211,18 +230,60 @@ func ReadAccountTrafficSnapshots(ctx context.Context, executor AdminExecutor, ac
  observedAt:=time.Now().UTC()
  for _,accountRef:=range accountRefs{
   if !validAccountRef(accountRef){return nil,errors.New("central region binding returned an invalid account reference")}
-  entry,ok:=byPassword[deriveClientPassword(accountKey,accountRef)]
-  if !ok{continue}
-  if !trafficSessionIDPattern.MatchString(entry.TrafficSessionID)||entry.TrafficGeneration<0||entry.DownBytes<0||entry.UpBytes<0{
-   return nil,fmt.Errorf("regional admin list has invalid traffic counters for account %s",accountRef)
+  password:=deriveClientPassword(accountKey,accountRef)
+  entry,active:=byPassword[password]
+  if active {
+   if !trafficSessionIDPattern.MatchString(entry.TrafficSessionID)||entry.TrafficGeneration<0||entry.DownBytes<0||entry.UpBytes<0{
+    return nil,fmt.Errorf("regional admin list has invalid traffic counters for account %s",accountRef)
+   }
+   for _,history:=range entry.TrafficHistory {
+    if history.Generation<0||history.Generation>=entry.TrafficGeneration||history.DownBytes<0||history.UpBytes<0||history.ObservedAt<=0 {
+     return nil,fmt.Errorf("regional admin list has invalid reset history for account %s",accountRef)
+    }
+    observations=append(observations,TrafficObservation{
+     RemoteAccountRef:accountRef,TrafficSessionID:entry.TrafficSessionID,
+     CounterGeneration:history.Generation,UploadedBytes:history.UpBytes,
+     DownloadedBytes:history.DownBytes,ObservedAt:time.Unix(history.ObservedAt,0).UTC(),Finalized:true,
+    })
+   }
+   observations=append(observations,TrafficObservation{
+    RemoteAccountRef:accountRef,TrafficSessionID:entry.TrafficSessionID,
+    CounterGeneration:entry.TrafficGeneration,UploadedBytes:entry.UpBytes,
+    DownloadedBytes:entry.DownBytes,ObservedAt:observedAt,
+   })
   }
-  observations=append(observations,TrafficObservation{
-   RemoteAccountRef:accountRef,TrafficSessionID:entry.TrafficSessionID,
-   CounterGeneration:entry.TrafficGeneration,UploadedBytes:entry.UpBytes,
-   DownloadedBytes:entry.DownBytes,ObservedAt:observedAt,
-  })
+  if deleted,ok:=response.DeletedTraffic[trafficCredentialHistoryKey(password)];ok {
+   if !trafficSessionIDPattern.MatchString(deleted.TrafficSessionID){return nil,fmt.Errorf("regional admin list has invalid deleted session for account %s",accountRef)}
+   for _,history:=range deleted.TrafficHistory {
+    if history.Generation<0||history.DownBytes<0||history.UpBytes<0||history.ObservedAt<=0{
+     return nil,fmt.Errorf("regional admin list has invalid deleted traffic history for account %s",accountRef)
+    }
+    observations=append(observations,TrafficObservation{
+     RemoteAccountRef:accountRef,TrafficSessionID:deleted.TrafficSessionID,
+     CounterGeneration:history.Generation,UploadedBytes:history.UpBytes,
+     DownloadedBytes:history.DownBytes,ObservedAt:time.Unix(history.ObservedAt,0).UTC(),Finalized:true,
+    })
+   }
+  }
  }
  return observations,nil
+}
+
+// AcknowledgeTrafficGeneration removes a finalized local reset snapshot only
+// after the central API has acknowledged its cumulative report.
+func AcknowledgeTrafficGeneration(ctx context.Context,executor AdminExecutor,accountKey []byte,snapshot TrafficSnapshot)error{
+ if executor==nil||len(accountKey)<32||!validAccountRef(snapshot.RemoteAccountRef)||
+  !trafficSessionIDPattern.MatchString(snapshot.TrafficSessionID)||snapshot.CounterGeneration<0{
+  return errors.New("invalid traffic generation acknowledgement")
+ }
+ password:=deriveClientPassword(accountKey,snapshot.RemoteAccountRef)
+ _,err:=executor.Execute(ctx,[]string{
+  "ack-traffic-generation",
+  "--password="+password,
+  "--session-id="+snapshot.TrafficSessionID,
+  "--generation="+strconv.FormatInt(snapshot.CounterGeneration,10),
+ })
+ return err
 }
 
 // ReadAccountTrafficSnapshot reads trusted counters from the local WDTT admin

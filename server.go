@@ -262,6 +262,7 @@ type PasswordEntry struct {
 	UpBytes        int64                      `json:"up_bytes"`              // отдано клиентом
 	TrafficGeneration uint64                 `json:"traffic_generation,omitempty"`
 	TrafficSessionID string                  `json:"traffic_session_id,omitempty"`
+	TrafficHistory []TrafficGenerationSnapshot `json:"traffic_history,omitempty"`
 	Traffic        []TrafficBucket            `json:"traffic,omitempty"`
 	TrafficImports map[string]TrafficImport   `json:"traffic_imports,omitempty"`
 	Label          string                     `json:"label,omitempty"`
@@ -269,6 +270,29 @@ type PasswordEntry struct {
 	Ports          string                     `json:"ports,omitempty"` // "dtls,wg,tun"
 	IsDeactivated  bool                       `json:"is_deactivated,omitempty"`
 	BindHistory    []BindHistoryEntry         `json:"bind_history,omitempty"`
+}
+
+func validTrafficSessionID(value string) bool {
+	if len(value) < 20 || len(value) > 64 { return false }
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') &&
+			!(r >= '0' && r <= '9') && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+type DeletedTrafficCredential struct {
+	TrafficSessionID string `json:"traffic_session_id"`
+	TrafficHistory []TrafficGenerationSnapshot `json:"traffic_history"`
+}
+
+type TrafficGenerationSnapshot struct {
+	Generation uint64 `json:"generation"`
+	DownBytes int64 `json:"down_bytes"`
+	UpBytes int64 `json:"up_bytes"`
+	ObservedAt int64 `json:"observed_at"`
 }
 
 type TrafficImport struct {
@@ -334,6 +358,7 @@ type Database struct {
 	AdminTraffic   []TrafficBucket            `json:"admin_traffic,omitempty"`
 	Passwords      map[string]*PasswordEntry  `json:"passwords"`
 	Devices        map[string]*ClientDevice   `json:"devices"`
+	DeletedTraffic map[string]DeletedTrafficCredential `json:"deleted_traffic,omitempty"`
 }
 
 type deviceInfoPayload struct {
@@ -936,6 +961,7 @@ func cleanupPasswordsLockedAt(wgDev wgDevice, nowUnix int64, shouldRemove func(*
 	deviceCandidates := make(map[string]struct{})
 	for p, entry := range db.Passwords {
 		if shouldRemove(entry, nowUnix) {
+			if entry!=nil&&!archiveTrafficBeforeCredentialDeletion(db,p,entry,nowUnix){continue}
 			if entry != nil && entry.DeviceID != "" {
 				markActiveBindUnbound(entry, entry.DeviceID, nowUnix)
 				deviceCandidates[entry.DeviceID] = struct{}{}

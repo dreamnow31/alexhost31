@@ -62,6 +62,8 @@ func TestTrafficOutboxPersistsCoalescesAndAcknowledgesExactSnapshots(t *testing.
 	}
 	if acked,err:=reopened.Ack(pending[1]);err!=nil||!acked{t.Fatalf("reset acknowledgement acked=%v err=%v",acked,err)}
 	if len(reopened.Pending())!=1{t.Fatalf("old generation pending was lost: %+v",reopened.Pending())}
+	if !reopened.IsAcknowledged(reset){t.Fatal("durably acknowledged reset generation was not recognized")}
+	if reopened.IsAcknowledged(first){t.Fatal("superseded old snapshot was incorrectly marked acknowledged")}
 
 	if acked,err:=reopened.Ack(pending[0]);err!=nil||!acked{t.Fatalf("current acknowledgement acked=%v err=%v",acked,err)}
 	next:=second
@@ -116,4 +118,21 @@ func TestTrafficOutboxRejectsInvalidObservation(t *testing.T) {
 		{"future time",func(s *TrafficObservation){s.ObservedAt=time.Now().UTC().Add(10*time.Minute)}},
 	}
 	for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){in:=testTrafficObservation();tc.mutate(&in);if _,err:=outbox.Observe(in);!errors.Is(err,ErrTrafficOutboxInvalid){t.Fatalf("error=%v",err)}})}
+}
+
+func TestTrafficOutboxMarksExistingPendingSnapshotFinalizedAfterReset(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"traffic-outbox.json")
+	outbox,err:=OpenTrafficOutbox(path)
+	if err!=nil{t.Fatal(err)}
+	observation:=testTrafficObservation()
+	if _,err:=outbox.Observe(observation);err!=nil{t.Fatal(err)}
+	if pending:=outbox.Pending();len(pending)!=1||pending[0].Finalized{t.Fatalf("new active generation unexpectedly finalized: %+v",pending)}
+	observation.Finalized=true
+	if changed,err:=outbox.Observe(observation);err!=nil||changed{t.Fatalf("same counters finalization changed=%v err=%v",changed,err)}
+	pending:=outbox.Pending()
+	if len(pending)!=1||!pending[0].Finalized{t.Fatalf("pending snapshot was not marked finalized: %+v",pending)}
+	reopened,err:=OpenTrafficOutbox(path)
+	if err!=nil{t.Fatal(err)}
+	pending=reopened.Pending()
+	if len(pending)!=1||!pending[0].Finalized{t.Fatalf("finalized marker did not survive restart: %+v",pending)}
 }
