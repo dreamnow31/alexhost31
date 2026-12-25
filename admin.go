@@ -2251,8 +2251,8 @@ func adminResetTraffic(configDir string, loaded *Database) (adminResponse, error
 		if entry.DownBytes < 0 || entry.UpBytes < 0 {
 			return adminResponse{}, errors.New("traffic counters are invalid; reset was not applied")
 		}
-		if entry.DownBytes > 0 || entry.UpBytes > 0 {
-			if strings.TrimSpace(entry.TrafficSessionID) == "" {
+		if entry.DownBytes > 0 || entry.UpBytes > 0 || len(entry.TrafficHistory)>0 {
+			if !validTrafficSessionID(entry.TrafficSessionID) {
 				return adminResponse{}, errors.New("traffic session identity is missing; reset was not applied")
 			}
 			if len(entry.TrafficHistory) >= maxPendingTrafficGenerations {
@@ -2321,7 +2321,7 @@ func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args 
 	if err := fs.Parse(args); err != nil { return adminResponse{}, err }
 	passwordValue := strings.TrimSpace(*password)
 	sessionValue := strings.TrimSpace(*sessionID)
-	if passwordValue == "" || len(sessionValue) < 20 || len(sessionValue) > 64 || *generation == ^uint64(0) {
+	if passwordValue == "" || !validTrafficSessionID(sessionValue) || *generation == ^uint64(0) {
 		return adminResponse{}, errors.New("invalid traffic generation acknowledgement")
 	}
 	entry := loaded.Passwords[passwordValue]
