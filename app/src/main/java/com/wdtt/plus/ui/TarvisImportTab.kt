@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,11 +15,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.wdtt.plus.AdminConsoleApi
+import com.wdtt.plus.AdminConsoleRegion
+import com.wdtt.plus.AdminTarvisImportOperation
+import com.wdtt.plus.AdminTarvisImportStatus
 import com.wdtt.plus.TarvisImportPreview
 import com.wdtt.plus.TarvisImportPreviewClient
 import com.wdtt.plus.TarvisImportPreviewParser
@@ -36,11 +44,12 @@ import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 private const val MAX_TARVIS_FILE_BYTES = 24_000_000
 
 @Composable
-fun TarvisImportTab() {
+fun TarvisImportTab(api: AdminConsoleApi) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
@@ -48,6 +57,28 @@ fun TarvisImportTab() {
     var preview by remember { mutableStateOf<TarvisImportPreview?>(null) }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var regions by remember { mutableStateOf<List<AdminConsoleRegion>>(emptyList()) }
+    var selectedRegionId by remember { mutableStateOf("") }
+    var regionMenuExpanded by remember { mutableStateOf(false) }
+    var regionLoading by remember { mutableStateOf(true) }
+    var stageBusy by remember { mutableStateOf(false) }
+    var stageIdempotencyKey by remember { mutableStateOf("") }
+    var stagedOperation by remember { mutableStateOf<AdminTarvisImportOperation?>(null) }
+    var operationStatus by remember { mutableStateOf<AdminTarvisImportStatus?>(null) }
+
+    val selectedRegion = regions.firstOrNull { it.id == selectedRegionId }
+
+    LaunchedEffect(api) {
+        regionLoading = true
+        try {
+            regions = api.listTarvisImportRegions()
+            if (selectedRegionId.isBlank()) selectedRegionId = regions.firstOrNull()?.id.orEmpty()
+        } catch (failure: Exception) {
+            error = failure.message ?: "Не удалось получить список локаций."
+        } finally {
+            regionLoading = false
+        }
+    }
 
     val documentPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -56,6 +87,9 @@ fun TarvisImportTab() {
         preview = null
         error = ""
         password = ""
+        stageIdempotencyKey = ""
+        stagedOperation = null
+        operationStatus = null
     }
 
     Column(
@@ -136,10 +170,108 @@ fun TarvisImportTab() {
                 }
             }
             Text(
-                "Безопасный предпросмотр. На сервер ничего не отправлено и учётные записи не изменены.",
+                "Безопасный предпросмотр. Исходный файл, пароли и VPN-ключи не отправляются.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
             )
+            Text("Целевая локация", style = MaterialTheme.typography.titleSmall)
+            Box {
+                OutlinedButton(
+                    onClick = { regionMenuExpanded = true },
+                    enabled = !busy && !stageBusy && regions.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        selectedRegion?.let { region ->
+                            "${region.name} · ${region.countryCode} · ${region.city}" +
+                                (region.loadPercent?.let { " · загрузка $it%" } ?: "")
+                        } ?: if (regionLoading) "Загрузка локаций..." else "Нет доступных локаций",
+                    )
+                }
+                DropdownMenu(
+                    expanded = regionMenuExpanded,
+                    onDismissRequest = { regionMenuExpanded = false },
+                ) {
+                    regions.forEach { region ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "${region.name} · ${region.countryCode} · ${region.city}" +
+                                        (region.loadPercent?.let { " · $it%" } ?: "") +
+                                        if (region.maintenance) " · обслуживание" else "",
+                                )
+                            },
+                            onClick = {
+                                selectedRegionId = region.id
+                                stageIdempotencyKey = ""
+                                stagedOperation = null
+                                operationStatus = null
+                                regionMenuExpanded = false
+                            },
+                        )
+                    }
+                }
+            }
+            Button(
+                onClick = {
+                    val resultToStage = preview ?: return@Button
+                    val key = stageIdempotencyKey.ifBlank { UUID.randomUUID().toString() }
+                    stageIdempotencyKey = key
+                    stageBusy = true
+                    error = ""
+                    scope.launch {
+                        try {
+                            stagedOperation = api.stageTarvisImport(selectedRegionId, resultToStage, key)
+                            operationStatus = api.getTarvisImportStatus(stagedOperation!!.operationId)
+                        } catch (failure: Exception) {
+                            error = failure.message ?: "Не удалось подготовить импорт TARVIS."
+                        } finally {
+                            stageBusy = false
+                        }
+                    }
+                },
+                enabled = !busy && !stageBusy && selectedRegion != null,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (stageBusy) "Сохранение черновика импорта..." else "Подготовить импорт (без создания доступа)")
+            }
+            if (stageBusy) CircularProgressIndicator()
+            stagedOperation?.let { operation ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Черновик импорта сохранён", style = MaterialTheme.typography.titleMedium)
+                        Text("Операция: ${operation.operationId}")
+                        Text("Клиентов: ${operation.clientCount} · Состояние: ${operationStatus?.state ?: operation.state}")
+                        Text(
+                            "Аккаунты, подписки и VPN-доступ пока не создавались.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                stageBusy = true
+                                scope.launch {
+                                    try {
+                                        operationStatus = api.getTarvisImportStatus(operation.operationId)
+                                        error = ""
+                                    } catch (failure: Exception) {
+                                        error = failure.message ?: "Не удалось обновить статус операции."
+                                    } finally {
+                                        stageBusy = false
+                                    }
+                                }
+                            },
+                            enabled = !stageBusy,
+                        ) { Text("Обновить статус") }
+                        operationStatus?.clients?.forEach { client ->
+                            Text(
+                                "${client.sourceLabel.ifBlank { "Клиент ${client.clientIndex + 1}" }}: ${client.state}" +
+                                    (client.failureCode?.let { " ($it)" } ?: ""),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
