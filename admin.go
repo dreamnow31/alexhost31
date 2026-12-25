@@ -29,6 +29,7 @@ type adminResponse struct {
 	Server          *adminServerInfo       `json:"server,omitempty"`
 	Password        *adminPasswordInfo     `json:"password,omitempty"`
 	Passwords       []adminPasswordInfo    `json:"passwords,omitempty"`
+	DeletedTraffic  map[string]DeletedTrafficCredential `json:"deleted_traffic,omitempty"`
 	ClientState     *adminClientState      `json:"client_state,omitempty"`
 	BackupStatus    *serverBackupStatus    `json:"backup_status,omitempty"`
 	Backup          *serverBackupSummary   `json:"backup,omitempty"`
@@ -403,9 +404,10 @@ func executeAdminCommandGuarded(configDir string, loaded *Database, rest []strin
 		}
 	case "list":
 		response = adminResponse{
-			OK:        true,
-			Server:    buildAdminServerInfo(configDir, loaded),
-			Passwords: buildAdminPasswordList(loaded),
+			OK:             true,
+			Server:         buildAdminServerInfo(configDir, loaded),
+			Passwords:      buildAdminPasswordList(loaded),
+			DeletedTraffic: loaded.DeletedTraffic,
 		}
 	case "details":
 		response, err = adminPasswordDetails(configDir, loaded, rest[1:])
@@ -1604,26 +1606,60 @@ func adminSetPassword(configDir string, loaded *Database, args []string) (adminR
 	}, nil
 }
 
+const maxDeletedTrafficCredentials = 256
+
+func trafficCredentialHistoryKey(password string) string {
+	sum := sha256.Sum256([]byte(password))
+	return fmt.Sprintf("%x",sum[:])
+}
+
 func adminDeletePassword(configDir string, loaded *Database, args []string) (adminResponse, error) {
 	password, err := adminPasswordArg("delete", args)
-	if err != nil {
-		return adminResponse{}, err
-	}
+	if err != nil { return adminResponse{}, err }
 	entry, exists := loaded.Passwords[password]
-	if !exists || entry == nil {
-		return adminResponse{}, errors.New("пароль не найден")
+	if !exists || entry == nil { return adminResponse{}, errors.New("пароль не найден") }
+
+	var tombstone *DeletedTrafficCredential
+	key:=trafficCredentialHistoryKey(password)
+	if entry.DownBytes<0||entry.UpBytes<0{return adminResponse{},errors.New("traffic counters are invalid; client was not deleted")}
+	if len(entry.TrafficHistory)>0||entry.DownBytes>0||entry.UpBytes>0 {
+		if !validTrafficSessionID(entry.TrafficSessionID){return adminResponse{},errors.New("traffic session identity is missing; client was not deleted")}
+		history:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
+		if entry.DownBytes>0||entry.UpBytes>0 {
+			if len(history)>=maxPendingTrafficGenerations{return adminResponse{},errors.New("pending traffic reset history is full; deliver and acknowledge snapshots before deleting this client")}
+			history=append(history,TrafficGenerationSnapshot{Generation:entry.TrafficGeneration,DownBytes:entry.DownBytes,UpBytes:entry.UpBytes,ObservedAt:time.Now().Unix()})
+		}
+		if len(history)>maxPendingTrafficGenerations{return adminResponse{},errors.New("pending traffic reset history is full; deliver and acknowledge snapshots before deleting this client")}
+		if loaded.DeletedTraffic==nil{loaded.DeletedTraffic=make(map[string]DeletedTrafficCredential)}
+		if _,already:=loaded.DeletedTraffic[key];!already&&len(loaded.DeletedTraffic)>=maxDeletedTrafficCredentials{
+			return adminResponse{},errors.New("deleted traffic journal is full; deliver and acknowledge older snapshots before deleting another client")
+		}
+		if existing,already:=loaded.DeletedTraffic[key];already&&existing.TrafficSessionID!=entry.TrafficSessionID{
+			return adminResponse{},errors.New("a prior deleted traffic session is still awaiting acknowledgement")
+		}
+		tombstone=&DeletedTrafficCredential{TrafficSessionID:entry.TrafficSessionID,TrafficHistory:history}
 	}
-	unbindPasswordDeviceAdmin(loaded, entry)
-	delete(loaded.Passwords, password)
+
+	previousEntry:=*entry
+	previousDevices:=make(map[string]*ClientDevice,len(loaded.Devices))
+	for id,device:=range loaded.Devices{if device==nil{previousDevices[id]=nil}else{copyOfDevice:=*device;previousDevices[id]=&copyOfDevice}}
+	previousDeleted:=loaded.DeletedTraffic
+	var previousTombstone DeletedTrafficCredential
+	var hadPreviousTombstone bool
+	if previousDeleted!=nil{previousTombstone,hadPreviousTombstone=previousDeleted[key]}
+	if tombstone!=nil{loaded.DeletedTraffic[key]=*tombstone}
+	unbindPasswordDeviceAdmin(loaded,entry)
+	delete(loaded.Passwords,password)
 	if err := saveAdminDB(configDir, loaded); err != nil {
+		loaded.Passwords[password]=&previousEntry
+		loaded.Devices=previousDevices
+		if tombstone!=nil{
+			if hadPreviousTombstone{loaded.DeletedTraffic[key]=previousTombstone}else{delete(loaded.DeletedTraffic,key)}
+			if previousDeleted==nil{loaded.DeletedTraffic=nil}
+		}
 		return adminResponse{}, err
 	}
-	return adminResponse{
-		OK:              true,
-		Message:         "Клиент удалён",
-		RestartRequired: true,
-		Server:          buildAdminServerInfo(configDir, loaded),
-	}, nil
+	return adminResponse{OK:true,Message:"Клиент удалён",RestartRequired:true,Server:buildAdminServerInfo(configDir,loaded)},nil
 }
 
 func adminUnbindPassword(configDir string, loaded *Database, args []string) (adminResponse, error) {
@@ -2324,37 +2360,41 @@ func adminAcknowledgeTrafficGeneration(configDir string, loaded *Database, args 
 	sessionID := fs.String("session-id", "", "идентификатор сессии трафика")
 	generation := fs.Uint64("generation", ^uint64(0), "подтверждённое поколение счётчиков")
 	if err := fs.Parse(args); err != nil { return adminResponse{}, err }
-	passwordValue := strings.TrimSpace(*password)
-	sessionValue := strings.TrimSpace(*sessionID)
-	if passwordValue == "" || !validTrafficSessionID(sessionValue) || *generation == ^uint64(0) {
-		return adminResponse{}, errors.New("invalid traffic generation acknowledgement")
+	passwordValue:=strings.TrimSpace(*password)
+	sessionValue:=strings.TrimSpace(*sessionID)
+	if passwordValue==""||!validTrafficSessionID(sessionValue)||*generation==^uint64(0){
+		return adminResponse{},errors.New("invalid traffic generation acknowledgement")
 	}
-	entry := loaded.Passwords[passwordValue]
-	// A deleted/recreated credential has a new session identity. A delayed
-	// acknowledgement for the old session must never prune the new history.
-	if entry == nil || entry.TrafficSessionID != sessionValue {
+	key:=trafficCredentialHistoryKey(passwordValue)
+	if entry:=loaded.Passwords[passwordValue];entry!=nil&&entry.TrafficSessionID==sessionValue{
+		previous:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
+		updated,removed:=removeTrafficGeneration(entry.TrafficHistory,*generation)
+		if !removed{return adminResponse{OK:true,Message:"Traffic generation was already acknowledged"},nil}
+		entry.TrafficHistory=updated
+		if err:=saveAdminDB(configDir,loaded);err!=nil{entry.TrafficHistory=previous;return adminResponse{},err}
+		return adminResponse{OK:true,Message:"Traffic generation acknowledged",Password:ptrAdminPasswordInfo(buildAdminPasswordInfo(loaded,passwordValue,entry))},nil
+	}
+	tombstone,ok:=loaded.DeletedTraffic[key]
+	if !ok||tombstone.TrafficSessionID!=sessionValue{
 		return adminResponse{OK:true,Message:"Traffic generation acknowledgement is no longer applicable"},nil
 	}
-	previousHistory:=append([]TrafficGenerationSnapshot(nil),entry.TrafficHistory...)
-	write := 0
-	removed := false
-	for _, item := range entry.TrafficHistory {
-		if item.Generation == *generation {
-			removed = true
-			continue
-		}
-		entry.TrafficHistory[write] = item
-		write++
+	previous:=append([]TrafficGenerationSnapshot(nil),tombstone.TrafficHistory...)
+	updated,removed:=removeTrafficGeneration(tombstone.TrafficHistory,*generation)
+	if !removed{return adminResponse{OK:true,Message:"Traffic generation was already acknowledged"},nil}
+	if len(updated)==0{delete(loaded.DeletedTraffic,key)}else{tombstone.TrafficHistory=updated;loaded.DeletedTraffic[key]=tombstone}
+	if err:=saveAdminDB(configDir,loaded);err!=nil{
+		tombstone.TrafficHistory=previous
+		loaded.DeletedTraffic[key]=tombstone
+		return adminResponse{},err
 	}
-	if !removed {
-		return adminResponse{OK:true,Message:"Traffic generation was already acknowledged"},nil
-	}
-	entry.TrafficHistory = entry.TrafficHistory[:write]
-	if err := saveAdminDB(configDir, loaded); err != nil {
-		entry.TrafficHistory=previousHistory
-		return adminResponse{}, err
-	}
-	return adminResponse{OK:true,Message:"Traffic generation acknowledged",Password:ptrAdminPasswordInfo(buildAdminPasswordInfo(loaded,passwordValue,entry))},nil
+	return adminResponse{OK:true,Message:"Deleted traffic generation acknowledged"},nil
+}
+
+func removeTrafficGeneration(history []TrafficGenerationSnapshot,generation uint64)([]TrafficGenerationSnapshot,bool){
+	updated:=make([]TrafficGenerationSnapshot,0,len(history))
+	removed:=false
+	for _,item:=range history{if item.Generation==generation{removed=true;continue};updated=append(updated,item)}
+	return updated,removed
 }
 
 func adminMergeClientTraffic(configDir string, loaded *Database, args []string) (adminResponse, error) {
