@@ -32,6 +32,8 @@ type RegionalAccountStatus struct {
 	ExpiresAt  time.Time
 	DownBytes  int64
 	UpBytes    int64
+	BillingDownBytes int64
+	BillingUpBytes int64
 }
 
 type RegionalAccountAgentHTTPClient struct {
@@ -53,6 +55,8 @@ type regionalAccountResponse struct {
 	Status         string `json:"status"`
 	DownBytes      int64  `json:"down_bytes"`
 	UpBytes        int64  `json:"up_bytes"`
+	BillingDownBytes int64 `json:"billing_down_bytes"`
+	BillingUpBytes int64 `json:"billing_up_bytes"`
 }
 
 func (c *RegionalAccountAgentHTTPClient) ProvisionAccount(ctx context.Context, regionID, accountRef string, expiresAt time.Time) (RegionalAccountStatus, error) {
@@ -102,7 +106,7 @@ func (c *RegionalAccountAgentHTTPClient) SetAccountActive(ctx context.Context, r
 
 func validateRegionalAccountResponse(response regionalAccountResponse, accountRef string) (RegionalAccountStatus, error) {
 	if response.AccountRef != accountRef || strings.TrimSpace(response.ClientPassword) == "" ||
-		strings.TrimSpace(response.Ports) == "" || response.ExpiresAt < 0 || response.DownBytes < 0 || response.UpBytes < 0 ||
+		strings.TrimSpace(response.Ports) == "" || response.ExpiresAt < 0 || response.DownBytes < 0 || response.UpBytes < 0 || response.BillingDownBytes < 0 || response.BillingUpBytes < 0 ||
 		(response.Status != "active" && response.Status != "disabled") {
 		return RegionalAccountStatus{}, errors.New("regional agent returned incomplete account metadata")
 	}
@@ -110,7 +114,7 @@ func validateRegionalAccountResponse(response regionalAccountResponse, accountRe
 	if response.ExpiresAt > 0 { expiry = time.Unix(response.ExpiresAt, 0).UTC() }
 	return RegionalAccountStatus{
 		AccountRef: response.AccountRef, Status: response.Status, Ports: response.Ports,
-		PublicIP: response.PublicIP, ExpiresAt: expiry, DownBytes: response.DownBytes, UpBytes: response.UpBytes,
+		PublicIP: response.PublicIP, ExpiresAt: expiry, DownBytes: response.DownBytes, UpBytes: response.UpBytes, BillingDownBytes: response.BillingDownBytes, BillingUpBytes: response.BillingUpBytes,
 	}, nil
 }
 
