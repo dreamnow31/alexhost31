@@ -1,0 +1,107 @@
+package com.wdtt.plus
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.security.MessageDigest
+import java.util.Base64
+
+class TarvisImportPreviewParserTest {
+    private fun backup(database: String): String {
+        val bytes = database.toByteArray(Charsets.UTF_8)
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        return JSONObject()
+            .put("format", "wdtt-server-backup")
+            .put("version", 4)
+            .put("created_at", "2026-12-25T00:00:00Z")
+            .put("source_host", "legacy.example.test")
+            .put("password_count", 2)
+            .put("device_count", 0)
+            .put("passwords_json_b64", Base64.getEncoder().encodeToString(bytes))
+            .put("passwords_json_sha256", hash)
+            .toString()
+    }
+
+    private fun database() = JSONObject()
+        .put("main_password", "never-export-this")
+        .put("passwords", JSONObject()
+            .put("legacy-vpn-key-secret-1", JSONObject()
+                .put("label", "Основной клиент")
+                .put("expires_at", 0)
+                .put("down_bytes", 1200)
+                .put("up_bytes", 3400)
+                .put("limits", JSONObject().put("quota_bytes", 5_000_000_000L)
+                    .put("download_kbps", 100).put("upload_kbps", 100)))
+            .put("legacy-vpn-key-secret-2", JSONObject()
+                .put("label", "Отключённый")
+                .put("expires_at", 1_798_000_000L)
+                .put("is_deactivated", true)))
+        .put("devices", JSONObject())
+        .toString()
+
+    @Test
+    fun parsesAllowlistedClientFieldsAndPreservesNeverExpires() {
+        val result = TarvisImportPreviewParser.parse(backup(database()), 1_800_000_000L)
+
+        assertEquals("legacy.example.test", result.sourceHost)
+        assertEquals(2, result.clients.size)
+        assertEquals(1, result.activeCount)
+        assertEquals(0, result.expiredCount)
+        assertEquals(1, result.disabledCount)
+        assertTrue(result.clients.first { it.neverExpires }.expiresAtUnix == null)
+        assertEquals(5_000_000_000L, result.clients.first().quotaBytes)
+        assertEquals(100L, result.clients.first().downloadKbps)
+        assertNotEquals(result.clients[0].rowId, result.clients[1].rowId)
+    }
+
+    @Test
+    fun expiredClientsAreMarkedExpiredUnlessDisabled() {
+        val json = JSONObject(database())
+        val passwords = json.getJSONObject("passwords")
+        passwords.getJSONObject("legacy-vpn-key-secret-1").put("expires_at", 100)
+        val result = TarvisImportPreviewParser.parse(backup(json.toString()), 200)
+
+        assertEquals("expired", result.clients.first { it.label == "Основной клиент" }.accessStatus)
+        assertEquals("disabled", result.clients.first { it.label == "Отключённый" }.accessStatus)
+    }
+
+    @Test
+    fun rejectsTamperedDatabaseChecksum() {
+        val payload = JSONObject(backup(database())).put("passwords_json_sha256", "0".repeat(64))
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(payload.toString(), 1_800_000_000L)
+        }
+    }
+
+    @Test
+    fun rejectsUnsupportedFormatAndInvalidCounters() {
+        val unsupported = JSONObject(backup(database())).put("version", 99)
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(unsupported.toString(), 1_800_000_000L)
+        }
+
+        val invalidDb = JSONObject(database())
+        invalidDb.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-1")
+            .put("down_bytes", -1)
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidDb.toString()), 1_800_000_000L)
+        }
+    }
+
+    @Test
+    fun previewDoesNotExposeLegacyKeysOrMainPassword() {
+        val result = TarvisImportPreviewParser.parse(backup(database()), 1_800_000_000L)
+        val rendered = result.toString()
+
+        assertFalse(rendered.contains("legacy-vpn-key-secret"))
+        assertFalse(rendered.contains("never-export-this"))
+        assertNull(result.clients.first().expiresAtUnix)
+    }
+}
