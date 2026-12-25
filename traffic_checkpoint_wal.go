@@ -543,6 +543,7 @@ func checkpointTrafficWAL() error {
 		}
 		if err := saveTrafficCheckpoint(); err != nil {
 			atomic.StoreInt32(&dbTrafficDirty, 1)
+			trafficWALUnavailable.Store(true)
 			return err
 		}
 		trafficWALPersistedSequence = db.TrafficWALSequence
@@ -613,6 +614,10 @@ func checkpointTrafficWAL() error {
 	if atomic.LoadInt32(&dbTrafficDirty) == 1 || trafficWALState != nil {
 		if err := saveTrafficCheckpoint(); err != nil {
 			atomic.StoreInt32(&dbTrafficDirty, 1)
+			// The WAL protects the captured batch, but new packets must stop
+			// until the database checkpoint catches up and the next WAL cycle
+			// can durably include any already-in-flight counters.
+			trafficWALUnavailable.Store(true)
 			return fmt.Errorf("save database after durable traffic WAL: %w", err)
 		}
 		trafficWALPersistedSequence = db.TrafficWALSequence
