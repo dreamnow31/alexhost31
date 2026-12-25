@@ -19,6 +19,7 @@ var (
  ErrWDTTImportAlreadyCommitted=errors.New("WDTT import batch already committed")
  ErrWDTTImportSourceAlreadyImported=errors.New("WDTT source account already imported")
  ErrWDTTImportPlanInvalid=errors.New("WDTT import plan is unavailable or incompatible")
+ ErrWDTTImportUsernameConflict=errors.New("WDTT import destination username already exists")
  ErrWDTTImportSelectionInvalid=errors.New("WDTT import selection is invalid")
  ErrPasswordSetupTokenInvalid=errors.New("password setup token is invalid or expired")
  ErrWDTTImportSourceNotFound=errors.New("WDTT imported source account not found")
@@ -224,7 +225,7 @@ func (s *PostgresStore) ImportWDTTAccounts(ctx context.Context, namespace, planI
 			return WDTTImportCommitResult{}, fmt.Errorf("check imported username: %w", err)
 		}
 		if exists {
-			return WDTTImportCommitResult{}, ErrWDTTImportSourceAlreadyImported
+			return WDTTImportCommitResult{}, ErrWDTTImportUsernameConflict
 		}
 		accountID, err := newUUID()
 		if err != nil {
