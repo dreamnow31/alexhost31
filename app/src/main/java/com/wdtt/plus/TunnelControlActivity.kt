@@ -49,7 +49,7 @@ internal object TunnelControlShortcuts {
     fun info(context: Context, command: TunnelControlCommand): ShortcutInfo =
         ShortcutInfo.Builder(context, if (command == TunnelControlCommand.CONNECT) "tunnel_connect" else "tunnel_disconnect")
             .setShortLabel(label(command))
-            .setLongLabel("${label(command)} TARVIS")
+            .setLongLabel("${label(command)} AlexHost31")
             .setIcon(Icon.createWithResource(context, if (command == TunnelControlCommand.CONNECT)
                 R.drawable.ic_shortcut_connect else R.drawable.ic_shortcut_disconnect))
             .setIntent(intent(context, command)).build()
@@ -133,7 +133,7 @@ class TunnelControlActivity : ComponentActivity() {
                             return@launch
                         }
                         if (start == null) {
-                            Toast.makeText(this@TunnelControlActivity, "Заполните настройки подключения в TARVIS", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@TunnelControlActivity, "Заполните настройки подключения в AlexHost31", Toast.LENGTH_LONG).show()
                             startActivity(Intent(this@TunnelControlActivity, MainActivity::class.java))
                         } else {
                             val permission = if (tunnelModeNeedsVpnPermission(start.getStringExtra("tunnel_mode")))
@@ -161,7 +161,7 @@ class TunnelControlActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                Toast.makeText(this@TunnelControlActivity, "Не удалось выполнить команду. Откройте TARVIS", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@TunnelControlActivity, "Не удалось выполнить команду. Откройте AlexHost31", Toast.LENGTH_LONG).show()
             }
             finish()
         }
@@ -174,7 +174,7 @@ class TunnelControlActivity : ComponentActivity() {
             val palette by store.themePalette.collectAsStateWithLifecycle(initialValue = "indigo")
             val dynamic by store.dynamicColorUiSetting.collectAsStateWithLifecycle()
             WDTTTheme(theme, dynamic?.value ?: false, palette) {
-                SettingsDialogLayout(title = "Ярлык TARVIS", onDismiss = { finish() }) {
+                SettingsDialogLayout(title = "Ярлык AlexHost31", onDismiss = { finish() }) {
                     Text("Выберите действие. Подключение использует выбранный в приложении профиль.")
                     TunnelControlCommand.entries.forEach { command ->
                         OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { returnShortcut(command) }) {
@@ -192,7 +192,7 @@ class TunnelControlActivity : ComponentActivity() {
             ?.createShortcutResultIntent(TunnelControlShortcuts.info(this, command)) ?: Intent()
         // MacroDroid and other legacy shortcut pickers read these result fields.
         result.putExtra(Intent.EXTRA_SHORTCUT_INTENT, TunnelControlShortcuts.intent(this, command))
-            .putExtra(Intent.EXTRA_SHORTCUT_NAME, "${TunnelControlShortcuts.label(command)} TARVIS")
+            .putExtra(Intent.EXTRA_SHORTCUT_NAME, "${TunnelControlShortcuts.label(command)} AlexHost31")
             .putExtra(Intent.EXTRA_SHORTCUT_ICON_RESOURCE,
                 Intent.ShortcutIconResource.fromContext(this, R.mipmap.ic_launcher))
         setResult(Activity.RESULT_OK, result)
