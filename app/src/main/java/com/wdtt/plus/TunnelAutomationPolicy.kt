@@ -106,7 +106,7 @@ internal class TunnelAutomationJournal(private val persistence: TunnelAutomation
         fallbackProfile: Int = 0): TunnelAutomationState? {
         val old = persistence.read()
         if (old.generation != generation || !old.canRestoreAfterBoot(mode, bootCount)) return null
-        val profile = old.profile ?: old.lastProfile ?: fallbackProfile
+        val profile = old.lastProfile ?: old.profile ?: fallbackProfile
         require(profile in 0 until VPN_PROFILE_COUNT)
         return old.copy(profile = profile, lastProfile = profile,
             generation = old.generation + 1L, bootCount = bootCount,
