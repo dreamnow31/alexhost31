@@ -260,6 +260,7 @@ type PasswordEntry struct {
 	PurgeAfter     int64                      `json:"purge_after,omitempty"` // 0 = retain until explicit deletion
 	DownBytes      int64                      `json:"down_bytes"`            // скачано клиентом
 	UpBytes        int64                      `json:"up_bytes"`              // отдано клиентом
+	TrafficGeneration uint64                 `json:"traffic_generation,omitempty"`
 	Traffic        []TrafficBucket            `json:"traffic,omitempty"`
 	TrafficImports map[string]TrafficImport   `json:"traffic_imports,omitempty"`
 	Label          string                     `json:"label,omitempty"`
