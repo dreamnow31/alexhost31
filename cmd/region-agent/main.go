@@ -114,7 +114,7 @@ func runTrafficReporting(ctx context.Context,executor regionagent.AdminExecutor,
   }
 
   for _,observation:=range outbox.AcknowledgedFinalized(){
-   acknowledged:=regionagent.TrafficSnapshot{RemoteAccountRef:observation.RemoteAccountRef,TrafficSessionID:observation.TrafficSessionID,CounterGeneration:observation.CounterGeneration}
+   acknowledged:=regionagent.TrafficSnapshot{RemoteAccountRef:observation.RemoteAccountRef,TrafficSessionID:observation.TrafficSessionID,CounterGeneration:observation.CounterGeneration,UploadedBytes:observation.UploadedBytes,DownloadedBytes:observation.DownloadedBytes}
    if localAckErr:=regionagent.AcknowledgeTrafficGeneration(callCtx,executor,accountKey,acknowledged);localAckErr!=nil{
     log.Printf("local traffic reset journal cleanup deferred: %v",localAckErr)
     continue
