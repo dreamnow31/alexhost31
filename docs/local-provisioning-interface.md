@@ -1,6 +1,6 @@
 # Local VPN-daemon provisioning interface
 
-Status: restricted local Unix socket transport and read-only operation status are implemented in a Draft branch. Peer allocation, commit, abort, remote region authentication, profile grants and recovery execution remain disabled.
+Status: restricted local Unix socket transport, durable pending reservation, safe abort and read-only startup journal integrity validation are implemented in Draft branches. Commit, automatic recovery/compensation, profile grants and active WireGuard provisioning remain disabled.
 
 This document defines the boundary required before the account API can provision a
 client on a region. It deliberately does not introduce a second writer for
