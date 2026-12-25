@@ -79,6 +79,8 @@ type AccountResponse struct {
 type accountActionRequest struct { AccountRef string `json:"account_ref"` }
 
 const AgentVersion = "1.1.0"
+
+var ErrAccountNotFound = errors.New("regional account not found")
 const ContractVersion = "2"
 
 type CapabilityResponse struct {
@@ -158,7 +160,8 @@ func(h *Handler)connection(w http.ResponseWriter,r *http.Request){
  accountRef:=r.PathValue("accountRef")
  if !validAccountRef(accountRef){writeError(w,http.StatusBadRequest,"invalid account reference");return}
  result,e:=h.accountDetails(r.Context(),accountRef)
- if e!=nil{writeError(w,http.StatusNotFound,"regional account not found");return}
+ if errors.Is(e,ErrAccountNotFound){writeError(w,http.StatusNotFound,"regional account not found");return}
+ if e!=nil{writeError(w,http.StatusBadGateway,"regional account status is unavailable");return}
  writeJSON(w,http.StatusOK,result)
 }
 func(h *Handler)ensureAccount(ctx context.Context,accountRef string,expiresAt int64)(AccountResponse,error){
@@ -183,7 +186,7 @@ func(h *Handler)accountDetails(ctx context.Context,accountRef string)(AccountRes
 }
 func(h *Handler)accountDetailsLocked(ctx context.Context,accountRef,password string)(AccountResponse,error){
  result,e:=h.executor.Execute(ctx,[]string{"details",password});if e!=nil{return AccountResponse{},e}
- if result.Password==nil{return AccountResponse{},errors.New("regional admin response omitted client")}
+ if result.Password==nil{return AccountResponse{},ErrAccountNotFound}
  if result.Password.DownBytes < 0 || result.Password.UpBytes < 0 { return AccountResponse{}, errors.New("regional admin returned negative traffic counters") }
  response:=AccountResponse{AccountRef:accountRef,ClientPassword:password,Ports:result.Password.Ports,ExpiresAt:result.Password.ExpiresAt,Status:result.Password.Status,DownBytes:result.Password.DownBytes,UpBytes:result.Password.UpBytes}
  if result.Server!=nil{response.PublicIP=result.Server.EffectivePublicIP;if response.PublicIP==""{response.PublicIP=result.Server.PublicIP}}
