@@ -184,8 +184,9 @@ internal fun tunnelControlDecision(
 internal fun fallbackProfileAfterUnexpectedStop(
     reason: TunnelStopReason,
     activeProfile: Int?,
+    wasRunning: Boolean = true,
 ): Int? {
-    if (activeProfile == null || activeProfile !in 1 until VPN_PROFILE_COUNT) return null
+    if (!wasRunning || activeProfile == null || activeProfile !in 1 until VPN_PROFILE_COUNT) return null
     return when (reason) {
         TunnelStopReason.NetworkRecoveryFailed,
         TunnelStopReason.WakeRecoveryFailed,
