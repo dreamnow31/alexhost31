@@ -98,6 +98,7 @@ func NewClient(config ClientConfig) (*Client, error) {
 		ResponseHeaderTimeout: timeout,
 		IdleConnTimeout: 30 * time.Second,
 		MaxIdleConnsPerHost: 4,
+		MaxConnsPerHost: 8,
 	}
 	client := &http.Client{
 		Transport: transport,
