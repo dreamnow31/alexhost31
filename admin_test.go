@@ -674,6 +674,9 @@ func TestGlobalDeviceLimitCountsLegacyAdminDevicesMissingFromDeviceMap(t *testin
 	if deviceLimitReached(loaded, "legacy-owner-device") {
 		t.Fatal("a known legacy owner device must reconnect even when its device record is missing")
 	}
+	if deviceLimitReached(loaded, " legacy-owner-device ") {
+		t.Fatal("device ID whitespace must not turn a known device into a new registration")
+	}
 	if deviceLimitReached(loaded, "legacy-client-device") {
 		t.Fatal("a client-bound legacy device must reconnect even when its device record is missing")
 	}
