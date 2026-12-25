@@ -11,6 +11,8 @@ import android.os.Build
 import android.webkit.WebView
 import androidx.annotation.Keep
 import com.wdtt.plus.LocalContinuationExtension
+import com.wdtt.plus.BuildConfig
+import com.wdtt.plus.remoteActionsAllowed
 import com.wdtt.plus.LocalContinuationCancelledException
 import com.wdtt.plus.LocalContinuationSafeFallbackException
 import com.wdtt.plus.MainActivity
@@ -100,6 +102,9 @@ object VkContinuationExecutor : LocalContinuationExtension {
         hasCompleteLocalValues: Boolean,
         onProgress: (String) -> Unit,
     ): Uri {
+        check(remoteActionsAllowed(BuildConfig.REMOTE_ACTION_PREVIEW)) {
+            "Получение ВК-хешей отключено в предварительной сборке."
+        }
         check(target.completion.available) { "TARVIS не выдал разрешение на получение." }
         var callback = ActiveCallback(CompletableDeferred())
         var closeModernWindow: (() -> Unit)? = null
@@ -414,6 +419,7 @@ object VkContinuationExecutor : LocalContinuationExtension {
     }
 
     override suspend fun recoverPending(activity: MainActivity): Uri? {
+        if (!remoteActionsAllowed(BuildConfig.REMOTE_ACTION_PREVIEW)) return null
         synchronized(callbackLock) {
             if (activeCallback != null || recoveryInProgress) return null
             recoveryInProgress = true
@@ -459,6 +465,7 @@ object VkContinuationExecutor : LocalContinuationExtension {
     }
 
     override fun acknowledgeDocument(activity: MainActivity, uri: Uri) {
+        if (!remoteActionsAllowed(BuildConfig.REMOTE_ACTION_PREVIEW)) return
         val context = activity.applicationContext
         val delivered = RemoteDocumentGateway.extractLink(uri)?.url ?: return
         val pending = loadPending(context) ?: return
