@@ -131,6 +131,7 @@ class VpnProfileAccessInstrumentedTest {
         store.saveActiveProfile(0)
         val before = store.tunnelProfileSnapshot(0)
         val previousWbvSolveMethod = store.captchaWbvSolveMethod.first()
+        val previousTeamsEnabled = store.teamsEnabledForProfile(0).first()
         val routingBefore = store.exportVpnRoutingSettings(0)
         try {
             store.saveInterfaceRole("user")
@@ -138,6 +139,8 @@ class VpnProfileAccessInstrumentedTest {
             store.saveCaptchaSolveMethod("blocked-solver")
             store.saveWbvCaptchaSolveMethod("blocked-webview-solver")
             store.saveIsWhitelist(true, 0)
+            store.saveTeamsEnabled(!previousTeamsEnabled, 0)
+            assertEquals(previousTeamsEnabled, store.teamsEnabledForProfile(0).first())
             assertEquals(before, store.tunnelProfileSnapshot(0))
             assertEquals(routingBefore, store.exportVpnRoutingSettings(0))
         } finally {
@@ -145,6 +148,7 @@ class VpnProfileAccessInstrumentedTest {
             store.saveCaptchaMode(before.captchaMode)
             store.saveCaptchaSolveMethod(before.captchaSolveMethod)
             store.saveWbvCaptchaSolveMethod(previousWbvSolveMethod)
+            store.saveTeamsEnabled(previousTeamsEnabled, 0)
             store.importVpnRoutingSettings(routingBefore, 0)
             store.saveInterfaceRole(previousRole)
             store.saveActiveProfile(previousActiveProfile)
