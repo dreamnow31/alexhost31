@@ -3469,7 +3469,8 @@ class SettingsStore(context: Context) {
         dataStore.edit { prefs ->
             if (
                 (prefs[ACTIVE_PROFILE] ?: 0) != profile ||
-                prefs[getProfileKey(WDTT_LINK, profile)].orEmpty() != storedLink
+                prefs[getProfileKey(WDTT_LINK, profile)].orEmpty() != storedLink ||
+                !canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())
             ) {
                 return@edit
             }
