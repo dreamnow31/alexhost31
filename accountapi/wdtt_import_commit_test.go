@@ -75,6 +75,27 @@ func TestValidateWDTTImportCommitPerRecordOverrides(t *testing.T) {
 	}
 }
 
+func TestWDTTImportPreviewResponseAdvertisesPerRecordOverrideCapability(t *testing.T) {
+	payload, err := json.Marshal(wdttImportPreviewResponse{
+		Preview: wdttimport.Preview{
+			SourceVersion: "1.5.76",
+			SourceNamespace: "https://wdtt.example/panel",
+			Total: 1,
+		},
+		SupportsUserOverrides: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded["supports_user_overrides"] != true || decoded["source_version"] != "1.5.76" {
+		t.Fatalf("preview capability response is not flattened correctly: %s", payload)
+	}
+}
+
 func TestWDTTImportCommitIsSuperAdminOnly(t *testing.T) {
  store:=&testAdminStore{identity:AdminIdentity{ID:"admin-1",Email:"support@example.com",Role:"support_readonly"}}
  handler:=NewHTTPHandlerWithAdminAndWDTTImport(store,YooMoneyConfig{},true,[]byte(strings.Repeat("k",32)))
