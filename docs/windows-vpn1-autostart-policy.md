@@ -11,6 +11,7 @@
 - A deliberate disconnect sets `StartupPreferences.ManualDisconnectSuppressed` in the protected startup-preferences file.
 - The flag is checked for both interactive launch and background/logon startup, so a manual disconnect remains effective across process restarts, reboot, and app updates.
 - An explicit manual connect clears the flag and re-enables future automatic restoration of the selected profile.
+- The suppression flag is cleared only after the explicit connect attempt proceeds; declining the RDP/WinRM interruption confirmation leaves automatic startup suppressed.
 
 ## Validation
 
