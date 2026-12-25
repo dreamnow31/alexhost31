@@ -35,7 +35,7 @@ type WDTTImportUserOverride struct {
  SourceFingerprint string `json:"source_fingerprint"`
  Username string `json:"username"`
  PlanID string `json:"plan_id,omitempty"`
- ExpiresAt string `json:"expires_at"`
+ ExpiresAt *string `json:"expires_at"`
  TargetDeviceLimit int `json:"target_device_limit"`
  QuotaBytes int64 `json:"quota_bytes"`
 }
@@ -88,10 +88,10 @@ func validateWDTTImportCommit(in WDTTImportCommitRequest)error{
     !usernamePattern.MatchString(override.Username)||usernames[strings.ToLower(override.Username)]||
     (override.PlanID!=""&&!planIDPattern.MatchString(override.PlanID))||
     override.TargetDeviceLimit<1||override.TargetDeviceLimit>wdttimport.WDTTMaxDevices||override.QuotaBytes<0||
-    len(override.ExpiresAt)>64 {
+    override.ExpiresAt==nil||len(*override.ExpiresAt)>64 {
     return ErrWDTTImportSelectionInvalid
    }
-   if override.ExpiresAt!="" {if _,err:=time.Parse(time.RFC3339,override.ExpiresAt);err!=nil{return ErrWDTTImportSelectionInvalid}}
+   if *override.ExpiresAt!="" {if _,err:=time.Parse(time.RFC3339,*override.ExpiresAt);err!=nil{return ErrWDTTImportSelectionInvalid}}
    overrideKeys[override.SourceFingerprint]=true
    usernames[strings.ToLower(override.Username)]=true
   }
