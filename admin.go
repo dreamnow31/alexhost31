@@ -657,6 +657,10 @@ func applyLiveAdminEffects(configDir string, loaded *Database, args []string, re
 		}
 	case "set-limit":
 		maxGeneratedPasswords = loaded.MaxPasswords
+	case "reset-traffic", "cleanup-expired", "cleanup-orphans":
+		if err := refreshWrapKeysFromDatabase(loaded); err != nil {
+			return fmt.Errorf("не удалось обновить идентичности активных сессий трафика: %w", err)
+		}
 	case "set-default-ports":
 		setServerDefaultPorts(loaded.DefaultPorts)
 	case "set-public-ip":
