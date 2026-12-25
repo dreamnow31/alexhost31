@@ -29,6 +29,9 @@ func TestWireGuardDumpToIPCExposesOnlyPeerIdentityAndAllowedIPs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected public key conversion failed: %v", err)
 	}
+	if !strings.Contains(ipc, "public_key="+publicHex) {
+		t.Fatalf("converted IPC does not contain expected public key: %q", ipc)
+	}
 	if !strings.Contains(ipc, "allowed_ip=10.66.66.42/32") {
 		t.Fatalf("converted IPC does not contain expected allowed IP: %q", ipc)
 	}
