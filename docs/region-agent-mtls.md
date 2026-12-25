@@ -23,7 +23,7 @@ The service requires explicit values for:
 - `-listen`: private or loopback IP and port; wildcard and public addresses are rejected.
 - `-region-id`: the exact region identifier registered centrally.
 - `-socket`: local daemon socket (default `/run/wdtt/provisioning.sock`).
-- `-tls-cert` and `-tls-key`: the region server certificate and private key.
+- `-tls-cert` and `-tls-key`: the region server certificate and private key. The key must be a regular, non-symlink file with mode 0600 or stricter.
 - `-client-ca`: CA bundle used to verify central client certificates.
 - `-client-spiffe-id`: exact URI SAN expected on the central client certificate.
 
