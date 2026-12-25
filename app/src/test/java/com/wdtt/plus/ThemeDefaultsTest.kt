@@ -48,18 +48,20 @@ class ThemeDefaultsTest {
     }
 
     @Test
-    fun animeAeroPaletteTextAndActionColorsMeetWcagAaContrast() {
-        listOf(false, true).forEach { isDark ->
-            val scheme = getAppColorScheme("anime-aero", isDark)
-            assertAaContrast("primary", scheme.onPrimary, scheme.primary)
-            assertAaContrast("secondary", scheme.onSecondary, scheme.secondary)
-            assertAaContrast("tertiary", scheme.onTertiary, scheme.tertiary)
-            assertAaContrast("primary container", scheme.onPrimaryContainer, scheme.primaryContainer)
-            assertAaContrast("secondary container", scheme.onSecondaryContainer, scheme.secondaryContainer)
-            assertAaContrast("tertiary container", scheme.onTertiaryContainer, scheme.tertiaryContainer)
-            assertAaContrast("background", scheme.onBackground, scheme.background)
-            assertAaContrast("surface", scheme.onSurface, scheme.surface)
-            assertAaContrast("surface variant", scheme.onSurfaceVariant, scheme.surfaceVariant)
+    fun allSelectablePalettesMeetWcagAaTextAndActionContrast() {
+        listOf("anime-aero", "bright", "indigo", "forest", "espresso").forEach { palette ->
+            listOf(false, true).forEach { isDark ->
+                val scheme = getAppColorScheme(palette, isDark)
+                assertAaContrast("$palette primary", scheme.onPrimary, scheme.primary)
+                assertAaContrast("$palette secondary", scheme.onSecondary, scheme.secondary)
+                assertAaContrast("$palette tertiary", scheme.onTertiary, scheme.tertiary)
+                assertAaContrast("$palette primary container", scheme.onPrimaryContainer, scheme.primaryContainer)
+                assertAaContrast("$palette secondary container", scheme.onSecondaryContainer, scheme.secondaryContainer)
+                assertAaContrast("$palette tertiary container", scheme.onTertiaryContainer, scheme.tertiaryContainer)
+                assertAaContrast("$palette background", scheme.onBackground, scheme.background)
+                assertAaContrast("$palette surface", scheme.onSurface, scheme.surface)
+                assertAaContrast("$palette surface variant", scheme.onSurfaceVariant, scheme.surfaceVariant)
+            }
         }
     }
 
