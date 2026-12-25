@@ -163,9 +163,10 @@ func TestCheckpointTrafficWALRetainsSnapshotWhenDatabaseSaveFails(t *testing.T) 
 		t.Fatalf("database/WAL sequences persisted=%d memory=%d, want 0/1", trafficWALPersistedSequence, db.TrafficWALSequence)
 	}
 	if item.pendingDown.Load() != 0 || item.pendingUp.Load() != 0 { t.Fatal("durable WAL deltas should not be re-queued") }
+	if !trafficWALUnavailable.Load() { t.Fatal("data plane was not backpressured after database checkpoint failure") }
 
-	// Traffic continues while the database checkpoint is unavailable. The
-	// already-durable WAL is coalesced with the new deltas under the same sequence.
+	// Counters already in flight when the gate closed are retained and folded
+	// into the same durable WAL sequence on the next successful checkpoint.
 	item.pendingDown.Add(5)
 	item.pendingUp.Add(7)
 	if err := os.Remove(path); err != nil { t.Fatal(err) }
@@ -173,6 +174,7 @@ func TestCheckpointTrafficWALRetainsSnapshotWhenDatabaseSaveFails(t *testing.T) 
 	if trafficWALState != nil || trafficWALPersistedSequence != 1 {
 		t.Fatalf("WAL state after retry=%+v persisted=%d", trafficWALState, trafficWALPersistedSequence)
 	}
+	if trafficWALUnavailable.Load() { t.Fatal("data plane remained backpressured after durable checkpoint recovery") }
 	loaded, err := loadDatabaseFile(path)
 	if err != nil { t.Fatal(err) }
 	if loaded.Passwords["wal-test-client"].DownBytes != 15 || loaded.Passwords["wal-test-client"].UpBytes != 27 {
