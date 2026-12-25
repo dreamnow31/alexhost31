@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"time"
@@ -198,6 +199,12 @@ func (s *PostgresStore) RecordRegionalTrafficSnapshot(ctx context.Context, regio
 	if in.UploadedBytes < uploaded || in.DownloadedBytes < downloaded {
 		return RegionalTrafficSnapshotResult{}, ErrRegionalTrafficConflict
 	}
+	deltaUploaded := in.UploadedBytes - uploaded
+	deltaDownloaded := in.DownloadedBytes - downloaded
+	if deltaUploaded > math.MaxInt64-deltaDownloaded {
+		return RegionalTrafficSnapshotResult{}, ErrRegionalTrafficInvalid
+	}
+	deltaBytes := deltaUploaded + deltaDownloaded
 
 	_, err = tx.ExecContext(ctx, `INSERT INTO regional_traffic_snapshots
 		(region_id,traffic_session_id,remote_account_ref,account_id,counter_generation,sequence,uploaded_bytes,downloaded_bytes,observed_at,payload_sha256)
@@ -215,6 +222,20 @@ func (s *PostgresStore) RecordRegionalTrafficSnapshot(ctx context.Context, regio
 		regionID, in.TrafficSessionID, in.CounterGeneration)
 	if err != nil {
 		return RegionalTrafficSnapshotResult{}, fmt.Errorf("advance regional traffic generation: %w", err)
+	}
+	// The stream high-water mark and account-period usage advance in the same
+	// transaction. Duplicate and stale snapshots return above, so they cannot
+	// increment usage twice; reset generations contribute only their own delta.
+	if deltaBytes > 0 {
+		periodStart := time.Date(in.ObservedAt.UTC().Year(), in.ObservedAt.UTC().Month(), 1, 0, 0, 0, 0, time.UTC)
+		_, err = tx.ExecContext(ctx, `INSERT INTO traffic_usage(account_id,period_start,bytes_used)
+			VALUES($1::uuid,$2::date,$3)
+			ON CONFLICT (account_id,period_start) DO UPDATE
+			SET bytes_used=traffic_usage.bytes_used+EXCLUDED.bytes_used,updated_at=now()`,
+			accountID, periodStart.Format("2006-01-02"), deltaBytes)
+		if err != nil {
+			return RegionalTrafficSnapshotResult{}, fmt.Errorf("aggregate regional traffic usage: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return RegionalTrafficSnapshotResult{}, fmt.Errorf("commit regional traffic snapshot: %w", err)
