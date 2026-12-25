@@ -308,9 +308,17 @@ class MainActivity : ComponentActivity() {
             // Capture before any suspension: a manual disconnect while settings or
             // profile preparation is pending must invalidate this queued start.
             val generation = TunnelAutomationRuntime.journal(applicationContext).snapshot().generation
-            val selectedProfile = withContext(Dispatchers.IO) {
-                settingsStore.activeProfile.first()
-            }.coerceIn(0, VPN_PROFILE_COUNT - 1)
+            val selectedProfile = try {
+                withContext(Dispatchers.IO) {
+                    settingsStore.activeProfile.first()
+                }.coerceIn(0, VPN_PROFILE_COUNT - 1)
+            } catch (cancelled: CancellationException) {
+                preferredVpnAutoStartGate.releaseClaim()
+                throw cancelled
+            } catch (_: Exception) {
+                preferredVpnAutoStartGate.releaseClaim()
+                return@launch
+            }
             val hasActiveTunnel = TunnelManager.running.value ||
                 TunnelManager.transition.value != TunnelTransition.IDLE
             if (!shouldAttemptPreferredVpnOnProcessLaunch(
@@ -322,9 +330,20 @@ class MainActivity : ComponentActivity() {
                 )
             ) return@launch
 
-            val start = withContext(Dispatchers.IO) {
-                buildTunnelStartIntentFromSettings(this@MainActivity, selectedProfile)
-            } ?: return@launch
+            val start = try {
+                withContext(Dispatchers.IO) {
+                    buildTunnelStartIntentFromSettings(this@MainActivity, selectedProfile)
+                }
+            } catch (cancelled: CancellationException) {
+                preferredVpnAutoStartGate.releaseClaim()
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (start == null) {
+                preferredVpnAutoStartGate.releaseClaim()
+                return@launch
+            }
             // A manual disconnect can happen after the process gate was claimed
             // but before this coroutine first runs. Suppression is independent of
             // the one-shot claim and remains visible across every suspension.
