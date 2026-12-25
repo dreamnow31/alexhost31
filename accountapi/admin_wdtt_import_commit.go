@@ -47,8 +47,8 @@ func(a *API)adminCommitWDTTImport(w http.ResponseWriter,r *http.Request) {
   targetPlanID:=in.PlanID
   if override,ok:=overrides[item.SourceKey];ok {
    target.Username=override.Username
-   target.TargetDeviceLimit=override.TargetDeviceLimit
-   target.QuotaBytes=override.QuotaBytes
+   target.TargetDeviceLimit=*override.TargetDeviceLimit
+   target.QuotaBytes=*override.QuotaBytes
    if override.ExpiresAt==nil {writeError(w,http.StatusBadRequest,"missing per-account expiry override");return}
    if *override.ExpiresAt=="" {
     target.ExpiresAt=nil
