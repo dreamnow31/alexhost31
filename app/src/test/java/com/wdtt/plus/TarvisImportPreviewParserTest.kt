@@ -14,8 +14,12 @@ import java.util.Base64
 class TarvisImportPreviewParserTest {
     private fun backup(database: String): String {
         val bytes = database.toByteArray(Charsets.UTF_8)
-        val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
+        fun sha256(value: ByteArray) = MessageDigest.getInstance("SHA-256").digest(value)
             .joinToString("") { "%02x".format(it) }
+        val wgKeys = (0..3).joinToString("\n") { index ->
+            Base64.getEncoder().encodeToString(ByteArray(32) { (it + index + 1).toByte() })
+        }.toByteArray(Charsets.UTF_8)
+        val policy = """{"enabled":true,"interval_hours":24}""".toByteArray(Charsets.UTF_8)
         return JSONObject()
             .put("format", "wdtt-server-backup")
             .put("version", 4)
@@ -23,8 +27,13 @@ class TarvisImportPreviewParserTest {
             .put("source_host", "legacy.example.test")
             .put("password_count", 2)
             .put("device_count", 0)
+            .put("owner_profile_source", "server")
             .put("passwords_json_b64", Base64.getEncoder().encodeToString(bytes))
-            .put("passwords_json_sha256", hash)
+            .put("passwords_json_sha256", sha256(bytes))
+            .put("wg_keys_dat_b64", Base64.getEncoder().encodeToString(wgKeys))
+            .put("wg_keys_dat_sha256", sha256(wgKeys))
+            .put("backup_policy_json_b64", Base64.getEncoder().encodeToString(policy))
+            .put("backup_policy_json_sha256", sha256(policy))
             .toString()
     }
 
