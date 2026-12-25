@@ -104,12 +104,25 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     completed, err := store.TransitionTarvisImportOperation(token, first.OperationID, TarvisImportCompleted, "")
     if err != nil || completed.State != TarvisImportCompleted || completed.CompletedAt == nil { t.Fatalf("complete transition=%+v err=%v", completed, err) }
 
-    // An audit failure must roll back the operation and every staged client.
-    if _, err = db.Exec(`ALTER TABLE account_audit_events
-        ADD CONSTRAINT reject_tarvis_staged_audit_test
-        CHECK (event_type <> 'tarvis_import.staged')`); err != nil {
+    // Reject only new TARVIS audit events; existing audit history remains valid.
+    if _, err = db.Exec(`CREATE FUNCTION reject_tarvis_audit_test() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+            IF NEW.event_type IN ('tarvis_import.staged', 'tarvis_import.state_changed') THEN
+                RAISE EXCEPTION 'intentional TARVIS audit failure for transaction test';
+            END IF;
+            RETURN NEW;
+        END;
+        $$`); err != nil {
         t.Fatal(err)
     }
+    if _, err = db.Exec(`CREATE TRIGGER reject_tarvis_audit_test
+        BEFORE INSERT ON account_audit_events
+        FOR EACH ROW EXECUTE FUNCTION reject_tarvis_audit_test()`); err != nil {
+        t.Fatal(err)
+    }
+
+    // An audit failure must roll back the operation and every staged client.
     rollbackReq := req
     rollbackReq.IdempotencyKey = "tarvis-audit-rollback-01"
     if _, err = store.StageTarvisImport(token, rollbackReq); err == nil {
@@ -125,11 +138,6 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     }
 
     // A failed state-change audit must leave the previous state intact.
-    if _, err = db.Exec(`ALTER TABLE account_audit_events
-        ADD CONSTRAINT reject_tarvis_state_audit_test
-        CHECK (event_type <> 'tarvis_import.state_changed')`); err != nil {
-        t.Fatal(err)
-    }
     if _, err = store.TransitionTarvisImportOperation(token, concurrentID, TarvisImportProvisioning, ""); err == nil {
         t.Fatal("state transition succeeded despite a rejected audit event")
     }
