@@ -1243,6 +1243,9 @@ var (
 
 const trafficHistoryDays = 400
 
+// Keep the in-memory-only traffic window short; the region agent separately persists cumulative snapshots.
+const trafficCheckpointInterval = time.Second
+
 func trafficDayKey(t time.Time) string {
 	return t.Format("2006-01-02")
 }
@@ -1307,27 +1310,41 @@ func addTrafficLocked(password string, isMainPassword bool, downBytes, upBytes i
 	return true
 }
 
+func checkpointAccessTraffic() error {
+	flushAccessTraffic()
+	dbMutex.Lock()
+	defer dbMutex.Unlock()
+	if atomic.SwapInt32(&dbTrafficDirty, 0) != 1 {
+		return nil
+	}
+	if err := saveTrafficCheckpoint(); err != nil {
+		atomic.StoreInt32(&dbTrafficDirty, 1)
+		return err
+	}
+	return nil
+}
+
 func statsLoop(ctx context.Context, configDir string) {
 	serverStartTime = time.Now()
 	statsFile := filepath.Join(configDir, "server.log")
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
+	statsTicker := time.NewTicker(10 * time.Second)
+	trafficTicker := time.NewTicker(trafficCheckpointInterval)
+	defer statsTicker.Stop()
+	defer trafficTicker.Stop()
 	defer func() {
-		flushAccessTraffic()
-		dbMutex.Lock()
-		if atomic.SwapInt32(&dbTrafficDirty, 0) == 1 {
-			if err := saveTrafficCheckpoint(); err != nil {
-				atomic.StoreInt32(&dbTrafficDirty, 1)
-			}
+		if err := checkpointAccessTraffic(); err != nil {
+			log.Printf("[TRAFFIC] финальная контрольная точка не сохранена: %v", err)
 		}
-		dbMutex.Unlock()
 	}()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			flushAccessTraffic()
+		case <-trafficTicker.C:
+			if err := checkpointAccessTraffic(); err != nil {
+				log.Printf("[TRAFFIC] контрольная точка отложена; повтор через %s: %v", trafficCheckpointInterval, err)
+			}
+		case <-statsTicker.C:
 			fromC := atomic.LoadInt64(&totalBytesFromClient)
 			toC := atomic.LoadInt64(&totalBytesToClient)
 			active := atomic.LoadInt32(&activeConns)
@@ -1340,15 +1357,10 @@ func statsLoop(ctx context.Context, configDir string) {
 				float64(toC)/1024/1024,
 			)
 
-			// Пишем server.log
+			// Пишем server.log. Traffic checkpoints run independently at a shorter interval.
 			dbMutex.Lock()
 			numPasswords := len(db.Passwords)
 			numDevices := len(db.Devices)
-			if atomic.SwapInt32(&dbTrafficDirty, 0) == 1 {
-				if err := saveTrafficCheckpoint(); err != nil {
-					atomic.StoreInt32(&dbTrafficDirty, 1)
-				}
-			}
 			dbMutex.Unlock()
 
 			uptimeStr := formatUptime(uptime)
