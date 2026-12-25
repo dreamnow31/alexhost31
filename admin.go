@@ -569,7 +569,11 @@ func applyLiveAdminEffects(configDir string, loaded *Database, args []string, re
 			break
 		}
 		password := response.Password.Password
-		if err := serverWrapKeys.AddPassword(password); err != nil {
+		entry := loaded.Passwords[password]
+		if entry == nil {
+			return errors.New("сервер создал клиента без локального traffic session ID")
+		}
+		if err := serverWrapKeys.AddPasswordWithTrafficMetadata(password, entry.TrafficSessionID, entry.TrafficGeneration); err != nil {
 			delete(loaded.Passwords, password)
 			if rollbackErr := saveAdminDB(configDir, loaded); rollbackErr != nil {
 				return fmt.Errorf("не удалось добавить WRAP-ключ: %v; откат базы также не сохранён: %w", err, rollbackErr)
@@ -591,7 +595,11 @@ func applyLiveAdminEffects(configDir string, loaded *Database, args []string, re
 		}
 		serverWrapKeys.RemovePassword(snapshot.password)
 	case "activate":
-		if err := serverWrapKeys.AddPassword(snapshot.password); err != nil {
+		entry := loaded.Passwords[snapshot.password]
+		if entry == nil {
+			return errors.New("активируемый клиент отсутствует в базе")
+		}
+		if err := serverWrapKeys.AddPasswordWithTrafficMetadata(snapshot.password, entry.TrafficSessionID, entry.TrafficGeneration); err != nil {
 			if entry := loaded.Passwords[snapshot.password]; entry != nil {
 				entry.IsDeactivated = true
 				if rollbackErr := saveAdminDB(configDir, loaded); rollbackErr != nil {
@@ -608,7 +616,7 @@ func applyLiveAdminEffects(configDir string, loaded *Database, args []string, re
 		newPassword := response.Password.Password
 		entry := loaded.Passwords[newPassword]
 		if entry != nil && !entry.IsDeactivated && !isPasswordPurgeable(entry) {
-			if err := serverWrapKeys.AddPassword(newPassword); err != nil {
+			if err := serverWrapKeys.AddPasswordWithTrafficMetadata(newPassword, entry.TrafficSessionID, entry.TrafficGeneration); err != nil {
 				if entry != nil {
 					delete(loaded.Passwords, newPassword)
 					loaded.Passwords[snapshot.password] = entry
@@ -629,7 +637,11 @@ func applyLiveAdminEffects(configDir string, loaded *Database, args []string, re
 		}
 		password := response.Password.Password
 		if response.Password.Status == "active" {
-			if err := serverWrapKeys.AddPassword(password); err != nil {
+			entry := loaded.Passwords[password]
+			if entry == nil {
+				return errors.New("продлённый клиент отсутствует в базе")
+			}
+			if err := serverWrapKeys.AddPasswordWithTrafficMetadata(password, entry.TrafficSessionID, entry.TrafficGeneration); err != nil {
 				return fmt.Errorf("не удалось вернуть WRAP-ключ после продления: %w", err)
 			}
 		} else if response.Password.Status == "deactivated" {
