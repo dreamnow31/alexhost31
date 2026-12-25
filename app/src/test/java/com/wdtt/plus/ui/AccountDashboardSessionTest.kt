@@ -8,6 +8,16 @@ import org.junit.Test
 
 class AccountDashboardSessionTest {
     @Test
+    fun staleRequestCannotFinishANewerSessionsBusyState() {
+        assertFalse(shouldFinishAccountDashboardLoad("new-session", "old-session"))
+    }
+
+    @Test
+    fun completedLogoutCanFinishItsOwnBusyStateAfterSessionClears() {
+        assertTrue(shouldFinishAccountDashboardLoad(null, "old-session"))
+    }
+
+    @Test
     fun staleLogoutDoesNotClearANewerSession() = runBlocking {
         var activeToken = "old-session"
         var localSessionCleared = false
