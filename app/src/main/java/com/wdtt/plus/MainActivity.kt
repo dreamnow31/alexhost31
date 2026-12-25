@@ -277,10 +277,10 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Connect the persisted profile once per process when the user opens the app
-     * from its launcher icon. The process gate prevents a foreground return after
-     * an explicit disconnect from starting VPN again; a fresh process launch retries.
-     * The control activity owns Android's VPN consent flow and validates the journal
-     * generation so a later manual disconnect invalidates this queued start.
+     * from its launcher icon. A durable manual-disconnect preference prevents launch,
+     * boot, and background restoration until the user explicitly connects again.
+     * The process gate prevents a foreground return from undoing a manual stop, while
+     * the control activity validates journal generation before dispatching this start.
      */
     private fun maybeStartPreferredVpnOnProcessLaunch() {
         val isLauncherLaunch = intent.action == Intent.ACTION_MAIN &&
