@@ -68,29 +68,33 @@ object TarvisImportPreviewParser {
         }
         val backup = runCatching { JSONObject(decryptedBackupJson) }
             .getOrElse { throw IllegalArgumentException("Повреждённая структура резервной копии TARVIS.") }
-        require(backup.optString("format") == "wdtt-server-backup") {
+        require(backup.strictString("format") == "wdtt-server-backup") {
             "В файле отсутствует база сервера TARVIS."
         }
-        require(backup.optInt("version") in 2..4) {
+        val version = backup.strictLong("version", -1L)
+        require(version in 2L..4L) {
             "Версия базы TARVIS не поддерживается."
         }
-        val createdAt = backup.optString("created_at")
+        val createdAt = backup.strictString("created_at")
         require(runCatching { Instant.parse(createdAt) }.isSuccess) {
             "Дата резервной копии TARVIS некорректна."
         }
-        val sourceHost = backup.optString("source_host")
+        val sourceHost = backup.strictString("source_host")
         require(isValidSourceHost(sourceHost)) {
             "Адрес исходного сервера TARVIS некорректен."
         }
-        val expectedClients = backup.optInt("password_count", -1)
-        val expectedDevices = backup.optInt("device_count", -1)
-        require(expectedClients in 1..MAX_CLIENTS && expectedDevices in 0..2048) {
+        val expectedClients = backup.strictLong("password_count", -1L)
+        val expectedDevices = backup.strictLong("device_count", -1L)
+        require(expectedClients in 1L..MAX_CLIENTS.toLong() && expectedDevices in 0L..2048L) {
             "Счётчики резервной копии TARVIS некорректны."
         }
-        require(backup.optString("owner_profile_source").let { it.isBlank() || it == "server" }) {
+        val ownerProfileSource = if (backup.has("owner_profile_source")) {
+            backup.strictString("owner_profile_source")
+        } else ""
+        require(ownerProfileSource.let { it.isBlank() || it == "server" }) {
             "Источник профиля владельца в резервной копии не поддерживается."
         }
-        validateBackupAuxiliaryFiles(backup, backup.optInt("version"))
+        validateBackupAuxiliaryFiles(backup, version.toInt())
         val encoded = backup.optString("passwords_json_b64")
         val expectedHash = backup.optString("passwords_json_sha256")
         require(encoded.isNotBlank() && encoded.length <= 4 * ((MAX_DATABASE_BYTES + 2) / 3)) {
@@ -122,10 +126,10 @@ object TarvisImportPreviewParser {
                 ?: throw IllegalArgumentException("В базе TARVIS отсутствует список клиентов.")
             val devices = root.optJSONObject("devices")
                 ?: throw IllegalArgumentException("В базе TARVIS отсутствует список устройств.")
-            require(passwords.length() == expectedClients) {
+            require(passwords.length().toLong() == expectedClients) {
                 "Количество клиентов не совпадает с манифестом резервной копии."
             }
-            require(devices.length() == expectedDevices) {
+            require(devices.length().toLong() == expectedDevices) {
                 "Количество устройств не совпадает с манифестом резервной копии."
             }
             require(passwords.length() <= MAX_CLIENTS) {
