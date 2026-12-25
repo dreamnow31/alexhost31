@@ -10,6 +10,29 @@ class TunnelAutomationPolicyTest {
         override fun write(state: TunnelAutomationState) { this.state = state }
     }
 
+    @Test fun `first-launch VPN1 is skipped for upgrades and repeated launches`() {
+        assertTrue(shouldAttemptFirstLaunchVpn(
+            isLauncherLaunch = true,
+            isUpdatedInstall = false,
+            alreadyAttempted = false,
+        ))
+        assertFalse(shouldAttemptFirstLaunchVpn(
+            isLauncherLaunch = false,
+            isUpdatedInstall = false,
+            alreadyAttempted = false,
+        ))
+        assertFalse(shouldAttemptFirstLaunchVpn(
+            isLauncherLaunch = true,
+            isUpdatedInstall = true,
+            alreadyAttempted = false,
+        ))
+        assertFalse(shouldAttemptFirstLaunchVpn(
+            isLauncherLaunch = true,
+            isUpdatedInstall = false,
+            alreadyAttempted = true,
+        ))
+    }
+
     @Test fun `fresh install and disabled settings never restore or restart`() {
         val state = TunnelAutomationState()
         assertFalse(state.canRestoreAfterBoot(BootRestoreMode.PREVIOUS, 1))
