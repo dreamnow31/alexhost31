@@ -89,3 +89,27 @@ func TestAdminResetTrafficRequiresStableSessionForNonzeroCounters(t *testing.T) 
 	if _,err:=adminResetTraffic(t.TempDir(),loaded);err==nil{t.Fatal("reset discarded counters without a stable traffic session")}
 	if entry.TrafficGeneration!=2||entry.DownBytes!=1||entry.UpBytes!=2{t.Fatalf("failed reset mutated entry: %+v",entry)}
 }
+
+func TestTrafficResetAndAcknowledgementRollBackOnPersistenceFailure(t *testing.T) {
+	blockedPath:=filepath.Join(t.TempDir(),"not-a-directory")
+	if err:=os.WriteFile(blockedPath,[]byte("block"),0600);err!=nil{t.Fatal(err)}
+	entry:=&PasswordEntry{
+		TrafficSessionID:"AbCdEf0123456789_-AbCd",
+		TrafficGeneration:4,
+		DownBytes:11,
+		UpBytes:22,
+	}
+	loaded:=&Database{Passwords:map[string]*PasswordEntry{"ABCDEFGHJKLMNPQR":entry},Devices:map[string]*ClientDevice{},AdminDownBytes:33,AdminUpBytes:44}
+	if _,err:=adminResetTraffic(filepath.Join(blockedPath,"child"),loaded);err==nil{t.Fatal("reset unexpectedly succeeded with an unwritable database path")}
+	if entry.TrafficGeneration!=4||entry.DownBytes!=11||entry.UpBytes!=22||len(entry.TrafficHistory)!=0||loaded.AdminDownBytes!=33||loaded.AdminUpBytes!=44{
+		t.Fatalf("failed reset did not roll back memory: entry=%+v admin=%+v",entry,loaded)
+	}
+
+	entry.TrafficHistory=[]TrafficGenerationSnapshot{{Generation:3,DownBytes:5,UpBytes:6,ObservedAt:100}}
+	if _,err:=adminAcknowledgeTrafficGeneration(filepath.Join(blockedPath,"child"),loaded,[]string{
+		"--password=ABCDEFGHJKLMNPQR","--session-id="+entry.TrafficSessionID,"--generation=3",
+	});err==nil{t.Fatal("acknowledgement unexpectedly succeeded with an unwritable database path")}
+	if len(entry.TrafficHistory)!=1||entry.TrafficHistory[0].Generation!=3{
+		t.Fatalf("failed acknowledgement did not restore reset history: %+v",entry.TrafficHistory)
+	}
+}
