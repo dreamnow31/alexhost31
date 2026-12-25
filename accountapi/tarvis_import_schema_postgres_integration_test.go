@@ -1,0 +1,154 @@
+package accountapi
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+)
+
+func TestPostgresTarvisImportStagingSchema(t *testing.T) {
+	dsn := strings.TrimSpace(os.Getenv("ALEXHOST31_TEST_POSTGRES_DSN"))
+	if dsn == "" {
+		t.Skip("set ALEXHOST31_TEST_POSTGRES_DSN to run PostgreSQL integration tests")
+	}
+	adminDB, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer adminDB.Close()
+	if err = adminDB.Ping(); err != nil {
+		t.Fatal(err)
+	}
+
+	schema := fmt.Sprintf("alexhost31_tarvis_%d", time.Now().UnixNano())
+	if _, err = adminDB.Exec("CREATE SCHEMA " + schema); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = adminDB.Exec("DROP SCHEMA " + schema + " CASCADE") }()
+
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RuntimeParams["search_path"] = schema + ",public"
+	db := stdlib.OpenDB(*cfg)
+	defer db.Close()
+
+	for _, migration := range []string{
+		"001_account_core.sql",
+		"002_regions_and_account_moves.sql",
+		"005_account_region_entitlements.sql",
+		"007_tarvis_import_staging.sql",
+	} {
+		raw, readErr := os.ReadFile(filepath.Join("..", "migrations", "postgres", migration))
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		var executable []string
+		for _, line := range strings.Split(string(raw), "\n") {
+			if !strings.HasPrefix(strings.TrimSpace(line), "--") {
+				executable = append(executable, line)
+			}
+		}
+		for _, statement := range strings.Split(strings.Join(executable, "\n"), ";") {
+			statement = strings.TrimSpace(statement)
+			if statement == "" {
+				continue
+			}
+			if _, execErr := db.Exec(statement); execErr != nil {
+				t.Fatalf("apply %s: %v", migration, execErr)
+			}
+		}
+	}
+
+	adminID := "10000000-0000-4000-8000-000000000001"
+	operationID := "20000000-0000-4000-8000-000000000001"
+	if _, err = db.Exec(
+		"INSERT INTO accounts(id,username,username_normalized,password_hash) VALUES($1::uuid,'tarvis.admin','tarvis.admin','hash')",
+		adminID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(
+		"INSERT INTO regions(id,display_name,country_code,api_base_url) VALUES('test-de','Test region','DE','https://region.invalid')",
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	digest := make([]byte, 32)
+	for i := range digest {
+		digest[i] = byte(i + 1)
+	}
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_operations(
+			operation_id,admin_actor_id,target_region_id,idempotency_key,request_sha256,
+			source_format_version,state,client_count
+		) VALUES($1::uuid,$2::uuid,'test-de','tarvis-idem-0001',$3,4,'staged',1)
+	`, operationID, adminID, digest)
+	if err != nil {
+		t.Fatalf("insert durable import operation: %v", err)
+	}
+
+	// The same administrator cannot create a second operation with the same key.
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_operations(
+			operation_id,admin_actor_id,target_region_id,idempotency_key,request_sha256,
+			source_format_version,state,client_count
+		) VALUES($1::uuid,$2::uuid,'test-de','tarvis-idem-0001',$3,4,'staged',1)
+	`, "20000000-0000-4000-8000-000000000002", adminID, digest)
+	if err == nil {
+		t.Fatal("duplicate administrator-scoped idempotency key was accepted")
+	}
+
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_clients(
+			operation_id,client_index,source_record_sha256,source_status,
+			source_traffic_bytes,source_quota_bytes,source_speed_limit_mbps,state
+		) VALUES($1::uuid,0,$2,'active',1234,1000000,25,'staged')
+	`, operationID, digest)
+	if err != nil {
+		t.Fatalf("insert sanitized staged client: %v", err)
+	}
+
+	var count int
+	if err = db.QueryRow("SELECT count(*) FROM tarvis_import_clients WHERE operation_id=$1::uuid", operationID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("staged client count=%d, want 1", count)
+	}
+
+	invalidDigest := []byte{1, 2, 3}
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_clients(
+			operation_id,client_index,source_record_sha256,source_status,state
+		) VALUES($1::uuid,1,$2,'active','staged')
+	`, operationID, invalidDigest)
+	if err == nil {
+		t.Fatal("invalid source-record digest length was accepted")
+	}
+
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_clients(
+			operation_id,client_index,source_record_sha256,source_status,source_traffic_bytes,state
+		) VALUES($1::uuid,2,$2,'active',-1,'staged')
+	`, operationID, bytesOfLength32(7))
+	if err == nil {
+		t.Fatal("negative source traffic counter was accepted")
+	}
+}
+
+func bytesOfLength32(seed byte) []byte {
+	value := make([]byte, 32)
+	for i := range value {
+		value[i] = seed
+	}
+	return value
+}
