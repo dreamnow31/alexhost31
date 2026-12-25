@@ -294,7 +294,7 @@ class MainActivity : ComponentActivity() {
             val dynamicColorSetting = com.wdtt.plus.ui.rememberImmediateSetting(settingsStore,
                 savedDynamicColor ?: SavedUiSetting(false, 0L))
             val isDynamicColor = dynamicColorSetting.value
-            val themePalette by settingsStore.themePalette.collectAsStateWithLifecycle(initialValue = "indigo")
+            val themePalette by settingsStore.themePalette.collectAsStateWithLifecycle(initialValue = "bright")
             val activeFingerprint by settingsStore.selectedFingerprint.collectAsStateWithLifecycle(initialValue = "firefox")
             val activeClientIds by settingsStore.activeClientIds.collectAsStateWithLifecycle(initialValue = "6287487,8202606")
             val scope = rememberCoroutineScope()
@@ -1551,7 +1551,7 @@ private fun MainScreen(
     onThemeChange: (String) -> Unit = {},
     isDynamicColor: Boolean = false,
     onDynamicColorChange: (Boolean) -> Unit = {},
-    currentPalette: String = "indigo",
+    currentPalette: String = "bright",
     onPaletteChange: (String) -> Unit = {},
     activeFingerprint: String = "firefox",
     onFingerprintChange: (String) -> Unit = {},
