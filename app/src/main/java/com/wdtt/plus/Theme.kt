@@ -119,11 +119,11 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val BrightLightColorScheme = lightColorScheme(
-    primary = Color(0xFFFF6D00),
+    primary = Color(0xFFBF4A00),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFFFE0B2),
     onPrimaryContainer = Color(0xFF4E2600),
-    secondary = Color(0xFF00897B),
+    secondary = Color(0xFF00796B),
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFB2DFDB),
     onSecondaryContainer = Color(0xFF00201C),
