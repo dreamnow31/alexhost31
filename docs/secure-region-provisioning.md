@@ -25,6 +25,8 @@ Consequently, a central coordinator cannot safely provision a peer by calling an
 
 **Implementation prerequisite:** add a narrowly scoped node-local provisioning interface owned by the VPN daemon (or a tightly coupled local agent that calls an explicit daemon API). It must serialize changes with the daemon's existing database and WireGuard peer lifecycle, persist operation IDs for idempotency, and never expose the daemon's main password or general administrator functions. Only after that interface is specified and tested should the central coordinator call it over the authenticated private service channel.
 
+**Current implementation milestone:** a Draft branch now starts a separate local Unix socket at `/run/wdtt/provisioning.sock` for the canonical installation. It reuses the daemon's safe socket-path helper, mode 0600, restricted parent directory and Linux peer-credential check. The endpoint currently serves only read-only operation status with account/device binding checks; prepare, commit and abort remain explicitly disabled. It is transport groundwork, not a peer-provisioning capability.
+
 ## Security boundary
 
 The mobile app must communicate only with the central HTTPS account API. It must never receive:
