@@ -103,7 +103,12 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	requestDigest := sha256.Sum256(raw)
+	canonicalRequest, err := json.Marshal(in)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid TARVIS import request")
+		return
+	}
+	requestDigest := sha256.Sum256(canonicalRequest)
 	operation, err := store.StageTarvisImport(token, TarvisImportStageRequest{
 		TargetRegionID: in.TargetRegionID,
 		IdempotencyKey: in.IdempotencyKey,
