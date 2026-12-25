@@ -1828,7 +1828,9 @@ class SettingsStore(context: Context) {
     }
 
     internal suspend fun saveTeamsEnabled(enabled: Boolean, profile: Int) {
+        require(profile in 0 until VPN_PROFILE_COUNT)
         dataStore.edit { prefs ->
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(VK_TEAMS_ENABLED, profile)] = enabled
         }
     }
@@ -2199,6 +2201,7 @@ class SettingsStore(context: Context) {
         if (level <= 0) return
         require(profile in 0 until VPN_PROFILE_COUNT && host.isNotBlank() && sshPort in 1..65535)
         dataStore.edit { prefs ->
+            if (!canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) return@edit
             prefs[getProfileKey(DEPLOY_INSTALLATION_PRESENT, profile)] = true
             prefs[getProfileKey(DEPLOY_INSTALLATION_HOST, profile)] = host.trim()
             prefs[getProfileKey(DEPLOY_INSTALLATION_SSH_PORT, profile)] = sshPort
