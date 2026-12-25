@@ -16,9 +16,11 @@ internal sealed partial class MainWindow
     private readonly StackPanel accountHistory = new() { Spacing = 6 };
     private readonly StackPanel accountSummary = new() { Spacing = 6 };
     private string? accountToken;
+    private long accountRequestGeneration;
 
     private void BuildAccountCabinetPage()
     {
+        accountRequestGeneration++;
         accountToken = accountSession.ReadAccessToken();
         accountContent.Children.Clear();
         if (string.IsNullOrWhiteSpace(accountToken))
@@ -62,6 +64,7 @@ internal sealed partial class MainWindow
 
     private async Task AccountLogoutAsync()
     {
+        accountRequestGeneration++;
         string? token = accountToken;
         if (!string.IsNullOrWhiteSpace(token))
         {
@@ -76,14 +79,20 @@ internal sealed partial class MainWindow
 
     private async Task RefreshAccountCabinetAsync()
     {
-        if (string.IsNullOrWhiteSpace(accountToken)) return;
+        string? token = accountToken;
+        if (string.IsNullOrWhiteSpace(token)) return;
+        long generation = ++accountRequestGeneration;
+        bool IsCurrentRequest() => generation == accountRequestGeneration && token == accountToken;
         accountStatus.Text = "Загружаем данные личного кабинета…";
         try
         {
             using var api = CreateAccountApi();
-            var summary = await api.GetSummaryAsync(accountToken);
-            var tariffs = await api.GetTariffsAsync(accountToken);
+            var summary = await api.GetSummaryAsync(token);
+            if (!IsCurrentRequest()) return;
+            var tariffs = await api.GetTariffsAsync(token);
+            if (!IsCurrentRequest()) return;
             var catalog = await api.GetCatalogAsync();
+            if (!IsCurrentRequest()) return;
             accountSummary.Children.Clear();
             accountSummary.Children.Add(new TextBlock { Text = $"Баланс: {(summary.BalanceRub is { } balance ? balance.ToString("N2") + " ₽" : "—")}", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             accountSummary.Children.Add(new TextBlock { Text = $"Тариф: {summary.PlanName ?? "—"} · Устройств: {summary.DeviceCount?.ToString() ?? "—"}" });
@@ -136,7 +145,7 @@ internal sealed partial class MainWindow
             }
             accountStatus.Text = "Данные обновлены.";
         }
-        catch (Exception error) { accountStatus.Text = "Не удалось обновить кабинет: " + error.Message; }
+        catch (Exception error) { if (IsCurrentRequest()) accountStatus.Text = "Не удалось обновить кабинет: " + error.Message; }
     }
 
     private async Task PurchaseAccountPlanAsync(AccountPlan plan, bool activateNow)
