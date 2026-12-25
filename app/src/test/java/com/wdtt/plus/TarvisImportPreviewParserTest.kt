@@ -152,6 +152,20 @@ class TarvisImportPreviewParserTest {
     }
 
     @Test
+    fun rejectsEmptyClientDatabaseBecauseServerStagingRequiresAtLeastOneClient() {
+        val emptyDatabase = JSONObject()
+            .put("main_password", "never-export-this")
+            .put("passwords", JSONObject())
+            .put("devices", JSONObject())
+        val payload = JSONObject(backup(emptyDatabase.toString()))
+            .put("password_count", 0)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(payload.toString(), 1_800_000_000L)
+        }
+    }
+
+    @Test
     fun rejectsManifestCountMismatchAndMissingRequiredDatabaseFields() {
         val wrongCount = JSONObject(backup(database())).put("password_count", 1)
         assertThrows(IllegalArgumentException::class.java) {
