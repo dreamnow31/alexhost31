@@ -10,10 +10,15 @@ class TunnelAutomationPolicyTest {
         override fun write(state: TunnelAutomationState) { this.state = state }
     }
 
-    @Test fun `preferred VPN auto start can be claimed only once per process`() {
-        val gate = PreferredVpnAutoStartGate()
-        assertTrue(gate.claim())
-        assertFalse(gate.claim())
+    @Test fun `preferred VPN auto start is one-shot per process and resets after process restart`() {
+        val currentProcessGate = PreferredVpnAutoStartGate()
+        assertTrue(currentProcessGate.claim())
+        // A manual disconnect and later foreground return share this process gate.
+        assertFalse(currentProcessGate.claim())
+
+        // A new Android process gets a fresh gate and may restore the saved profile.
+        val nextProcessGate = PreferredVpnAutoStartGate()
+        assertTrue(nextProcessGate.claim())
     }
 
     @Test fun `launcher process start connects the persisted profile unless already active or attempted`() {
