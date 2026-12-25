@@ -214,3 +214,27 @@ func TestPostgresRegionalTrafficIntegrationSerializesConcurrentDuplicates(t *tes
 	if err := store.db.QueryRow("SELECT count(*) FROM regional_traffic_snapshots WHERE region_id=$1", fixture.regionID).Scan(&count); err != nil { t.Fatal(err) }
 	if count != 1 { t.Fatalf("persisted snapshots=%d, want exactly 1", count) }
 }
+
+func TestPostgresRegionalTrafficBindingsIntegrationAuthenticatesAndIncludesRetiredBindings(t *testing.T) {
+	store := openRegistrationIntegrationStore(t)
+	fixture := createRegionalTrafficIntegrationFixture(t, store)
+	ctx := context.Background()
+	got, err := store.ListRegionalTrafficBindings(ctx, fixture.regionID, fixture.token)
+	if err != nil { t.Fatal(err) }
+	if len(got.RemoteAccountRefs) != 1 || got.RemoteAccountRefs[0] != fixture.remoteRef {
+		t.Fatalf("remote account refs=%v, want [%s]", got.RemoteAccountRefs, fixture.remoteRef)
+	}
+	if _, err := store.ListRegionalTrafficBindings(ctx, fixture.regionID, "wrong-token-with-enough-length-000"); !errors.Is(err, ErrRegionalTrafficUnauthorized) {
+		t.Fatalf("unauthorized token error=%v", err)
+	}
+	if _, err := store.ListRegionalTrafficBindings(ctx, "missing-region", fixture.token); !errors.Is(err, ErrRegionNotFound) {
+		t.Fatalf("unknown region error=%v", err)
+	}
+	if _, err := store.db.Exec("UPDATE vpn_account_bindings SET status='disabled' WHERE region_id=$1", fixture.regionID); err != nil { t.Fatal(err) }
+	if _, err := store.db.Exec("UPDATE regions SET is_enabled=FALSE WHERE id=$1", fixture.regionID); err != nil { t.Fatal(err) }
+	retired, err := store.ListRegionalTrafficBindings(ctx, fixture.regionID, fixture.token)
+	if err != nil { t.Fatalf("disabled region could not list retained bindings: %v", err) }
+	if len(retired.RemoteAccountRefs) != 1 || retired.RemoteAccountRefs[0] != fixture.remoteRef {
+		t.Fatalf("retired binding refs=%v", retired.RemoteAccountRefs)
+	}
+}
