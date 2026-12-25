@@ -50,6 +50,8 @@ func (e *UnixSocketExecutor) Execute(ctx context.Context, request localRequest) 
 		return localResponse{}, fmt.Errorf("connect to daemon provisioning socket: %w", err)
 	}
 	defer conn.Close()
+	stopCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopCancel()
 	deadline := time.Now().Add(e.timeout)
 	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
 		deadline = ctxDeadline
