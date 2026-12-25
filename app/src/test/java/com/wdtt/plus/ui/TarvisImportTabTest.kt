@@ -24,6 +24,15 @@ class TarvisImportTabTest {
     }
 
     @Test
+    fun encryptedDocumentUtf8MustBeStrictAndPreserveUnicode() {
+        val valid = """{"label":"Резервная копия 🐈"}""".toByteArray(Charsets.UTF_8)
+        assertEquals("""{"label":"Резервная копия 🐈"}""", decodeTarvisUtf8Strict(valid))
+        assertThrows(IllegalArgumentException::class.java) {
+            decodeTarvisUtf8Strict(byteArrayOf(0x7B, 0x22, 0x78, 0x22, 0x3A, 0x22, 0xC3.toByte(), 0x28, 0x22, 0x7D))
+        }
+    }
+
+    @Test
     fun boundedReaderAcceptsNonEmptyDocumentWithinLimit() {
         val expected = ByteArray(64 * 1024) { (it % 251).toByte() }
         assertArrayEquals(expected, readBoundedTarvisStream(ByteArrayInputStream(expected)))
