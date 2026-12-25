@@ -48,9 +48,9 @@ func TestAcknowledgeTrafficGenerationUsesSessionBoundLocalCommand(t *testing.T) 
 	executor:=&recordingExecutor{responses:[]AdminResponse{{OK:true}}}
 	snapshot:=TrafficSnapshot{RemoteAccountRef:ref,TrafficSessionID:"AbCdEf0123456789_-AbCd",CounterGeneration:7,Sequence:2}
 	if err:=AcknowledgeTrafficGeneration(context.Background(),executor,key,snapshot);err!=nil{t.Fatal(err)}
-	if len(executor.calls)!=1||len(executor.calls[0])!=4{t.Fatalf("unexpected acknowledgement command: %#v",executor.calls)}
+	if len(executor.calls)!=1||len(executor.calls[0])!=6{t.Fatalf("unexpected acknowledgement command: %#v",executor.calls)}
 	joined:=strings.Join(executor.calls[0]," ")
-	for _,expected:=range []string{"ack-traffic-generation","--password="+deriveClientPassword(key,ref),"--session-id="+snapshot.TrafficSessionID,"--generation=7"}{
+	for _,expected:=range []string{"ack-traffic-generation","--password="+deriveClientPassword(key,ref),"--session-id="+snapshot.TrafficSessionID,"--generation=7","--uploaded-bytes=0","--downloaded-bytes=0"}{
 		if !strings.Contains(joined,expected){t.Fatalf("ack command missing %s: %s",expected,joined)}
 	}
 }
