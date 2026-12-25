@@ -1,0 +1,174 @@
+package accountapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+type regionalTrafficIntegrationFixture struct {
+	accountID string
+	regionID string
+	remoteRef string
+	token string
+	sessionID string
+}
+
+func createRegionalTrafficIntegrationFixture(t *testing.T, store *PostgresStore) regionalTrafficIntegrationFixture {
+	t.Helper()
+	accountID, err := newUUID()
+	if err != nil { t.Fatal(err) }
+	compact := strings.ReplaceAll(accountID, "-", "")
+	fixture := regionalTrafficIntegrationFixture{
+		accountID: accountID,
+		regionID: "rt-" + compact[:16],
+		remoteRef: "remote-" + compact[:20],
+		token: "integration-region-token-" + compact,
+		sessionID: "AbCdEf0123456789_-AbCd",
+	}
+	username := "rt" + compact[:20]
+	tokenHash := sha256.Sum256([]byte(fixture.token))
+	t.Cleanup(func() {
+		_, _ = store.db.Exec("DELETE FROM regional_traffic_snapshots WHERE region_id=$1", fixture.regionID)
+		_, _ = store.db.Exec("DELETE FROM regional_traffic_streams WHERE region_id=$1", fixture.regionID)
+		_, _ = store.db.Exec("DELETE FROM vpn_account_bindings WHERE account_id=$1::uuid", fixture.accountID)
+		_, _ = store.db.Exec("DELETE FROM regions WHERE id=$1", fixture.regionID)
+		_, _ = store.db.Exec("DELETE FROM accounts WHERE id=$1::uuid", fixture.accountID)
+	})
+	if _, err := store.db.Exec(`INSERT INTO accounts(id,username,username_normalized,password_hash)
+		VALUES($1::uuid,$2,$2,'integration-test-hash')`, fixture.accountID, username); err != nil { t.Fatal(err) }
+	if _, err := store.db.Exec(`INSERT INTO regions
+		(id,display_name,country_code,api_base_url,is_enabled,agent_token_hash)
+		VALUES($1,'Traffic integration region','DE','https://region.example.test',TRUE,$2)`,
+		fixture.regionID, tokenHash[:]); err != nil { t.Fatal(err) }
+	bindingID, err := newUUID()
+	if err != nil { t.Fatal(err) }
+	if _, err := store.db.Exec(`INSERT INTO vpn_account_bindings
+		(id,account_id,region_id,remote_account_ref,status)
+		VALUES($1::uuid,$2::uuid,$3,$4,'active')`,
+		bindingID, fixture.accountID, fixture.regionID, fixture.remoteRef); err != nil { t.Fatal(err) }
+	return fixture
+}
+
+func TestPostgresRegionalTrafficIntegrationIdempotencyAndGeneration(t *testing.T) {
+	store := openRegistrationIntegrationStore(t)
+	fixture := createRegionalTrafficIntegrationFixture(t, store)
+	ctx := context.Background()
+	observed := time.Now().UTC().Truncate(time.Microsecond)
+	base := RegionalTrafficSnapshot{
+		RemoteAccountRef: fixture.remoteRef, TrafficSessionID: fixture.sessionID,
+		CounterGeneration: 0, Sequence: 1, UploadedBytes: 100, DownloadedBytes: 250,
+		ObservedAt: observed,
+	}
+	first, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, base)
+	if err != nil || !first.Accepted || first.Duplicate { t.Fatalf("first snapshot result=%+v err=%v", first, err) }
+
+	retry, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, base)
+	if err != nil || !retry.Accepted || !retry.Duplicate { t.Fatalf("exact retry result=%+v err=%v", retry, err) }
+
+	conflict := base
+	conflict.UploadedBytes++
+	if _, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, conflict); !errors.Is(err, ErrRegionalTrafficConflict) {
+		t.Fatalf("same sequence with changed payload error=%v", err)
+	}
+
+	second := base
+	second.Sequence = 2
+	second.UploadedBytes = 180
+	second.DownloadedBytes = 400
+	second.ObservedAt = observed.Add(10*time.Second)
+	if result, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, second); err != nil || !result.Accepted || result.Duplicate {
+		t.Fatalf("second snapshot result=%+v err=%v", result, err)
+	}
+	stale := second
+	stale.Sequence = 3
+	stale.UploadedBytes = 179
+	if _, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, stale); !errors.Is(err, ErrRegionalTrafficConflict) {
+		t.Fatalf("decreasing cumulative counters error=%v", err)
+	}
+
+	reset := second
+	reset.CounterGeneration = 1
+	reset.Sequence = 1
+	reset.UploadedBytes = 0
+	reset.DownloadedBytes = 0
+	reset.ObservedAt = observed.Add(20*time.Second)
+	if result, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, reset); err != nil || !result.Accepted {
+		t.Fatalf("reset generation result=%+v err=%v", result, err)
+	}
+	oldRetry, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, second)
+	if err != nil || !oldRetry.Duplicate { t.Fatalf("old generation exact retry result=%+v err=%v", oldRetry, err) }
+	skippedGeneration := reset
+	skippedGeneration.CounterGeneration = 3
+	skippedGeneration.Sequence = 1
+	if _, err := store.RecordRegionalTrafficSnapshot(ctx, fixture.regionID, fixture.token, skippedGeneration); !errors.Is(err, ErrRegionalTrafficStale) {
+		t.Fatalf("skipped generation error=%v", err)
+	}
+
+	var streamCount, snapshotCount int
+	if err := store.db.QueryRow("SELECT count(*) FROM regional_traffic_streams WHERE region_id=$1", fixture.regionID).Scan(&streamCount); err != nil { t.Fatal(err) }
+	if err := store.db.QueryRow("SELECT count(*) FROM regional_traffic_snapshots WHERE region_id=$1", fixture.regionID).Scan(&snapshotCount); err != nil { t.Fatal(err) }
+	if streamCount != 1 || snapshotCount != 3 { t.Fatalf("streams=%d snapshots=%d, want 1 and 3", streamCount, snapshotCount) }
+}
+
+func TestPostgresRegionalTrafficIntegrationRejectsUnauthorizedAndUnboundReports(t *testing.T) {
+	store := openRegistrationIntegrationStore(t)
+	fixture := createRegionalTrafficIntegrationFixture(t, store)
+	in := RegionalTrafficSnapshot{
+		RemoteAccountRef: fixture.remoteRef, TrafficSessionID: fixture.sessionID,
+		CounterGeneration: 0, Sequence: 1, UploadedBytes: 1, DownloadedBytes: 2,
+		ObservedAt: time.Now().UTC(),
+	}
+	if _, err := store.RecordRegionalTrafficSnapshot(context.Background(), fixture.regionID, "wrong-token-with-enough-length-000", in); !errors.Is(err, ErrRegionalTrafficUnauthorized) {
+		t.Fatalf("unauthorized token error=%v", err)
+	}
+	unbound := in
+	unbound.RemoteAccountRef = "unbound-" + strings.TrimPrefix(fixture.remoteRef, "remote-")
+	if _, err := store.RecordRegionalTrafficSnapshot(context.Background(), fixture.regionID, fixture.token, unbound); !errors.Is(err, ErrRegionalTrafficBinding) {
+		t.Fatalf("unbound account reference error=%v", err)
+	}
+	disabled := in
+	disabled.TrafficSessionID = fmt.Sprintf("X%s", fixture.sessionID[:21])
+	if _, err := store.RecordRegionalTrafficSnapshot(context.Background(), "unknown-region", fixture.token, disabled); !errors.Is(err, ErrRegionNotFound) {
+		t.Fatalf("unknown region error=%v", err)
+	}
+}
+
+func TestPostgresRegionalTrafficIntegrationSerializesConcurrentDuplicates(t *testing.T) {
+	store := openRegistrationIntegrationStore(t)
+	fixture := createRegionalTrafficIntegrationFixture(t, store)
+	in := RegionalTrafficSnapshot{
+		RemoteAccountRef: fixture.remoteRef, TrafficSessionID: fixture.sessionID,
+		CounterGeneration: 0, Sequence: 1, UploadedBytes: 123, DownloadedBytes: 456,
+		ObservedAt: time.Now().UTC(),
+	}
+	const contenders = 6
+	start := make(chan struct{})
+	type outcome struct { result RegionalTrafficSnapshotResult; err error }
+	results := make(chan outcome, contenders)
+	for i := 0; i < contenders; i++ {
+		go func() {
+			<-start
+			result, err := store.RecordRegionalTrafficSnapshot(context.Background(), fixture.regionID, fixture.token, in)
+			results <- outcome{result, err}
+		}()
+	}
+	close(start)
+	accepted, duplicates := 0, 0
+	for i := 0; i < contenders; i++ {
+		got := <-results
+		if got.err != nil { t.Fatalf("concurrent duplicate error=%v", got.err) }
+		if got.result.Accepted { accepted++ }
+		if got.result.Duplicate { duplicates++ }
+	}
+	if accepted != contenders || duplicates != contenders-1 {
+		t.Fatalf("accepted=%d duplicates=%d, want %d and %d", accepted, duplicates, contenders, contenders-1)
+	}
+	var count int
+	if err := store.db.QueryRow("SELECT count(*) FROM regional_traffic_snapshots WHERE region_id=$1", fixture.regionID).Scan(&count); err != nil { t.Fatal(err) }
+	if count != 1 { t.Fatalf("persisted snapshots=%d, want exactly 1", count) }
+}
