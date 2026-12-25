@@ -528,28 +528,41 @@ internal class AccountApiException(
 internal class AccountSessionStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences("alexhost31_account_session", Context.MODE_PRIVATE)
+    private val sessionLock = Any()
 
-    fun readAccessToken(): String? = readEncrypted(TOKEN_KEY)
+    fun readAccessToken(): String? = synchronized(sessionLock) { readEncrypted(TOKEN_KEY) }
 
-    fun writeAccessToken(token: String) {
+    fun writeAccessToken(token: String) = synchronized(sessionLock) {
         require(token.isNotBlank())
         writeEncrypted(TOKEN_KEY, token)
     }
 
-    fun readDeviceId(): String? = readEncrypted(DEVICE_ID_KEY)
+    fun readDeviceId(): String? = synchronized(sessionLock) { readEncrypted(DEVICE_ID_KEY) }
 
-    fun writeDeviceId(deviceId: String) {
+    fun writeDeviceId(deviceId: String) = synchronized(sessionLock) {
         require(deviceId.matches(Regex("[0-9a-fA-F-]{36}")))
         writeEncrypted(DEVICE_ID_KEY, deviceId)
     }
 
-    fun clearDeviceId() {
+    fun clearDeviceId() = synchronized(sessionLock) {
         check(preferences.edit().remove(DEVICE_ID_KEY).commit()) {
             "Не удалось сохранить состояние отключённого устройства."
         }
     }
 
-    fun clear() {
+    fun clear() = synchronized(sessionLock) { clearLocked() }
+
+    /**
+     * Atomically clears the durable session only if it still belongs to the request
+     * that received the 401. Token writes and all clear operations use the same lock.
+     */
+    fun clearIfAccessTokenMatches(expectedToken: String): Boolean = synchronized(sessionLock) {
+        if (readEncrypted(TOKEN_KEY) != expectedToken) return@synchronized false
+        clearLocked()
+        true
+    }
+
+    private fun clearLocked() {
         check(preferences.edit().remove(TOKEN_KEY).remove(DEVICE_ID_KEY).commit()) {
             "Не удалось очистить сохранённую сессию аккаунта."
         }
