@@ -2,7 +2,6 @@ package accountapi
 
 import (
 	"errors"
-	"math"
 	"testing"
 )
 
@@ -19,7 +18,7 @@ func TestRegionalTrafficDelta(t *testing.T) {
 		{name: "unchanged cumulative sample", uploaded: 180, downloaded: 400, previousUploaded: 180, previousDownloaded: 400, want: 0},
 		{name: "upload rollback", uploaded: 99, downloaded: 250, previousUploaded: 100, previousDownloaded: 250, wantErr: ErrRegionalTrafficConflict},
 		{name: "download rollback", uploaded: 100, downloaded: 249, previousUploaded: 100, previousDownloaded: 250, wantErr: ErrRegionalTrafficConflict},
-		{name: "directional sum overflow", uploaded: math.MaxInt64, downloaded: 1, wantErr: ErrRegionalTrafficInvalid},
+		{name: "directional sum overflow", uploaded: int64(^uint64(0) >> 1), downloaded: 1, wantErr: ErrRegionalTrafficInvalid},
 		{name: "negative current counter", uploaded: -1, wantErr: ErrRegionalTrafficInvalid},
 	}
 	for _, tc := range tests {
