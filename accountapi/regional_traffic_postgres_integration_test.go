@@ -231,11 +231,22 @@ func TestPostgresRegionalTrafficBindingsIntegrationAuthenticatesAndIncludesRetir
 	if _, err := store.ListRegionalTrafficBindings(ctx, "missing-region", fixture.token); !errors.Is(err, ErrRegionNotFound) {
 		t.Fatalf("unknown region error=%v", err)
 	}
+	traffic := RegionalTrafficSnapshot{
+		RemoteAccountRef:fixture.remoteRef,TrafficSessionID:fixture.sessionID,
+		CounterGeneration:0,Sequence:1,UploadedBytes:5,DownloadedBytes:9,ObservedAt:time.Now().UTC(),
+	}
+	if _,err:=store.RecordRegionalTrafficSnapshot(ctx,fixture.regionID,fixture.token,traffic);err!=nil{t.Fatalf("associate historical traffic session: %v",err)}
 	if _, err := store.db.Exec("UPDATE vpn_account_bindings SET status='disabled' WHERE region_id=$1", fixture.regionID); err != nil { t.Fatal(err) }
 	if _, err := store.db.Exec("UPDATE regions SET is_enabled=FALSE WHERE id=$1", fixture.regionID); err != nil { t.Fatal(err) }
 	retired, err := store.ListRegionalTrafficBindings(ctx, fixture.regionID, fixture.token)
 	if err != nil { t.Fatalf("disabled region could not list retained bindings: %v", err) }
 	if len(retired.RemoteAccountRefs) != 1 || retired.RemoteAccountRefs[0] != fixture.remoteRef {
 		t.Fatalf("retired binding refs=%v", retired.RemoteAccountRefs)
+	}
+	if _,err:=store.db.Exec("DELETE FROM vpn_account_bindings WHERE region_id=$1",fixture.regionID);err!=nil{t.Fatal(err)}
+	afterBindingRemoval,err:=store.ListRegionalTrafficBindings(ctx,fixture.regionID,fixture.token)
+	if err!=nil{t.Fatalf("historical session reference disappeared after binding removal: %v",err)}
+	if len(afterBindingRemoval.RemoteAccountRefs)!=1||afterBindingRemoval.RemoteAccountRefs[0]!=fixture.remoteRef{
+		t.Fatalf("historical session refs=%v",afterBindingRemoval.RemoteAccountRefs)
 	}
 }
