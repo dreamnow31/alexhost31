@@ -34,6 +34,7 @@ import com.wdtt.plus.TarvisImportPreviewParser
 import com.wdtt.plus.WdttTransferCodec
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -111,6 +112,7 @@ fun TarvisImportTab() {
                             }
                         } catch (failure: Exception) {
                             secret.fill('\u0000')
+                            if (failure is CancellationException) throw failure
                             error = failure.message ?: "Не удалось прочитать резервную копию."
                         } finally {
                             busy = false
