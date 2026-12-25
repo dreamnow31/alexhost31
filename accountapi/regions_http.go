@@ -83,6 +83,7 @@ func (a *API) regionHeartbeat(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+
 // accountLocations exposes the central region catalog in the shape consumed by
 // the Android personal cabinet. The account session is validated independently
 // of the active VPN binding so customers can browse locations before connecting.
@@ -92,8 +93,17 @@ func (a *API) accountLocations(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	if _, err := a.store.SummaryForToken(token); err != nil {
-		writeError(w, http.StatusUnauthorized, "session expired or revoked")
+	validator, ok := a.store.(AccountSessionValidator)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "account session validation is unavailable")
+		return
+	}
+	if err := validator.ValidateAccountSession(token); err != nil {
+		if errors.Is(err, ErrAccountSessionInvalid) {
+			writeError(w, http.StatusUnauthorized, "session expired or revoked")
+		} else {
+			writeError(w, http.StatusInternalServerError, "could not validate account session")
+		}
 		return
 	}
 	store, ok := a.store.(RegionStore)
