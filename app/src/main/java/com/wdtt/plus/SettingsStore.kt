@@ -3588,6 +3588,9 @@ class SettingsStore(context: Context) {
             importedVpnDnsSelection
         }
         dataStore.edit { prefs ->
+            check(canEditVpnProfile(profile, prefs[INTERFACE_ROLE].orEmpty())) {
+                "VPN1 доступен только для подключения. Изменять параметры сервера может администратор."
+            }
             deployAccess?.let { access ->
                 require(access.port in 1..65535 && access.authMode in setOf("password", "key"))
                 prefs[getProfileKey(DEPLOY_IP, profile)] = host.trim()
