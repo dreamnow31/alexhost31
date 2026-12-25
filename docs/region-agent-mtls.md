@@ -7,7 +7,7 @@ Status: Draft implementation. The region-agent binary and central mTLS client ar
 - The central Account API connects to a region-agent HTTPS endpoint over a private network.
 - TLS 1.3 or newer is required. The central client presents a region-control client certificate; the agent requires and verifies that certificate against its configured CA bundle.
 - The agent additionally checks the exact central SPIFFE URI SAN (default: `spiffe://alexhost31/control-plane`). A certificate from the trusted CA with a different URI is rejected.
-- The central client validates the region server certificate against its configured root CA and DNS server name. It disables environment proxies and does not follow redirects.
+- The central client validates the region server certificate against its configured root CA and DNS server name, and also requires the exact region SPIFFE URI SAN `spiffe://alexhost31/region/{region-id}`. A trusted certificate for a different region is rejected. It disables environment proxies and does not follow redirects.
 - Every request includes the immutable region ID, operation ID, account ID, device ID and one of the explicit actions. The agent checks that the requested region matches its own configured region before calling the local daemon.
 - The agent uses only the configured local Unix socket path. Requests cannot supply a socket path, URL, shell command or filesystem path.
 
@@ -23,7 +23,7 @@ The service requires explicit values for:
 - `-listen`: private or loopback IP and port; wildcard and public addresses are rejected.
 - `-region-id`: the exact region identifier registered centrally.
 - `-socket`: local daemon socket (default `/run/wdtt/provisioning.sock`).
-- `-tls-cert` and `-tls-key`: the region server certificate and private key. The key must be a regular, non-symlink file with mode 0600 or stricter.
+- `-tls-cert` and `-tls-key`: the region server certificate and private key. The certificate must contain the region SPIFFE URI SAN `spiffe://alexhost31/region/{region-id}`; the key must be a regular, non-symlink file with mode 0600 or stricter.
 - `-client-ca`: CA bundle used to verify central client certificates.
 - `-client-spiffe-id`: exact URI SAN expected on the central client certificate.
 
