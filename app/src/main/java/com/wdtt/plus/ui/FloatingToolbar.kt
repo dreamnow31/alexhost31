@@ -340,14 +340,21 @@ fun FloatingToolbar(
                                             isExpanded = false
                                         },
                                         onLongClick = {
-                                            renamingProfile = profile
-                                            profileNameInput = profileLabel
+                                            if (interfaceRole != "user" || profile != 0) {
+                                                renamingProfile = profile
+                                                profileNameInput = profileLabel
+                                            }
                                         }
                                     )
                             ) {
                                 Box(
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
                                     contentAlignment = Alignment.Center
+                                ) {
+                                    Column(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
                                         text = profileLabel,
@@ -357,6 +364,15 @@ fun FloatingToolbar(
                                         fontSize = 12.sp,
                                         textAlign = TextAlign.Center
                                     )
+                                    if (profile == 0) {
+                                        Text(
+                                            "Бесплатно",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.tertiary,
+                                            fontSize = 9.sp,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -788,7 +804,7 @@ fun FloatingToolbar(
         )
     }
 
-    resettingProfile?.let { profile ->
+    resettingProfile?.takeIf { interfaceRole != "user" || it != 0 }?.let { profile ->
         val profileLabel = vpnProfileDisplayName(profile, profileNames)
         val potentiallyConnectedProfile = profile == (connectedProfile ?: activeProfile)
         val resetsConnectedProfile = potentiallyConnectedProfile &&
