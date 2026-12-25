@@ -140,6 +140,10 @@ func TestCheckpointTrafficWALRetainsSnapshotWhenDatabaseSaveFails(t *testing.T) 
 	}
 	if item.pendingDown.Load() != 0 || item.pendingUp.Load() != 0 { t.Fatal("durable WAL deltas should not be re-queued") }
 
+	// Traffic continues while the database checkpoint is unavailable. The
+	// already-durable WAL is coalesced with the new deltas under the same sequence.
+	item.pendingDown.Add(5)
+	item.pendingUp.Add(7)
 	if err := os.Remove(path); err != nil { t.Fatal(err) }
 	if err := checkpointTrafficWAL(); err != nil { t.Fatalf("retry after storage recovery: %v", err) }
 	if trafficWALState != nil || trafficWALPersistedSequence != 1 {
@@ -147,8 +151,8 @@ func TestCheckpointTrafficWALRetainsSnapshotWhenDatabaseSaveFails(t *testing.T) 
 	}
 	loaded, err := loadDatabaseFile(path)
 	if err != nil { t.Fatal(err) }
-	if loaded.Passwords["wal-test-client"].DownBytes != 10 || loaded.Passwords["wal-test-client"].UpBytes != 20 {
-		t.Fatalf("retry persisted counters=%+v", loaded.Passwords["wal-test-client"])
+	if loaded.Passwords["wal-test-client"].DownBytes != 15 || loaded.Passwords["wal-test-client"].UpBytes != 27 {
+		t.Fatalf("retry persisted counters after continued traffic=%+v", loaded.Passwords["wal-test-client"])
 	}
 }
 
