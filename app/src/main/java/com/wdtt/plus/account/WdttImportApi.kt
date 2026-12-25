@@ -214,6 +214,8 @@ internal class WdttImportApi(
         .readTimeout(12, TimeUnit.SECONDS)
         .writeTimeout(12, TimeUnit.SECONDS)
         .callTimeout(20, TimeUnit.SECONDS)
+        // A commit can have succeeded even if its response was lost; recovery is explicit.
+        .retryOnConnectionFailure(false)
         // Never forward admin credentials or source passwords through HTTP redirects.
         .followRedirects(false)
         .followSslRedirects(false)
