@@ -313,6 +313,9 @@ func acquireAccessWorkerSession(
 	identity accessIdentity,
 	connection net.Conn,
 ) (*accessRuntime, *accessWorkerLease, func(), bool) {
+	if trafficWALUnavailable.Load() {
+		return nil, nil, func() {}, false
+	}
 	if !identity.valid() {
 		return nil, nil, func() {}, false
 	}
