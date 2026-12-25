@@ -326,6 +326,7 @@ internal sealed partial class MainWindow : Window
         var candidate = Draft();
         string missing = ConnectionPresentation.Missing(candidate.Profiles[candidate.SelectedSlot], requireHashes: !candidate.Profiles[candidate.SelectedSlot].Managed);
         if (missing.Length > 0) throw new ProfileEditException(missing, string.IsNullOrWhiteSpace(candidate.Profiles[candidate.SelectedSlot].Connection.Host) ? "profile_host" : string.IsNullOrEmpty(candidate.Profiles[candidate.SelectedSlot].Connection.Password) ? "profile_password" : "profile_hashes");
+        SetManualDisconnectSuppressed(false);
         StopSpeedTest("Подготавливается новое подключение. Замер отменён; после подключения запустите его заново.");
         using var cancellation = new CancellationTokenSource(); connectionCancellation = cancellation;
         connectionRequestInFlight = true; RefreshUiState();
@@ -391,6 +392,7 @@ internal sealed partial class MainWindow : Window
     private async Task DisconnectAsync()
     {
         CancelAutomaticStartup();
+        SetManualDisconnectSuppressed(true);
         hotspotPreparationSlot = -1;
         StopSpeedTest("Замер отменён при отключении подключения.");
         trustedResumeCancellation?.Cancel();
