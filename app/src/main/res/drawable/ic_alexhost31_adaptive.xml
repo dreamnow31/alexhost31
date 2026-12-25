@@ -6,8 +6,8 @@
     android:viewportHeight="108">
     <!-- Keep all foreground artwork inside Android's 66dp adaptive-icon safe zone. -->
     <group
-        android:scaleX="0.68"
-        android:scaleY="0.68"
+        android:scaleX="0.66"
+        android:scaleY="0.66"
         android:pivotX="54"
         android:pivotY="54">
         <path
