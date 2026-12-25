@@ -274,7 +274,7 @@ class MainActivity : ComponentActivity() {
     private fun maybeStartPreferredVpnOnProcessLaunch() {
         val isLauncherLaunch = intent.action == Intent.ACTION_MAIN &&
             intent.hasCategory(Intent.CATEGORY_LAUNCHER)
-        if (!isLauncherLaunch || !claimPreferredVpnAutoStartForProcess()) return
+        if (!isLauncherLaunch) return
 
         lifecycleScope.launch {
             val selectedProfile = withContext(Dispatchers.IO) {
@@ -293,6 +293,9 @@ class MainActivity : ComponentActivity() {
             val start = withContext(Dispatchers.IO) {
                 buildTunnelStartIntentFromSettings(this@MainActivity, selectedProfile)
             } ?: return@launch
+            // Claim only after all suspendable preparation has finished. If this
+            // Activity is recreated during preparation, its replacement can retry.
+            if (!preferredVpnAutoStartGate.claim()) return@launch
             val generation = TunnelAutomationRuntime.journal(applicationContext).snapshot().generation
             startActivity(
                 Intent(this@MainActivity, TunnelControlActivity::class.java)
@@ -302,9 +305,6 @@ class MainActivity : ComponentActivity() {
             )
         }
     }
-
-    private fun claimPreferredVpnAutoStartForProcess(): Boolean =
-        preferredVpnAutoStartGate.claim()
 
     override fun onStop() {
         super.onStop()
