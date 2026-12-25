@@ -18,13 +18,23 @@ internal fun shouldAttemptPreferredVpnOnProcessLaunch(
 /** Process-scoped one-shot gate; recreated only when Android starts a new app process. */
 internal class PreferredVpnAutoStartGate {
     private var claimed = false
+    private var suppressed = false
 
     @Synchronized
     fun claim(): Boolean {
-        if (claimed) return false
+        if (claimed || suppressed) return false
         claimed = true
         return true
     }
+
+    /** Explicit user disconnect cancels a claimed but not-yet-dispatched launch. */
+    @Synchronized
+    fun suppress() {
+        suppressed = true
+    }
+
+    @Synchronized
+    fun mayStart(): Boolean = !suppressed
 }
 
 internal fun resolveBootRestoreMode(value: Int?, legacyEnabled: Boolean): BootRestoreMode =
