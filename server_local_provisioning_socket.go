@@ -166,37 +166,20 @@ func handleLocalProvisioningSocketConn(conn net.Conn) {
 	switch request.Action {
 	case localProvisioningStatus:
 		dbMutex.Lock()
-		operation, found := provisioningOperationStatusLocked(request.OperationID)
+		response := localProvisioningStatusLocked(request)
 		dbMutex.Unlock()
-		if !found {
-			writeLocalProvisioningResponse(conn, localProvisioningResponse{
-				Version: localProvisioningProtocolVersion,
-				OK: false,
-				OperationID: request.OperationID,
-				Code: "operation_not_found",
-			})
-			return
-		}
-		if operation.AccountID != request.AccountID || operation.DeviceID != request.DeviceID {
-			writeLocalProvisioningResponse(conn, localProvisioningResponse{
-				Version: localProvisioningProtocolVersion,
-				OK: false,
-				OperationID: request.OperationID,
-				Code: "operation_binding_conflict",
-			})
-			return
-		}
-		writeLocalProvisioningResponse(conn, localProvisioningResponse{
-			Version: localProvisioningProtocolVersion,
-			OK: true,
-			OperationID: operation.OperationID,
-			State: string(operation.State),
-		})
-	case localProvisioningPrepare, localProvisioningCommit, localProvisioningAbort:
-		// The digest is deliberately derived and validated here even while
-		// mutation actions are gated off. This keeps the transport contract
-		// ready without pretending that an intent is a reserved WireGuard peer.
-		_ = digest
+		writeLocalProvisioningResponse(conn, response)
+	case localProvisioningPrepare:
+		dbMutex.Lock()
+		response := localProvisioningPrepareLocked(request, digest)
+		dbMutex.Unlock()
+		writeLocalProvisioningResponse(conn, response)
+	case localProvisioningAbort:
+		dbMutex.Lock()
+		response := localProvisioningAbortLocked(request)
+		dbMutex.Unlock()
+		writeLocalProvisioningResponse(conn, response)
+	case localProvisioningCommit:
 		writeLocalProvisioningResponse(conn, localProvisioningResponse{
 			Version: localProvisioningProtocolVersion,
 			OK: false,
@@ -219,4 +202,247 @@ func writeLocalProvisioningResponse(writer io.Writer, response localProvisioning
 
 func logLocalProvisioningSocketError(code string) {
 	log.Printf("[PROVISIONING] local socket: %s", code)
+}
+
+
+func localProvisioningStatusLocked(request localProvisioningRequest) localProvisioningResponse {
+	operation, found := provisioningOperationStatusLocked(request.OperationID)
+	if !found {
+		return localProvisioningResponse{
+			Version: localProvisioningProtocolVersion,
+			OK: false,
+			OperationID: request.OperationID,
+			Code: "operation_not_found",
+		}
+	}
+	if operation.AccountID != request.AccountID || operation.DeviceID != request.DeviceID {
+		return localProvisioningResponse{
+			Version: localProvisioningProtocolVersion,
+			OK: false,
+			OperationID: request.OperationID,
+			Code: "operation_binding_conflict",
+		}
+	}
+	response := localProvisioningResponse{
+		Version: localProvisioningProtocolVersion,
+		OK: true,
+		OperationID: operation.OperationID,
+		State: string(operation.State),
+	}
+	if operation.State == ProvisioningOperationPrepared {
+		device := db.Devices[operation.DeviceID]
+		if device == nil || device.IP != operation.ReservedIP ||
+			device.PubKey != operation.DevicePublicKey || device.PrivKey == "" {
+			return localProvisioningResponse{
+				Version: localProvisioningProtocolVersion,
+				OK: false,
+				OperationID: operation.OperationID,
+				State: string(operation.State),
+				Code: "operation_reconciliation_required",
+			}
+		}
+		response.ReservedIP = operation.ReservedIP
+		response.PublicKey = operation.DevicePublicKey
+	}
+	return response
+}
+
+func localProvisioningPrepareLocked(request localProvisioningRequest, digest string) localProvisioningResponse {
+	if db == nil {
+		return localProvisioningResponse{
+			Version: localProvisioningProtocolVersion,
+			OK: false,
+			OperationID: request.OperationID,
+			Code: "storage_unavailable",
+		}
+	}
+	if existing, found := provisioningOperationStatusLocked(request.OperationID); found {
+		if existing.AccountID != request.AccountID || existing.DeviceID != request.DeviceID ||
+			existing.RequestDigest != digest {
+			return localProvisioningResponse{
+				Version: localProvisioningProtocolVersion,
+				OK: false,
+				OperationID: request.OperationID,
+				Code: "operation_id_conflict",
+			}
+		}
+		if existing.State == ProvisioningOperationPrepared {
+			device := db.Devices[request.DeviceID]
+			if device == nil || device.IP != existing.ReservedIP ||
+				device.PubKey != existing.DevicePublicKey || device.PrivKey == "" {
+				return localProvisioningResponse{
+					Version: localProvisioningProtocolVersion,
+					OK: false,
+					OperationID: request.OperationID,
+					State: string(existing.State),
+					Code: "operation_reconciliation_required",
+				}
+			}
+			return localProvisioningResponse{
+				Version: localProvisioningProtocolVersion,
+				OK: true,
+				OperationID: existing.OperationID,
+				State: string(existing.State),
+				ReservedIP: existing.ReservedIP,
+				PublicKey: existing.DevicePublicKey,
+			}
+		}
+		return localProvisioningResponse{
+			Version: localProvisioningProtocolVersion,
+			OK: true,
+			OperationID: existing.OperationID,
+			State: string(existing.State),
+		}
+	}
+	if _, exists := db.Devices[request.DeviceID]; exists {
+		return localProvisioningResponse{
+			Version: localProvisioningProtocolVersion,
+			OK: false,
+			OperationID: request.OperationID,
+			Code: "device_already_exists",
+		}
+	}
+	reservedIP := getNextIP()
+	if reservedIP == "" {
+		return localProvisioningResponse{
+			Version: localProvisioningProtocolVersion,
+			OK: false,
+			OperationID: request.OperationID,
+			Code: "region_capacity_full",
+		}
+	}
+	privateKey, publicKey, err := generateKeyPair()
+	if err != nil {
+		return localProvisioningResponse{
+			Version: localProvisioningProtocolVersion,
+			OK: false,
+			OperationID: request.OperationID,
+			Code: "key_generation_failed",
+		}
+	}
+	if db.Devices == nil {
+		db.Devices = make(map[string]*ClientDevice)
+	}
+	device := &ClientDevice{
+		DeviceID: request.DeviceID,
+		IP: reservedIP,
+		PrivKey: privateKey,
+		PubKey: publicKey,
+	}
+	db.Devices[request.DeviceID] = device
+	operation, err := prepareProvisioningOperationLocked(ProvisioningOperationRequest{
+		OperationID: request.OperationID,
+		AccountID: request.AccountID,
+		DeviceID: request.DeviceID,
+		RequestDigest: digest,
+		ReservedIP: reservedIP,
+		DevicePublicKey: publicKey,
+	}, time.Now().UTC())
+	if err != nil {
+		delete(db.Devices, request.DeviceID)
+		return localProvisioningResponse{
+			Version: localProvisioningProtocolVersion,
+			OK: false,
+			OperationID: request.OperationID,
+			Code: "storage_unavailable",
+		}
+	}
+	return localProvisioningResponse{
+		Version: localProvisioningProtocolVersion,
+		OK: true,
+		OperationID: operation.OperationID,
+		State: string(operation.State),
+		ReservedIP: operation.ReservedIP,
+		PublicKey: operation.DevicePublicKey,
+	}
+}
+
+func localProvisioningAbortLocked(request localProvisioningRequest) localProvisioningResponse {
+	operation, found := provisioningOperationStatusLocked(request.OperationID)
+	if !found {
+		return localProvisioningResponse{
+			Version: localProvisioningProtocolVersion,
+			OK: false,
+			OperationID: request.OperationID,
+			Code: "operation_not_found",
+		}
+	}
+	if operation.AccountID != request.AccountID || operation.DeviceID != request.DeviceID {
+		return localProvisioningResponse{
+			Version: localProvisioningProtocolVersion,
+			OK: false,
+			OperationID: request.OperationID,
+			Code: "operation_binding_conflict",
+		}
+	}
+	if operation.State == ProvisioningOperationAborted {
+		return localProvisioningResponse{
+			Version: localProvisioningProtocolVersion,
+			OK: true,
+			OperationID: operation.OperationID,
+			State: string(operation.State),
+		}
+	}
+	if operation.State != ProvisioningOperationPrepared {
+		return localProvisioningResponse{
+			Version: localProvisioningProtocolVersion,
+			OK: false,
+			OperationID: operation.OperationID,
+			State: string(operation.State),
+			Code: "operation_state_conflict",
+		}
+	}
+	device := db.Devices[request.DeviceID]
+	if device != nil {
+		if operation.ReservedIP == "" || operation.DevicePublicKey == "" ||
+			device.IP != operation.ReservedIP || device.PubKey != operation.DevicePublicKey {
+			return localProvisioningResponse{
+				Version: localProvisioningProtocolVersion,
+				OK: false,
+				OperationID: operation.OperationID,
+				State: string(operation.State),
+				Code: "operation_reconciliation_required",
+			}
+		}
+		if provisioningDeviceInUseLocked(request.DeviceID) {
+			return localProvisioningResponse{
+				Version: localProvisioningProtocolVersion,
+				OK: false,
+				OperationID: operation.OperationID,
+				State: string(operation.State),
+				Code: "device_in_use",
+			}
+		}
+		delete(db.Devices, request.DeviceID)
+	}
+	updated, err := transitionProvisioningOperationLocked(
+		request.OperationID, ProvisioningOperationAborted, time.Now().UTC(),
+	)
+	if err != nil {
+		if device != nil {
+			db.Devices[request.DeviceID] = device
+		}
+		return localProvisioningResponse{
+			Version: localProvisioningProtocolVersion,
+			OK: false,
+			OperationID: operation.OperationID,
+			Code: "storage_unavailable",
+		}
+	}
+	return localProvisioningResponse{
+		Version: localProvisioningProtocolVersion,
+		OK: true,
+		OperationID: updated.OperationID,
+		State: string(updated.State),
+	}
+}
+
+func provisioningDeviceInUseLocked(deviceID string) bool {
+	for _, entry := range db.Passwords {
+		if entry != nil && entry.DeviceID == deviceID {
+			return true
+		}
+	}
+	_, adminDevice := adminDeviceIDSet(db)[deviceID]
+	return adminDevice
 }
