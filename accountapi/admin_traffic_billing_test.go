@@ -144,3 +144,37 @@ func TestAdminTrafficBillingSettingsPermissionsAndConflicts(t *testing.T) {
 		t.Fatal("unauthorized request changed traffic billing settings")
 	}
 }
+
+func TestAdminTrafficBillingSettingsPageServesAssets(t *testing.T) {
+	_, base := testAPI(t)
+	store := &trafficBillingAdminHTTPStore{
+		AccountStore: base,
+		identity: AdminIdentity{ID: "123e4567-e89b-12d3-a456-426614174000", Email: "billing@example.test", Role: "billing_admin"},
+		settings: AdminTrafficBillingSettings{Version: 1},
+	}
+	handler := NewHTTPHandlerWithAdmin(store, YooMoneyConfig{}, true)
+	for _, tc := range []struct {
+		path string
+		contentType string
+		want string
+	}{
+		{path: "/admin/billing/traffic", contentType: "text/html", want: "Оплата по фактическому трафику"},
+		{path: "/admin/billing/traffic/style.css", contentType: "text/css", want: ".warning"},
+		{path: "/admin/billing/traffic/app.js", contentType: "application/javascript", want: "/api/v1/admin/billing/traffic"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			if response.Code != http.StatusOK {
+				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+			}
+			if !strings.Contains(response.Header().Get("Content-Type"), tc.contentType) {
+				t.Fatalf("content type=%q, want %q", response.Header().Get("Content-Type"), tc.contentType)
+			}
+			if !strings.Contains(response.Body.String(), tc.want) {
+				t.Fatalf("response does not contain %q", tc.want)
+			}
+		})
+	}
+}
