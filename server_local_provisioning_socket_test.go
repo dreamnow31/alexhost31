@@ -162,3 +162,20 @@ func TestLocalProvisioningSocketRejectsNonUnixPeer(t *testing.T) {
 	}
 	<-done
 }
+
+
+func TestLocalProvisioningSocketRejectsRelativeConfigDirectory(t *testing.T) {
+	if err := startLocalProvisioningSocket(context.Background(), "."); err == nil {
+		t.Fatal("relative config directory was accepted")
+	}
+	_, err := callLocalProvisioningSocket(".", localProvisioningRequest{
+		Version: localProvisioningProtocolVersion,
+		OperationID: "operation-001",
+		AccountID: "account-001",
+		DeviceID: "device-001",
+		Action: localProvisioningStatus,
+	})
+	if err == nil {
+		t.Fatal("relative config directory was accepted by socket client")
+	}
+}
