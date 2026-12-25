@@ -77,6 +77,8 @@ type AccountResponse struct {
  Status string `json:"status"`
  DownBytes int64 `json:"down_bytes"`
  UpBytes int64 `json:"up_bytes"`
+ BillingDownBytes int64 `json:"billing_down_bytes"`
+ BillingUpBytes int64 `json:"billing_up_bytes"`
 }
 type accountActionRequest struct { AccountRef string `json:"account_ref"` }
 
