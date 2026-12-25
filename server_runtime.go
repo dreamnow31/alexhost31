@@ -562,23 +562,12 @@ func flushAccessTraffic() {
 
 	dbMutex.Lock()
 	defer dbMutex.Unlock()
-	for _, item := range items {
-		down := item.pendingDown.Swap(0)
-		up := item.pendingUp.Swap(0)
-		if down == 0 && up == 0 {
-			continue
-		}
-		if !addTrafficLocked(item.identity.password, item.identity.isMain, down, up) {
-			// The credential may have been removed or replaced after its runtime
-			// was created. Keep the delta pending: dropping it here would silently
-			// undercount usage. A later flush can apply it if the identity returns.
-			if down > 0 {
-				item.pendingDown.Add(down)
-			}
-			if up > 0 {
-				item.pendingUp.Add(up)
-			}
-		}
+	if err := flushAccessTrafficDurably(items); err != nil {
+		// The durable outbox remains the source of truth once a snapshot has
+		// been written. If writing the snapshot itself failed, its counters
+		// were not decremented and will be retried on the next flush.
+		atomic.StoreInt32(&dbTrafficDirty, 1)
+		log.Printf("[TRAFFIC] durable snapshot flush deferred: %v", err)
 	}
 }
 
