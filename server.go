@@ -262,6 +262,7 @@ type PasswordEntry struct {
 	UpBytes        int64                      `json:"up_bytes"`              // отдано клиентом
 	TrafficGeneration uint64                 `json:"traffic_generation,omitempty"`
 	TrafficSessionID string                  `json:"traffic_session_id,omitempty"`
+	TrafficHistory []TrafficGenerationSnapshot `json:"traffic_history,omitempty"`
 	Traffic        []TrafficBucket            `json:"traffic,omitempty"`
 	TrafficImports map[string]TrafficImport   `json:"traffic_imports,omitempty"`
 	Label          string                     `json:"label,omitempty"`
@@ -269,6 +270,13 @@ type PasswordEntry struct {
 	Ports          string                     `json:"ports,omitempty"` // "dtls,wg,tun"
 	IsDeactivated  bool                       `json:"is_deactivated,omitempty"`
 	BindHistory    []BindHistoryEntry         `json:"bind_history,omitempty"`
+}
+
+type TrafficGenerationSnapshot struct {
+	Generation uint64 `json:"generation"`
+	DownBytes int64 `json:"down_bytes"`
+	UpBytes int64 `json:"up_bytes"`
+	ObservedAt int64 `json:"observed_at"`
 }
 
 type TrafficImport struct {
