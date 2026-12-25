@@ -22,6 +22,17 @@ func TestPostgresWDTTImportIntegrationAppliesPerRecordOverridesAtomically(t *tes
 	}
 	compact := strings.ReplaceAll(adminID, "-", "")
 	adminEmail := "wdtt-admin-" + compact + "@example.test"
+	t.Cleanup(func() {
+		_, _ = store.db.Exec(`DELETE FROM account_audit_events WHERE account_id IN (SELECT account_id FROM wdtt_import_records WHERE source_namespace=$1)`, sourceNamespace)
+		_, _ = store.db.Exec(`DELETE FROM wdtt_import_records WHERE source_namespace=$1`, sourceNamespace)
+		_, _ = store.db.Exec(`DELETE FROM wdtt_import_batches WHERE source_namespace=$1`, sourceNamespace)
+		_, _ = store.db.Exec(`DELETE FROM subscriptions WHERE account_id IN (SELECT id FROM accounts WHERE username_normalized=$1)`, targetUsername)
+		_, _ = store.db.Exec(`DELETE FROM account_password_setup_tokens WHERE account_id IN (SELECT id FROM accounts WHERE username_normalized=$1)`, targetUsername)
+		_, _ = store.db.Exec(`DELETE FROM accounts WHERE username_normalized=$1`, targetUsername)
+		_, _ = store.db.Exec(`DELETE FROM admin_audit_events WHERE actor_admin_id=$1::uuid`, adminID)
+		_, _ = store.db.Exec(`DELETE FROM admin_users WHERE id=$1::uuid`, adminID)
+		_, _ = store.db.Exec(`DELETE FROM plans WHERE id=$1 OR id=$2`, defaultPlanID, overridePlanID)
+	})
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte("test-only-admin-password"), bcrypt.MinCost)
 	if err != nil {
 		t.Fatal(err)
@@ -94,18 +105,6 @@ func TestPostgresWDTTImportIntegrationAppliesPerRecordOverridesAtomically(t *tes
 	if result.Accounts[0].SetupToken == "" || result.Accounts[0].SourceFingerprint != sourceFingerprint {
 		t.Fatalf("setup credential or fingerprint missing: %+v", result.Accounts[0])
 	}
-	t.Cleanup(func() {
-		_, _ = store.db.Exec(`DELETE FROM account_audit_events WHERE account_id IN (SELECT account_id FROM wdtt_import_records WHERE source_namespace=$1)`, sourceNamespace)
-		_, _ = store.db.Exec(`DELETE FROM wdtt_import_records WHERE source_namespace=$1`, sourceNamespace)
-		_, _ = store.db.Exec(`DELETE FROM wdtt_import_batches WHERE source_namespace=$1`, sourceNamespace)
-		_, _ = store.db.Exec(`DELETE FROM subscriptions WHERE account_id IN (SELECT id FROM accounts WHERE username_normalized=$1)`, targetUsername)
-		_, _ = store.db.Exec(`DELETE FROM account_password_setup_tokens WHERE account_id IN (SELECT id FROM accounts WHERE username_normalized=$1)`, targetUsername)
-		_, _ = store.db.Exec(`DELETE FROM accounts WHERE username_normalized=$1`, targetUsername)
-		_, _ = store.db.Exec(`DELETE FROM admin_audit_events WHERE actor_admin_id=$1::uuid`, adminID)
-		_, _ = store.db.Exec(`DELETE FROM admin_users WHERE id=$1::uuid`, adminID)
-		_, _ = store.db.Exec(`DELETE FROM plans WHERE id=$1 OR id=$2`, defaultPlanID, overridePlanID)
-	})
-
 	var accountID, actualUsername, actualPlanID string
 	var deviceLimit int
 	var quota sql.NullInt64
