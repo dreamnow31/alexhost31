@@ -340,6 +340,19 @@ type Database struct {
 
 // deviceLimitReached is called while dbMutex is held. Existing devices can
 // reconnect at capacity; only a genuinely new device consumes a global slot.
+func registeredDeviceCount(loaded *Database) int {
+	if loaded == nil {
+		return 0
+	}
+	count := len(loaded.Devices)
+	for deviceID := range adminDeviceIDSet(loaded) {
+		if _, exists := loaded.Devices[deviceID]; !exists {
+			count++
+		}
+	}
+	return count
+}
+
 func deviceLimitReached(loaded *Database, deviceID string) bool {
 	if loaded == nil || deviceID == "" {
 		return false
@@ -347,11 +360,14 @@ func deviceLimitReached(loaded *Database, deviceID string) bool {
 	if _, exists := loaded.Devices[deviceID]; exists {
 		return false
 	}
+	if _, exists := adminDeviceIDSet(loaded)[deviceID]; exists {
+		return false
+	}
 	limit := loaded.MaxDevices
 	if limit < 1 || limit > maxAllowedDevices {
 		limit = defaultMaxDevices
 	}
-	return len(loaded.Devices) >= limit
+	return registeredDeviceCount(loaded) >= limit
 }
 
 type deviceInfoPayload struct {
