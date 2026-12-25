@@ -140,7 +140,7 @@ func TestRegionalTrafficSnapshotHTTPMapsReplayConflictAndBindingErrors(t *testin
 		t.Run(tc.name,func(t *testing.T) {
 			store := &regionalTrafficHTTPStore{AccountStore:base,err:tc.err}
 			handler := NewHTTPHandler(store)
-			body := `{"remote_account_ref":"central-account-ref","traffic_session_id":"AbCdEf0123456789_-AbCd","counter_generation":0,"sequence":1,"uploaded_bytes":100,"downloaded_bytes":250,"observed_at":"2026-12-25T10:00:00Z"}`
+			body := `{"remote_account_ref":"central-account-ref","traffic_session_id":"AbCdEf0123456789_-AbCd","counter_generation":0,"sequence":1,"uploaded_bytes":100,"downloaded_bytes":250,"observed_at":"2026-12-24T10:00:00Z"}`
 			req := httptest.NewRequest(http.MethodPost,"/internal/v1/regions/de-frankfurt/traffic-snapshots",strings.NewReader(body))
 			req.Header.Set("Authorization","Bearer "+strings.Repeat("t",40))
 			rec := httptest.NewRecorder()
