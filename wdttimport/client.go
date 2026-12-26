@@ -75,7 +75,6 @@ func NewClient(baseURL, username, password string, supplied *http.Client) (*Clie
    for _,candidate:=range ips {
     conn,dialErr:=dialer.DialContext(ctx,network,net.JoinHostPort(candidate.IP.String(),port))
     if dialErr==nil { return conn,nil }
-    _=dialErr
    }
    return nil,errors.New("could not connect to WDTT destination")
   }
