@@ -9,7 +9,7 @@ class TransferFilesTest {
     @Test
     fun readsWellFormedUtf8WithoutChangingContent() {
         val content = """{"format":"wdtt-plus-transfer","name":"Тариф"}"""
-        val result = readBoundedTransferText(
+        val result = TransferFiles.readBoundedTransferText(
             ByteArrayInputStream(content.toByteArray(Charsets.UTF_8))
         )
         assertEquals(content, result)
@@ -19,7 +19,7 @@ class TransferFilesTest {
     fun rejectsMalformedUtf8InsteadOfReplacingInvalidBytes() {
         val invalid = byteArrayOf(0xC3.toByte(), 0x28)
         assertThrows(IllegalArgumentException::class.java) {
-            readBoundedTransferText(ByteArrayInputStream(invalid))
+            TransferFiles.readBoundedTransferText(ByteArrayInputStream(invalid))
         }
     }
 
@@ -41,13 +41,13 @@ class TransferFilesTest {
             }
         }
 
-        assertEquals(content, readBoundedTransferText(unusualStream))
+        assertEquals(content, TransferFiles.readBoundedTransferText(unusualStream))
     }
 
     @Test
     fun acceptsTransferFileAtExactFiveMegabyteLimit() {
         val exactLimit = ByteArray(5 * 1024 * 1024) { 'a'.code.toByte() }
-        val result = readBoundedTransferText(ByteArrayInputStream(exactLimit))
+        val result = TransferFiles.readBoundedTransferText(ByteArrayInputStream(exactLimit))
         assertEquals(exactLimit.size, result.length)
     }
 
@@ -55,7 +55,7 @@ class TransferFilesTest {
     fun rejectsTransferFileLargerThanFiveMegabytes() {
         val oversized = ByteArray(5 * 1024 * 1024 + 1)
         assertThrows(IllegalArgumentException::class.java) {
-            readBoundedTransferText(ByteArrayInputStream(oversized))
+            TransferFiles.readBoundedTransferText(ByteArrayInputStream(oversized))
         }
     }
 }
