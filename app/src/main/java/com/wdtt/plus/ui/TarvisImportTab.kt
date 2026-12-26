@@ -408,7 +408,6 @@ internal fun formatImportExpiry(unixSeconds: Long?): String =
 private const val TARVIS_STAGING_PREFERENCES = "tarvis_import_staging"
 private const val TARVIS_STAGING_KEY_PREFIX = "key_"
 private const val TARVIS_STAGING_USED_PREFIX = "used_"
-private const val TARVIS_STAGING_KEY_CACHE_LIMIT = 32
 
 /**
  * Persist the idempotency key before the network request. Re-selecting and
@@ -423,7 +422,7 @@ internal fun getOrCreateTarvisStagingIdempotencyKey(context: Context, requestFin
     )
     val keyName = TARVIS_STAGING_KEY_PREFIX + requestFingerprint
     val usedName = TARVIS_STAGING_USED_PREFIX + requestFingerprint
-    val existing = preferences.getString(keyName, null)
+    val existing = runCatching { preferences.getString(keyName, null) }.getOrNull()
     if (existing != null && existing.matches(Regex("^tarvis-[0-9a-fA-F-]{36}$"))) {
         check(preferences.edit().putLong(usedName, System.currentTimeMillis()).commit()) {
             "Не удалось сохранить состояние безопасного повтора импорта."
@@ -439,23 +438,6 @@ internal fun getOrCreateTarvisStagingIdempotencyKey(context: Context, requestFin
         "Не удалось сохранить состояние безопасного повтора импорта."
     }
 
-    val cachedFingerprints = preferences.all.keys
-        .filter { it.startsWith(TARVIS_STAGING_KEY_PREFIX) }
-        .map { it.removePrefix(TARVIS_STAGING_KEY_PREFIX) }
-    if (cachedFingerprints.size > TARVIS_STAGING_KEY_CACHE_LIMIT) {
-        val stale = cachedFingerprints
-            .filter { it != requestFingerprint }
-            .sortedBy { preferences.getLong(TARVIS_STAGING_USED_PREFIX + it, 0L) }
-            .take(cachedFingerprints.size - TARVIS_STAGING_KEY_CACHE_LIMIT)
-        if (stale.isNotEmpty()) {
-            val edit = preferences.edit()
-            stale.forEach {
-                edit.remove(TARVIS_STAGING_KEY_PREFIX + it)
-                edit.remove(TARVIS_STAGING_USED_PREFIX + it)
-            }
-            check(edit.commit()) { "Не удалось обновить хранилище повторов импорта." }
-        }
-    }
     return created
 }
 
