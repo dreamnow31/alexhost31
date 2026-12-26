@@ -16,12 +16,15 @@ const maxTarvisImportRequestBytes = 1 << 20
 type tarvisImportStageHTTPClient struct {
 	TargetPlanID         string     `json:"target_plan_id"`
 	DurationDays         int        `json:"duration_days"`
+	SourceLabel          string     `json:"source_label"`
 	SourceRecordSHA256   string     `json:"source_record_sha256"`
 	SourceStatus         string     `json:"source_status"`
 	SourceExpiresAt      *time.Time `json:"source_expires_at,omitempty"`
 	TrafficBytes         int64      `json:"traffic_bytes"`
 	DownloadTrafficBytes int64      `json:"download_traffic_bytes"`
 	UploadTrafficBytes   int64      `json:"upload_traffic_bytes"`
+	DownloadSpeedKbps    int64      `json:"download_speed_kbps"`
+	UploadSpeedKbps      int64      `json:"upload_speed_kbps"`
 	QuotaMode            string     `json:"quota_mode"`
 	QuotaBytes           *int64     `json:"quota_bytes,omitempty"`
 	DownloadQuotaBytes   *int64     `json:"download_quota_bytes,omitempty"`
@@ -97,12 +100,15 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 		request.Clients = append(request.Clients, TarvisImportStageClient{
 			TargetPlanID: client.TargetPlanID,
 			DurationDays: client.DurationDays,
+			SourceLabel: client.SourceLabel,
 			SourceRecordSHA256: sourceDigest,
 			SourceStatus: client.SourceStatus,
 			SourceExpiresAt: client.SourceExpiresAt,
 			TrafficBytes: client.TrafficBytes,
 			DownloadTrafficBytes: client.DownloadTrafficBytes,
 			UploadTrafficBytes: client.UploadTrafficBytes,
+			DownloadSpeedKbps: client.DownloadSpeedKbps,
+			UploadSpeedKbps: client.UploadSpeedKbps,
 			QuotaMode: quotaMode,
 			QuotaBytes: client.QuotaBytes,
 			DownloadQuotaBytes: client.DownloadQuotaBytes,
