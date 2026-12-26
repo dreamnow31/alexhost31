@@ -15,13 +15,13 @@ import org.junit.Test
 
 class ThemeDefaultsTest {
     @Test
-    fun freshInstallUsesAnimeAeroDarkThemeByDefault() {
-        assertEquals("dark", DEFAULT_THEME_MODE)
+    fun freshInstallUsesBrightThemeByDefault() {
+        assertEquals("light", DEFAULT_THEME_MODE)
     }
 
     @Test
-    fun freshInstallUsesAnimeAeroPaletteByDefault() {
-        assertEquals("anime-aero", DEFAULT_THEME_PALETTE)
+    fun freshInstallUsesBrightPaletteByDefault() {
+        assertEquals("bright", DEFAULT_THEME_PALETTE)
     }
 
     @Test
@@ -33,6 +33,12 @@ class ThemeDefaultsTest {
     fun animeAeroPaletteResolvesToNeonBlueLightAndDarkColors() {
         assertEquals(Color(0xFF075985), getAppColorScheme("anime-aero", isDark = false).primary)
         assertEquals(Color(0xFF75C8FF), getAppColorScheme("anime-aero", isDark = true).primary)
+    }
+
+    @Test
+    fun forestPaletteUsesDistinctGreenAccentsInBothModes() {
+        assertEquals(Color(0xFF2E6B45), getAppColorScheme("forest", isDark = false).primary)
+        assertEquals(Color(0xFF9BD4A8), getAppColorScheme("forest", isDark = true).primary)
     }
 
     @Test
@@ -111,13 +117,13 @@ class ThemeDefaultsTest {
     }
 
     @Test
-    fun freshInstallUsesAnimeAeroWithoutSystemDynamicColors() {
+    fun freshInstallUsesBrightThemeWithoutSystemDynamicColors() {
         val defaults = resolveThemePreferenceDefaults(
             isExistingInstall = false,
             supportsDynamicColor = true,
         )
-        assertEquals("dark", defaults.mode)
-        assertEquals("anime-aero", defaults.palette)
+        assertEquals("light", defaults.mode)
+        assertEquals("bright", defaults.palette)
         assertEquals(false, defaults.dynamicColor)
     }
 
@@ -152,15 +158,15 @@ class ThemeDefaultsTest {
     }
 
     @Test
-    fun themeMigrationUsesAnimeAeroDefaultsForFreshInstallWithoutPreferences() {
+    fun themeMigrationUsesBrightDefaultsForFreshInstallWithoutPreferences() {
         val prefs = mutablePreferencesOf()
         SettingsStore.initializeThemePreferenceDefaults(
             prefs,
             resolveThemePreferenceDefaults(isExistingInstall = false, supportsDynamicColor = true),
         )
         val values = prefs.asMap().entries.associate { it.key.name to it.value }
-        assertEquals("dark", values["theme_mode"])
-        assertEquals("anime-aero", values["theme_palette"])
+        assertEquals("light", values["theme_mode"])
+        assertEquals("bright", values["theme_palette"])
         assertEquals(false, values["is_dynamic_color"])
     }
     @Test
