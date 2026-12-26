@@ -1224,6 +1224,12 @@ private fun SummaryTile(
     }
 }
 
+internal fun accountPasswordVisualTransformation(isVisible: Boolean): VisualTransformation =
+    if (isVisible) VisualTransformation.None else PasswordVisualTransformation()
+
+internal fun accountPasswordToggleLabel(isVisible: Boolean): String =
+    if (isVisible) "Скрыть пароль" else "Показать пароль"
+
 private fun formatBytes(bytes: Long): String {
     if (bytes < 0) return "—"
     if (bytes < 1_000_000_000L) return String.format(Locale.getDefault(), "%.0f МБ", bytes / 1_000_000.0)
