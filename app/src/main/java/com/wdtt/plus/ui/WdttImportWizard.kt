@@ -477,15 +477,24 @@ internal fun WdttImportWizard(
                                         sourceHost = decoded.sourceHost
                                         decoded.database
                                     }
-                                    val identityKey = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    val sourceId = stableWdttOfflineSourceId(document!!, sourceHost)
+                                    val authenticatedToken = adminToken
+                                    val identityKey = if (authenticatedToken != null) {
+                                        // Authenticated previews use the server's namespace key so
+                                        // fingerprints are compatible with the offline commit API.
+                                        api.offlineIdentityKey(authenticatedToken, sourceId)
+                                    } else {
                                         WdttIdentityKey.getOrCreate()
                                     }
-                                    val sourceId = stableWdttOfflineSourceId(document!!, sourceHost)
-                                    offlinePreview = WdttOfflineBackupPreviewBuilder.build(
-                                        database!!,
-                                        sourceId,
-                                        identityKey,
-                                    )
+                                    try {
+                                        offlinePreview = WdttOfflineBackupPreviewBuilder.build(
+                                            database!!,
+                                            sourceId,
+                                            identityKey,
+                                        )
+                                    } finally {
+                                        (identityKey as? com.wdtt.plus.account.WdttOfflineIdentityKey)?.destroy()
+                                    }
                                     selectedOfflineFingerprints.clear()
                                     offlineSearch = ""
                                     offlineStatusFilter = "all"
@@ -678,7 +687,16 @@ internal fun WdttImportWizard(
                         plans = eligiblePlans
                         selectedPlan = eligiblePlans.firstOrNull()
                         adminToken = token
-                        status = "Вход выполнен. Выберите источник WDTT."
+                        // A pre-login preview uses a device-local key. Discard it so the
+                        // next decryption obtains the authenticated server-issued key.
+                        val hadLocalPreview = offlinePreview != null
+                        offlinePreview = null
+                        selectedOfflineFingerprints.clear()
+                        if (hadLocalPreview) {
+                            status = "Вход выполнен. Повторно расшифруйте резервную копию для защищённого предпросмотра."
+                        } else {
+                            status = "Вход выполнен. Выберите источник WDTT."
+                        }
                     }
                 },
             ) { Text("Войти") }
