@@ -144,31 +144,44 @@ object TransferFiles {
             val longest = maxOf(width, height)
             if (longest > 2400) {
                 val scale = 2400f / longest
-                decoder.setTargetSize((width * scale).toInt(), (height * scale).toInt())
+                decoder.setTargetSize((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1))
             }
-        }.copy(Bitmap.Config.ARGB_8888, false)
-        return decodeQrBitmap(bitmap)
+        }
+        return try {
+            decodeQrBitmap(bitmap)
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     private fun decodeQrBitmap(bitmap: Bitmap): String {
         val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        val sourcePixels = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
         val hints = mapOf(
             DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
             DecodeHintType.TRY_HARDER to true,
             DecodeHintType.CHARACTER_SET to "UTF-8"
         )
         val reader = MultiFormatReader().apply { setHints(hints) }
-        return runCatching {
-            reader.decodeWithState(BinaryBitmap(HybridBinarizer(sourcePixels))).text
-        }.recoverCatching {
+        try {
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            val sourcePixels = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
+            return try {
+                reader.decodeWithState(BinaryBitmap(HybridBinarizer(sourcePixels))).text
+            } catch (_: Exception) {
+                reader.reset()
+                reader.setHints(hints)
+                runCatching {
+                    reader.decodeWithState(
+                        BinaryBitmap(HybridBinarizer(InvertedLuminanceSource(sourcePixels)))
+                    ).text
+                }.getOrElse {
+                    throw IllegalArgumentException("На выбранном изображении не найден читаемый QR-код.")
+                }
+            }
+        } finally {
             reader.reset()
-            reader.setHints(hints)
-            reader.decodeWithState(BinaryBitmap(HybridBinarizer(InvertedLuminanceSource(sourcePixels)))).text
-        }.getOrElse {
-            throw IllegalArgumentException("На выбранном изображении не найден читаемый QR-код.")
-        }.also { reader.reset() }
+            pixels.fill(0)
+        }
     }
 
     fun readText(context: Context, uri: Uri): String {
