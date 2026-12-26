@@ -300,7 +300,7 @@ internal class WdttImportApi(
         records.forEach { record ->
             require(record.sourceKey.matches(Regex("[0-9a-f]{64}")))
             require(record.username == "wdtt_${record.sourceKey.take(20)}")
-            require(record.importable && !record.duplicate && record.activeKnown && !record.expiryNeedsReview)
+            require(record.importable && !record.duplicate && record.active && record.activeKnown && !record.expiryNeedsReview)
             require(record.requiresPasswordReset)
             require(record.displayName.toByteArray(Charsets.UTF_8).size <= 100)
             require(record.trafficUsedLabel.toByteArray(Charsets.UTF_8).size <= 64)
