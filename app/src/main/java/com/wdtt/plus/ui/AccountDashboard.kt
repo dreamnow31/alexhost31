@@ -454,6 +454,7 @@ fun AccountDashboard(
                                 Text(device.displayName, fontWeight = FontWeight.SemiBold)
                                 Text("${accountDevicePlatformLabel(device.platform)} · ${deviceBillingStatusLabel(device.billingStatus)}", style = MaterialTheme.typography.bodySmall)
                                 device.billingPeriodEndsAt?.let { Text("Оплачено до: ${formatBillingHistoryDate(it)}", style = MaterialTheme.typography.bodySmall) }
+                                device.lastSeenAt?.let { Text("Последняя активность: ${formatBillingHistoryDate(it)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             }
                             TextButton(enabled = !isBusy, onClick = {
                                 selectedDeviceToRevoke = device
