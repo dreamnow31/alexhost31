@@ -394,7 +394,7 @@ internal fun WdttImportWizard(
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Зашифрованная резервная копия TARVIS", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Выберите .wdtt или JSON-файл экспорта. Файл проверяется и расшифровывается на устройстве; пароль резервной копии не отправляется на сервер.",
+                    "Выберите зашифрованную резервную копию .wdtt. Файл проверяется и расшифровывается на устройстве; пароль резервной копии не отправляется на сервер.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 TextButton(
@@ -437,7 +437,7 @@ internal fun WdttImportWizard(
                                 offlineBackupSummary = "Локальная проверка пройдена. Записей пользователей: $clients; записей устройств: $devices. Старые пароли и VPN-ключи не извлекаются в интерфейс."
                                 status = "Резервная копия успешно расшифрована и проверена локально. Следующий этап — безопасный предпросмотр и передача только разрешённых полей."
                             } finally {
-                                password.fill('\\u0000')
+                                password.fill('\u0000')
                                 documentBytes?.fill(0)
                                 database?.fill(0)
                             }
