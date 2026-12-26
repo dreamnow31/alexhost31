@@ -164,7 +164,7 @@ internal object WdttOfflineBackupPreviewBuilder {
                     "disabled" -> disabled++
                 }
                 result += WdttOfflinePreviewClient(
-                    sourceFingerprint = keyedFingerprint(identityKey, sourceId, "client", sourceKey),
+                    sourceFingerprint = keyedSourceFingerprint(identityKey, sourceId, sourceKey),
                     label = safeLabel(exactString(record, "label", "")),
                     accessStatus = status,
                     expiresAtEpochSeconds = expiresAt.takeIf { it > 0L },
@@ -221,6 +221,29 @@ internal object WdttOfflineBackupPreviewBuilder {
             throw IllegalArgumentException()
         } catch (_: NumberFormatException) {
             throw IllegalArgumentException()
+        }
+    }
+
+    /**
+     * Matches wdttimport.sourceKey on the API: HMAC-SHA256(key, namespace || NUL || raw value).
+     * This is the exact fingerprint verified by the offline import transaction.
+     */
+    private fun keyedSourceFingerprint(key: SecretKey, sourceNamespace: String, rawSourceKey: String): String {
+        val namespaceBytes = sourceNamespace.toByteArray(Charsets.UTF_8)
+        val valueBytes = rawSourceKey.toByteArray(Charsets.UTF_8)
+        var digest: ByteArray? = null
+        val mac = Mac.getInstance("HmacSHA256")
+        try {
+            mac.init(key)
+            mac.update(namespaceBytes)
+            mac.update(0)
+            digest = mac.doFinal(valueBytes)
+            return digest.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+        } finally {
+            namespaceBytes.fill(0)
+            valueBytes.fill(0)
+            digest?.fill(0)
+            mac.reset()
         }
     }
 
