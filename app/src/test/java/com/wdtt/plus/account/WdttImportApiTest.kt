@@ -237,6 +237,37 @@ class WdttImportApiTest {
     }
 
     @Test
+    fun missingOverrideCapabilityDefaultsToDisabledForOlderServers() {
+        val preview = WdttImportApi.parsePreview(JSONObject()
+            .put("source_version", "1.5.76")
+            .put("source_namespace", "https://panel.example/wdtt")
+            .put("total", 0)
+            .put("duplicates", 0)
+            .put("invalid", 0)
+            .put("skipped_main", 0)
+            .put("users", JSONArray()))
+        assertFalse(preview.supportsUserOverrides)
+    }
+
+    @Test
+    fun malformedOverrideCapabilityIsRejected() {
+        try {
+            WdttImportApi.parsePreview(JSONObject()
+                .put("source_version", "1.5.76")
+                .put("source_namespace", "https://panel.example/wdtt")
+                .put("total", 0)
+                .put("duplicates", 0)
+                .put("invalid", 0)
+                .put("skipped_main", 0)
+                .put("supports_user_overrides", "true")
+                .put("users", JSONArray()))
+            fail("A malformed override capability must not be coerced.")
+        } catch (_: IOException) {
+            // Expected: only an explicit JSON boolean enables per-record editing.
+        }
+    }
+
+    @Test
     fun previewDetectsDuplicateUsernamesAndSourceKeysEvenIfServerDoesNotFlagThem() {
         val sameKey = "a".repeat(64)
         val preview = WdttImportApi.parsePreview(JSONObject()
