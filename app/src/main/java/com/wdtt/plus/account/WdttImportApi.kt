@@ -505,6 +505,9 @@ internal class WdttImportApi(
         internal fun parseCommitResult(json: JSONObject): WdttImportCommitResult {
             val items = json.optJSONArray("accounts")
                 ?: throw IOException("WDTT import response is missing account credentials.")
+            if (items.length() !in 1..20) {
+                throw IOException("WDTT import response contains an invalid number of account credentials.")
+            }
             val accounts = buildList {
                 for (index in 0 until items.length()) {
                     val item = items.optJSONObject(index)
@@ -512,9 +515,9 @@ internal class WdttImportApi(
                     add(parseAccountResult(item))
                 }
             }
-            val imported = json.requiredInt("imported").coerceAtLeast(0)
+            val imported = json.requiredInt("imported")
             val batchId = json.requiredString("batch_id")
-            if (batchId.isBlank() || imported == 0 || accounts.size != imported) {
+            if (batchId.isBlank() || imported !in 1..20 || accounts.size != imported) {
                 throw IOException("WDTT import response is incomplete; use audited setup-token recovery for the selected accounts.")
             }
             return WdttImportCommitResult(
