@@ -1107,6 +1107,7 @@ internal fun billingHistoryKindLabel(kind: String): String = when (kind.trim().l
     "subscription_charge" -> "Оплата подписки"
     "tariff_purchase" -> "Покупка тарифа"
     "device_charge" -> "Оплата дополнительного устройства"
+    "custom_operation" -> "Пользовательская операция"
     else -> kind.trim().takeIf { it.isNotEmpty() }?.replace('_', ' ')?.replaceFirstChar { it.uppercase() }
         ?: "Тип операции неизвестен"
 }
