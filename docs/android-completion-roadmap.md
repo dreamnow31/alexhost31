@@ -126,3 +126,7 @@ A stage is complete only when code is reviewed, relevant automated checks pass, 
 
 - PR #210/#212 launcher-test stack correction: the parent cabinet branch now asserts the foreground asset actually present before the branding PR; PR #252 updates that assertion together with the AlexHost31 adaptive foreground resources. Fresh Android CI is running on both parent and child heads.
 - PR #235/#236 preferred-VPN stack correction: the launch parent no longer references the durable manual-disconnect API introduced by its child. The child retains persisted suppression checks for launcher/boot restoration and explicit manual reconnect. Fresh Android CI is running on the parent head; the child head's earlier CI was green and must be revalidated against the updated base before merge.
+
+
+- PR #235 fallback-journal regression tests now confirm VPN1 fallback before asserting PREVIOUS boot restoration; unconfirmed starts are intentionally not restored. The no-fallback stop-reason list no longer contradicts the required fallback on a failed restore of a saved secondary profile. Fresh Android/Go/Windows CI is running.
+- PR #237's API 35 emulator instrumentation job now has a 45-minute job timeout in addition to the 15-minute emulator boot timeout; a fresh workflow run is queued.
