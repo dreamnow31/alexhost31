@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import javax.crypto.Mac
 import javax.crypto.SecretKey
+import javax.crypto.spec.SecretKeySpec
 import java.time.Instant
 import java.time.LocalDate
 
@@ -232,9 +233,10 @@ internal object WdttOfflineBackupPreviewBuilder {
         val namespaceBytes = sourceNamespace.toByteArray(Charsets.UTF_8)
         val valueBytes = rawSourceKey.toByteArray(Charsets.UTF_8)
         var digest: ByteArray? = null
+        val encodedKey = key.encoded ?: throw IllegalArgumentException("WDTT identity key is not exportable")
         val mac = Mac.getInstance("HmacSHA256")
         try {
-            mac.init(key)
+            mac.init(SecretKeySpec(encodedKey, "HmacSHA256"))
             mac.update(namespaceBytes)
             mac.update(0)
             digest = mac.doFinal(valueBytes)
@@ -242,6 +244,7 @@ internal object WdttOfflineBackupPreviewBuilder {
         } finally {
             namespaceBytes.fill(0)
             valueBytes.fill(0)
+            encodedKey.fill(0)
             digest?.fill(0)
             mac.reset()
         }
@@ -252,9 +255,10 @@ internal object WdttOfflineBackupPreviewBuilder {
         val kindBytes = kind.toByteArray(Charsets.UTF_8)
         val valueBytes = value.toByteArray(Charsets.UTF_8)
         var digest: ByteArray? = null
+        val encodedKey = key.encoded ?: throw IllegalArgumentException("WDTT identity key is not exportable")
         val mac = Mac.getInstance("HmacSHA256")
         try {
-            mac.init(key)
+            mac.init(SecretKeySpec(encodedKey, "HmacSHA256"))
             mac.update(sourceBytes)
             mac.update(0)
             mac.update(kindBytes)
@@ -263,6 +267,7 @@ internal object WdttOfflineBackupPreviewBuilder {
             return digest.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
         } finally {
             sourceBytes.fill(0)
+            encodedKey.fill(0)
             kindBytes.fill(0)
             valueBytes.fill(0)
             digest?.fill(0)
