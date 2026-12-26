@@ -155,6 +155,113 @@ data class AdminTarvisImportStatus(
     val clients: List<AdminTarvisImportClientStatus>,
 )
 
+private val adminTarvisOperationIdPattern =
+    Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+private val adminTarvisStates = setOf(
+    "received", "validated", "staged", "provisioning", "verifying",
+    "completed", "compensation_required", "rolled_back", "failed",
+)
+
+private fun JSONObject.requiredAdminString(key: String, maxLength: Int, allowBlank: Boolean = false): String {
+    val value = opt(key) as? String
+        ?: throw IllegalArgumentException("Ответ Account API содержит некорректное поле $key.")
+    require(value.length <= maxLength && (allowBlank || value.isNotBlank()) && value.none { it.isISOControl() }) {
+        "Ответ Account API содержит некорректное поле $key."
+    }
+    return value
+}
+
+private fun JSONObject.optionalAdminString(key: String, maxLength: Int): String? {
+    if (!has(key) || isNull(key)) return null
+    return requiredAdminString(key, maxLength, allowBlank = true)
+}
+
+private fun JSONObject.requiredAdminInt(key: String, min: Int, max: Int): Int {
+    val number = opt(key) as? Number
+        ?: throw IllegalArgumentException("Ответ Account API содержит некорректное поле $key.")
+    val value = when (number) {
+        is Int -> number.toLong()
+        is Long -> number
+        else -> throw IllegalArgumentException("Ответ Account API содержит некорректное поле $key.")
+    }
+    require(value in min.toLong()..max.toLong()) {
+        "Ответ Account API содержит некорректное поле $key."
+    }
+    return value.toInt()
+}
+
+internal fun parseAdminTarvisImportOperation(response: JSONObject): AdminTarvisImportOperation {
+    val operationId = response.requiredAdminString("operation_id", 36)
+    require(adminTarvisOperationIdPattern.matches(operationId)) {
+        "Ответ Account API содержит некорректный идентификатор операции."
+    }
+    val state = response.requiredAdminString("state", 32)
+    require(state in adminTarvisStates) { "Ответ Account API содержит неизвестное состояние операции." }
+    return AdminTarvisImportOperation(
+        operationId = operationId,
+        targetRegionId = response.requiredAdminString("target_region_id", 64),
+        state = state,
+        clientCount = response.requiredAdminInt("client_count", 1, 500),
+    )
+}
+
+internal fun parseAdminTarvisImportStatus(response: JSONObject): AdminTarvisImportStatus {
+    val operationId = response.requiredAdminString("operation_id", 36)
+    require(adminTarvisOperationIdPattern.matches(operationId)) {
+        "Ответ Account API содержит некорректный идентификатор операции."
+    }
+    val state = response.requiredAdminString("state", 32)
+    require(state in adminTarvisStates) { "Ответ Account API содержит неизвестное состояние операции." }
+    val clientCount = response.requiredAdminInt("client_count", 1, 500)
+    val clients = response.opt("clients") as? JSONArray
+        ?: throw IllegalArgumentException("Ответ Account API не содержит список клиентов операции.")
+    require(clients.length() == clientCount) {
+        "Ответ Account API содержит неполный список клиентов операции."
+    }
+    val seenIndexes = mutableSetOf<Int>()
+    val parsedClients = buildList {
+        for (index in 0 until clients.length()) {
+            val item = clients.opt(index) as? JSONObject
+                ?: throw IllegalArgumentException("Ответ Account API содержит некорректную запись клиента.")
+            val clientIndex = item.requiredAdminInt("client_index", 0, 499)
+            require(seenIndexes.add(clientIndex)) {
+                "Ответ Account API содержит повторяющиеся записи клиентов."
+            }
+            val sourceStatus = item.requiredAdminString("source_status", 16)
+            require(sourceStatus in setOf("active", "expired", "disabled")) {
+                "Ответ Account API содержит неизвестный исходный статус клиента."
+            }
+            val clientState = item.requiredAdminString("state", 32)
+            require(clientState in adminTarvisStates) {
+                "Ответ Account API содержит неизвестное состояние клиента."
+            }
+            val failureCode = item.optionalAdminString("failure_code", 64)
+            require(failureCode == null || failureCode.matches(Regex("^[a-z0-9_]{1,64}$"))) {
+                "Ответ Account API содержит некорректный код ошибки клиента."
+            }
+            add(AdminTarvisImportClientStatus(
+                clientIndex = clientIndex,
+                sourceLabel = item.requiredAdminString("source_label", 80, allowBlank = true),
+                sourceStatus = sourceStatus,
+                state = clientState,
+                failureCode = failureCode,
+            ))
+        }
+    }
+    val failureCode = response.optionalAdminString("failure_code", 64)
+    require(failureCode == null || failureCode.matches(Regex("^[a-z0-9_]{1,64}$"))) {
+        "Ответ Account API содержит некорректный код ошибки операции."
+    }
+    return AdminTarvisImportStatus(
+        operationId = operationId,
+        targetRegionId = response.requiredAdminString("target_region_id", 64),
+        state = state,
+        clientCount = clientCount,
+        failureCode = failureCode,
+        clients = parsedClients,
+    )
+}
+
 class AdminConsoleApi(context: Context) {
     private val appContext = context.applicationContext
     private val baseUrl = BuildConfig.ALEXHOST31_ACCOUNT_API_URL.trimEnd('/')
@@ -361,37 +468,23 @@ class AdminConsoleApi(context: Context) {
             .put("idempotency_key", idempotencyKey)
             .put("source_format_version", preview.sourceFormatVersion)
             .put("clients", clients))
-        AdminTarvisImportOperation(
-            operationId = response.getString("operation_id"),
-            targetRegionId = response.getString("target_region_id"),
-            state = response.getString("state"),
-            clientCount = response.optInt("client_count"),
-        )
+        parseAdminTarvisImportOperation(response).also { operation ->
+            require(operation.targetRegionId == targetRegionId) {
+                "Account API вернул операцию для другой локации."
+            }
+        }
     }
 
     suspend fun getTarvisImportStatus(operationId: String) = withContext(Dispatchers.IO) {
+        require(adminTarvisOperationIdPattern.matches(operationId)) {
+            "Некорректный идентификатор операции TARVIS."
+        }
         val response = request("GET", "/api/v1/admin/tarvis-imports/$operationId")
-        val clients = response.optJSONArray("clients") ?: JSONArray()
-        val parsedClients = buildList {
-            for (i in 0 until clients.length()) {
-                val item = clients.getJSONObject(i)
-                add(AdminTarvisImportClientStatus(
-                    clientIndex = item.optInt("client_index"),
-                    sourceLabel = item.optString("source_label"),
-                    sourceStatus = item.optString("source_status"),
-                    state = item.optString("state"),
-                    failureCode = item.optString("failure_code").takeIf { it.isNotBlank() && it != "null" },
-                ))
+        parseAdminTarvisImportStatus(response).also { status ->
+            require(status.operationId == operationId) {
+                "Account API вернул статус другой операции."
             }
         }
-        AdminTarvisImportStatus(
-            operationId = response.getString("operation_id"),
-            targetRegionId = response.getString("target_region_id"),
-            state = response.getString("state"),
-            clientCount = response.optInt("client_count"),
-            failureCode = response.optString("failure_code").takeIf { it.isNotBlank() && it != "null" },
-            clients = parsedClients,
-        )
     }
 
     private fun request(method: String, path: String, body: JSONObject? = null): JSONObject {
