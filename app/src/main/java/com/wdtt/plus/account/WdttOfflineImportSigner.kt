@@ -86,7 +86,9 @@ internal object WdttOfflineImportSigner {
             add(record.duplicate.toString())
             add(record.importable.toString())
             add(record.expiresAt?.epochSecond?.toString().orEmpty())
-            val sortedDeviceIds = record.deviceIds.sorted()
+            // Go sort.Strings compares UTF-8 bytes; Kotlin String.compareTo compares UTF-16.
+            // Sort encoded bytes explicitly so non-BMP identifiers produce identical signatures.
+            val sortedDeviceIds = record.deviceIds.sortedWith(::compareUtf8Bytes)
             add(sortedDeviceIds.size.toString())
             addAll(sortedDeviceIds)
         }
@@ -99,5 +101,21 @@ internal object WdttOfflineImportSigner {
             bytes.fill(0)
         }
         return output.toByteArray()
+    }
+
+    private fun compareUtf8Bytes(left: String, right: String): Int {
+        val leftBytes = left.toByteArray(Charsets.UTF_8)
+        val rightBytes = right.toByteArray(Charsets.UTF_8)
+        try {
+            val commonLength = minOf(leftBytes.size, rightBytes.size)
+            for (index in 0 until commonLength) {
+                val difference = (leftBytes[index].toInt() and 0xff) - (rightBytes[index].toInt() and 0xff)
+                if (difference != 0) return difference
+            }
+            return leftBytes.size.compareTo(rightBytes.size)
+        } finally {
+            leftBytes.fill(0)
+            rightBytes.fill(0)
+        }
     }
 }
