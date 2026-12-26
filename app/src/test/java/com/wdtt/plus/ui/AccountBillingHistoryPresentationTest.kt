@@ -2,6 +2,7 @@ package com.wdtt.plus.ui
 
 import com.wdtt.plus.account.AccountBillingHistoryItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,6 +39,19 @@ class AccountBillingHistoryPresentationTest {
         assertTrue(formatBillingHistoryAmount(refund).endsWith(" ₽"))
         assertTrue(formatBillingHistoryAmount(foreign).startsWith("+"))
         assertTrue(formatBillingHistoryAmount(foreign).endsWith(" USD"))
+    }
+
+    @Test
+    fun billingAmountFormattingHandlesLongMinimumZeroAndMissingCurrency() {
+        val minimumRefund = formatBillingHistoryAmount(billingItem(Long.MIN_VALUE, "RUB"))
+        val zero = formatBillingHistoryAmount(billingItem(0L, "RUB"))
+        val missingCurrency = formatBillingHistoryAmount(billingItem(100L, ""))
+
+        assertTrue(minimumRefund.startsWith("-"))
+        assertTrue(minimumRefund.endsWith(" ₽"))
+        assertFalse(zero.startsWith("+") || zero.startsWith("-"))
+        assertTrue(zero.endsWith(" ₽"))
+        assertTrue(missingCurrency.endsWith(" —"))
     }
 
     private fun billingItem(amountKopecks: Long, currency: String) = AccountBillingHistoryItem(
