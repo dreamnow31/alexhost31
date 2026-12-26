@@ -100,6 +100,7 @@ internal object WdttOfflineBackup {
             keyBytes.fill(0)
             compressed.fill(0)
             plaintext.fill(0)
+            password.fill('\\u0000')
         }
     }
 
