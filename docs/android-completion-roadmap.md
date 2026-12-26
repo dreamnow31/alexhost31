@@ -139,3 +139,5 @@ A stage is complete only when code is reviewed, relevant automated checks pass, 
 - Android Keystore instrumentation: the API 35 emulator never registered with ADB on the Ubuntu 26.04 hosted runner. The instrumentation job is pinned to Ubuntu 24.04 and retains bounded emulator/job timeouts; a fresh emulator run is queued.
 
 - Responsive cabinet/theme/launcher polish (replacement PR #263): the previous PR #232 branch diverged after the account-session parent was synchronized. The work was rebased onto the current PR #212 head, preserving theme migration, responsive layout, password visibility, and launcher/splash assertions. The replacement uses the `feature/**` CI trigger family; Android/Go/Windows validation is queued.
+
+- Windows VPN startup parity: PR #208 persists the user's selected profile for interactive launch and keeps manual-disconnect suppression durable; PR #216 ensures automatic startup passes validated VPN1 fallback candidates while preserving the preferred secondary profile. Windows CI is green on both current heads; final integration remains in the Windows feature stack.
