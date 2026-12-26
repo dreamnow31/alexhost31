@@ -507,6 +507,12 @@ fun AccountDashboard(
                                     requestedAmountKopecks = amount,
                                 )
                                 requestKey = keyForAmount
+                                // Persist the key-to-amount binding before network I/O. If Android
+                                // kills the process while the request is in flight, a retry of the
+                                // same amount reuses the same idempotency key; a changed amount
+                                // rotates it instead of reusing a key for a different request.
+                                paymentIdempotencyKey = keyForAmount
+                                paymentIdempotencyAmount = amount
                                 val intent = api.createYooMoneyPayment(token, amount, keyForAmount)
                                 if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                 intentCreated = true
