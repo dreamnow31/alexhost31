@@ -448,6 +448,24 @@ class TunnelAutomationPolicyTest {
         )
     }
 
+    @Test fun `restore failure of a saved secondary profile falls back before tunnel activation`() {
+        assertEquals(
+            0,
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.RestoreFailed,
+                activeProfile = 2,
+                wasRunning = false,
+            ),
+        )
+        assertNull(
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.RestoreFailed,
+                activeProfile = 0,
+                wasRunning = false,
+            ),
+        )
+    }
+
     @Test fun `manual stop VPN slot transfer pause and access end never trigger fallback`() {
         val excluded = listOf(
             TunnelStopReason.User,
