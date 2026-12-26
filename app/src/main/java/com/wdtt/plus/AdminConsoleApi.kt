@@ -1,6 +1,12 @@
 package com.wdtt.plus
 
 import android.content.Context
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -9,6 +15,48 @@ import java.nio.charset.StandardCharsets
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private const val MAX_ADMIN_API_RESPONSE_BYTES = 2 * 1024 * 1024
+
+private class WipingAdminApiBuffer : ByteArrayOutputStream() {
+    fun wipe() {
+        buf.fill(0)
+        reset()
+    }
+}
+
+internal fun readBoundedAdminApiResponse(input: InputStream): String {
+    val output = WipingAdminApiBuffer()
+    val buffer = ByteArray(8 * 1024)
+    try {
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read == 0) continue
+            if (read > MAX_ADMIN_API_RESPONSE_BYTES - total) {
+                throw IOException("Ответ Account API слишком большой.")
+            }
+            total += read
+            output.write(buffer, 0, read)
+        }
+        val bytes = output.toByteArray()
+        try {
+            return Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
+        } catch (_: CharacterCodingException) {
+            throw IOException("Ответ Account API содержит некорректный UTF-8.")
+        } finally {
+            bytes.fill(0)
+        }
+    } finally {
+        buffer.fill(0)
+        output.wipe()
+    }
+}
 
 data class AdminConsoleAccount(
     val id: String,
@@ -339,6 +387,8 @@ class AdminConsoleApi(context: Context) {
     private fun request(method: String, path: String, body: JSONObject? = null): JSONObject {
         val connection = openDefaultHttpConnection(appContext, baseUrl + path)
         try {
+            connection.instanceFollowRedirects = false
+            connection.useCaches = false
             connection.requestMethod = method
             connection.connectTimeout = 12_000
             connection.readTimeout = 20_000
@@ -348,11 +398,20 @@ class AdminConsoleApi(context: Context) {
             if (body != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                connection.outputStream.use { it.write(body.toString().toByteArray(StandardCharsets.UTF_8)) }
+                val requestBytes = body.toString().toByteArray(StandardCharsets.UTF_8)
+                try {
+                    connection.outputStream.use { it.write(requestBytes) }
+                } finally {
+                    requestBytes.fill(0)
+                }
             }
             val code = connection.responseCode
+            val contentLength = connection.contentLength
+            if (contentLength > MAX_ADMIN_API_RESPONSE_BYTES) {
+                throw IOException("Ответ Account API слишком большой.")
+            }
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val text = stream?.use(::readBoundedAdminApiResponse).orEmpty()
             if (code !in 200..299) {
                 val message = runCatching {
                     val payload = JSONObject(text)
