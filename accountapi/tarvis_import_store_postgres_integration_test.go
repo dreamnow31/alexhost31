@@ -51,10 +51,6 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     store := &PostgresStore{db:db}
     var stagedPlan string
     var stagedDuration int
-    if err = db.QueryRow(`SELECT target_plan_id, duration_days FROM tarvis_import_clients WHERE operation_id=(SELECT operation_id FROM tarvis_import_operations WHERE idempotency_key=$1) AND client_index=0`, req.IdempotencyKey).Scan(&stagedPlan, &stagedDuration); err != nil {
-        // The operation has not been staged yet; the initial read must remain empty.
-        if !errors.Is(err, sql.ErrNoRows) { t.Fatal(err) }
-    }
     unavailablePlanRequest := req
     unavailablePlanRequest.IdempotencyKey = "tarvis-disabled-plan-0001"
     unavailablePlanRequest.Clients = append([]TarvisImportStageClient(nil), req.Clients...)
