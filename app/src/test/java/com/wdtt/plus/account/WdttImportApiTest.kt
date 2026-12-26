@@ -690,6 +690,7 @@ class WdttImportApiTest {
                 (it.toInt() and 0xff).toString(16).padStart(2, '0')
             })
         } finally {
+            runCatching { key.destroy() }
             server.shutdown()
         }
     }
@@ -707,6 +708,7 @@ class WdttImportApiTest {
         assertEquals(keyHex, key.encoded.joinToString("") {
             (it.toInt() and 0xff).toString(16).padStart(2, '0')
         })
+        key.destroy()
     }
 
     @Test
