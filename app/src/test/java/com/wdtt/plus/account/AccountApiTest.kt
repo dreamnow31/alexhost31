@@ -56,6 +56,7 @@ class AccountApiTest {
             JSONObject().put("generated_at", 123)
                 .put("locations", org.json.JSONArray()
                     .put(JSONObject().put("id", 123).put("name", "Bad id").put("status", "available"))
+                    .put(JSONObject().put("id", "../admin").put("name", "Unsafe id").put("status", "available"))
                     .put(JSONObject().put("id", "bad-status").put("name", "Unknown").put("status", "unknown"))
                     .put(JSONObject().put("id", "bad-load").put("name", "Load").put("status", "available")
                         .put("load_percent", "42"))
