@@ -27,6 +27,9 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import java.io.File
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 
 object TransferFiles {
@@ -172,20 +175,9 @@ object TransferFiles {
     }
 
     fun readText(context: Context, uri: Uri): String {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
-            val output = ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
-            var total = 0
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                total += count
-                require(total <= MAX_TRANSFER_BYTES) { "Файл передачи слишком большой." }
-                output.write(buffer, 0, count)
-            }
-            output.toByteArray()
-        } ?: throw IllegalArgumentException("Не удалось открыть выбранный файл.")
-        return bytes.toString(StandardCharsets.UTF_8).removePrefix("\uFEFF").trim()
+        val text = context.contentResolver.openInputStream(uri)?.use(::readBoundedTransferText)
+            ?: throw IllegalArgumentException("Не удалось открыть выбранный файл.")
+        return text.removePrefix("\uFEFF").trim()
     }
 
     fun writeTransferText(context: Context, fileName: String, text: String): Uri {
@@ -237,6 +229,47 @@ object TransferFiles {
             throw error
         }
     }
+
+private class WipingTransferBuffer : ByteArrayOutputStream() {
+    fun wipe() {
+        buf.fill(0)
+        reset()
+    }
+}
+
+/** Reads transfer documents with a hard byte limit and rejects malformed UTF-8. */
+internal fun readBoundedTransferText(input: InputStream): String {
+    val output = WipingTransferBuffer()
+    val buffer = ByteArray(8192)
+    try {
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (count == 0) continue
+            total += count
+            require(total <= 5 * 1024 * 1024) { "Файл передачи слишком большой." }
+            output.write(buffer, 0, count)
+        }
+        val bytes = output.toByteArray()
+        try {
+            return try {
+                StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString()
+            } catch (failure: Exception) {
+                throw IllegalArgumentException("Файл передачи содержит некорректный текст UTF-8.", failure)
+            }
+        } finally {
+            bytes.fill(0)
+        }
+    } finally {
+        buffer.fill(0)
+        output.wipe()
+    }
+}
 
     private fun String.toSafeTransferFileName(fallback: String): String =
         replace(Regex("[^\\p{L}\\p{N}._-]+"), "-")
