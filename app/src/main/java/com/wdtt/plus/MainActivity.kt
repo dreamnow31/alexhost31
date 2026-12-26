@@ -366,7 +366,14 @@ class MainActivity : ComponentActivity() {
                 } catch (_: Exception) {
                     null
                 }
-                if (vpn1Start != null) {
+                val stateBeforeFallback = journal.snapshot()
+                val tunnelBecameActive = TunnelManager.running.value ||
+                    TunnelManager.transition.value != TunnelTransition.IDLE
+                if (vpn1Start != null &&
+                    !tunnelBecameActive &&
+                    !TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext) &&
+                    stateBeforeFallback.generation == generation
+                ) {
                     val fallbackState = journal.startFallback(
                         profile = 0,
                         bootCount = TunnelAutomationRuntime.bootCount(applicationContext),
