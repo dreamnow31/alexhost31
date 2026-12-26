@@ -88,6 +88,10 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 		}
 		var sourceDigest [32]byte
 		copy(sourceDigest[:], digest)
+		quotaMode := client.QuotaMode
+		if quotaMode == "" {
+			quotaMode = "total"
+		}
 		request.Clients = append(request.Clients, TarvisImportStageClient{
 			SourceRecordSHA256: sourceDigest,
 			SourceStatus: client.SourceStatus,
@@ -95,7 +99,7 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 			TrafficBytes: client.TrafficBytes,
 			DownloadTrafficBytes: client.DownloadTrafficBytes,
 			UploadTrafficBytes: client.UploadTrafficBytes,
-			QuotaMode: client.QuotaMode,
+			QuotaMode: quotaMode,
 			QuotaBytes: client.QuotaBytes,
 			DownloadQuotaBytes: client.DownloadQuotaBytes,
 			UploadQuotaBytes: client.UploadQuotaBytes,
