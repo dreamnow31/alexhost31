@@ -548,7 +548,7 @@ internal class AccountSessionStore(context: Context) {
     fun readAccessToken(): String? = readEncrypted(TOKEN_KEY)
 
     fun writeAccessToken(token: String) {
-        require(token.length in 1..8_192 && token.isNotBlank() && token.none { it.isISOControl() })
+        require(token.length in 1..8_192 && token.isNotBlank() && token.none { it.isWhitespace() || it.isISOControl() })
         writeEncrypted(TOKEN_KEY, token)
     }
 
@@ -585,7 +585,7 @@ internal class AccountSessionStore(context: Context) {
                     val plaintext = cipher.doFinal(encrypted)
                     try {
                         val decoded = decodeAccountSessionUtf8Strict(plaintext)
-                        require(decoded.isNotBlank() && decoded.length <= 8_192 && decoded.none { it.isISOControl() }) {
+                        require(decoded.isNotBlank() && decoded.length <= 8_192 && decoded.none { it.isWhitespace() || it.isISOControl() }) {
                             "Повреждённая сохранённая сессия аккаунта."
                         }
                         if (key == DEVICE_ID_KEY) {
