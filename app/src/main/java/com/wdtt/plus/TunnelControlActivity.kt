@@ -119,8 +119,16 @@ class TunnelControlActivity : ComponentActivity() {
                             .putExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, true))
                     }
                     TunnelControlDecision.START -> {
-                        if (!intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false)) {
-                            MainActivity.allowPreferredVpnAutoStartAfterManualConnect(this@TunnelControlActivity)
+                        if (!intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false) &&
+                            !MainActivity.allowPreferredVpnAutoStartAfterManualConnect(this@TunnelControlActivity)
+                        ) {
+                            Toast.makeText(
+                                this@TunnelControlActivity,
+                                "Не удалось сохранить повторное подключение. Повторите попытку.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                            finish()
+                            return@launch
                         }
                         val requestedProfile = intent.getIntExtra(TUNNEL_PROFILE_INDEX_EXTRA, -1)
                             .takeIf { it in 0 until VPN_PROFILE_COUNT }
