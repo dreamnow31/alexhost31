@@ -500,9 +500,11 @@ fun AccountDashboard(
                     onClick = {
                         val token = accessToken
                         if (token != null) scope.launch {
-                            isBusy = true
-                            refreshLocations(token)
-                            isBusy = false
+                            withAccountBusyState(
+                                setBusy = { isBusy = it },
+                            ) {
+                                refreshLocations(token)
+                            }
                         }
                     },
                 ) { Text("Обновить") }
@@ -1110,6 +1112,18 @@ private fun formatBytes(bytes: Long): String {
     if (bytes < 0) return "—"
     if (bytes < 1_000_000_000L) return String.format(Locale.getDefault(), "%.0f МБ", bytes / 1_000_000.0)
     return String.format(Locale.getDefault(), "%.2f ГБ", bytes / 1_000_000_000.0)
+}
+
+internal suspend fun <T> withAccountBusyState(
+    setBusy: (Boolean) -> Unit,
+    action: suspend () -> T,
+): T {
+    setBusy(true)
+    try {
+        return action()
+    } finally {
+        setBusy(false)
+    }
 }
 
 internal fun billingHistoryKindLabel(kind: String): String = when (kind) {
