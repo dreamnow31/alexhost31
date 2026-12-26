@@ -5,6 +5,11 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.math.BigDecimal
+import java.math.BigInteger
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.CharacterCodingException
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 import java.util.Base64
@@ -17,14 +22,51 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 private const val TRANSFER_FORMAT = "wdtt-plus-transfer"
-private const val TRANSFER_VERSION = 1
+private const val TRANSFER_VERSION = 2
+private const val LEGACY_TRANSFER_VERSION = 1
+internal const val MAX_TRANSFER_PASSWORD_CHARS = 256
 private const val ADMIN_KIND = "admin-settings"
 private const val SERVER_BACKUP_KIND = "server-backup"
 private const val PBKDF2_ITERATIONS = 210_000
+private const val KDF_ALGORITHM = "PBKDF2-HMAC-SHA256"
 private const val KEY_BITS = 256
 private const val GCM_TAG_BITS = 128
 private const val MAX_TRANSFER_DOCUMENT_CHARS = 24_000_000
 private const val MAX_TRANSFER_PLAINTEXT_BYTES = 16_000_000
+private val SOURCE_VERSION_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
+private const val MAX_TRANSFER_EXPORT_BYTES = 3_500_000
+
+private fun fitsUtf8ByteLimit(value: String, maxBytes: Int): Boolean {
+    var byteCount = 0
+    var index = 0
+    while (index < value.length) {
+        val current = value[index]
+        val bytes = when {
+            current.code <= 0x7F -> 1
+            current.code <= 0x7FF -> 2
+            Character.isHighSurrogate(current) -> {
+                if (index + 1 >= value.length || !Character.isLowSurrogate(value[index + 1])) {
+                    return false
+                }
+                index++
+                4
+            }
+            Character.isLowSurrogate(current) -> return false
+            else -> 3
+        }
+        byteCount += bytes
+        if (byteCount > maxBytes) return false
+        index++
+    }
+    return true
+}
+
+private class WipingByteArrayOutputStream : ByteArrayOutputStream() {
+    fun wipe() {
+        buf.fill(0)
+        reset()
+    }
+}
 
 data class AdminTransferPreview(
     val createdAt: Long,
@@ -111,33 +153,74 @@ object WdttTransferCodec {
     }
 
     private fun encryptDocument(value: String, password: CharArray, kind: String): String {
-        require(password.size >= 8) { "Пароль должен содержать не меньше 8 символов." }
-        require(value.toByteArray(StandardCharsets.UTF_8).size <= MAX_TRANSFER_PLAINTEXT_BYTES) {
-            "Данные для передачи слишком большие."
+        require(password.size in 8..MAX_TRANSFER_PASSWORD_CHARS) {
+            "Пароль должен содержать от 8 до $MAX_TRANSFER_PASSWORD_CHARS символов."
         }
-        val salt = ByteArray(16).also(random::nextBytes)
-        val iv = ByteArray(12).also(random::nextBytes)
-        val key = deriveKey(password, salt, PBKDF2_ITERATIONS)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-        val compressed = gzip(value.toByteArray(StandardCharsets.UTF_8))
-        val encrypted = cipher.doFinal(compressed)
-        key.encoded?.fill(0)
-
-        return JSONObject()
-            .put("format", TRANSFER_FORMAT)
-            .put("version", TRANSFER_VERSION)
-            .put("kind", kind)
-            .put("createdAt", System.currentTimeMillis())
-            .put("sourceVersion", BuildConfig.VERSION_NAME)
-            .put("kdf", "PBKDF2-HMAC-SHA256")
-            .put("iterations", PBKDF2_ITERATIONS)
-            .put("salt", Base64.getEncoder().encodeToString(salt))
-            .put("iv", Base64.getEncoder().encodeToString(iv))
-            .put("data", Base64.getEncoder().encodeToString(encrypted))
-            .toString()
+        require(fitsUtf8ByteLimit(value, MAX_TRANSFER_EXPORT_BYTES)) {
+            "Данные для передачи слишком большие или содержат некорректный Unicode."
+        }
+        val sourceVersion = BuildConfig.VERSION_NAME
+        require(SOURCE_VERSION_PATTERN.matches(sourceVersion)) { "Некорректная версия источника." }
+        val plaintext = value.toByteArray(StandardCharsets.UTF_8)
+        try {
+            require(plaintext.size <= MAX_TRANSFER_EXPORT_BYTES) {
+                "Данные для передачи слишком большие или содержат некорректный Unicode."
+            }
+            val salt = ByteArray(16).also(random::nextBytes)
+            val iv = ByteArray(12).also(random::nextBytes)
+            try {
+                val createdAt = System.currentTimeMillis()
+                val saltEncoded = Base64.getEncoder().encodeToString(salt)
+                val ivEncoded = Base64.getEncoder().encodeToString(iv)
+                val aad = transferAssociatedData(
+                    TRANSFER_VERSION, kind, createdAt, sourceVersion, PBKDF2_ITERATIONS, saltEncoded, ivEncoded
+                )
+                try {
+                    val keyBytes = deriveKey(password, salt, PBKDF2_ITERATIONS)
+                    val encrypted = try {
+                        val compressed = gzip(plaintext)
+                        try {
+                                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                                cipher.init(
+                                    Cipher.ENCRYPT_MODE,
+                                    SecretKeySpec(keyBytes, "AES"),
+                                    GCMParameterSpec(GCM_TAG_BITS, iv)
+                                )
+                                cipher.updateAAD(aad)
+                                cipher.doFinal(compressed)
+                        } finally {
+                            compressed.fill(0)
+                        }
+                    } finally {
+                        keyBytes.fill(0)
+                    }
+                    return try {
+                        JSONObject()
+                            .put("format", TRANSFER_FORMAT)
+                            .put("version", TRANSFER_VERSION)
+                            .put("kind", kind)
+                            .put("createdAt", createdAt)
+                            .put("sourceVersion", sourceVersion)
+                            .put("kdf", KDF_ALGORITHM)
+                            .put("iterations", PBKDF2_ITERATIONS)
+                            .put("salt", saltEncoded)
+                            .put("iv", ivEncoded)
+                            .put("data", Base64.getEncoder().encodeToString(encrypted))
+                            .toString()
+                    } finally {
+                        encrypted.fill(0)
+                    }
+                } finally {
+                    aad.fill(0)
+                }
+            } finally {
+                salt.fill(0)
+                iv.fill(0)
+            }
+        } finally {
+            plaintext.fill(0)
+        }
     }
-
     fun isAdminTransfer(value: String): Boolean = runCatching {
         hasEnvelopeKind(value, ADMIN_KIND)
     }.getOrDefault(false)
@@ -147,15 +230,19 @@ object WdttTransferCodec {
     }.getOrDefault(false)
 
     fun documentFormat(value: String): String? = runCatching {
-        JSONObject(value.trim()).optString("format").takeIf { it.isNotBlank() }
+        strictString(JSONObject(value.trim()), "format").takeIf { it.isNotBlank() }
     }.getOrNull()
 
     fun previewAdminTransfer(value: String): AdminTransferPreview {
         val json = requireAdminEnvelope(value)
+        val sourceVersion = strictString(json, "sourceVersion")
+        require(SOURCE_VERSION_PATTERN.matches(sourceVersion)) { "Некорректная версия источника." }
+        val createdAt = strictLong(json, "createdAt")
+        require(createdAt > 0L) { "Некорректная дата создания файла." }
         return AdminTransferPreview(
-            createdAt = json.optLong("createdAt"),
+            createdAt = createdAt,
             profileCount = 3,
-            sourceVersion = json.optString("sourceVersion", "неизвестно")
+            sourceVersion = sourceVersion,
         )
     }
 
@@ -168,32 +255,73 @@ object WdttTransferCodec {
     }
 
     private fun decryptDocument(value: String, password: CharArray, kind: String): String {
-        require(password.isNotEmpty()) { "Введите пароль файла." }
+        require(password.size in 1..MAX_TRANSFER_PASSWORD_CHARS) {
+            "Пароль должен содержать не больше $MAX_TRANSFER_PASSWORD_CHARS символов."
+        }
         val json = requireEnvelope(value, kind)
-        val iterations = json.optInt("iterations", 0)
+        val version = strictInt(json, "version")
+        require(strictString(json, "kdf") == KDF_ALGORITHM) {
+            "Алгоритм защиты файла не поддерживается."
+        }
+        val iterations = strictInt(json, "iterations")
         require(iterations in 100_000..1_000_000) { "Некорректные параметры защиты файла." }
-        val data = json.getString("data")
+        val data = strictString(json, "data")
         require(data.length <= MAX_TRANSFER_DOCUMENT_CHARS) { "Файл передачи слишком большой." }
-        val salt = runCatching { Base64.getDecoder().decode(json.getString("salt")) }
+        val saltEncoded = strictString(json, "salt")
+        val ivEncoded = strictString(json, "iv")
+        require(saltEncoded.length == 24 && ivEncoded.length == 16) { "Файл передачи повреждён." }
+        val createdAt = strictLong(json, "createdAt")
+        require(createdAt > 0L) { "Некорректная дата создания файла." }
+        val sourceVersion = strictString(json, "sourceVersion")
+        require(SOURCE_VERSION_PATTERN.matches(sourceVersion)) { "Некорректная версия источника." }
+        val salt = runCatching { Base64.getDecoder().decode(saltEncoded) }
             .getOrElse { throw IllegalArgumentException("Файл передачи повреждён.") }
-        val iv = runCatching { Base64.getDecoder().decode(json.getString("iv")) }
-            .getOrElse { throw IllegalArgumentException("Файл передачи повреждён.") }
-        val encrypted = runCatching { Base64.getDecoder().decode(data) }
-            .getOrElse { throw IllegalArgumentException("Файл передачи повреждён.") }
-        require(salt.size == 16 && iv.size == 12) { "Файл передачи повреждён." }
-        val key = deriveKey(password, salt, iterations)
         return try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-            ungzip(cipher.doFinal(encrypted), MAX_TRANSFER_PLAINTEXT_BYTES)
-                .toString(StandardCharsets.UTF_8)
-        } catch (_: Exception) {
-            throw IllegalArgumentException("Неверный пароль или файл повреждён.")
+            val iv = runCatching { Base64.getDecoder().decode(ivEncoded) }
+                .getOrElse { throw IllegalArgumentException("Файл передачи повреждён.") }
+            try {
+                val encrypted = runCatching { Base64.getDecoder().decode(data) }
+                    .getOrElse { throw IllegalArgumentException("Файл передачи повреждён.") }
+                try {
+                    require(salt.size == 16 && iv.size == 12) { "Файл передачи повреждён." }
+                    val keyBytes = deriveKey(password, salt, iterations)
+                    try {
+                        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                        cipher.init(
+                            Cipher.DECRYPT_MODE,
+                            SecretKeySpec(keyBytes, "AES"),
+                            GCMParameterSpec(GCM_TAG_BITS, iv)
+                        )
+                        if (version >= TRANSFER_VERSION) {
+                            val aad = transferAssociatedData(
+                                version, kind, createdAt, sourceVersion, iterations, saltEncoded, ivEncoded
+                            )
+                            try { cipher.updateAAD(aad) } finally { aad.fill(0) }
+                        }
+                        val compressed = try {
+                            cipher.doFinal(encrypted)
+                        } catch (_: Exception) {
+                            throw IllegalArgumentException("Неверный пароль или файл повреждён.")
+                        }
+                        try {
+                            val plaintext = ungzip(compressed, MAX_TRANSFER_PLAINTEXT_BYTES)
+                            try { decodeUtf8Strict(plaintext) } finally { plaintext.fill(0) }
+                        } finally {
+                            compressed.fill(0)
+                        }
+                    } finally {
+                        keyBytes.fill(0)
+                    }
+                } finally {
+                    encrypted.fill(0)
+                }
+            } finally {
+                iv.fill(0)
+            }
         } finally {
-            key.encoded?.fill(0)
+            salt.fill(0)
         }
     }
-
     private fun requireAdminEnvelope(value: String): JSONObject {
         return requireEnvelope(value, ADMIN_KIND)
     }
@@ -201,43 +329,102 @@ object WdttTransferCodec {
     private fun hasEnvelopeKind(value: String, kind: String): Boolean {
         if (value.length > MAX_TRANSFER_DOCUMENT_CHARS) return false
         val json = JSONObject(value.trim())
-        return json.optString("format") == TRANSFER_FORMAT &&
-            json.optInt("version") == TRANSFER_VERSION &&
-            json.optString("kind") == kind
+        return strictString(json, "format") == TRANSFER_FORMAT &&
+            strictInt(json, "version") in LEGACY_TRANSFER_VERSION..TRANSFER_VERSION &&
+            strictString(json, "kind") == kind
     }
 
     private fun requireEnvelope(value: String, kind: String): JSONObject {
         require(value.length <= MAX_TRANSFER_DOCUMENT_CHARS) { "Файл передачи слишком большой." }
         val json = runCatching { JSONObject(value.trim()) }
             .getOrElse { throw IllegalArgumentException("Файл передачи повреждён или имеет неизвестный формат.") }
-        require(json.optString("format") == TRANSFER_FORMAT) { "Это не файл передачи TARVIS." }
-        require(json.optInt("version") == TRANSFER_VERSION) { "Версия файла пока не поддерживается." }
-        require(json.optString("kind") == kind) {
+        require(strictString(json, "format") == TRANSFER_FORMAT) { "Это не файл передачи TARVIS." }
+        val version = strictInt(json, "version")
+        require(version in LEGACY_TRANSFER_VERSION..TRANSFER_VERSION) { "Версия файла пока не поддерживается." }
+        require(strictString(json, "kind") == kind) {
             if (kind == ADMIN_KIND) "В файле нет настроек администратора."
             else "В файле нет резервной копии сервера."
         }
         return json
     }
 
-    private fun deriveKey(password: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
+    private fun strictString(json: JSONObject, key: String): String =
+        json.opt(key) as? String ?: throw IllegalArgumentException("Поле $key в файле передачи повреждено.")
+
+    private fun strictLong(json: JSONObject, key: String): Long = when (val value = json.opt(key)) {
+        is Int -> value.toLong()
+        is Long -> value
+        is BigInteger -> runCatching { value.longValueExact() }.getOrElse {
+            throw IllegalArgumentException("Поле $key в файле передачи повреждено.")
+        }
+        is BigDecimal -> runCatching { value.longValueExact() }.getOrElse {
+            throw IllegalArgumentException("Поле $key в файле передачи повреждено.")
+        }
+        else -> throw IllegalArgumentException("Поле $key в файле передачи повреждено.")
+    }
+
+    private fun strictInt(json: JSONObject, key: String): Int {
+        val value = strictLong(json, key)
+        require(value in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
+            "Поле $key в файле передачи повреждено."
+        }
+        return value.toInt()
+    }
+
+    private fun transferAssociatedData(
+        version: Int,
+        kind: String,
+        createdAt: Long,
+        sourceVersion: String,
+        iterations: Int,
+        salt: String,
+        iv: String,
+    ): ByteArray = listOf(
+        TRANSFER_FORMAT,
+        version.toString(),
+        kind,
+        createdAt.toString(),
+        sourceVersion,
+        KDF_ALGORITHM,
+        iterations.toString(),
+        salt,
+        iv,
+    ).joinToString("\n").toByteArray(StandardCharsets.UTF_8)
+
+    private fun decodeUtf8Strict(bytes: ByteArray): String = try {
+        StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes))
+            .toString()
+    } catch (_: CharacterCodingException) {
+        throw IllegalArgumentException("Файл передачи содержит некорректный UTF-8.")
+    }
+
+    private fun deriveKey(password: CharArray, salt: ByteArray, iterations: Int): ByteArray {
         val spec = PBEKeySpec(password, salt, iterations, KEY_BITS)
         return try {
-            val bytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-            SecretKeySpec(bytes, "AES")
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
         } finally {
             spec.clearPassword()
         }
     }
 
-    private fun gzip(value: ByteArray): ByteArray = ByteArrayOutputStream().use { output ->
-        GZIPOutputStream(output).use { it.write(value) }
-        output.toByteArray()
+    private fun gzip(value: ByteArray): ByteArray {
+        val output = WipingByteArrayOutputStream()
+        return try {
+            GZIPOutputStream(output).use { it.write(value) }
+            output.toByteArray()
+        } finally {
+            output.wipe()
+        }
     }
 
-    private fun ungzip(value: ByteArray, maxBytes: Int): ByteArray =
-        GZIPInputStream(ByteArrayInputStream(value)).use { input ->
-            ByteArrayOutputStream().use { output ->
-                val buffer = ByteArray(16 * 1024)
+    private fun ungzip(value: ByteArray, maxBytes: Int): ByteArray {
+        val output = WipingByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        return try {
+            GZIPInputStream(ByteArrayInputStream(value)).use { input ->
                 var total = 0
                 while (true) {
                     val read = input.read(buffer)
@@ -246,9 +433,13 @@ object WdttTransferCodec {
                     require(total <= maxBytes) { "Распакованные данные слишком большие." }
                     output.write(buffer, 0, read)
                 }
-                output.toByteArray()
             }
+            output.toByteArray()
+        } finally {
+            buffer.fill(0)
+            output.wipe()
         }
+    }
 
     private fun encode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8.name())
         .replace("+", "%20")

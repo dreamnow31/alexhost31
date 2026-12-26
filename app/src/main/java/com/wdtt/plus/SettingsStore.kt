@@ -2933,7 +2933,6 @@ class SettingsStore(context: Context) {
     }.first()
 
     suspend fun importAdminSettings(settingsJson: String) {
-        activeProfileOverride.value = null
         val root = runCatching { JSONObject(settingsJson) }
             .getOrElse { throw IllegalArgumentException("Расшифрованные настройки повреждены.") }
         require(root.optString("format") == "wdtt-plus-admin-settings" && root.optInt("version") == 1) {

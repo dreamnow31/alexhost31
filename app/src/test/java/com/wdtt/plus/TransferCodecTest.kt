@@ -6,6 +6,17 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.nio.charset.StandardCharsets
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.zip.GZIPOutputStream
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+import org.junit.Assert.assertThrows
 
 class TransferCodecTest {
     @Test
@@ -362,5 +373,266 @@ class TransferCodecTest {
         val encrypted = WdttTransferCodec.encryptServerBackup("{}", "correct-password".toCharArray())
 
         WdttTransferCodec.decryptServerBackup(encrypted, "wrong-password".toCharArray())
+    }
+
+    @Test
+    fun encryptedTransferUsesAuthenticatedMetadataAndVersionTwo() {
+        val encrypted = WdttTransferCodec.encryptServerBackup("""{"payload":"sensitive"}""", "correct-password".toCharArray())
+        val original = JSONObject(encrypted)
+        assertEquals(2, original.getInt("version"))
+
+        val changedSourceVersion = JSONObject(encrypted).put("sourceVersion", "tampered")
+        assertThrows(IllegalArgumentException::class.java) {
+            WdttTransferCodec.decryptServerBackup(changedSourceVersion.toString(), "correct-password".toCharArray())
+        }
+        val changedCreatedAt = JSONObject(encrypted).put("createdAt", original.getLong("createdAt") + 1L)
+        assertThrows(IllegalArgumentException::class.java) {
+            WdttTransferCodec.decryptServerBackup(changedCreatedAt.toString(), "correct-password".toCharArray())
+        }
+    }
+
+    @Test
+    fun encryptedTransferRejectsCoercedMetadataTypes() {
+        val encrypted = WdttTransferCodec.encryptServerBackup("""{"payload":"sensitive"}""", "correct-password".toCharArray())
+        val stringVersion = JSONObject(encrypted).put("version", "2")
+        assertThrows(IllegalArgumentException::class.java) {
+            WdttTransferCodec.decryptServerBackup(stringVersion.toString(), "correct-password".toCharArray())
+        }
+        val stringIterations = JSONObject(encrypted).put("iterations", "210000")
+        assertThrows(IllegalArgumentException::class.java) {
+            WdttTransferCodec.decryptServerBackup(stringIterations.toString(), "correct-password".toCharArray())
+        }
+        val fractionalCreatedAt = JSONObject(encrypted).put("createdAt", 1.5)
+        assertThrows(IllegalArgumentException::class.java) {
+            WdttTransferCodec.decryptServerBackup(fractionalCreatedAt.toString(), "correct-password".toCharArray())
+        }
+    }
+
+    @Test
+    fun encryptedTransferRejectsMalformedUtf8PlaintextAfterDecryption() {
+        val malformed = byteArrayOf(0xC3.toByte(), 0x28)
+        val password = "malformed-utf8-password".toCharArray()
+        val encrypted = legacyV1ServerBackupBytes(malformed, password)
+        try {
+            assertThrows(IllegalArgumentException::class.java) {
+                WdttTransferCodec.decryptServerBackup(encrypted, password)
+            }
+        } finally {
+            malformed.fill(0)
+            password.fill('\u0000')
+        }
+    }
+
+    @Test
+    fun encryptedTransferRejectsUnpairedUtf16Surrogates() {
+        val malformed = String(charArrayOf('{', '"', 'x', '"', ':', '"', 0xD800.toChar(), '"', '}'))
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            WdttTransferCodec.encryptServerBackup(malformed, "correct-password".toCharArray())
+        }
+        assertTrue(error.message.orEmpty().contains("некорректный Unicode"))
+
+        val malformedLow = String(charArrayOf('{', '"', 'x', '"', ':', '"', 0xDC00.toChar(), '"', '}'))
+        assertThrows(IllegalArgumentException::class.java) {
+            WdttTransferCodec.encryptServerBackup(malformedLow, "correct-password".toCharArray())
+        }
+    }
+
+    @Test
+    fun encryptedTransferRejectsOverlongPasswords() {
+        val tooLong = CharArray(MAX_TRANSFER_PASSWORD_CHARS + 1) { "x"[0] }
+        try {
+            assertThrows(IllegalArgumentException::class.java) {
+                WdttTransferCodec.encryptServerBackup("{}", tooLong)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                WdttTransferCodec.decryptServerBackup("{}", tooLong)
+            }
+        } finally {
+            tooLong.fill('\u0000')
+        }
+    }
+
+    @Test
+    fun legacyVersionOneTransferRemainsReadable() {
+        val password = "legacy-password".toCharArray()
+        val encrypted = legacyV1ServerBackup("""{"payload":"legacy"}""", password)
+        try {
+            assertEquals("""{"payload":"legacy"}""", WdttTransferCodec.decryptServerBackup(encrypted, password))
+        } finally {
+            password.fill('\u0000')
+        }
+    }
+
+    @Test
+    fun encryptedServerBackup_rejectsModifiedCiphertext() {
+        val encrypted = WdttTransferCodec.encryptServerBackup(
+            """{"payload":"sensitive"}""",
+            "correct-password".toCharArray()
+        )
+        val envelope = JSONObject(encrypted)
+        val ciphertext = java.util.Base64.getDecoder().decode(envelope.getString("data"))
+        ciphertext[ciphertext.lastIndex] = (ciphertext.last().toInt() xor 1).toByte()
+        envelope.put("data", java.util.Base64.getEncoder().encodeToString(ciphertext))
+
+        try {
+            WdttTransferCodec.decryptServerBackup(envelope.toString(), "correct-password".toCharArray())
+            throw AssertionError("Modified ciphertext must not be accepted")
+        } catch (_: IllegalArgumentException) {
+            // AES-GCM authentication must reject modified ciphertext.
+        }
+    }
+
+    @Test
+    fun encryptedServerBackup_rejectsUnknownKdfMetadata() {
+        val encrypted = WdttTransferCodec.encryptServerBackup(
+            """{"payload":"sensitive"}""",
+            "correct-password".toCharArray()
+        )
+        val envelope = JSONObject(encrypted).put("kdf", "unknown-kdf")
+
+        try {
+            WdttTransferCodec.decryptServerBackup(envelope.toString(), "correct-password".toCharArray())
+            throw AssertionError("Unknown KDF must not be accepted")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("Алгоритм защиты"))
+        }
+    }
+
+    @Test
+    fun encryptedServerBackup_rejectsOutOfRangeKdfIterations() {
+        val encrypted = WdttTransferCodec.encryptServerBackup(
+            """{"payload":"sensitive"}""",
+            "correct-password".toCharArray()
+        )
+        val envelope = JSONObject(encrypted).put("iterations", 99_999)
+
+        try {
+            WdttTransferCodec.decryptServerBackup(envelope.toString(), "correct-password".toCharArray())
+            throw AssertionError("Out-of-range KDF iterations must not be accepted")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("параметры защиты"))
+        }
+    }
+
+    @Test
+    fun encryptedServerBackup_rejectsInvalidSaltLength() {
+        val encrypted = WdttTransferCodec.encryptServerBackup(
+            """{"payload":"sensitive"}""",
+            "correct-password".toCharArray()
+        )
+        val envelope = JSONObject(encrypted).put("salt", java.util.Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3)))
+
+        try {
+            WdttTransferCodec.decryptServerBackup(envelope.toString(), "correct-password".toCharArray())
+            throw AssertionError("Invalid salt length must not be accepted")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("повреждён"))
+        }
+    }
+
+    @Test
+    fun encryptedServerBackup_rejectsInvalidIvLength() {
+        val encrypted = WdttTransferCodec.encryptServerBackup(
+            """{"payload":"sensitive"}""",
+            "correct-password".toCharArray()
+        )
+        val envelope = JSONObject(encrypted).put("iv", java.util.Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3)))
+
+        try {
+            WdttTransferCodec.decryptServerBackup(envelope.toString(), "correct-password".toCharArray())
+            throw AssertionError("Invalid IV length must not be accepted")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("повреждён"))
+        }
+    }
+
+    @Test
+    fun encryptedServerBackup_rejectsUtf8ExpansionBeyondExportLimit() {
+        try {
+            WdttTransferCodec.encryptServerBackup(
+                "😀".repeat(875_001),
+                "correct-password".toCharArray()
+            )
+            throw AssertionError("UTF-8 expansion beyond the export limit must be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("слишком большие"))
+        }
+    }
+
+    @Test
+    fun encryptedServerBackup_acceptsSupplementaryUtf8PayloadAtExportLimit() {
+        val encrypted = WdttTransferCodec.encryptServerBackup(
+            "😀".repeat(875_000),
+            "correct-password".toCharArray()
+        )
+
+        assertTrue(WdttTransferCodec.isEncryptedServerBackup(encrypted))
+    }
+
+    @Test
+    fun encryptedServerBackup_rejectsExportLargerThanAndroidImportLimit() {
+        try {
+            WdttTransferCodec.encryptServerBackup(
+                "x".repeat(3_500_001),
+                "correct-password".toCharArray()
+            )
+            throw AssertionError("Oversized backup export must be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertTrue(error.message.orEmpty().contains("слишком большие"))
+        }
+    }
+    @Test
+    fun encryptedServerBackupRejectsGzipExpansionBeyondPlaintextLimit() {
+        val password = "decompression-limit-password".toCharArray()
+        try {
+            val encrypted = legacyV1ServerBackup("x".repeat(16_000_001), password)
+            assertThrows(IllegalArgumentException::class.java) {
+                WdttTransferCodec.decryptServerBackup(encrypted, password)
+            }
+        } finally {
+            password.fill('\u0000')
+        }
+    }
+
+    private fun legacyV1ServerBackup(plain: String, password: CharArray): String =
+        legacyV1ServerBackupBytes(plain.toByteArray(StandardCharsets.UTF_8), password)
+
+    private fun legacyV1ServerBackupBytes(plaintext: ByteArray, password: CharArray): String {
+        val iterations = 210_000
+        val salt = ByteArray(16).also(SecureRandom()::nextBytes)
+        val iv = ByteArray(12).also(SecureRandom()::nextBytes)
+        val output = ByteArrayOutputStream()
+        GZIPOutputStream(output).use { it.write(plaintext) }
+        val compressed = output.toByteArray()
+        val spec = PBEKeySpec(password, salt, iterations, 256)
+        val keyBytes = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        spec.clearPassword()
+        try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, iv))
+            val encrypted = cipher.doFinal(compressed)
+            try {
+                return JSONObject()
+                    .put("format", "wdtt-plus-transfer")
+                    .put("version", 1)
+                    .put("kind", "server-backup")
+                    .put("createdAt", 1_700_000_000_000L)
+                    .put("sourceVersion", "legacy")
+                    .put("kdf", "PBKDF2-HMAC-SHA256")
+                    .put("iterations", iterations)
+                    .put("salt", Base64.getEncoder().encodeToString(salt))
+                    .put("iv", Base64.getEncoder().encodeToString(iv))
+                    .put("data", Base64.getEncoder().encodeToString(encrypted))
+                    .toString()
+            } finally {
+                encrypted.fill(0)
+            }
+        } finally {
+            keyBytes.fill(0)
+            compressed.fill(0)
+            plaintext.fill(0)
+            salt.fill(0)
+            iv.fill(0)
+        }
     }
 }
