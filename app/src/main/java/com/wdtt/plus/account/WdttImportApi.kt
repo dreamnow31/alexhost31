@@ -179,7 +179,17 @@ internal fun readBoundedWdttImportResponse(input: InputStream): String {
         while (true) {
             val count = input.read(buffer)
             if (count < 0) break
-            if (count == 0) continue
+            if (count == 0) {
+                // Defend against non-conforming response streams that report no progress.
+                val singleByte = input.read()
+                if (singleByte < 0) break
+                total++
+                if (total > MAX_WDTT_IMPORT_RESPONSE_BYTES) {
+                    throw IOException("WDTT import API response is too large.")
+                }
+                output.write(singleByte)
+                continue
+            }
             total += count
             if (total > MAX_WDTT_IMPORT_RESPONSE_BYTES) {
                 throw IOException("WDTT import API response is too large.")
