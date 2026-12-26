@@ -298,7 +298,7 @@ internal fun filterWdttOfflinePreviewClients(
     statusFilter: String,
 ): List<WdttOfflinePreviewClient> {
     val normalizedQuery = query.trim().lowercase(java.util.Locale.ROOT)
-    val normalizedStatus = statusFilter.takeIf { it in setOf("all", "active", "expired", "disabled") } ?: "all"
+    val normalizedStatus = statusFilter.takeIf { it in setOf("all", "active", "expired", "disabled", "unknown") } ?: "all"
     return clients.filter { client ->
         val matchesStatus = normalizedStatus == "all" || client.accessStatus == normalizedStatus
         val matchesQuery = normalizedQuery.isEmpty() || listOf(
