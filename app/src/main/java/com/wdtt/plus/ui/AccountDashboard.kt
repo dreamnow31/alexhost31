@@ -671,7 +671,7 @@ fun AccountDashboard(
                                 "${formatBillingHistoryAmount(item)} · ${billingHistoryStatusLabel(item.status)}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
-                            Text(item.createdAt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(formatBillingHistoryDate(item.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (!item.provider.isNullOrBlank()) {
                                 Text("Провайдер: ${item.provider}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -1123,3 +1123,24 @@ internal fun formatBillingHistoryAmount(item: AccountBillingHistoryItem): String
 
 internal fun deviceRevocationConfirmationMessage(displayName: String): String =
     "Устройство «$displayName» потеряет доступ к аккаунту и VPN. Это действие не удаляет сам аккаунт. Продолжить?"
+
+internal fun formatBillingHistoryDate(value: String, zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val normalized = value.trim()
+    if (normalized.isEmpty()) return "Дата не указана"
+
+    val parsed = runCatching { java.time.Instant.parse(normalized) }.getOrNull()
+        ?: runCatching { java.time.OffsetDateTime.parse(normalized).toInstant() }.getOrNull()
+    if (parsed != null) {
+        return java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm", java.util.Locale("ru"))
+            .withZone(zoneId)
+            .format(parsed)
+    }
+
+    val dateOnly = runCatching { java.time.LocalDate.parse(normalized) }.getOrNull()
+    if (dateOnly != null) {
+        return dateOnly.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy", java.util.Locale("ru")))
+    }
+
+    return normalized
+}
+\n
