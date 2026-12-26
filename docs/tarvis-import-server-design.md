@@ -75,7 +75,7 @@ The admin-only staging route `POST /api/v1/admin/tarvis-imports` is now implemen
 
 ## Implemented foundation in the current Draft branch
 
-Migration `007_tarvis_import_staging.sql` now adds durable, non-secret PostgreSQL staging tables:
+Migration `007_tarvis_import_staging.sql` adds durable, non-secret PostgreSQL staging tables; migrations `008` and `009` enforce workflow, digest, failure-code, directional-traffic and quota-shape invariants, while `010_tarvis_import_metadata_bounds.sql` mirrors the API's traffic/quota/expiry bounds at the database boundary:
 
 - `tarvis_import_operations` records the administrator actor, target region, request SHA-256, source format version, idempotency key, bounded client count, workflow state and safe failure code.
 - `tarvis_import_clients` records an ordered client slot, source-record digest, allowlisted status/expiry/traffic/quota/speed metadata, staging state and optional target account/binding references.
@@ -95,5 +95,5 @@ A PostgreSQL integration test applies the relevant migrations in an isolated sch
 - Accepts at most 1 MiB of JSON and rejects unknown fields or trailing JSON values.
 - Accepts only allowlisted per-client counters, quota/speed metadata, source status/expiry, and a 32-byte source-record digest.
 - Computes the canonical request SHA-256 on the server rather than trusting a client-supplied digest.
-- Uses the existing administrator-scoped idempotency key and PostgreSQL staging transaction.
+- Uses the existing administrator-scoped idempotency key and PostgreSQL staging transaction. The store rejects zero source digests, counters/quota values outside parser bounds, invalid expiry timestamps and invalid speed limits; migration `010` duplicates those numeric/time bounds for direct database paths.
 - Returns the staged operation ID and state; it does not start provisioning.
