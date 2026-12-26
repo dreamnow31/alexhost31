@@ -1012,7 +1012,7 @@ private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Image(
-                            painter = painterResource(R.drawable.ic_alexhost31_anime_brand),
+                            painter = painterResource(R.drawable.ic_alexhost31_adaptive),
                             contentDescription = null,
                             modifier = Modifier.size(48.dp),
                             )
@@ -1037,7 +1037,7 @@ private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.ic_alexhost31_anime_brand),
+                        painter = painterResource(R.drawable.ic_alexhost31_adaptive),
                         contentDescription = null,
                         modifier = Modifier.size(54.dp),
                         )
