@@ -1,6 +1,7 @@
 package com.wdtt.plus.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AccountStatusPresentationTest {
@@ -25,6 +26,14 @@ class AccountStatusPresentationTest {
         assertEquals("Windows", accountDevicePlatformLabel("WINDOWS"))
         assertEquals("iOS", accountDevicePlatformLabel("ios"))
         assertEquals("Другое устройство", accountDevicePlatformLabel("other"))
+    }
+
+    @Test
+    fun deviceRevocationPromptNamesTheTargetAndExplainsAccessImpact() {
+        val message = deviceRevocationConfirmationMessage("Мой телефон")
+        assertTrue(message.contains("«Мой телефон»"))
+        assertTrue(message.contains("потеряет доступ к аккаунту и VPN"))
+        assertTrue(message.contains("не удаляет сам аккаунт"))
     }
 
     @Test
