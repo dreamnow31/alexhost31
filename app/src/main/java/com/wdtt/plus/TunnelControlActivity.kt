@@ -50,7 +50,7 @@ internal object TunnelControlShortcuts {
     fun info(context: Context, command: TunnelControlCommand): ShortcutInfo =
         ShortcutInfo.Builder(context, if (command == TunnelControlCommand.CONNECT) "tunnel_connect" else "tunnel_disconnect")
             .setShortLabel(label(command))
-            .setLongLabel("${label(command)} TARVIS")
+            .setLongLabel("${label(command)} AlexHost31")
             .setIcon(Icon.createWithResource(context, if (command == TunnelControlCommand.CONNECT)
                 R.drawable.ic_shortcut_connect else R.drawable.ic_shortcut_disconnect))
             .setIntent(intent(context, command)).build()
@@ -91,8 +91,13 @@ class TunnelControlActivity : ComponentActivity() {
     private fun execute(command: TunnelControlCommand) {
         lifecycleScope.launch {
             try {
-                if (command == TunnelControlCommand.CONNECT &&
-                    !TunnelAutomationRuntime.journal(applicationContext).snapshot().canAcceptControlStart(startGeneration)
+                if (command == TunnelControlCommand.CONNECT && (
+                    !TunnelAutomationRuntime.journal(applicationContext).snapshot().canAcceptControlStart(startGeneration) ||
+                        shouldAbortPreferredVpnAutoStart(
+                            isPreferredAutoStart = intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false),
+                            manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext),
+                        )
+                    )
                 ) {
                     finish()
                     return@launch
@@ -113,6 +118,7 @@ class TunnelControlActivity : ComponentActivity() {
                 }
                 when (decision) {
                     TunnelControlDecision.STOP -> {
+                        MainActivity.suppressPreferredVpnAutoStartForProcess(this@TunnelControlActivity)
                         TunnelAutomationRuntime.journal(applicationContext).stop()
                         TunnelAutomationRuntime.cancelRestart(applicationContext)
                         startService(Intent(this@TunnelControlActivity, TunnelService::class.java).setAction("STOP")
@@ -125,12 +131,17 @@ class TunnelControlActivity : ComponentActivity() {
                             this@TunnelControlActivity,
                             requestedProfile,
                         )
-                        if (!TunnelAutomationRuntime.journal(applicationContext).snapshot().canAcceptControlStart(startGeneration)) {
+                        if (!TunnelAutomationRuntime.journal(applicationContext).snapshot().canAcceptControlStart(startGeneration) ||
+                            shouldAbortPreferredVpnAutoStart(
+                                isPreferredAutoStart = intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false),
+                                manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext),
+                            )
+                        ) {
                             finish()
                             return@launch
                         }
                         if (start == null) {
-                            Toast.makeText(this@TunnelControlActivity, "Заполните настройки подключения в TARVIS", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@TunnelControlActivity, "Заполните настройки подключения в AlexHost31", Toast.LENGTH_LONG).show()
                             startActivity(Intent(this@TunnelControlActivity, MainActivity::class.java))
                         } else {
                             val permission = if (tunnelModeNeedsVpnPermission(start.getStringExtra("tunnel_mode")))
@@ -138,6 +149,17 @@ class TunnelControlActivity : ComponentActivity() {
                             if (permission != null) {
                                 awaitingPermission = true
                                 vpnPermissionLauncher.launch(permission)
+                                return@launch
+                            }
+                            if (!intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false) &&
+                                !MainActivity.allowPreferredVpnAutoStartAfterManualConnect(this@TunnelControlActivity)
+                            ) {
+                                Toast.makeText(
+                                    this@TunnelControlActivity,
+                                    "Не удалось сохранить повторное подключение. Повторите попытку.",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                                finish()
                                 return@launch
                             }
                             startForegroundService(start.putExtra(EXTRA_IDEMPOTENT_CONNECT, true)
@@ -152,6 +174,7 @@ class TunnelControlActivity : ComponentActivity() {
                     TunnelControlDecision.NO_OP, TunnelControlDecision.WAIT_FOR_STOP -> {
                         if (command == TunnelControlCommand.DISCONNECT) {
                             // Also invalidate a CONNECT currently waiting for VPN permission.
+                            MainActivity.suppressPreferredVpnAutoStartForProcess(this@TunnelControlActivity)
                             TunnelAutomationRuntime.journal(applicationContext).stop()
                             TunnelAutomationRuntime.cancelRestart(applicationContext)
                         }
@@ -162,7 +185,7 @@ class TunnelControlActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                Toast.makeText(this@TunnelControlActivity, "Не удалось выполнить команду. Откройте TARVIS", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@TunnelControlActivity, "Не удалось выполнить команду. Откройте AlexHost31", Toast.LENGTH_LONG).show()
             }
             finish()
         }
@@ -175,7 +198,7 @@ class TunnelControlActivity : ComponentActivity() {
             val palette by store.themePalette.collectAsStateWithLifecycle(initialValue = "indigo")
             val dynamic by store.dynamicColorUiSetting.collectAsStateWithLifecycle()
             WDTTTheme(theme, dynamic?.value ?: false, palette) {
-                SettingsDialogLayout(title = "Ярлык TARVIS", onDismiss = { finish() }) {
+                SettingsDialogLayout(title = "Ярлык AlexHost31", onDismiss = { finish() }) {
                     Text("Выберите действие. Подключение использует выбранный в приложении профиль.")
                     TunnelControlCommand.entries.forEach { command ->
                         OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { returnShortcut(command) }) {
@@ -193,7 +216,7 @@ class TunnelControlActivity : ComponentActivity() {
             ?.createShortcutResultIntent(TunnelControlShortcuts.info(this, command)) ?: Intent()
         // MacroDroid and other legacy shortcut pickers read these result fields.
         result.putExtra(Intent.EXTRA_SHORTCUT_INTENT, TunnelControlShortcuts.intent(this, command))
-            .putExtra(Intent.EXTRA_SHORTCUT_NAME, "${TunnelControlShortcuts.label(command)} TARVIS")
+            .putExtra(Intent.EXTRA_SHORTCUT_NAME, "${TunnelControlShortcuts.label(command)} AlexHost31")
             .putExtra(Intent.EXTRA_SHORTCUT_ICON_RESOURCE,
                 Intent.ShortcutIconResource.fromContext(this, R.mipmap.ic_launcher))
         setResult(Activity.RESULT_OK, result)
