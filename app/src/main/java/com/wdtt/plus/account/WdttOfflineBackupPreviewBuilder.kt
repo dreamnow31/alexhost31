@@ -83,7 +83,7 @@ internal object WdttOfflineBackupPreviewBuilder {
             val sourceKeys = mutableListOf<String>()
             val keys = passwords.keys()
             while (keys.hasNext()) sourceKeys += keys.next()
-            require(sourceKeys.none { it.isEmpty() })
+            require(sourceKeys.all { it.toByteArray(Charsets.UTF_8).size in 1..256 })
             sourceKeys.sort()
 
             val boundDeviceFingerprints = HashSet<String>()
