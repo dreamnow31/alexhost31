@@ -71,6 +71,8 @@ import com.wdtt.plus.account.WdttOfflineBackupDecryptor
 import com.wdtt.plus.account.readBoundedWdttOfflineDocument
 import com.wdtt.plus.account.filterWdttOfflinePreviewClients
 import com.wdtt.plus.account.WdttOfflineBackupPreviewBuilder
+import com.wdtt.plus.account.WdttIdentityKey
+import com.wdtt.plus.account.stableWdttOfflineSourceId
 import com.wdtt.plus.account.WdttOfflinePreview
 import com.wdtt.plus.account.encodeWdttImportUserOverrides
 import com.wdtt.plus.account.parseWdttImportUserOverrides
@@ -437,7 +439,6 @@ internal fun WdttImportWizard(
                                 offlineBackupPassword = ""
                                 var document: ByteArray? = null
                                 var database: ByteArray? = null
-                                var offlineIdentityKey: ByteArray? = null
                                 try {
                                     document = withContext(kotlinx.coroutines.Dispatchers.IO) {
                                         val displayName = context.contentResolver.query(
@@ -469,12 +470,14 @@ internal fun WdttImportWizard(
                                     database = withContext(kotlinx.coroutines.Dispatchers.Default) {
                                         WdttOfflineBackupDecryptor.decrypt(document!!, passwordChars)
                                     }
-                                    offlineIdentityKey = ByteArray(32).also(java.security.SecureRandom()::nextBytes)
-                                    val sourceId = "offline-" + UUID.randomUUID().toString().replace("-", "")
+                                    val identityKey = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        WdttIdentityKey.getOrCreate()
+                                    }
+                                    val sourceId = stableWdttOfflineSourceId(document!!)
                                     offlinePreview = WdttOfflineBackupPreviewBuilder.build(
                                         database!!,
                                         sourceId,
-                                        offlineIdentityKey!!,
+                                        identityKey,
                                     )
                                     offlineSearch = ""
                                     offlineStatusFilter = "all"
@@ -483,7 +486,6 @@ internal fun WdttImportWizard(
                                     passwordChars.fill('\u0000')
                                     document?.fill(0)
                                     database?.fill(0)
-                                    offlineIdentityKey?.fill(0)
                                 }
                             }
                         },
