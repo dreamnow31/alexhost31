@@ -133,6 +133,8 @@ internal fun WdttImportWizard(
     // Do not leave a one-time credential on the system clipboard after this wizard closes.
     DisposableEffect(systemClipboard) {
         onDispose {
+            // Clear a one-time credential from the clipboard before dropping the
+            // in-memory token references used to identify that clipboard value.
             val currentText = runCatching {
                 systemClipboard.primaryClip
                     ?.takeIf { it.itemCount > 0 }
@@ -143,6 +145,16 @@ internal fun WdttImportWizard(
             if (currentText != null && (currentText == lastCopiedSetupToken || currentText in visibleSetupTokens)) {
                 runCatching { systemClipboard.setPrimaryClip(ClipData.newPlainText("", "")) }
             }
+
+            // The wizard may be dismissed after preview, login, or token recovery.
+            // Drop every credential-bearing state reference on all disposal paths.
+            adminPassword = ""
+            adminToken = null
+            panelPassword = ""
+            recoveryPassword = ""
+            committed = emptyList()
+            recoveryAccounts = emptyList()
+            lastCopiedSetupToken = null
         }
     }
     var idempotencyKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
