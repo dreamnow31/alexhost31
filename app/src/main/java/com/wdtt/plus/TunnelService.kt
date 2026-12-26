@@ -888,7 +888,6 @@ class TunnelService : Service() {
                 )
             }
             "STOP" -> {
-                // Notification, shortcut, and tile stop actions are explicit user disconnects.
                 MainActivity.suppressPreferredVpnAutoStartForProcess(applicationContext)
                 stopTunnel(
                     if (intent.getBooleanExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, false))
