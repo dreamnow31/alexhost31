@@ -440,19 +440,33 @@ internal class AccountApi(baseUrlOverride: String? = null) {
             billingPeriodEndsAt = json.optString("billing_period_ends_at").takeIf { it.isNotBlank() && it != "null" },
         )
 
-        internal fun parseAccountPaymentIntent(json: JSONObject): AccountPaymentIntent = AccountPaymentIntent(
-            id = json.optString("id"),
-            label = json.optString("label"),
-            amountKopecks = json.optLong("amount_kopecks"),
-            currency = json.optString("currency"),
-            checkoutUrl = json.optString("checkout_url"),
-            receiver = json.optString("receiver"),
-            formType = json.optString("form_type"),
-            paymentTypes = buildList {
-                val items = json.optJSONArray("payment_types") ?: return@buildList
-                for (index in 0 until items.length()) add(items.optString(index))
-            },
-        )
+        internal fun isSafeCheckoutUrl(value: String): Boolean = runCatching {
+            val uri = java.net.URI(value)
+            uri.scheme.equals("https", ignoreCase = true) &&
+                !uri.host.isNullOrBlank() &&
+                uri.rawUserInfo == null &&
+                uri.port in listOf(-1, 443)
+        }.getOrDefault(false)
+
+        internal fun parseAccountPaymentIntent(json: JSONObject): AccountPaymentIntent {
+            val checkoutUrl = json.optString("checkout_url")
+            if (!isSafeCheckoutUrl(checkoutUrl)) {
+                throw AccountApiException("Сервер вернул небезопасную ссылку оплаты.")
+            }
+            return AccountPaymentIntent(
+                id = json.optString("id"),
+                label = json.optString("label"),
+                amountKopecks = json.optLong("amount_kopecks"),
+                currency = json.optString("currency"),
+                checkoutUrl = checkoutUrl,
+                receiver = json.optString("receiver"),
+                formType = json.optString("form_type"),
+                paymentTypes = buildList {
+                    val items = json.optJSONArray("payment_types") ?: return@buildList
+                    for (index in 0 until items.length()) add(items.optString(index))
+                },
+            )
+        }
 
         internal fun parseAccountTariffs(json: JSONObject): AccountTariffs {
             val subscriptions = buildList {
