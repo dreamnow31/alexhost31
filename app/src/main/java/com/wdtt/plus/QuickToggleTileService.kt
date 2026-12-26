@@ -122,7 +122,6 @@ class QuickToggleTileService : TileService() {
                             return@launch
                         }
 
-                        MainActivity.allowPreferredVpnAutoStartAfterManualConnect(this@QuickToggleTileService)
                         // A deliberate Quick Settings connect is an explicit user action.
                         // Clear a previous manual-disconnect suppression before sending START;
                         // automatic launcher restoration never passes through this path.
