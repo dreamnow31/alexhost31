@@ -20,4 +20,12 @@ class AccountSessionRefreshTest {
         assertFalse(shouldFinishAccountDashboardLoad("session-b", "session-a"))
         assertFalse(shouldFinishAccountDashboardLoad("", "session-a"))
     }
+
+    @Test
+    fun passwordVisibilityIsResetWheneverTheAccountSessionEnds() {
+        assertFalse(accountPasswordVisibleForSession(null, currentlyVisible = true))
+        assertFalse(accountPasswordVisibleForSession("", currentlyVisible = true))
+        assertTrue(accountPasswordVisibleForSession("session-a", currentlyVisible = true))
+        assertFalse(accountPasswordVisibleForSession("session-a", currentlyVisible = false))
+    }
 }
