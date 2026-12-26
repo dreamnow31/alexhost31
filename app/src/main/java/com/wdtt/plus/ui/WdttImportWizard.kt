@@ -176,6 +176,7 @@ internal fun WdttImportWizard(
     var offlineUri by remember { mutableStateOf<Uri?>(null) }
     var offlineBackupPassword by remember { mutableStateOf("") }
     var offlinePreview by remember { mutableStateOf<WdttOfflinePreview?>(null) }
+    val selectedOfflineFingerprints = remember { mutableStateListOf<String>() }
     var offlineSearch by rememberSaveable { mutableStateOf("") }
     var offlineStatusFilter by rememberSaveable { mutableStateOf("all") }
     val filteredOfflineClients = remember(offlinePreview, offlineSearch, offlineStatusFilter) {
@@ -191,6 +192,7 @@ internal fun WdttImportWizard(
         onResult = { uri ->
             offlineUri = uri
             offlinePreview = null
+            selectedOfflineFingerprints.clear()
             offlineSearch = ""
             offlineStatusFilter = "all"
             offlineBackupPassword = ""
@@ -481,6 +483,7 @@ internal fun WdttImportWizard(
                                         sourceId,
                                         identityKey,
                                     )
+                                    selectedOfflineFingerprints.clear()
                                     offlineSearch = ""
                                     offlineStatusFilter = "all"
                                     status = "Локальный предпросмотр готов. Исходные пароли и VPN-ключи не включены."
@@ -523,10 +526,27 @@ internal fun WdttImportWizard(
                         }
                     }
                     Text(
-                        "Показано: ${filteredOfflineClients.size} из ${local.totalClients}",
+                        "Показано: ${filteredOfflineClients.size} из ${local.totalClients} · выбрано: ${selectedOfflineFingerprints.size}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = {
+                                filteredOfflineClients.map { it.sourceFingerprint }
+                                    .filterNot { selectedOfflineFingerprints.contains(it) }
+                                    .forEach { selectedOfflineFingerprints.add(it) }
+                            },
+                            enabled = filteredOfflineClients.isNotEmpty(),
+                        ) { Text("Выбрать видимые") }
+                        TextButton(
+                            onClick = {
+                                val visible = filteredOfflineClients.map { it.sourceFingerprint }.toSet()
+                                selectedOfflineFingerprints.removeAll { it in visible }
+                            },
+                            enabled = filteredOfflineClients.any { selectedOfflineFingerprints.contains(it.sourceFingerprint) },
+                        ) { Text("Снять выбор") }
+                    }
                     if (filteredOfflineClients.isEmpty()) {
                         Text(
                             "По заданным условиям записей нет.",
@@ -541,7 +561,24 @@ internal fun WdttImportWizard(
                         itemsIndexed(filteredOfflineClients) { _, user ->
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(10.dp)) {
-                                    Text(user.label.ifBlank { "Запись без имени" }, style = MaterialTheme.typography.titleSmall)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(
+                                            checked = selectedOfflineFingerprints.contains(user.sourceFingerprint),
+                                            onCheckedChange = { checked ->
+                                                if (checked) {
+                                                    if (!selectedOfflineFingerprints.contains(user.sourceFingerprint)) {
+                                                        selectedOfflineFingerprints.add(user.sourceFingerprint)
+                                                    }
+                                                } else {
+                                                    selectedOfflineFingerprints.remove(user.sourceFingerprint)
+                                                }
+                                            },
+                                        )
+                                        Text(
+                                            user.label.ifBlank { "Запись без имени" },
+                                            style = MaterialTheme.typography.titleSmall,
+                                        )
+                                    }
                                     val statusLabel = when (user.accessStatus) {
                                         "active" -> "активен"
                                         "expired" -> "истёк"
