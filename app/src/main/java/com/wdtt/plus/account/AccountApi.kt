@@ -443,7 +443,10 @@ internal class AccountApi(baseUrlOverride: String? = null) {
         internal fun isSafeCheckoutUrl(value: String): Boolean = runCatching {
             val uri = java.net.URI(value)
             uri.scheme.equals("https", ignoreCase = true) &&
-                !uri.host.isNullOrBlank() &&
+                uri.host.equals("yoomoney.ru", ignoreCase = true) &&
+                uri.rawPath == "/quickpay/confirm" &&
+                uri.rawQuery == null &&
+                uri.rawFragment == null &&
                 uri.rawUserInfo == null &&
                 uri.port in listOf(-1, 443)
         }.getOrDefault(false)
