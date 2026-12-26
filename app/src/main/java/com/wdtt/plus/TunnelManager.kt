@@ -726,8 +726,8 @@ enum class TunnelStopReason(val displayText: String) {
 
 /**
  * A failed secondary VPN profile may fall back to the primary free profile.
- * Explicit user stops, trusted-Wi-Fi pauses, cancelled challenges and Android
- * VPN-slot handovers must never trigger a competing automatic connection.
+ * Explicit user stops, external-VPN capture, trusted-Wi-Fi pauses, cancelled
+ * challenges and Android VPN-slot handovers must never trigger a competing connection.
  */
 internal fun shouldFallbackToPrimaryVpnProfile(
     reason: TunnelStopReason,
