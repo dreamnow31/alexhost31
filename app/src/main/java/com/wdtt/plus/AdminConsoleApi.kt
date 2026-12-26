@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -38,6 +39,23 @@ data class AdminConsolePlan(
     val includedDevices: Int,
     val maxDevices: Int,
     val extraDeviceMonthlyKopecks: Long,
+)
+
+data class AdminConsoleRegion(
+    val id: String,
+    val name: String,
+    val countryCode: String,
+    val city: String,
+    val status: String,
+    val maintenance: Boolean,
+    val loadPercent: Int?,
+)
+
+data class AdminTarvisImportOperation(
+    val operationId: String,
+    val targetRegionId: String,
+    val state: String,
+    val clientCount: Int,
 )
 
 data class AdminConsoleAddon(
@@ -146,6 +164,70 @@ class AdminConsoleApi(context: Context) {
     suspend fun listPlans() = withContext(Dispatchers.IO) {
         val array = request("GET", "/api/v1/admin/plans").optJSONArray("plans") ?: JSONArray()
         buildList { for (i in 0 until array.length()) add(parsePlan(array.getJSONObject(i))) }
+    }
+
+    suspend fun listRegions() = withContext(Dispatchers.IO) {
+        val array = request("GET", "/api/v1/admin/regions").optJSONArray("locations") ?: JSONArray()
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                add(AdminConsoleRegion(
+                    id = item.getString("id"),
+                    name = item.optString("name"),
+                    countryCode = item.optString("country_code"),
+                    city = item.optString("city"),
+                    status = item.optString("status"),
+                    maintenance = item.optBoolean("maintenance"),
+                    loadPercent = if (item.isNull("load_percent")) null else item.optInt("load_percent"),
+                ))
+            }
+        }
+    }
+
+    suspend fun stageTarvisImport(
+        targetRegionId: String,
+        targetPlanId: String,
+        durationDays: Int,
+        idempotencyKey: String,
+        preview: TarvisImportPreview,
+    ) = withContext(Dispatchers.IO) {
+        require(targetRegionId.isNotBlank()) { "Выберите целевой регион." }
+        require(targetPlanId.isNotBlank()) { "Выберите тариф для импорта." }
+        require(durationDays in 1..3650) { "Срок подписки должен быть от 1 до 3650 дней." }
+        val clients = JSONArray()
+        preview.clients.forEach { client ->
+            val totalTraffic = Math.addExact(client.downBytes, client.upBytes)
+            require(totalTraffic <= (1L shl 61) - 1) { "Счётчик трафика клиента превышает допустимый предел." }
+            val item = JSONObject()
+                .put("target_plan_id", targetPlanId)
+                .put("duration_days", durationDays)
+                .put("source_label", client.label)
+                .put("source_record_sha256", client.sourceRecordSha256)
+                .put("source_status", client.accessStatus)
+                .put("traffic_bytes", totalTraffic)
+                .put("download_traffic_bytes", client.downBytes)
+                .put("upload_traffic_bytes", client.upBytes)
+                .put("download_speed_kbps", client.downloadKbps)
+                .put("upload_speed_kbps", client.uploadKbps)
+                .put("quota_mode", client.quotaMode)
+            client.expiresAtUnix?.let { item.put("source_expires_at", Instant.ofEpochSecond(it).toString()) }
+            client.quotaBytes?.let { item.put("quota_bytes", it) }
+            client.downloadQuotaBytes?.let { item.put("download_quota_bytes", it) }
+            client.uploadQuotaBytes?.let { item.put("upload_quota_bytes", it) }
+            clients.put(item)
+        }
+        val body = JSONObject()
+            .put("target_region_id", targetRegionId)
+            .put("idempotency_key", idempotencyKey)
+            .put("source_format_version", preview.sourceFormatVersion)
+            .put("clients", clients)
+        val response = request("POST", "/api/v1/admin/tarvis-imports", body = body)
+        AdminTarvisImportOperation(
+            operationId = response.getString("operation_id"),
+            targetRegionId = response.getString("target_region_id"),
+            state = response.getString("state"),
+            clientCount = response.getInt("client_count"),
+        )
     }
 
     suspend fun createPlan(plan: AdminConsolePlan) = withContext(Dispatchers.IO) {

@@ -61,6 +61,10 @@ func (j *provisioningJournal) prepare(request ProvisioningOperationRequest, now 
 	if err := validateProvisioningOperationRequest(request); err != nil {
 		return ProvisioningOperation{}, err
 	}
+	// Hex digests are case-insensitive. Normalize before both the existing
+	// operation comparison and persistence so retries cannot conflict solely
+	// because the caller changed hex letter casing.
+	request.RequestDigest = strings.ToLower(request.RequestDigest)
 	if now.IsZero() || now.Unix() <= 0 {
 		return ProvisioningOperation{}, errors.New("invalid provisioning operation timestamp")
 	}

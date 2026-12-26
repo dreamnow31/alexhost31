@@ -13,8 +13,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep each commit's Android checks queued until its result is known.
+  group: android-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   android:

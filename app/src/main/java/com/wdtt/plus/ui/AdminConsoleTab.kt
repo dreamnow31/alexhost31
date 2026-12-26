@@ -47,6 +47,7 @@ import com.wdtt.plus.AdminConsolePlan
 import com.wdtt.plus.AdminConsoleSubscription
 import java.math.BigDecimal
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private sealed class AdminDialog {
@@ -91,6 +92,7 @@ fun AdminConsoleTab() {
             try {
                 action()
             } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
                 error = failure.message ?: "Операция не выполнена."
             } finally {
                 busy = false
@@ -154,7 +156,7 @@ fun AdminConsoleTab() {
             OutlinedButton(onClick = { refresh() }, enabled = !busy) { Text("Обновить") }
         }
         ScrollableTabRow(selectedTabIndex = section) {
-            listOf("Клиенты", "Тарифы", "Доп. услуги").forEachIndexed { index, label ->
+            listOf("Клиенты", "Тарифы", "Доп. услуги", "Импорт TARVIS").forEachIndexed { index, label ->
                 Tab(selected = section == index, onClick = { section = index }, text = { Text(label) })
             }
         }
@@ -211,7 +213,7 @@ fun AdminConsoleTab() {
                     }
                 }
             }
-            else -> {
+            2 -> {
                 Button(onClick = { dialog = AdminDialog.CreateAddon }, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
                     Text("Создать дополнительную услугу")
                 }
@@ -231,6 +233,7 @@ fun AdminConsoleTab() {
                     }
                 }
             }
+            else -> TarvisImportTab(api, plans)
         }
     }
 

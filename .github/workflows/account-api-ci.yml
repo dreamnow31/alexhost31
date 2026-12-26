@@ -13,8 +13,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: account-api-${{ github.ref }}
-  cancel-in-progress: true
+  # Preserve every commit's account API validation while newer work continues.
+  group: account-api-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   go:
