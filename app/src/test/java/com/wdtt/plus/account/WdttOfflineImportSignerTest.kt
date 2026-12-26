@@ -31,7 +31,8 @@ class WdttOfflineImportSignerTest {
             duplicate = false,
             importable = true,
             expiresAt = Instant.ofEpochSecond(1_800_000_000L),
-            deviceIds = listOf("device-z", "device-a"),
+            // Go sorts UTF-8 bytes; this order differs from Kotlin UTF-16 for U+10000 and U+E000.
+            deviceIds = listOf("\uD800\uDC00", "\uE000"),
         )
         val namespace = "offline-" + "b".repeat(32)
         val fields = listOf(
@@ -58,8 +59,8 @@ class WdttOfflineImportSignerTest {
             "true",
             "1800000000",
             "2",
-            "device-a",
-            "device-z",
+            "\uE000",
+            "\uD800\uDC00",
         )
         val expected = fields.joinToString("") { "${it.toByteArray(Charsets.UTF_8).size}:$it" }
         val payload = WdttOfflineImportSigner.signaturePayload(namespace, record)
