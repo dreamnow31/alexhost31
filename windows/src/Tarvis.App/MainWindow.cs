@@ -326,7 +326,6 @@ internal sealed partial class MainWindow : Window
         var candidate = Draft();
         string missing = ConnectionPresentation.Missing(candidate.Profiles[candidate.SelectedSlot], requireHashes: !candidate.Profiles[candidate.SelectedSlot].Managed);
         if (missing.Length > 0) throw new ProfileEditException(missing, string.IsNullOrWhiteSpace(candidate.Profiles[candidate.SelectedSlot].Connection.Host) ? "profile_host" : string.IsNullOrEmpty(candidate.Profiles[candidate.SelectedSlot].Connection.Password) ? "profile_password" : "profile_hashes");
-        SetManualDisconnectSuppressed(false);
         StopSpeedTest("Подготавливается новое подключение. Замер отменён; после подключения запустите его заново.");
         using var cancellation = new CancellationTokenSource(); connectionCancellation = cancellation;
         connectionRequestInFlight = true; RefreshUiState();
@@ -357,6 +356,9 @@ internal sealed partial class MainWindow : Window
             result = await connectionCommands.SendAsync(new() { Operation = "connect_if_current", Start = start, ExpectedRuntime = expected, Fallbacks = start.Mode == "vpn" && !start.ManagedProfile ? BuildVpnFallbacks(profiles, start.Slot) : null, }, cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
         }
+        // Keep the manual-disconnect guard while a remote-management warning is
+        // awaiting the user's decision. A declined confirmation must stay stopped.
+        SetManualDisconnectSuppressed(false);
         if (!result.Ok && VpnSharingPolicy.KnownCode(result.Code))
             journalHistory.AddAction(candidate.SelectedSlot, "warning", "Подключение: " + VpnSharingPolicy.Message(result.Code), result.Code);
         Update(result, connectionReply: true);

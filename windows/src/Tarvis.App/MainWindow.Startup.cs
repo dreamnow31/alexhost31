@@ -10,6 +10,7 @@ internal sealed partial class MainWindow
 {
     private CancellationTokenSource? automaticStartupCancellation;
     private bool automaticStartupQueued, automaticStartupCancelledByUser;
+    private bool automaticStartupRunning, automaticStartupBackground, interactiveStartupPending;
     private AutomaticStartupResult? pendingStartupNotification;
 
     private void EnsureTray()
@@ -103,14 +104,49 @@ internal sealed partial class MainWindow
 
     private void QueueAutomaticStartup(bool background)
     {
-        if (automaticStartupQueued) return;
+        if (automaticStartupQueued)
+        {
+            if (!background && automaticStartupBackground)
+            {
+                var scheduling = StartupLaunchPolicy.ForInteractiveLaunch(
+                    alreadyAttempted: false,
+                    backgroundQueued: !automaticStartupRunning,
+                    backgroundRunning: automaticStartupRunning,
+                    cancelledByUser: automaticStartupCancelledByUser);
+                if (scheduling == StartupLaunchScheduling.AfterBackground)
+                    interactiveStartupPending = true;
+            }
+            return;
+        }
         automaticStartupQueued = true;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
-            async () => await RunAutomaticStartupAsync(background));
+        automaticStartupBackground = background;
+        bool queued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+            async () =>
+            {
+                automaticStartupRunning = true;
+                try { await RunAutomaticStartupAsync(background); }
+                finally
+                {
+                    automaticStartupRunning = false;
+                    automaticStartupQueued = false;
+                    automaticStartupBackground = false;
+                    if (interactiveStartupPending && !automaticStartupCancelledByUser && !closing && !exitPending)
+                    {
+                        interactiveStartupPending = false;
+                        QueueAutomaticStartup(background: false);
+                    }
+                }
+            });
+        if (!queued)
+        {
+            automaticStartupQueued = false;
+            automaticStartupBackground = false;
+        }
     }
     private void CancelAutomaticStartup()
     {
         automaticStartupCancelledByUser = true;
+        interactiveStartupPending = false;
         pendingStartupNotification = null;
         automaticStartupCancellation?.Cancel();
     }
@@ -187,7 +223,20 @@ internal sealed partial class MainWindow
                 {
                     try
                     {
-                        var reply = await connectionCommands.SendAsync(new() { Operation = "connect_if_idle", Start = start, ExpectedRuntime = expected }, token);
+                        // Background startup must carry the same validated local fallback
+                        // profiles as an interactive VPN connect; otherwise a preferred
+                        // secondary profile could start but have no VPN1 failover path.
+                        var fallbackStore = StartupPreferences.AtSlot(vault.Load(), slot);
+                        var fallbacks = start.Mode == "vpn" && !start.ManagedProfile
+                            ? BuildVpnFallbacks(fallbackStore, start.Slot)
+                            : null;
+                        var reply = await connectionCommands.SendAsync(new()
+                        {
+                            Operation = "connect_if_current",
+                            Start = start,
+                            ExpectedRuntime = expected,
+                            Fallbacks = fallbacks,
+                        }, token);
                         token.ThrowIfCancellationRequested();
                         if (!closing) Update(reply, connectionReply: true); return reply;
                     }

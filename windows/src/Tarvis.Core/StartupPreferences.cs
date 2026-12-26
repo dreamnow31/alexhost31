@@ -6,6 +6,22 @@ namespace Tarvis.Core;
 
 public enum StartupConnectionMode { None, Always, Restore }
 
+public enum StartupLaunchScheduling { Ignore, QueueInteractive, AfterBackground }
+
+public static class StartupLaunchPolicy
+{
+    public static StartupLaunchScheduling ForInteractiveLaunch(
+        bool alreadyAttempted,
+        bool backgroundQueued,
+        bool backgroundRunning,
+        bool cancelledByUser) =>
+        alreadyAttempted || cancelledByUser
+            ? StartupLaunchScheduling.Ignore
+            : backgroundQueued || backgroundRunning
+                ? StartupLaunchScheduling.AfterBackground
+                : StartupLaunchScheduling.QueueInteractive;
+}
+
 public sealed record StartupResume(int Slot, string Identity, long RecordedAt);
 
 public sealed record StartupPreferences

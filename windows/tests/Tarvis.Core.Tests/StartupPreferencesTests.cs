@@ -70,6 +70,28 @@ public sealed class StartupPreferencesTests : IDisposable
         Assert.Null(manuallyStopped.TargetForLaunch(store, backgroundStartup: true));
     }
     [Fact]
+    public void InteractiveLaunchWaitsForQueuedOrRunningBackgroundStartup()
+    {
+        Assert.Equal(StartupLaunchScheduling.AfterBackground,
+            StartupLaunchPolicy.ForInteractiveLaunch(false, backgroundQueued: true, backgroundRunning: false, cancelledByUser: false));
+        Assert.Equal(StartupLaunchScheduling.AfterBackground,
+            StartupLaunchPolicy.ForInteractiveLaunch(false, backgroundQueued: false, backgroundRunning: true, cancelledByUser: false));
+    }
+    [Fact]
+    public void InteractiveLaunchIsIgnoredAfterCancellationOrAnExistingAttempt()
+    {
+        Assert.Equal(StartupLaunchScheduling.Ignore,
+            StartupLaunchPolicy.ForInteractiveLaunch(true, backgroundQueued: false, backgroundRunning: false, cancelledByUser: false));
+        Assert.Equal(StartupLaunchScheduling.Ignore,
+            StartupLaunchPolicy.ForInteractiveLaunch(false, backgroundQueued: true, backgroundRunning: false, cancelledByUser: true));
+    }
+    [Fact]
+    public void InteractiveLaunchQueuesWhenNoBackgroundStartupIsPending()
+    {
+        Assert.Equal(StartupLaunchScheduling.QueueInteractive,
+            StartupLaunchPolicy.ForInteractiveLaunch(false, backgroundQueued: false, backgroundRunning: false, cancelledByUser: false));
+    }
+    [Fact]
     public void ProtectedSettingsRoundTripAndConsumedReceiptStaysConsumedAcrossRestart()
     {
         var value = new StartupPreferences { Mode = StartupConnectionMode.Restore, ProfileSlot = 1,
