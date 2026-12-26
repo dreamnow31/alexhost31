@@ -7,7 +7,6 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
-import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -232,10 +231,9 @@ internal fun WdttImportWizard(
                 val bytes = withContext(Dispatchers.IO) {
                     val descriptor = context.contentResolver.openAssetFileDescriptor(uri, "r")
                         ?: throw IllegalArgumentException("Не удалось открыть файл резервной копии.")
-                    descriptor.use {
-                        val input = it.createInputStream()
-                        input.use { stream ->
-                            readBoundedWdttOfflineDocument(stream, it.length)
+                    descriptor.use { asset ->
+                        asset.createInputStream().use { stream ->
+                            readBoundedWdttOfflineDocument(stream, asset.length)
                         }
                     }
                 }
