@@ -396,6 +396,7 @@ class TunnelAutomationPolicyTest {
             TunnelStopReason.WakeRecoveryFailed,
             TunnelStopReason.CriticalError,
             TunnelStopReason.VpnInterfaceLost,
+            TunnelStopReason.AccessExpired,
         )
         failures.forEach { reason ->
             assertEquals("$reason", 0, fallbackProfileAfterUnexpectedStop(reason, 2))
@@ -450,7 +451,6 @@ class TunnelAutomationPolicyTest {
             TunnelStopReason.VpnSlotUnavailable,
             TunnelStopReason.CaptchaCancelled,
             TunnelStopReason.TrustedWifi,
-            TunnelStopReason.AccessExpired,
             TunnelStopReason.RestoreFailed,
             TunnelStopReason.ServiceDestroyed,
         )
@@ -459,4 +459,22 @@ class TunnelAutomationPolicyTest {
         }
         assertNull(fallbackProfileAfterUnexpectedStop(TunnelStopReason.User, 0))
     }
+    @Test fun `expired secondary profile falls back even if restore never reached running state`() {
+        assertEquals(
+            0,
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.AccessExpired,
+                activeProfile = 2,
+                wasRunning = false,
+            ),
+        )
+        assertNull(
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.AccessExpired,
+                activeProfile = 0,
+                wasRunning = false,
+            ),
+        )
+    }
+
 }
