@@ -10,7 +10,30 @@ class TunnelAutomationPolicyTest {
         override fun write(state: TunnelAutomationState) { this.state = state }
     }
 
-    @Test fun `launcher restores the selected profile only when no tunnel is active`() {
+@Test fun `first-launch VPN1 is skipped for upgrades and repeated launches`() {
+        assertTrue(shouldAttemptFirstLaunchVpn(
+            isLauncherLaunch = true,
+            isUpdatedInstall = false,
+            alreadyAttempted = false,
+        ))
+        assertFalse(shouldAttemptFirstLaunchVpn(
+            isLauncherLaunch = false,
+            isUpdatedInstall = false,
+            alreadyAttempted = false,
+        ))
+        assertFalse(shouldAttemptFirstLaunchVpn(
+            isLauncherLaunch = true,
+            isUpdatedInstall = true,
+            alreadyAttempted = false,
+        ))
+        assertFalse(shouldAttemptFirstLaunchVpn(
+            isLauncherLaunch = true,
+            isUpdatedInstall = false,
+            alreadyAttempted = true,
+        ))
+    }
+
+@Test fun `launcher restores the selected profile only when no tunnel is active`() {
         assertTrue(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = true,
             alreadyAttemptedInProcess = false,
@@ -37,7 +60,7 @@ class TunnelAutomationPolicyTest {
         ))
     }
 
-    @Test fun `preferred auto-start gate allows one claim and can release it`() {
+@Test fun `preferred auto-start gate allows one claim and can release it`() {
         val gate = PreferredVpnAutoStartGate()
         assertTrue(gate.claim())
         assertFalse(gate.claim())
@@ -45,26 +68,87 @@ class TunnelAutomationPolicyTest {
         assertTrue(gate.claim())
     }
 
-    @Test fun `first-launch VPN1 is skipped for upgrades and repeated launches`() {
-        assertTrue(shouldAttemptFirstLaunchVpn(
+    @Test fun `preferred VPN auto start is one-shot per process and resets after process restart`() {
+        val currentProcessGate = PreferredVpnAutoStartGate()
+        assertTrue(currentProcessGate.claim())
+        // A manual disconnect and later foreground return share this process gate.
+        assertFalse(currentProcessGate.claim())
+
+        // A new Android process gets a fresh gate and may restore the saved profile.
+        val nextProcessGate = PreferredVpnAutoStartGate()
+        assertTrue(nextProcessGate.claim())
+    }
+
+    @Test fun `manual disconnect suppresses a launch after its process gate was claimed`() {
+        val gate = PreferredVpnAutoStartGate()
+
+        // Launcher entry claims the one-shot gate and schedules asynchronous preparation.
+        assertTrue(gate.claim())
+        assertTrue(gate.mayStart())
+
+        // The user disconnects before the scheduled coroutine gets to prepare the start.
+        // Suppression must still be recorded even though claim() has already succeeded.
+        gate.suppress()
+
+        assertFalse(gate.mayStart())
+        assertFalse(gate.claim())
+        assertFalse(gate.mayStart())
+
+        // The suppression lasts for this process; only a fresh process gets a new gate.
+        val nextProcessGate = PreferredVpnAutoStartGate()
+        assertTrue(nextProcessGate.claim())
+        assertTrue(nextProcessGate.mayStart())
+    }
+
+    @Test fun `launcher process start connects the persisted profile unless already active or attempted`() {
+        assertTrue(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = true,
-            isUpdatedInstall = false,
-            alreadyAttempted = false,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = 0,
         ))
-        assertFalse(shouldAttemptFirstLaunchVpn(
+        assertTrue(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = 2,
+        ))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = false,
-            isUpdatedInstall = false,
-            alreadyAttempted = false,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = 0,
         ))
-        assertFalse(shouldAttemptFirstLaunchVpn(
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = true,
-            isUpdatedInstall = true,
-            alreadyAttempted = false,
+            alreadyAttemptedInProcess = true,
+            hasActiveTunnel = false,
+            selectedProfile = 0,
         ))
-        assertFalse(shouldAttemptFirstLaunchVpn(
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
             isLauncherLaunch = true,
-            isUpdatedInstall = false,
-            alreadyAttempted = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = true,
+            selectedProfile = 0,
+        ))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = -1,
+        ))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = VPN_PROFILE_COUNT,
+        ))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = 2,
+            manualDisconnectSuppressed = true,
         ))
     }
 
@@ -347,7 +431,7 @@ class TunnelAutomationPolicyTest {
         assertEquals(2, restored?.lastProfile)
     }
 
-    @Test fun `launch fallback can preserve the selected profile when its configuration is unavailable`() {
+    @Test fun `launch fallback can preserve a selected profile when its configuration is unavailable`() {
         val journal = TunnelAutomationJournal(MemoryPersistence())
         journal.start(1, 10, 100L)
         journal.confirm(1)
@@ -425,7 +509,7 @@ class TunnelAutomationPolicyTest {
         )
     }
 
-    @Test fun `restore failure of a saved secondary profile falls back even before tunnel becomes active`() {
+    @Test fun `restore failure of a saved secondary profile falls back before tunnel activation`() {
         assertEquals(
             0,
             fallbackProfileAfterUnexpectedStop(
@@ -460,6 +544,147 @@ class TunnelAutomationPolicyTest {
         }
         assertNull(fallbackProfileAfterUnexpectedStop(TunnelStopReason.User, 0))
     }
+
+    @Test fun `fallback covers every valid secondary profile and rejects invalid indices`() {
+        for (profile in 1 until VPN_PROFILE_COUNT) {
+            assertEquals(
+                0,
+                fallbackProfileAfterUnexpectedStop(
+                    TunnelStopReason.CriticalError,
+                    profile,
+                ),
+            )
+        }
+        assertNull(
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.CriticalError,
+                VPN_PROFILE_COUNT,
+            ),
+        )
+        assertNull(
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.CriticalError,
+                -1,
+            ),
+        )
+    }
+    @Test
+    fun manualAndExternalStopReasonsSuppressPreferredVpnAutoStart() {
+        listOf(
+            TunnelStopReason.User,
+            TunnelStopReason.Shortcut,
+            TunnelStopReason.VpnStoppedExternally,
+            TunnelStopReason.VpnSlotTransferred,
+        ).forEach { reason ->
+            assertTrue(shouldSuppressPreferredVpnAutoStartForStopReason(reason))
+        }
+
+        listOf(
+            TunnelStopReason.CriticalError,
+            TunnelStopReason.VpnInterfaceLost,
+            TunnelStopReason.AccessExpired,
+            TunnelStopReason.ServiceDestroyed,
+            TunnelStopReason.VpnSlotUnavailable,
+        ).forEach { reason ->
+            assertFalse(shouldSuppressPreferredVpnAutoStartForStopReason(reason))
+        }
+    }
+
+    @Test
+    fun persistedManualDisconnectSuppressesFreshProcessAutoStartUntilManualConnect() {
+        assertFalse(
+            shouldAttemptPreferredVpnOnProcessLaunch(
+                isLauncherLaunch = true,
+                alreadyAttemptedInProcess = false,
+                hasActiveTunnel = false,
+                selectedProfile = 0,
+                manualDisconnectSuppressed = true,
+            )
+        )
+
+        val freshProcessGate = PreferredVpnAutoStartGate()
+        freshProcessGate.suppress()
+        assertFalse(freshProcessGate.claim())
+
+        // An explicit manual connect clears the persisted suppression and gate.
+        freshProcessGate.allow()
+        assertTrue(freshProcessGate.claim())
+    }
+
+    @Test
+    fun missingProfileConfigurationCanReleaseAutoStartClaimWithoutUndoingManualStop() {
+        val gate = PreferredVpnAutoStartGate()
+        assertTrue(gate.claim())
+        gate.releaseClaim()
+        assertTrue(gate.claim())
+
+        gate.suppress()
+        gate.releaseClaim()
+        assertFalse(gate.claim())
+        assertFalse(gate.mayStart())
+    }
+
+    @Test
+    fun manualDisconnectDuringStopSequenceInvalidatesPendingVpn1Fallback() {
+        val persistence = MemoryPersistence()
+        val journal = TunnelAutomationJournal(persistence)
+        val failedSecondary = journal.start(profile = 2, bootCount = 10, elapsedMs = 100L)
+        val gate = PreferredVpnAutoStartGate()
+        assertTrue(gate.claim())
+
+        // The unexpected stop sequence is still cleaning up when the user taps Disconnect.
+        gate.suppress()
+        journal.stop()
+
+        assertFalse(gate.mayStart())
+        assertFalse(journal.snapshot().canAcceptControlStart(failedSecondary.generation))
+        assertNull(journal.snapshot().profile)
+    }
+
+    @Test
+    fun manualDisconnectCancelsQueuedLauncherRestoreButNotExplicitManualConnect() {
+        assertTrue(shouldAbortPreferredVpnAutoStart(
+            isPreferredAutoStart = true,
+            manualDisconnectSuppressed = true,
+        ))
+        assertFalse(shouldAbortPreferredVpnAutoStart(
+            isPreferredAutoStart = true,
+            manualDisconnectSuppressed = false,
+        ))
+        assertFalse(shouldAbortPreferredVpnAutoStart(
+            isPreferredAutoStart = false,
+            manualDisconnectSuppressed = true,
+        ))
+    }
+
+    @Test
+    fun manualDisconnectOverridesAlwaysBootRestoreAcrossReboots() {
+        val stopped = TunnelAutomationState(
+            profile = null,
+            generation = 8L,
+            bootCount = 10,
+            confirmed = false,
+            lastProfile = 2,
+        )
+        assertTrue(stopped.canRestoreAfterBoot(BootRestoreMode.ALWAYS, 11))
+        assertFalse(
+            shouldRestoreTunnelAfterBoot(
+                state = stopped,
+                mode = BootRestoreMode.ALWAYS,
+                currentBootCount = 11,
+                manualDisconnectSuppressed = true,
+            )
+        )
+        assertTrue(
+            shouldRestoreTunnelAfterBoot(
+                state = stopped,
+                mode = BootRestoreMode.ALWAYS,
+                currentBootCount = 11,
+                manualDisconnectSuppressed = false,
+            )
+        )
+    }
+
     @Test fun `expired secondary profile falls back even if restore never reached running state`() {
         assertEquals(
             0,
