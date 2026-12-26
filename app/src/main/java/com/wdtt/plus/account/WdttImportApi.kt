@@ -283,6 +283,78 @@ internal class WdttImportApi(
         )
     }
 
+    suspend fun offlineCommit(
+        adminAccessToken: String,
+        sourceNamespace: String,
+        planId: String,
+        idempotencyKey: String,
+        identityKey: SecretKeySpec,
+        records: List<WdttOfflineImportRecord>,
+    ): WdttImportCommitResult = withContext(Dispatchers.IO) {
+        require(adminAccessToken.isNotBlank())
+        require(sourceNamespace.matches(Regex("offline-[0-9a-f]{32}")))
+        require(planId.matches(Regex("[a-z0-9][a-z0-9_-]{1,63}")))
+        require(idempotencyKey.matches(Regex("[A-Za-z0-9._:-]{16,128}")))
+        require(records.isNotEmpty() && records.size <= 20)
+        require(records.map { it.sourceKey }.distinct().size == records.size)
+        records.forEach { record ->
+            require(record.sourceKey.matches(Regex("[0-9a-f]{64}")))
+            require(record.username == "wdtt_${record.sourceKey.take(20)}")
+            require(record.importable && record.activeKnown && !record.expiryNeedsReview)
+            require(record.requiresPasswordReset)
+            require(record.sourceDeviceLimit in 1..20)
+            require(record.targetDeviceLimit in 1..record.sourceDeviceLimit)
+            require(record.boundDevices in 0..record.targetDeviceLimit)
+            require(record.quotaBytes in 0..1_000_000_000_000_000L)
+            require(record.trafficUsedBytes in 0..((1L shl 61) - 1))
+            require(record.maxDownMbps.isFinite() && record.maxDownMbps in 0.0..10_000.0)
+            require(record.maxUpMbps.isFinite() && record.maxUpMbps in 0.0..10_000.0)
+            require(record.deviceIds.size <= 20 && record.deviceIds.distinct().size == record.deviceIds.size)
+            require(record.deviceIds.all { it.isNotBlank() && it.length <= 128 })
+        }
+        val recordArray = JSONArray()
+        records.forEach { record ->
+            val user = JSONObject()
+                .put("source_key", record.sourceKey)
+                .put("username", record.username)
+                .put("display_name", record.displayName)
+                .put("active", record.active)
+                .put("active_known", record.activeKnown)
+                .put("expiry_needs_review", record.expiryNeedsReview)
+                .put("bound_devices", record.boundDevices)
+                .put("billable_devices", record.billableDevices)
+                .put("extra_device_monthly_kopecks", record.extraDeviceMonthlyKopecks)
+                .put("source_device_limit", record.sourceDeviceLimit)
+                .put("target_device_limit", record.targetDeviceLimit)
+                .put("quota_bytes", record.quotaBytes)
+                .put("traffic_used_bytes", record.trafficUsedBytes)
+                .put("traffic_used_known", record.trafficUsedKnown)
+                .put("traffic_used_label", record.trafficUsedLabel)
+                .put("max_down_mbps", record.maxDownMbps)
+                .put("max_up_mbps", record.maxUpMbps)
+                .put("requires_password_reset", record.requiresPasswordReset)
+                .put("duplicate", record.duplicate)
+                .put("importable", record.importable)
+                .put("device_ids", JSONArray(record.deviceIds))
+                .put("expires_at", record.expiresAt?.toString() ?: JSONObject.NULL)
+            recordArray.put(
+                JSONObject()
+                    .put("user", user)
+                    .put("signature", WdttOfflineImportSigner.sign(identityKey, sourceNamespace, record)),
+            )
+        }
+        val payload = JSONObject()
+            .put("source_namespace", sourceNamespace)
+            .put("plan_id", planId)
+            .put("idempotency_key", idempotencyKey)
+            .put("records", recordArray)
+        parseCommitResult(execute(
+            Request.Builder().url("$baseUrl/api/v1/admin/import/wdtt/offline/commit")
+                .header("Authorization", "Bearer $adminAccessToken")
+                .post(payload.toString().toRequestBody(jsonMediaType)).build()
+        ))
+    }
+
     suspend fun preview(
         adminAccessToken: String,
         panelUrl: String,
