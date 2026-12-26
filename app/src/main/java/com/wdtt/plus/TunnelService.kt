@@ -1535,6 +1535,12 @@ class TunnelService : Service() {
                         // the previous WireGuard/native transport has fully stopped.
                         requestedStopReason = null
                         stopSequenceJob = null
+                        TunnelAutomationRuntime.journal(applicationContext).startFallback(
+                            profile = 0,
+                            bootCount = TunnelAutomationRuntime.bootCount(applicationContext),
+                            elapsedMs = SystemClock.elapsedRealtime(),
+                            preferredProfile = stoppedProfileIndex,
+                        )
                         TunnelManager.noteSystemLifecycleEvent(
                             "vpn1_fallback_start",
                             "Профиль VPN отключился; после полной остановки запускаем VPN1.",
