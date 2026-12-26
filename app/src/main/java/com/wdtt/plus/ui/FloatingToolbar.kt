@@ -24,6 +24,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,7 +41,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wdtt.plus.SettingsStore
@@ -669,7 +670,7 @@ fun FloatingToolbar(
                                 modifier = Modifier.padding(bottom = 6.dp, start = 4.dp)
                             )
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().selectableGroup(),
                                 horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
                                 PaletteCircle("anime-aero", 0xFF168BCB, currentPalette, onPaletteChange)
@@ -678,6 +679,13 @@ fun FloatingToolbar(
                                 PaletteCircle("forest", 0xFF5F5D68, currentPalette, onPaletteChange)
                                 PaletteCircle("espresso", 0xFF6D4C41, currentPalette, onPaletteChange)
                             }
+                            Text(
+                                text = "Выбрана: ${paletteDisplayName(currentPalette)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp),
+                                textAlign = TextAlign.Start,
+                            )
                             Spacer(modifier = Modifier.height(6.dp))
                         }
                     }
@@ -1217,26 +1225,33 @@ fun PaletteCircle(
     val isSelected = paletteId == selectedId
     Box(
         modifier = Modifier
-            .size(30.dp)
-            .clip(CircleShape)
-            .background(Color(colorHex))
+            .size(48.dp)
             .remoteCompactFocus(CircleShape)
-            .clickable { onClick(paletteId) }
+            .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onClick(paletteId) })
             .semantics {
-                contentDescription = "Палитра: " + when (paletteId) {
-                    "anime-aero" -> "Anime Aero"
-                    "bright" -> "Яркая"
-                    "indigo" -> "Стандартная"
-                    "forest" -> "Лесная"
-                    "espresso" -> "Эспрессо"
-                    else -> paletteId
-                }
-                role = Role.RadioButton
-                selected = isSelected
-            }
-            .then(
-                if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                else Modifier
-            )
-    )
+                contentDescription = "Палитра: " + paletteDisplayName(paletteId)
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(Color(colorHex))
+                .then(
+                    if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                    else Modifier
+                )
+        )
+    }
+}
+
+
+internal fun paletteDisplayName(paletteId: String): String = when (paletteId) {
+    "anime-aero" -> "Anime Aero"
+    "bright" -> "Яркая"
+    "indigo" -> "Стандартная"
+    "forest" -> "Лесная"
+    "espresso" -> "Эспрессо"
+    else -> paletteId
 }
