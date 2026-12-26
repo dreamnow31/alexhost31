@@ -83,7 +83,14 @@ internal object WdttOfflineBackupPreviewBuilder {
             val sourceKeys = mutableListOf<String>()
             val keys = passwords.keys()
             while (keys.hasNext()) sourceKeys += keys.next()
-            require(sourceKeys.all { it.toByteArray(Charsets.UTF_8).size in 1..256 })
+            require(sourceKeys.all { sourceKey ->
+                val encoded = sourceKey.toByteArray(Charsets.UTF_8)
+                try {
+                    encoded.size in 1..256
+                } finally {
+                    encoded.fill(0)
+                }
+            })
             sourceKeys.sort()
 
             val boundDeviceFingerprints = HashSet<String>()
@@ -142,7 +149,12 @@ internal object WdttOfflineBackupPreviewBuilder {
                 }
 
                 val rawDeviceId = exactString(record, "device_id", "").trim()
-                require(rawDeviceId.toByteArray(Charsets.UTF_8).size <= 128)
+                val encodedDeviceId = rawDeviceId.toByteArray(Charsets.UTF_8)
+                try {
+                    require(encodedDeviceId.size <= 128)
+                } finally {
+                    encodedDeviceId.fill(0)
+                }
                 val hasDevice = rawDeviceId.isNotEmpty()
                 val deviceFingerprint = if (hasDevice) {
                     keyedFingerprint(identityKey, sourceId, "device", rawDeviceId).also(boundDeviceFingerprints::add)
@@ -304,7 +316,12 @@ internal object WdttOfflineBackupPreviewBuilder {
                 continue
             }
             val codePoint = filtered.codePointAt(index)
-            val encodedLength = String(Character.toChars(codePoint)).toByteArray(Charsets.UTF_8).size
+            val encodedLength = when {
+                codePoint <= 0x7f -> 1
+                codePoint <= 0x7ff -> 2
+                codePoint <= 0xffff -> 3
+                else -> 4
+            }
             if (byteCount + encodedLength > 100) break
             output.appendCodePoint(codePoint)
             byteCount += encodedLength
