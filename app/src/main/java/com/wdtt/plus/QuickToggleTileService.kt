@@ -3,6 +3,7 @@ package com.wdtt.plus
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.Context
 import android.graphics.drawable.Icon
 import android.net.VpnService
 import android.os.Build
@@ -80,6 +81,13 @@ class QuickToggleTileService : TileService() {
             val running = TunnelManager.running.value
             val trustedWifiWaiting = TrustedWifiManager.state.value.waiting
             if (running || trustedWifiWaiting) {
+                if (!updateManualDisconnectForQuickToggle(this, connecting = false)) {
+                    Toast.makeText(
+                        this,
+                        "Не удалось сохранить запрет автоподключения. Проверьте настройки AlexHost31.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
                 startService(Intent(this, TunnelService::class.java).apply { action = "STOP" })
                 return
             }
@@ -94,6 +102,13 @@ class QuickToggleTileService : TileService() {
                 when (action) {
                 TunnelToggleAction.STOP -> {
                     // Состояние плитки изменится после фактической остановки службы.
+                    if (!updateManualDisconnectForQuickToggle(this@QuickToggleTileService, connecting = false)) {
+                        Toast.makeText(
+                            this@QuickToggleTileService,
+                            "Не удалось сохранить запрет автоподключения. Проверьте настройки AlexHost31.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
                     startService(
                         Intent(this@QuickToggleTileService, TunnelService::class.java)
                             .setAction("STOP")
@@ -120,6 +135,17 @@ class QuickToggleTileService : TileService() {
                             return@launch
                         }
 
+                        // A deliberate Quick Settings connect is an explicit user action.
+                        // Clear a previous manual-stop preference before dispatching START.
+                        if (!updateManualDisconnectForQuickToggle(this@QuickToggleTileService, connecting = true)) {
+                            Toast.makeText(
+                                this@QuickToggleTileService,
+                                "Не удалось сохранить повторное подключение. Откройте AlexHost31.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                            openMainActivity()
+                            return@launch
+                        }
                         if (Build.VERSION.SDK_INT >= 26) {
                             startForegroundService(intent)
                         } else {
@@ -256,3 +282,7 @@ internal fun quickToggleTileLabel(
     profileIsDefault -> "AlexHost31 $profileLabel"
     else -> profileLabel
 }
+
+
+internal fun updateManualDisconnectForQuickToggle(context: Context, connecting: Boolean): Boolean =
+    TunnelAutomationRuntime.setManualDisconnectSuppressed(context, suppressed = !connecting)
