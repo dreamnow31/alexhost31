@@ -272,4 +272,19 @@ class ThemeDefaultsTest {
         }
     }
 
+
+    @Test
+    fun forestPaletteUsesDistinctGreenLightAndDarkAccents() {
+        assertEquals(Color(0xFF2E6B45), getAppColorScheme("forest", isDark = false).primary)
+        assertEquals(Color(0xFFA4D5B0), getAppColorScheme("forest", isDark = true).primary)
+        assertNotEquals(
+            getAppColorScheme("indigo", isDark = false).primary,
+            getAppColorScheme("forest", isDark = false).primary,
+        )
+        assertNotEquals(
+            getAppColorScheme("indigo", isDark = true).primary,
+            getAppColorScheme("forest", isDark = true).primary,
+        )
+    }
+
 }
