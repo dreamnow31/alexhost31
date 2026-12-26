@@ -28,6 +28,19 @@ class TunnelPrimaryFallbackPolicyTest {
     }
 
     @Test
+    fun explicitDisconnectReasonsAreTheOnlyReasonsThatPersistManualSuppression() {
+        assertTrue(TunnelStopReason.User.isUserInitiated)
+        assertTrue(TunnelStopReason.Shortcut.isUserInitiated)
+        listOf(
+            TunnelStopReason.CriticalError,
+            TunnelStopReason.NetworkRecoveryFailed,
+            TunnelStopReason.ProxyCapturedByVpn,
+            TunnelStopReason.TrustedWifi,
+            TunnelStopReason.VpnSlotTransferred,
+        ).forEach { reason -> assertFalse("$reason is not a manual disconnect", reason.isUserInitiated) }
+    }
+
+    @Test
     fun primaryVpnDoesNotFallbackToItself() {
         assertFalse(
             shouldFallbackToPrimaryVpnProfile(
