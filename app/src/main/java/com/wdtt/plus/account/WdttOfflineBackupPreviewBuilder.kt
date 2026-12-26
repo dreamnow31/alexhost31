@@ -219,9 +219,9 @@ internal object WdttOfflineBackupPreviewBuilder {
                 val declaredMaxDownMbps = exactDouble(record, "max_down_mbps", nestedDownMbps)
                 val declaredMaxUpMbps = exactDouble(record, "max_up_mbps", nestedUpMbps)
                 val speedMetadataConsistent =
-                    (!hasMaxDownMbps || !limits.has("download_kbps") ||
+                    (!hasMaxDownMbps || !limits.has("download_kbps") || limits.isNull("download_kbps") ||
                         kotlin.math.abs(declaredMaxDownMbps - nestedDownMbps) <= 0.000000001) &&
-                    (!hasMaxUpMbps || !limits.has("upload_kbps") ||
+                    (!hasMaxUpMbps || !limits.has("upload_kbps") || limits.isNull("upload_kbps") ||
                         kotlin.math.abs(declaredMaxUpMbps - nestedUpMbps) <= 0.000000001)
                 val maxDownMbps = declaredMaxDownMbps
                 val maxUpMbps = declaredMaxUpMbps
