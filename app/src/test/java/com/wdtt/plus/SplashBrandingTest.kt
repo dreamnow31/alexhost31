@@ -44,7 +44,7 @@ class SplashBrandingTest {
             val monochrome = launcher.getElementsByTagName("monochrome").item(0) as Element
             assertEquals(
                 "$resourceName background",
-                "@drawable/ic_launcher_background",
+                "@color/alexhost_splash_background",
                 background.getAttribute("android:drawable"),
             )
             assertEquals(
