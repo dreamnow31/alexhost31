@@ -164,13 +164,17 @@ internal object WdttOfflineBackupPreviewBuilder {
                 val deviceIds = parseDeviceIds(record, rawDeviceId)
                 val hasDevice = deviceIds.isNotEmpty()
                 val deviceFingerprint = deviceIds.firstOrNull()?.let { id ->
-                    keyedFingerprint(identityKey, sourceId, "device", id).also(boundDeviceFingerprints::add)
+                    keyedFingerprint(identityKey, sourceId, "device", id)
+                }
+                deviceIds.forEach { id ->
+                    boundDeviceFingerprints += keyedFingerprint(identityKey, sourceId, "device", id)
                 }
                 val declaredBoundDevices = exactLong(record, "devices_bound", deviceIds.size.toLong())
                 require(declaredBoundDevices in 0L..20L)
                 val boundDevices = maxOf(deviceIds.size.toLong(), declaredBoundDevices).toInt()
-                val sourceDeviceLimit = exactLong(record, "max_devices", 0L).toInt()
-                require(sourceDeviceLimit in 0..20)
+                val sourceDeviceLimitValue = exactLong(record, "max_devices", 0L)
+                require(sourceDeviceLimitValue in 0L..20L)
+                val sourceDeviceLimit = sourceDeviceLimitValue.toInt()
                 val totalBytes = exactLong(record, "total_bytes", 0L)
                 val totalGb = exactDouble(record, "total_gb", 0.0)
                 require(totalBytes in 0L..MAX_QUOTA_BYTES && totalGb in 0.0..1_000_000.0)
