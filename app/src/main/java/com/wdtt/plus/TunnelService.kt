@@ -873,7 +873,10 @@ class TunnelService : Service() {
                     params.profileIndex, TunnelAutomationRuntime.bootCount(applicationContext),
                     SystemClock.elapsedRealtime(),
                 )
-                requestTunnelStart(params)
+                requestTunnelStart(
+                    params,
+                    preservePreferredProfile = intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false),
+                )
             }
             "STOP" -> {
                 // Notification, shortcut, and tile stop actions are explicit user disconnects.
@@ -1694,7 +1697,9 @@ class TunnelService : Service() {
         }
         connectionProfileIndex = normalized
         TunnelManager.activeTunnelProfile.value = normalized
-        if (!persist) return
+        // A temporary VPN1 fallback is the active tunnel, not the user's saved
+        // preference. Keep both the journal's lastProfile and DataStore selection.
+        if (!persist || preservePreferredProfile) return
         profileStateJob?.cancel()
         profileStateJob = TunnelManager.scope.launch {
             SettingsStore(applicationContext).saveActiveTunnelProfile(normalized)
