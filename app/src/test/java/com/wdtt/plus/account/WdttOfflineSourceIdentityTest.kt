@@ -12,6 +12,25 @@ class WdttOfflineSourceIdentityTest {
     }
 
     @Test
+    fun differentBackupGenerationsFromTheSameHostShareOneSourceNamespace() {
+        val firstExport = ByteArray(128) { (it + 1).toByte() }
+        val secondExport = ByteArray(256) { (it + 3).toByte() }
+        assertEquals(
+            stableWdttOfflineSourceId(firstExport, "Legacy.Example.com."),
+            stableWdttOfflineSourceId(secondExport, "legacy.example.com"),
+        )
+    }
+
+    @Test
+    fun differentSourceHostsProduceDifferentNamespaces() {
+        val export = ByteArray(128) { it.toByte() }
+        assertNotEquals(
+            stableWdttOfflineSourceId(export, "legacy-a.example.com"),
+            stableWdttOfflineSourceId(export, "legacy-b.example.com"),
+        )
+    }
+
+    @Test
     fun changedEncryptedDocumentProducesANewSourceNamespace() {
         val first = ByteArray(128) { it.toByte() }
         val second = first.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
