@@ -536,4 +536,46 @@ class WdttOfflineBackupPreviewBuilderTest {
     }
 
 
+    @Test
+    fun rejectsConflictingOfflineTrafficCounters() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "consistent-traffic":{
+                  "label":"Consistent traffic",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "down_bytes":100,
+                  "up_bytes":50,
+                  "traffic_used_bytes":150
+                },
+                "conflicting-traffic":{
+                  "label":"Conflicting traffic",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "traffic_used_bytes":100,
+                  "traffic_used":200
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "b".repeat(32),
+            SecretKeySpec(ByteArray(32) { 18 }, "HmacSHA256"),
+        )
+        val consistent = preview.clients.first { it.label == "Consistent traffic" }
+        val conflicting = preview.clients.first { it.label == "Conflicting traffic" }
+        assertEquals(150L, consistent.trafficUsedBytes)
+        assertTrue(consistent.trafficMetadataConsistent)
+        assertTrue(isWdttOfflinePreviewClientSelectable(consistent))
+        assertFalse(conflicting.trafficMetadataConsistent)
+        assertFalse(isWdttOfflinePreviewClientSelectable(conflicting))
+    }
+
+
 }
