@@ -36,4 +36,54 @@ class AdminConsoleApiTest {
     fun adminApiResponseReaderAcceptsEmptyBodies() {
         assertEquals("", readBoundedAdminApiResponse(ByteArrayInputStream(byteArrayOf())))
     }
+
+    @Test
+    fun adminTarvisOperationParserRejectsCoercedAndMalformedFields() {
+        val valid = JSONObject()
+            .put("operation_id", "123e4567-e89b-12d3-a456-426614174000")
+            .put("target_region_id", "eu-central")
+            .put("state", "staged")
+            .put("client_count", 1)
+        assertEquals(1, parseAdminTarvisImportOperation(valid).clientCount)
+
+        val coerced = JSONObject(valid.toString()).put("client_count", "1")
+        assertThrows(IllegalArgumentException::class.java) {
+            parseAdminTarvisImportOperation(coerced)
+        }
+        val invalidId = JSONObject(valid.toString()).put("operation_id", "../other")
+        assertThrows(IllegalArgumentException::class.java) {
+            parseAdminTarvisImportOperation(invalidId)
+        }
+    }
+
+    @Test
+    fun adminTarvisStatusParserChecksClientCountTypesAndIndexes() {
+        val client = JSONObject()
+            .put("client_index", 0)
+            .put("source_label", "Тест")
+            .put("source_status", "active")
+            .put("state", "staged")
+            .put("failure_code", "")
+        val valid = JSONObject()
+            .put("operation_id", "123e4567-e89b-12d3-a456-426614174000")
+            .put("target_region_id", "eu-central")
+            .put("state", "staged")
+            .put("client_count", 1)
+            .put("clients", JSONArray().put(client))
+        val parsed = parseAdminTarvisImportStatus(valid)
+        assertEquals(1, parsed.clients.size)
+        assertEquals(null, parsed.failureCode)
+        assertEquals(null, parsed.clients.single().failureCode)
+
+        val missingClient = JSONObject(valid.toString()).put("clients", JSONArray())
+        assertThrows(IllegalArgumentException::class.java) {
+            parseAdminTarvisImportStatus(missingClient)
+        }
+        val coercedIndex = JSONObject(client.toString()).put("client_index", "0")
+        val invalidIndex = JSONObject(valid.toString()).put("clients", JSONArray().put(coercedIndex))
+        assertThrows(IllegalArgumentException::class.java) {
+            parseAdminTarvisImportStatus(invalidIndex)
+        }
+    }
+
 }
