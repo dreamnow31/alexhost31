@@ -33,6 +33,7 @@ internal const val EXTRA_IDEMPOTENT_CONNECT = "idempotent_connect"
 internal const val EXTRA_CONTROL_GENERATION = "control_generation"
 internal const val EXTRA_DISCONNECT_FROM_SHORTCUT = "disconnect_from_shortcut"
 internal const val EXTRA_PREFERRED_AUTO_START = "preferred_vpn_auto_start"
+internal const val EXTRA_PREFERRED_PROFILE_INDEX = "preferred_profile_index"
 
 internal object TunnelControlShortcuts {
     fun label(command: TunnelControlCommand): String = when (command) {
@@ -166,7 +167,11 @@ class TunnelControlActivity : ComponentActivity() {
                             }
                             startForegroundService(start.putExtra(EXTRA_IDEMPOTENT_CONNECT, true)
                                 .putExtra(EXTRA_CONTROL_GENERATION, startGeneration)
-                                .putExtra(EXTRA_PREFERRED_AUTO_START, intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false)))
+                                .putExtra(EXTRA_PREFERRED_AUTO_START, intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false))
+                                .putExtra(
+                                    EXTRA_PREFERRED_PROFILE_INDEX,
+                                    intent.getIntExtra(EXTRA_PREFERRED_PROFILE_INDEX, start.getIntExtra(TUNNEL_PROFILE_INDEX_EXTRA, 0)),
+                                ))
                         }
                     }
                     TunnelControlDecision.NO_OP, TunnelControlDecision.WAIT_FOR_STOP -> {
