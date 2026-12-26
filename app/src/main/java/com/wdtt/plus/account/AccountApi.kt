@@ -159,7 +159,18 @@ internal fun readBoundedAccountApiResponse(input: InputStream): String {
         while (true) {
             val count = input.read(buffer)
             if (count < 0) break
-            if (count == 0) continue
+            if (count == 0) {
+                // Some non-conforming response streams can report zero without EOF.
+                // Force progress with a single-byte read rather than spinning forever.
+                val singleByte = input.read()
+                if (singleByte < 0) break
+                total++
+                if (total > MAX_ACCOUNT_API_RESPONSE_BYTES) {
+                    throw IOException("Ответ личного кабинета слишком большой.")
+                }
+                output.write(singleByte)
+                continue
+            }
             total += count
             if (total > MAX_ACCOUNT_API_RESPONSE_BYTES) {
                 throw IOException("Ответ личного кабинета слишком большой.")
