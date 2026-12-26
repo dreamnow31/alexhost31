@@ -66,7 +66,6 @@ func NewClient(baseURL, username, password string, supplied *http.Client) (*Clie
    if splitErr!=nil { return nil,errors.New("invalid WDTT destination") }
    ips,lookupErr:=net.DefaultResolver.LookupIPAddr(ctx,host)
    if lookupErr!=nil || len(ips)==0 { return nil,errors.New("WDTT destination could not be resolved") }
-   var lastErr error
    for _,candidate:=range ips {
     if !isPublicWDTTIP(candidate.IP) {
      return nil,errors.New("WDTT destination must resolve only to public IP addresses")
@@ -76,7 +75,7 @@ func NewClient(baseURL, username, password string, supplied *http.Client) (*Clie
    for _,candidate:=range ips {
     conn,dialErr:=dialer.DialContext(ctx,network,net.JoinHostPort(candidate.IP.String(),port))
     if dialErr==nil { return conn,nil }
-    lastErr=dialErr
+    _=dialErr
    }
    return nil,errors.New("could not connect to WDTT destination")
   }
