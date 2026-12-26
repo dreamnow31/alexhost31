@@ -109,3 +109,5 @@ A stage is complete only when code is reviewed, relevant automated checks pass, 
 - The local decrypt action now creates its mutable password buffer only after the request gate accepts the operation, preventing a duplicate tap from leaving an unwiped password copy when a request is already active.
 - The wizard continues to expose preview only. Account creation, provisioning, and commit from this offline backup remain unimplemented until the authenticated import and regional-agent contract is verified.
 - Latest PR #261 head: `55cd52e30ca72552b9cd7eecfb2fd50b94b60eaf`. No workflow run or commit status was returned for this head at the last check; validation remains pending, not passed.
+
+- Follow-up hardening on PR #261 adds a 64-level JSON nesting guard before `org.json` materialization for the encrypted envelope, decrypted backup, and preview database; a regression test verifies deeply nested input is rejected and the password buffer is wiped. Latest tested-source head is recorded on PR #261; CI must still run before merge.
