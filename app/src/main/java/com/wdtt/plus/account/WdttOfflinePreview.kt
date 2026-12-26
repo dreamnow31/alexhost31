@@ -105,6 +105,9 @@ internal object WdttOfflinePreview {
             val downBytes = boundedLong(item, "down_bytes", 0L, 0L, MAX_COUNTER_BYTES)
             val upBytes = boundedLong(item, "up_bytes", 0L, 0L, MAX_COUNTER_BYTES)
 
+            if (item.has("limits") && !item.isNull("limits")) {
+                require(item.opt("limits") is JSONObject)
+            }
             val limits = item.optJSONObject("limits") ?: JSONObject()
             val quotaMode = optionalString(limits, "quota_mode")
             require(quotaMode.isEmpty() || quotaMode == "total" || quotaMode == "split")
@@ -119,6 +122,9 @@ internal object WdttOfflinePreview {
             val uploadKbps = boundedLong(limits, "upload_kbps", 0L, 0L, MAX_RATE_KBPS)
             val quotaHeld = exactBoolean(limits, "quota_held", false)
 
+            if (item.has("traffic") && !item.isNull("traffic")) {
+                require(item.opt("traffic") is JSONArray)
+            }
             val traffic = item.optJSONArray("traffic") ?: JSONArray()
             require(traffic.length() <= MAX_TRAFFIC_DAYS)
             for (index in 0 until traffic.length()) {
@@ -183,12 +189,26 @@ internal object WdttOfflinePreview {
     private fun keyedId(key: SecretKey, sourceId: String, kind: String, value: String): String {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(key)
-        mac.update(sourceId.toByteArray(Charsets.UTF_8))
-        mac.update(0.toByte())
-        mac.update(kind.toByteArray(Charsets.UTF_8))
-        mac.update(0)
-        mac.update(value.toByteArray(Charsets.UTF_8))
-        return mac.doFinal().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val sourceBytes = sourceId.toByteArray(Charsets.UTF_8)
+        val kindBytes = kind.toByteArray(Charsets.UTF_8)
+        val valueBytes = value.toByteArray(Charsets.UTF_8)
+        try {
+            mac.update(sourceBytes)
+            mac.update(0.toByte())
+            mac.update(kindBytes)
+            mac.update(0.toByte())
+            mac.update(valueBytes)
+            val digest = mac.doFinal()
+            return try {
+                digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            } finally {
+                digest.fill(0)
+            }
+        } finally {
+            sourceBytes.fill(0)
+            kindBytes.fill(0)
+            valueBytes.fill(0)
+        }
     }
 
     private fun exactLong(json: JSONObject, key: String, default: Long): Long {
