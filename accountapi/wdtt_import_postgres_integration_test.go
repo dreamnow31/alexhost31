@@ -87,6 +87,26 @@ func TestPostgresWDTTImportIntegrationAppliesPerRecordOverridesAtomically(t *tes
 	target.ExpiresAt = &targetExpiry
 	actor := AdminIdentity{ID: adminID, Email: adminEmail, Role: "super_admin"}
 	idempotencyKey := "wdtt-import-" + compact[:24]
+
+	// The storage boundary must reject inactive source records even if a caller
+	// incorrectly sets Importable=true in the supplied preview object.
+	inactiveSource := source
+	inactiveSource.SourceKey = strings.Repeat("b", 64)
+	inactiveSource.Active = false
+	inactiveTarget := inactiveSource
+	inactiveTarget.Username = targetUsername
+	if _, err := store.ImportWDTTAccounts(
+		ctx,
+		sourceNamespace,
+		defaultPlanID,
+		idempotencyKey+"-inactive",
+		actor,
+		"wdtt-inactive-integration-"+compact[:12],
+		[]WDTTImportCommitUser{{Source: inactiveSource, Target: inactiveTarget, PlanID: defaultPlanID}},
+	); err != ErrWDTTImportSelectionInvalid {
+		t.Fatalf("inactive source account must be rejected at storage boundary, got %v", err)
+	}
+
 	result, err := store.ImportWDTTAccounts(
 		ctx,
 		sourceNamespace,
