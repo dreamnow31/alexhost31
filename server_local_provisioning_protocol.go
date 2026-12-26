@@ -37,6 +37,7 @@ type localProvisioningRequest struct {
 
 type localProvisioningResponse struct {
 	Version     int    `json:"version"`
+	OK          bool   `json:"ok"`
 	OperationID string `json:"operation_id,omitempty"`
 	State       string `json:"state,omitempty"`
 	Code        string `json:"code,omitempty"`

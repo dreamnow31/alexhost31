@@ -1,6 +1,6 @@
 # Local VPN-daemon provisioning interface
 
-Status: design contract; strict request-envelope parsing is implemented, but the socket interface and provisioning actions are not enabled.
+Status: restricted local Unix socket transport and read-only operation status are implemented in a Draft branch. Peer allocation, commit, abort, remote region authentication, profile grants and recovery execution remain disabled.
 
 This document defines the boundary required before the account API can provision a
 client on a region. It deliberately does not introduce a second writer for
@@ -14,11 +14,20 @@ unknown fields, trailing JSON values, unsupported versions/actions, invalid
 identifiers, and oversized bodies; and derives the request digest locally.
 Unit tests cover these validation boundaries.
 
-This is only the parser and contract groundwork. There is not yet a dedicated
-provisioning socket, reservation/commit implementation, startup recovery
-coordinator, region-agent authentication, or profile-grant delivery. No caller
-can provision a peer through this parser, and the central locations API remains
-discovery-only.
+A dedicated Unix socket now listens at `/run/wdtt/provisioning.sock` for the
+canonical `/etc/wdtt` installation (or `provisioning.sock` inside a custom
+config directory). The socket is mode 0600; its parent directory is checked
+and restricted by the existing safe socket-path helper; Linux peer credentials
+must match the daemon effective UID. Requests have a five-second deadline and
+the listener caps concurrent connections.
+
+The first socket milestone deliberately supports only `status`, with strict
+operation/account/device binding checks. `prepare`, `commit` and `abort`
+return `provisioning_action_not_enabled` without changing the database or
+WireGuard state. This is intentional: a durable journal entry alone is not a
+peer reservation, and the daemon must not claim that a device is provisioned
+until the recoverable peer lifecycle is implemented. No caller can provision a
+peer yet, and the central locations API remains discovery-only.
 
 `passwords.json`, a public listener on the VPN node, or a remote shell command
 that edits WireGuard state.
@@ -185,12 +194,12 @@ for runtime database synchronization.
 1. Confirm service unit, daemon UID/GID, config directory, and socket lifecycle
    for all installer/deployment modes.
 2. Extract testable daemon-owned provisioning operations and durable journal.
-3. Add the local socket server and credential checks.
-4. Add the central region-agent client and authenticated private channel.
-5. Add short-lived, audience/device-bound profile grants and replay protection.
-6. Connect the central account API and Android controlled-switch flow.
-7. Test a real two-region migration in a non-production environment, including
-   interrupted transfer and rollback.
+3. [x] Add the local socket server, restrictive path handling and peer-credential checks; the current endpoint is status-only.
+4. Implement daemon-owned prepare/reserve, commit, abort and startup recovery with checked WireGuard operations and failure compensation.
+5. Add the central region-agent client and authenticated private channel.
+6. Add short-lived, audience/device-bound profile grants and replay protection.
+7. Connect the central account API and Android controlled-switch flow.
+8. Test a real two-region migration in a non-production environment, including interrupted transfer and rollback.
 
 Until these steps are implemented and exercised, the account locations API is
 discovery-only. A visible location must not be represented as provisionable
