@@ -233,7 +233,7 @@ fun AdminConsoleTab() {
                     }
                 }
             }
-            else -> TarvisImportTab()
+            else -> TarvisImportTab(api, plans)
         }
     }
 
