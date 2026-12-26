@@ -96,6 +96,22 @@ class TunnelPrimaryFallbackPolicyTest {
     }
 
     @Test
+    fun pendingPolicyOrSlotHandoverCannotBeOverriddenByLaterFailure() {
+        assertTrue(
+            mergePendingTunnelStopReason(
+                TunnelStopReason.TrustedWifi,
+                TunnelStopReason.CriticalError,
+            ) == TunnelStopReason.TrustedWifi,
+        )
+        assertTrue(
+            mergePendingTunnelStopReason(
+                TunnelStopReason.VpnSlotTransferred,
+                TunnelStopReason.NetworkRecoveryFailed,
+            ) == TunnelStopReason.VpnSlotTransferred,
+        )
+    }
+
+    @Test
     fun pendingManualStopCannotBeOverriddenByLaterFailure() {
         assertTrue(
             mergePendingTunnelStopReason(
