@@ -220,7 +220,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                         stagedOperation = null
                         operationStatus = null
                     },
-                    enabled = !busy && !stageBusy && selectedClientIds.size != result.clients.size,
+                    enabled = !busy && !stageBusy && stagedOperation == null && selectedClientIds.size != result.clients.size,
                     modifier = Modifier.weight(1f),
                 ) { Text("Выбрать всех") }
                 OutlinedButton(
@@ -230,7 +230,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                         stagedOperation = null
                         operationStatus = null
                     },
-                    enabled = !busy && !stageBusy && selectedClientIds.isNotEmpty(),
+                    enabled = !busy && !stageBusy && stagedOperation == null && selectedClientIds.isNotEmpty(),
                     modifier = Modifier.weight(1f),
                 ) { Text("Снять выбор") }
             }
@@ -238,7 +238,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
             Box {
                 OutlinedButton(
                     onClick = { regionMenuExpanded = true },
-                    enabled = !busy && !stageBusy && regions.isNotEmpty(),
+                    enabled = !busy && !stageBusy && stagedOperation == null && regions.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
@@ -298,7 +298,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                         }
                     }
                 },
-                enabled = !busy && !stageBusy && selectedRegion != null && selectedClientIds.isNotEmpty(),
+                enabled = !busy && !stageBusy && stagedOperation == null && selectedRegion != null && selectedClientIds.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(if (stageBusy) "Сохранение черновика импорта..." else "Подготовить импорт (без создания доступа)")
@@ -348,7 +348,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                     TarvisImportClientCard(
                         client = client,
                         selected = client.rowId in selectedClientIds,
-                        enabled = !busy && !stageBusy,
+                        enabled = !busy && !stageBusy && stagedOperation == null,
                         onSelectedChange = { selected ->
                             selectedClientIds = updateTarvisClientSelection(selectedClientIds, client.rowId, selected)
                             stageIdempotencyKey = ""
