@@ -71,8 +71,8 @@ import com.wdtt.plus.WdttTransferCodec
 import com.wdtt.plus.WdttDocument
 import com.wdtt.plus.QrCaptureActivity
 import com.wdtt.plus.vpnProfileDisplayName
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -192,6 +192,7 @@ fun TransferCenterDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var qrData by remember { mutableStateOf<Pair<String, Bitmap>?>(null) }
     var adminAction by remember { mutableStateOf<AdminExportAction?>(null) }
+    var showWdttImportWizard by remember { mutableStateOf(false) }
     val profileNames by settingsStore.profileNames.collectAsStateWithLifecycle(initialValue = emptyList())
     val activeProfileLabel = vpnProfileDisplayName(activeProfile, profileNames)
     val transferState by remember(settingsStore, activeProfile) {
@@ -202,9 +203,15 @@ fun TransferCenterDialog(
         busy = true
         error = null
         scope.launch {
-            runCatching { block() }
-                .onFailure { error = it.message ?: "Не удалось выполнить передачу." }
-            busy = false
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "Не удалось выполнить передачу."
+            } finally {
+                busy = false
+            }
         }
     }
 
@@ -318,6 +325,13 @@ fun TransferCenterDialog(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            OutlinedButton(
+                onClick = { showWdttImportWizard = true },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Импорт пользователей WDTT")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { adminAction = AdminExportAction.Qr },
@@ -342,6 +356,10 @@ fun TransferCenterDialog(
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
         if (busy) Text("Подготавливаю…", style = MaterialTheme.typography.bodySmall)
+    }
+
+    if (showWdttImportWizard) {
+        WdttImportWizardDialog(onDismiss = { showWdttImportWizard = false })
     }
 
     adminAction?.let { action ->
@@ -400,14 +418,15 @@ fun TransferCenterDialog(
                 scope.launch {
                     val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
                     val fileName = "TARVIS-QR-${title.safeQrFileName()}-$stamp.png"
-                    runCatching {
+                    try {
                         withContext(Dispatchers.IO) {
                             TransferFiles.saveQrToGallery(context, fileName, bitmap)
                         }
-                    }.onSuccess {
                         Toast.makeText(context, "QR-код сохранён в галерею.", Toast.LENGTH_SHORT).show()
-                    }.onFailure {
-                        Toast.makeText(context, it.message ?: "Не удалось сохранить QR-код.", Toast.LENGTH_LONG).show()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        Toast.makeText(context, failure.message ?: "Не удалось сохранить QR-код.", Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -458,9 +477,9 @@ fun AdminImportDialog(
                     busy = true
                     error = null
                     scope.launch {
-                        if (decrypted == null) {
-                            runCatching {
-                                withContext(Dispatchers.Default) {
+                        try {
+                            if (decrypted == null) {
+                                val result = withContext(Dispatchers.Default) {
                                     val chars = password.toCharArray()
                                     try {
                                         WdttTransferCodec.decryptAdminSettings(encryptedDocument, chars)
@@ -468,15 +487,21 @@ fun AdminImportDialog(
                                         chars.fill('\u0000')
                                     }
                                 }
-                            }.onSuccess {
-                                decrypted = it
+                                decrypted = result
                                 password = ""
-                            }.onFailure { error = it.message ?: "Не удалось расшифровать настройки." }
-                            busy = false
-                        } else {
-                            runCatching { settingsStore.importAdminSettings(decrypted!!) }
-                                .onSuccess { onFinished("Настройки администратора импортированы. Активирован режим администратора.") }
-                                .onFailure { error = it.message ?: "Не удалось импортировать настройки." }
+                            } else {
+                                settingsStore.importAdminSettings(decrypted!!)
+                                onFinished("Настройки администратора импортированы. Активирован режим администратора.")
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            error = failure.message ?: if (decrypted == null) {
+                                "Не удалось расшифровать настройки."
+                            } else {
+                                "Не удалось импортировать настройки."
+                            }
+                        } finally {
                             busy = false
                         }
                     }

@@ -12,6 +12,8 @@ class AdaptiveIconSafeZoneTest {
     fun launcherMarksRemainInsideCenteredAdaptiveIconSafeZone() {
         val resources = listOf(
             "ic_alexhost31_brand.xml",
+            "ic_alexhost31_adaptive.xml",
+            "ic_alexhost31_legacy.xml",
             "ic_launcher_monochrome.xml",
         )
         val shieldVertices = listOf(
@@ -83,30 +85,23 @@ class AdaptiveIconSafeZoneTest {
 
             assertEquals(
                 "$resourceName foreground",
-                "@drawable/ic_launcher_anime_foreground",
+                "@drawable/ic_alexhost31_adaptive",
                 foreground.getAttribute("android:drawable"),
             )
             val foregroundResource = sequenceOf(
-                File("src/main/res/drawable/ic_launcher_anime_foreground.xml"),
-                File("app/src/main/res/drawable/ic_launcher_anime_foreground.xml"),
+                File("src/main/res/drawable/ic_alexhost31_adaptive.xml"),
+                File("app/src/main/res/drawable/ic_alexhost31_adaptive.xml"),
             ).firstOrNull { it.isFile }
-                ?: error("Unable to locate the Anime Aero adaptive foreground resource.")
+                ?: error("Unable to locate the AlexHost31 adaptive foreground resource.")
             val foregroundDocument = DocumentBuilderFactory.newInstance()
                 .newDocumentBuilder()
                 .parse(foregroundResource)
-            val inset = foregroundDocument.documentElement
-            listOf("Left", "Top", "Right", "Bottom").forEach { side ->
-                assertEquals(
-                    "Anime Aero foreground $side inset",
-                    "22dp",
-                    inset.getAttribute("android:inset$side"),
-                )
-            }
-            val animeMark = foregroundDocument.getElementsByTagName("bitmap").item(0) as Element
+            assertEquals("vector", foregroundDocument.documentElement.tagName)
             assertEquals(
-                "Anime Aero foreground artwork",
-                "@drawable/ic_alexhost31_anime_brand",
-                animeMark.getAttribute("android:src"),
+                "$resourceName background",
+                "@color/alexhost_splash_background",
+                (root.getElementsByTagName("background").item(0) as Element)
+                    .getAttribute("android:drawable"),
             )
             assertEquals(
                 "$resourceName monochrome",
@@ -115,4 +110,35 @@ class AdaptiveIconSafeZoneTest {
             )
         }
     }
+
+    @Test
+    fun legacyLauncherVariantsUseTheDedicated48DpShieldVector() {
+        listOf("ic_launcher.xml", "ic_launcher_round.xml").forEach { resourceName ->
+            val resource = sequenceOf(
+                File("src/main/res/mipmap-anydpi/$resourceName"),
+                File("app/src/main/res/mipmap-anydpi/$resourceName"),
+            ).firstOrNull { it.isFile }
+                ?: error("Unable to locate legacy $resourceName from the Gradle test working directory.")
+            val document = DocumentBuilderFactory.newInstance()
+                .newDocumentBuilder()
+                .parse(resource)
+            val root = document.documentElement
+            assertEquals("inset", root.tagName)
+            assertEquals("@drawable/ic_alexhost31_legacy", root.getAttribute("android:drawable"))
+            listOf("Left", "Top", "Right", "Bottom").forEach { side ->
+                assertEquals("0dp", root.getAttribute("android:inset$side"))
+            }
+        }
+        val legacyVector = sequenceOf(
+            File("src/main/res/drawable/ic_alexhost31_legacy.xml"),
+            File("app/src/main/res/drawable/ic_alexhost31_legacy.xml"),
+        ).firstOrNull { it.isFile }
+            ?: error("Unable to locate the legacy AlexHost31 vector.")
+        val document = DocumentBuilderFactory.newInstance()
+            .newDocumentBuilder()
+            .parse(legacyVector)
+        assertEquals("48dp", document.documentElement.getAttribute("android:width"))
+        assertEquals("48dp", document.documentElement.getAttribute("android:height"))
+    }
+
 }
