@@ -322,10 +322,19 @@ class AdminConsoleApi(context: Context) {
         targetRegionId: String,
         preview: TarvisImportPreview,
         idempotencyKey: String,
+        selectedClients: List<TarvisImportPreviewClient> = preview.clients,
     ) = withContext(Dispatchers.IO) {
         require(targetRegionId.isNotBlank() && idempotencyKey.isNotBlank())
+        require(selectedClients.isNotEmpty() && selectedClients.size <= preview.clients.size) {
+            "Выберите хотя бы одного клиента для подготовки импорта."
+        }
+        val previewClientsById = preview.clients.associateBy { it.rowId }
+        require(selectedClients.map { it.rowId }.distinct().size == selectedClients.size &&
+            selectedClients.all { previewClientsById[it.rowId] == it }) {
+            "Выбранные записи не принадлежат текущему предпросмотру TARVIS."
+        }
         val clients = JSONArray()
-        preview.clients.forEach { client ->
+        selectedClients.forEach { client ->
             require(client.sourceRecordSha256.matches(Regex("^[0-9a-f]{64}$"))) {
                 "Некорректный отпечаток записи TARVIS."
             }
