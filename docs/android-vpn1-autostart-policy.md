@@ -4,7 +4,7 @@
 
 - On the first launcher open, the app attempts to connect the persisted preferred profile. A fresh installation defaults to VPN1.
 - If the user selects another profile, that profile remains preferred and is restored on the next eligible app launch.
-- If the preferred profile stops unexpectedly or loses its tunnel, the fallback policy may start VPN1 while preserving the preferred profile for later recovery.
+- If the preferred non-default profile is unavailable at launch (for example, its saved configuration is missing), or stops unexpectedly/loses its tunnel, the app starts VPN1 for the current session while preserving the user's preferred profile in DataStore and the automation journal. The preferred profile is retried on the next eligible launch/recovery.
 
 ## Manual disconnect
 
