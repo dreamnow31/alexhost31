@@ -3,6 +3,8 @@ package com.wdtt.plus
 import com.wdtt.plus.ui.paletteDisplayName
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -32,6 +34,15 @@ class ThemeDefaultsTest {
     fun packageInstallTimestampDetectionDistinguishesFreshAndUpdatedInstalls() {
         org.junit.Assert.assertFalse(SettingsStore.packageInfoIndicatesExistingInstall(1_000L, 1_000L))
         org.junit.Assert.assertTrue(SettingsStore.packageInfoIndicatesExistingInstall(1_000L, 2_000L))
+    }
+
+    @Test
+    fun dynamicColorSelectionUsesMatchingLightAndDarkSystemSchemes() {
+        val light = lightColorScheme(primary = Color(0xFF123456))
+        val dark = darkColorScheme(primary = Color(0xFF654321))
+
+        assertEquals(light, selectDynamicColorScheme(isDark = false, lightScheme = light, darkScheme = dark))
+        assertEquals(dark, selectDynamicColorScheme(isDark = true, lightScheme = light, darkScheme = dark))
     }
 
     @Test
@@ -171,6 +182,24 @@ class ThemeDefaultsTest {
         assertEquals(Color(0xFFFFB77D), getAppColorScheme("bright", isDark = true).primary)
         assertEquals(Color(0xFF00796B), getAppColorScheme("bright", isDark = false).secondary)
         assertEquals(Color(0xFF80CBC4), getAppColorScheme("bright", isDark = true).secondary)
+    }
+
+    @Test
+    fun themeMigrationMarksDefaultsAndNeverReappliesAfterUserChanges() {
+        val prefs = mutablePreferencesOf()
+        SettingsStore.initializeThemePreferenceDefaults(
+            prefs,
+            resolveThemePreferenceDefaults(isExistingInstall = false, supportsDynamicColor = true),
+        )
+        assertEquals(true, prefs[booleanPreferencesKey("theme_defaults_initialized")])
+
+        prefs[stringPreferencesKey("theme_palette")] = "forest"
+        SettingsStore.initializeThemePreferenceDefaults(
+            prefs,
+            resolveThemePreferenceDefaults(isExistingInstall = true, supportsDynamicColor = true),
+        )
+        assertEquals("forest", prefs[stringPreferencesKey("theme_palette")])
+        assertEquals("light", prefs[stringPreferencesKey("theme_mode")])
     }
 
     @Test

@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -329,6 +330,12 @@ private val ForestDarkColorScheme = darkColorScheme(
     outlineVariant = Color(0xFF3C5141),
 )
 
+internal fun selectDynamicColorScheme(
+    isDark: Boolean,
+    lightScheme: androidx.compose.material3.ColorScheme,
+    darkScheme: androidx.compose.material3.ColorScheme,
+): androidx.compose.material3.ColorScheme = if (isDark) darkScheme else lightScheme
+
 internal fun getAppColorScheme(palette: String, isDark: Boolean): androidx.compose.material3.ColorScheme {
     return when (palette) {
         "anime-aero" -> if (isDark) AnimeAeroDarkColorScheme else AnimeAeroLightColorScheme
@@ -386,9 +393,13 @@ fun WDTTTheme(
     }
 
     val colorScheme = when {
-        dynamicColor && !darkTheme && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
-            dynamicLightColorScheme(context)
+            selectDynamicColorScheme(
+                isDark = darkTheme,
+                lightScheme = dynamicLightColorScheme(context),
+                darkScheme = dynamicDarkColorScheme(context),
+            )
         }
         else -> getAppColorScheme(themePalette, darkTheme)
     }
