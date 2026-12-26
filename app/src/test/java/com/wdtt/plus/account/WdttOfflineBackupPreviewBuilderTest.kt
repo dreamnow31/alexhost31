@@ -91,6 +91,29 @@ class WdttOfflineBackupPreviewBuilderTest {
     }
 
     @Test
+    fun sourceFingerprintMatchesServerWdttImportHmacContract() {
+        val namespace = "offline-" + "a".repeat(32)
+        val rawPasswordKey = "legacy-password-key"
+        val identityKeyBytes = ByteArray(32) { (it + 1).toByte() }
+        val identityKey = SecretKeySpec(identityKeyBytes, "HmacSHA256")
+        val database = """
+            {"main_password":"x","passwords":{"$rawPasswordKey":{"label":"Account"}},"devices":{}}
+        """.trimIndent().toByteArray()
+
+        val preview = WdttOfflineBackupPreviewBuilder.build(database, namespace, identityKey)
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(identityKey)
+        mac.update(namespace.toByteArray(Charsets.UTF_8))
+        mac.update(0)
+        val expected = mac.doFinal(rawPasswordKey.toByteArray(Charsets.UTF_8))
+            .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+
+        assertEquals(expected, preview.clients.single().sourceFingerprint)
+        assertEquals(64, preview.clients.single().sourceFingerprint.length)
+        identityKeyBytes.fill(0)
+    }
+
+    @Test
     fun rejectsMalformedUtf8WithKeystoreIdentityKey() {
         val validJson = """{"main_password":"x","passwords":{},"devices":{}}""".toByteArray()
         val malformed = byteArrayOf(0xC3.toByte(), 0x28) + validJson
