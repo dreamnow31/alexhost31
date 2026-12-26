@@ -138,6 +138,12 @@ func TestValidateWDTTOfflineImportCommit(t *testing.T) {
 		{"expiry needs review", func(v *WDTTOfflineImportCommitRequest) { v.Records[0].User.ExpiryNeedsReview = true }},
 		{"duplicate fingerprint", func(v *WDTTOfflineImportCommitRequest) { v.Records = append(v.Records, v.Records[0]) }},
 		{"device limit exceeds source", func(v *WDTTOfflineImportCommitRequest) { v.Records[0].User.TargetDeviceLimit = v.Records[0].User.SourceDeviceLimit + 1 }},
+		{"duplicate flag cannot be importable", func(v *WDTTOfflineImportCommitRequest) { v.Records[0].User.Duplicate = true }},
+		{"billable device count mismatch", func(v *WDTTOfflineImportCommitRequest) { v.Records[0].User.BillableDevices = 1 }},
+		{"extra device charge mismatch", func(v *WDTTOfflineImportCommitRequest) { v.Records[0].User.ExtraDeviceMonthlyKopecks = 2000 }},
+		{"device IDs exceed bound count", func(v *WDTTOfflineImportCommitRequest) { v.Records[0].User.DeviceIDs = []string{"device-1"} }},
+		{"oversized display name", func(v *WDTTOfflineImportCommitRequest) { v.Records[0].User.DisplayName = strings.Repeat("x", 101) }},
+		{"oversized traffic label", func(v *WDTTOfflineImportCommitRequest) { v.Records[0].User.TrafficUsedLabel = strings.Repeat("x", 65) }},
 		{"too many selected records", func(v *WDTTOfflineImportCommitRequest) {
 			v.Records = make([]WDTTOfflineImportRecord, 21)
 			for i := range v.Records {
