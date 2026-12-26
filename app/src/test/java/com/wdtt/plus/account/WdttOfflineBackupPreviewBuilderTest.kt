@@ -397,4 +397,42 @@ class WdttOfflineBackupPreviewBuilderTest {
     }
 
 
+    @Test
+    fun mapsNestedQuotaOnlyWhenTheSourceDeclaresTotalQuotaMode() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "total-quota":{
+                  "label":"Total quota",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "limits":{"quota_mode":"total","quota_bytes":5000}
+                },
+                "ambiguous-quota":{
+                  "label":"Ambiguous quota",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "limits":{"quota_bytes":6000}
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "d".repeat(32),
+            SecretKeySpec(ByteArray(32) { 14 }, "HmacSHA256"),
+        )
+        val total = preview.clients.first { it.label == "Total quota" }
+        val ambiguous = preview.clients.first { it.label == "Ambiguous quota" }
+        assertEquals(5000L, total.quotaBytesForImport)
+        assertTrue(isWdttOfflinePreviewClientSelectable(total))
+        assertEquals(0L, ambiguous.quotaBytesForImport)
+        assertFalse(isWdttOfflinePreviewClientSelectable(ambiguous))
+    }
+
+
 }
