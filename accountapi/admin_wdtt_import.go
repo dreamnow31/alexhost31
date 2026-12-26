@@ -12,6 +12,11 @@ import (
 
 type WDTTImportUsernameChecker interface { ExistingAccountUsernames(context.Context,[]string)(map[string]bool,error) }
 
+type wdttImportPreviewResponse struct {
+ wdttimport.Preview
+ SupportsUserOverrides bool `json:"supports_user_overrides"`
+}
+
 func(a *API)registerWDTTImportRoutes(m *http.ServeMux) {
  m.HandleFunc("GET /admin/import/wdtt",a.adminWDTTImportPage)
  m.HandleFunc("GET /admin/import/wdtt/style.css",a.adminWDTTImportCSS)
@@ -55,6 +60,6 @@ func(a *API)adminPreviewWDTTImport(w http.ResponseWriter,r *http.Request) {
  }
  preview.Importable=0
  for _,item:=range preview.Users {if item.Importable {preview.Importable++}}
- writeJSON(w,http.StatusOK,preview)
+ writeJSON(w,http.StatusOK,wdttImportPreviewResponse{Preview:preview,SupportsUserOverrides:true})
 }
 

@@ -36,14 +36,34 @@ func(a *API)adminCommitWDTTImport(w http.ResponseWriter,r *http.Request) {
  if err!=nil {writeError(w,http.StatusInternalServerError,"could not validate WDTT source data");return}
  selected:=make(map[string]bool,len(in.SelectedSourceKeys))
  for _,key:=range in.SelectedSourceKeys {selected[key]=true}
- chosen:=make([]wdttimport.PreviewUser,0,len(selected))
+ overrides:=make(map[string]WDTTImportUserOverride,len(in.UserOverrides))
+ for _,override:=range in.UserOverrides {overrides[override.SourceFingerprint]=override}
+ chosen:=make([]WDTTImportCommitUser,0,len(selected))
  for _,item:=range preview.Users {
   if !selected[item.SourceKey] {continue}
-  if !item.Importable {writeError(w,http.StatusConflict,"one or more selected WDTT accounts are no longer eligible; refresh the preview");return}
-  chosen=append(chosen,item)
+  if !item.Importable {writeError(w,http.StatusUnprocessableEntity,"one or more selected WDTT accounts are no longer eligible; refresh the preview");return}
+  source:=item
+  target:=item
+  targetPlanID:=in.PlanID
+  if override,ok:=overrides[item.SourceKey];ok {
+   target.Username=override.Username
+   target.TargetDeviceLimit=*override.TargetDeviceLimit
+   target.QuotaBytes=*override.QuotaBytes
+   if override.ExpiresAt==nil {writeError(w,http.StatusBadRequest,"missing per-account expiry override");return}
+   if *override.ExpiresAt=="" {
+    target.ExpiresAt=nil
+   } else {
+    expiry,parseErr:=time.Parse(time.RFC3339,*override.ExpiresAt)
+    if parseErr!=nil {writeError(w,http.StatusBadRequest,"invalid per-account expiry override");return}
+    expiry=expiry.UTC()
+    target.ExpiresAt=&expiry
+   }
+   if override.PlanID!="" {targetPlanID=override.PlanID}
+  }
+  chosen=append(chosen,WDTTImportCommitUser{Source:source,Target:target,PlanID:targetPlanID})
   delete(selected,item.SourceKey)
  }
- if len(selected)!=0||len(chosen)!=len(in.SelectedSourceKeys) {writeError(w,http.StatusConflict,"WDTT source selection changed; refresh the preview");return}
+ if len(selected)!=0||len(chosen)!=len(in.SelectedSourceKeys) {writeError(w,http.StatusUnprocessableEntity,"WDTT source selection changed; refresh the preview");return}
  actor,ok:=adminIdentityFromRequest(r)
  if !ok {writeError(w,http.StatusUnauthorized,"administrator authentication required");return}
  result,err:=committer.ImportWDTTAccounts(r.Context(),namespace,in.PlanID,in.IdempotencyKey,actor,adminRequestID(r),chosen)
@@ -54,7 +74,9 @@ func(a *API)adminCommitWDTTImport(w http.ResponseWriter,r *http.Request) {
  case err==ErrWDTTImportAlreadyCommitted,err==ErrWDTTImportSourceAlreadyImported:
   writeError(w,http.StatusConflict,"this WDTT source or import batch has already been imported")
  case err==ErrWDTTImportPlanInvalid:
-  writeError(w,http.StatusConflict,"selected plan is unavailable or cannot support the imported device limits and tariff")
+  writeError(w,http.StatusUnprocessableEntity,"selected plan is unavailable or cannot support the imported device limits and tariff")
+ case err==ErrWDTTImportUsernameConflict:
+  writeError(w,http.StatusUnprocessableEntity,"one or more destination usernames already exist; edit the conflicting usernames and retry")
  case err==ErrWDTTImportSelectionInvalid:
   writeError(w,http.StatusBadRequest,"selected WDTT accounts are invalid or require review")
  default:
