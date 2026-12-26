@@ -529,17 +529,20 @@ internal class AccountSessionStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences("alexhost31_account_session", Context.MODE_PRIVATE)
 
-    fun readAccessToken(): String? = readEncrypted(TOKEN_KEY)
+    fun readAccessToken(): String? = readEncrypted(TOKEN_KEY) {
+        it.length in 1..MAX_TOKEN_LENGTH && it.none(Char::isISOControl)
+    }
 
     fun writeAccessToken(token: String) {
-        require(token.isNotBlank())
+        require(token.isNotBlank() && token.length <= MAX_TOKEN_LENGTH)
+        require(token.none(Char::isISOControl))
         writeEncrypted(TOKEN_KEY, token)
     }
 
-    fun readDeviceId(): String? = readEncrypted(DEVICE_ID_KEY)
+    fun readDeviceId(): String? = readEncrypted(DEVICE_ID_KEY, DEVICE_ID_PATTERN::matches)
 
     fun writeDeviceId(deviceId: String) {
-        require(deviceId.matches(Regex("[0-9a-fA-F-]{36}")))
+        require(DEVICE_ID_PATTERN.matches(deviceId))
         writeEncrypted(DEVICE_ID_KEY, deviceId)
     }
 
@@ -555,31 +558,65 @@ internal class AccountSessionStore(context: Context) {
         }
     }
 
-    private fun readEncrypted(key: String): String? = runCatching {
+    private fun readEncrypted(key: String, isValid: (String) -> Boolean): String? {
         val encoded = preferences.getString(key, null) ?: return null
-        val bytes = Base64.decode(encoded, Base64.NO_WRAP)
-        require(bytes.size > IV_LENGTH)
-        val iv = bytes.copyOfRange(0, IV_LENGTH)
-        val encrypted = bytes.copyOfRange(IV_LENGTH, bytes.size)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
-        cipher.doFinal(encrypted).toString(Charsets.UTF_8).takeIf { it.isNotBlank() }
-    }.getOrElse {
-        clear()
-        null
+        var stored: ByteArray? = null
+        var iv: ByteArray? = null
+        var encrypted: ByteArray? = null
+        var plaintext: ByteArray? = null
+        try {
+            stored = Base64.decode(encoded, Base64.NO_WRAP)
+            require(stored.size > IV_LENGTH)
+            iv = stored.copyOfRange(0, IV_LENGTH)
+            encrypted = stored.copyOfRange(IV_LENGTH, stored.size)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
+            plaintext = cipher.doFinal(encrypted)
+            val value = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(plaintext))
+                .toString()
+            require(value.isNotBlank() && isValid(value))
+            return value
+        } catch (_: Exception) {
+            clear()
+            return null
+        } finally {
+            stored?.fill(0)
+            iv?.fill(0)
+            encrypted?.fill(0)
+            plaintext?.fill(0)
+        }
     }
 
     private fun writeEncrypted(key: String, value: String) {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        check(
-            preferences.edit().putString(
-                key,
-                Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
-            ).commit()
-        ) {
-            "Не удалось надёжно сохранить сессию аккаунта."
+        val plaintext = value.toByteArray(Charsets.UTF_8)
+        var encrypted: ByteArray? = null
+        var iv: ByteArray? = null
+        var stored: ByteArray? = null
+        try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+            encrypted = cipher.doFinal(plaintext)
+            iv = cipher.iv
+            stored = ByteArray(iv.size + encrypted.size).also {
+                System.arraycopy(iv, 0, it, 0, iv.size)
+                System.arraycopy(encrypted, 0, it, iv.size, encrypted.size)
+            }
+            check(
+                preferences.edit().putString(
+                    key,
+                    Base64.encodeToString(stored, Base64.NO_WRAP)
+                ).commit()
+            ) {
+                "Не удалось надёжно сохранить сессию аккаунта."
+            }
+        } finally {
+            plaintext.fill(0)
+            encrypted?.fill(0)
+            iv?.fill(0)
+            stored?.fill(0)
         }
     }
 
@@ -606,5 +643,7 @@ internal class AccountSessionStore(context: Context) {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_LENGTH = 12
         const val TAG_BITS = 128
+        const val MAX_TOKEN_LENGTH = 8_192
+        val DEVICE_ID_PATTERN = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     }
 }
