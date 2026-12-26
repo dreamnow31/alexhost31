@@ -24,3 +24,4 @@
 
 The Quick Settings tile clears durable manual-disconnect suppression before sending its explicit service `START` command, and refuses the start if that preference cannot be committed. Launcher auto-start uses a separate control-activity path and does not clear suppression; the control generation is revalidated and the start configuration is prepared before an explicit in-app connect clears suppression. A deliberate tile reconnect therefore re-enables future launch restoration without allowing a stale launcher request to undo a later manual disconnect.
 - A failed restore of a saved non-default profile is treated as an unavailable preferred profile and triggers the same temporary VPN1 fallback; the saved preference is not overwritten.
+- If a non-default profile expires or is denied by the access lifecycle, VPN1 is attempted as the fallback; VPN1 expiry itself never loops back into another fallback.
