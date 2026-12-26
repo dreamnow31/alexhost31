@@ -119,7 +119,7 @@ The Android offline path does not connect to the legacy WDTT panel and never upl
 
 `POST /api/v1/admin/import/wdtt/offline/identity-key`
 
-The request contains only a source namespace in the form `offline-<32 lowercase hex characters>`, derived locally from the selected export digest. The response is `Cache-Control: no-store` and contains a server-derived HMAC-SHA256 key. The Android app keeps it in memory only. The key is derived from ALEXHOST31_WDTT_IMPORT_FINGERPRINT_KEY and the source namespace; it is not stored in PostgreSQL or written to logs.
+The request contains only a source namespace in the form `offline-<32 lowercase hex characters>`. For encrypted `.wdtt` backups, Android derives it from the source host inside the authenticated encrypted payload so successive backup generations from the same host share an identity. For plaintext JSON, which is editable and unauthenticated, any `source_host` field is ignored and the namespace is derived from the exact document digest. The response is `Cache-Control: no-store` and contains a server-derived HMAC-SHA256 key. The Android app keeps it in memory only. The key is derived from ALEXHOST31_WDTT_IMPORT_FINGERPRINT_KEY and the source namespace; it is not stored in PostgreSQL or written to logs.
 
 The client uses this key to create stable source fingerprints and a record signature over the normalized allowlisted import fields. The signature is length-prefixed and includes the source namespace, fingerprint, generated username, active/expiry state, device IDs and limits, quota/traffic values, speed limits, and reset requirement. The API recomputes the signature before accepting a commit; changing a normalized record after preview invalidates its signature.
 
