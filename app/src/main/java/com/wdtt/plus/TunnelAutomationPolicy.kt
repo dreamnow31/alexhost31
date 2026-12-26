@@ -33,6 +33,12 @@ internal fun shouldAllowPreferredVpnAutoStart(
     preferredAutoStart: Boolean,
 ): Boolean = !manualDisconnectSuppressed || !preferredAutoStart
 
+/** Re-check the user's durable disconnect choice after asynchronous tunnel teardown. */
+internal fun shouldRunPrimaryVpnFallback(
+    fallbackEligible: Boolean,
+    manualDisconnectSuppressed: Boolean,
+): Boolean = fallbackEligible && !manualDisconnectSuppressed
+
 internal data class PeriodicRestartSetting(val enabled: Boolean = false, val minutes: Int = 0) {
     val effectiveMinutes: Int get() = if (enabled) normalizePeriodicRestartMinutes(minutes) else 0
 }
