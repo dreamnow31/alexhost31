@@ -75,3 +75,11 @@ func TestValidateTarvisImportStageRequestRejectsOutOfRangeExpiry(t *testing.T) {
 
 func tarvisInt64PointerForTest(value int64) *int64 { return &value }
 func tarvisIntPointerForTest(value int) *int { return &value }
+
+func TestValidateTarvisImportStageRequestRejectsDuplicateSourceRecords(t *testing.T) {
+	request := validTarvisStageRequestForTest()
+	request.Clients = append(request.Clients, request.Clients[0])
+	if err := validateTarvisImportStageRequest(request); err == nil {
+		t.Fatal("duplicate source-record digest was accepted")
+	}
+}
