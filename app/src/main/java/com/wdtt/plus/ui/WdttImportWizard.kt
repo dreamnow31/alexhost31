@@ -510,7 +510,7 @@ internal fun WdttImportWizard(
                 }
                 offlinePreview?.let { local ->
                     Text(
-                        "Пользователей: ${local.totalClients} · активных: ${local.activeClients} · истекших: ${local.expiredClients} · отключённых: ${local.disabledClients} · устройств: ${local.boundDevices}",
+                        "Пользователей: ${local.totalClients} · активных: ${local.activeClients} · истекших: ${local.expiredClients} · отключённых: ${local.disabledClients} · требуют проверки: ${local.reviewClients} · устройств: ${local.boundDevices}",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedTextField(
@@ -535,6 +535,9 @@ internal fun WdttImportWizard(
                         }
                         TextButton(onClick = { offlineStatusFilter = "disabled" }) {
                             Text(if (offlineStatusFilter == "disabled") "• Отключённые" else "Отключённые")
+                        }
+                        TextButton(onClick = { offlineStatusFilter = "unknown" }) {
+                            Text(if (offlineStatusFilter == "unknown") "• Проверка" else "Проверка")
                         }
                     }
                     Text(
