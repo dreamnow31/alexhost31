@@ -720,11 +720,13 @@ fun AccountDashboard(
                     val token = accessToken
                     scope.launch {
                         isBusy = true
+                        var localSessionCleared = false
                         try {
                             logoutAndClearLocalSession(
                                 remoteLogout = { if (token != null) api.logout(token) },
                                 clearLocalSession = {
                                     withContext(Dispatchers.IO) { sessionStore.clear() }
+                                    localSessionCleared = true
                                 },
                             )
                             errorMessage = null
@@ -732,17 +734,19 @@ fun AccountDashboard(
                             if (error is CancellationException) throw error
                             errorMessage = error.message ?: "Не удалось завершить локальный выход из аккаунта."
                         } finally {
-                            accessToken = null
-                            summary = null
-                            tariffs = null
-                            devices = emptyList()
-                            devicePolicy = null
-                            locations = null
-                            locationMessage = null
-                            billingHistory = null
-                            billingHistoryMessage = null
-                            password = ""
-                            passwordVisible = false
+                            if (localSessionCleared) {
+                                accessToken = null
+                                summary = null
+                                tariffs = null
+                                devices = emptyList()
+                                devicePolicy = null
+                                locations = null
+                                locationMessage = null
+                                billingHistory = null
+                                billingHistoryMessage = null
+                                password = ""
+                                passwordVisible = false
+                            }
                             isBusy = false
                         }
                     }
