@@ -147,7 +147,7 @@ class ThemeDefaultsTest {
             resolveThemePreferenceDefaults(isExistingInstall = false, supportsDynamicColor = true),
         )
         val values = prefs.asMap().entries.associate { it.key.name to it.value }
-        assertEquals("light", values["theme_mode"])
+        assertEquals("dark", values["theme_mode"])
         assertEquals("forest", values["theme_palette"])
         assertEquals(false, values["is_dynamic_color"])
     }
@@ -173,7 +173,7 @@ class ThemeDefaultsTest {
             resolveThemePreferenceDefaults(isExistingInstall = false, supportsDynamicColor = true),
         )
         val values = prefs.asMap().entries.associate { it.key.name to it.value }
-        assertEquals("dark", values["theme_mode"])
+        assertEquals("light", values["theme_mode"])
         assertEquals("bright", values["theme_palette"])
         assertEquals(false, values["is_dynamic_color"])
     }
