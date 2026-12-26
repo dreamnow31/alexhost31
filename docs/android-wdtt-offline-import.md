@@ -12,7 +12,7 @@ The Android migration wizard selects encrypted TARVIS .wdtt server-backup docume
 6. The source namespace is derived from the SHA-256 digest of the selected document. Re-selecting the same file on the same installation therefore produces the same HMAC fingerprints; a different export produces a different namespace.
 7. The preview stays in Compose memory and the wizard window uses FLAG_SECURE. The encrypted source document and extracted database byte arrays are wiped after processing.
 
-The HMAC identity is local to the Android installation. Reinstalling the app or clearing its Keystore data creates a new identity key and therefore new preview fingerprints. The current slice provides local validation and a sanitized preview only; it does not send records to the Account API or create accounts.
+The HMAC identity is local to the Android installation. Reinstalling the app or clearing its Keystore data creates a new identity key and therefore new preview fingerprints. Unexpected Keystore access errors fail the preview instead of silently rotating a healthy identity; only a key reported as permanently invalidated or unrecoverable is replaced. The current slice provides local validation and a sanitized preview only; it does not send records to the Account API or create accounts.
 
 ## Validation limits
 
