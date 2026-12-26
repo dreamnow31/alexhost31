@@ -17,7 +17,7 @@ public static class StartupLaunchPolicy
         bool cancelledByUser) =>
         alreadyAttempted || cancelledByUser
             ? StartupLaunchScheduling.Ignore
-            : backgroundQueued && backgroundRunning
+            : backgroundQueued || backgroundRunning
                 ? StartupLaunchScheduling.AfterBackground
                 : StartupLaunchScheduling.QueueInteractive;
 }
