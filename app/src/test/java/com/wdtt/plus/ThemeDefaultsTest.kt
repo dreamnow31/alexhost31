@@ -36,6 +36,12 @@ class ThemeDefaultsTest {
     }
 
     @Test
+    fun forestPaletteUsesDistinctGreenAccentsInBothModes() {
+        assertEquals(Color(0xFF2E6B45), getAppColorScheme("forest", isDark = false).primary)
+        assertEquals(Color(0xFF9BD4A8), getAppColorScheme("forest", isDark = true).primary)
+    }
+
+    @Test
     fun standardAndAlternativePalettesRemainDistinctFromAnimeAero() {
         assertEquals(Color(0xFF5B588D), getAppColorScheme("indigo", isDark = false).primary)
         listOf("bright", "indigo", "forest", "espresso").forEach { palette ->
