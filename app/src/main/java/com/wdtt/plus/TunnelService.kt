@@ -1437,8 +1437,8 @@ class TunnelService : Service() {
         releaseBackgroundConnectionLocks()
         TunnelManager.noteStopRequested()
         if (stopSequenceJob?.isActive == true) {
-            // A manual stop arriving during an automatic recovery must win.
-            if (reason.isUserInitiated) requestedStopReason = reason
+            // Manual disconnects and system/policy handovers must cancel a pending fallback.
+            requestedStopReason = mergePendingTunnelStopReason(requestedStopReason, reason)
             return
         }
         // Capture the active profile/mode before stop cleanup clears both values.
