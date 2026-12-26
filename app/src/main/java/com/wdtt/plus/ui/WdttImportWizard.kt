@@ -7,6 +7,10 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Build
 import android.os.PersistableBundle
 import android.view.WindowManager
@@ -56,6 +60,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.wdtt.plus.account.AccountApiException
+import com.wdtt.plus.account.readBoundedWdttOfflineDocument
+import com.wdtt.plus.account.WdttOfflineBackup
 import com.wdtt.plus.account.WdttImportAccountResult
 import com.wdtt.plus.account.WdttImportApi
 import com.wdtt.plus.account.WdttImportPlan
@@ -66,8 +72,11 @@ import com.wdtt.plus.account.encodeWdttImportUserOverrides
 import com.wdtt.plus.account.parseWdttImportUserOverrides
 import com.wdtt.plus.account.validateWdttImportUserOverrides
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import java.util.UUID
 import java.util.Locale
 import java.util.Calendar
@@ -162,6 +171,11 @@ internal fun WdttImportWizard(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
+    var offlineBackupDocument by remember { mutableStateOf<ByteArray?>(null) }
+    var offlineBackupName by remember { mutableStateOf<String?>(null) }
+    var offlineBackupPassword by remember { mutableStateOf("") }
+    var offlineBackupClientCount by remember { mutableStateOf<Int?>(null) }
+    var offlineBackupDeviceCount by remember { mutableStateOf<Int?>(null) }
 
     // Capture only state restored at composition start; a partial recovery must not
     // reset its unresolved queue during the same process.
@@ -199,6 +213,64 @@ internal fun WdttImportWizard(
                 }
             } finally {
                 loading = false
+            }
+        }
+    }
+
+    val offlineBackupPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runRequest {
+                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }.orEmpty()
+                require(name.endsWith(".wdtt", ignoreCase = true) || name.endsWith(".json", ignoreCase = true)) {
+                    "Выберите файл .wdtt или поддерживаемый JSON-экспорт."
+                }
+                val bytes = withContext(Dispatchers.IO) {
+                    val descriptor = context.contentResolver.openAssetFileDescriptor(uri, "r")
+                        ?: throw IllegalArgumentException("Не удалось открыть файл резервной копии.")
+                    descriptor.use {
+                        val input = it.createInputStream()
+                        input.use { stream ->
+                            readBoundedWdttOfflineDocument(stream, it.length)
+                        }
+                    }
+                }
+                offlineBackupDocument?.fill(0)
+                offlineBackupDocument = bytes
+                offlineBackupName = name
+                offlineBackupClientCount = null
+                offlineBackupDeviceCount = null
+                offlineBackupPassword = ""
+                status = "Файл выбран. Пароль будет использован только для локальной расшифровки."
+            }
+        }
+    }
+
+    fun validateOfflineBackupLocally() {
+        val document = offlineBackupDocument ?: return
+        val password = offlineBackupPassword.toCharArray()
+        offlineBackupPassword = ""
+        runRequest {
+            var database = ByteArray(0)
+            try {
+                database = withContext(Dispatchers.IO) {
+                    WdttOfflineBackup.decryptServerBackup(document, password)
+                }
+                val root = JSONObject(database.toString(Charsets.UTF_8))
+                val clients = root.getJSONObject("passwords").length()
+                val devices = root.getJSONObject("devices").length()
+                offlineBackupClientCount = clients
+                offlineBackupDeviceCount = devices
+                offlineBackupDocument?.fill(0)
+                offlineBackupDocument = null
+                status = "Локальная проверка завершена. Учётных записей: $clients; записей устройств: $devices."
+            } finally {
+                database.fill(0)
+                password.fill('\\u0000')
             }
         }
     }
@@ -415,7 +487,46 @@ internal fun WdttImportWizard(
                 },
             ) { Text("Войти") }
         } else if (committed.isEmpty()) {
-            Text("Подключение к панели WDTT", style = MaterialTheme.typography.titleMedium)
+            Text("Импорт из локальной резервной копии", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Файл расшифровывается на устройстве. Пароль резервной копии не отправляется на сервер и не сохраняется.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(
+                enabled = !loading && !commitOutcomeUnknown,
+                onClick = { offlineBackupPicker.launch(arrayOf("*/*")) },
+            ) { Text(offlineBackupName ?: "Выбрать файл .wdtt / .json") }
+            if (offlineBackupDocument != null) {
+                OutlinedTextField(
+                    value = offlineBackupPassword,
+                    onValueChange = { offlineBackupPassword = it },
+                    label = { Text("Пароль резервной копии") },
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    enabled = !loading,
+                )
+                Button(
+                    enabled = !loading && offlineBackupPassword.isNotEmpty(),
+                    onClick = { validateOfflineBackupLocally() },
+                ) { Text("Расшифровать и проверить локально") }
+            }
+            if (offlineBackupClientCount != null && offlineBackupDeviceCount != null) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Резервная копия проверена", style = MaterialTheme.typography.titleSmall)
+                        Text("Учётных записей: $offlineBackupClientCount")
+                        Text("Записей устройств: $offlineBackupDeviceCount")
+                        Text(
+                            "Секреты исходной базы не передавались и не сохранялись. Следующий этап — формирование безопасного предпросмотра и серверный импорт выбранных записей.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+            Text("Или подключитесь к панели WDTT", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(panelUrl, {
                 if (panelUrl != it) {
                     panelUrl = it
