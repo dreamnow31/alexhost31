@@ -48,6 +48,7 @@ func TestPostgresTarvisImportStagingSchema(t *testing.T) {
 		"007_tarvis_import_staging.sql",
 		"008_tarvis_import_invariants.sql",
 		"009_tarvis_import_directional_traffic.sql",
+		"010_tarvis_import_metadata_bounds.sql",
 	} {
 		raw, readErr := os.ReadFile(filepath.Join("..", "migrations", "postgres", migration))
 		if readErr != nil {
