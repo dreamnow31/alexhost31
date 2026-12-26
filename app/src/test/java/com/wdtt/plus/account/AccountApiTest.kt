@@ -10,15 +10,19 @@ import org.junit.Test
 
 class AccountApiTest {
     @Test
-    fun acceptsOnlyHttpsCheckoutUrlsWithoutCredentialsOrUnexpectedPorts() {
-        assertEquals(true, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru/checkout/pay"))
-        assertEquals(true, AccountApi.isSafeCheckoutUrl("https://quickpay.yoomoney.ru/checkout"))
-        assertEquals(false, AccountApi.isSafeCheckoutUrl("http://yoomoney.ru/checkout"))
+    @Test
+    fun checkoutUrlMustUseCanonicalYooMoneyEndpoint() {
+        assertEquals(true, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru/quickpay/confirm?receiver=4100&sum=100"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://quickpay.yoomoney.ru/quickpay/confirm"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://evil.example/quickpay/confirm"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru/checkout/pay"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("http://yoomoney.ru/quickpay/confirm"))
         assertEquals(false, AccountApi.isSafeCheckoutUrl("intent://pay#Intent;scheme=https;end"))
         assertEquals(false, AccountApi.isSafeCheckoutUrl("javascript:alert(1)"))
         assertEquals(false, AccountApi.isSafeCheckoutUrl("https:///missing-host"))
-        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://user:pass@yoomoney.ru/checkout"))
-        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru:8443/checkout"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://user:pass@yoomoney.ru/quickpay/confirm"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru:8443/quickpay/confirm"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru/quickpay/confirm#fragment"))
     }
 
     @Test
