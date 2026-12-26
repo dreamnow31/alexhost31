@@ -214,17 +214,19 @@ internal object WdttOfflineBackupPreviewBuilder {
                     ) add(Math.addExact(downBytes, upBytes))
                 }
                 val trafficMetadataConsistent = trafficCandidates.distinct().size <= 1
+                val hasDownBytes = record.has("down_bytes") && !record.isNull("down_bytes")
+                val hasUpBytes = record.has("up_bytes") && !record.isNull("up_bytes")
+                val directionalTrafficKnown = hasDownBytes && hasUpBytes
                 val trafficUsedBytes = when {
                     hasTrafficUsedField -> trafficUsedField
                     hasTrafficUsedLegacyField -> trafficUsedLegacyField
                     hasLimitsUsedField -> usedBytes
-                    else -> Math.addExact(downBytes, upBytes)
+                    directionalTrafficKnown -> Math.addExact(downBytes, upBytes)
+                    else -> 0L
                 }
                 require(trafficUsedBytes in 0L..((1L shl 61) - 1))
                 val trafficUsedKnown = hasTrafficUsedField || hasTrafficUsedLegacyField ||
-                    hasLimitsUsedField ||
-                    (record.has("down_bytes") && !record.isNull("down_bytes")) ||
-                    (record.has("up_bytes") && !record.isNull("up_bytes"))
+                    hasLimitsUsedField || directionalTrafficKnown
                 val trafficUsedLabel = safeTrafficLabel(exactString(record, "traffic_used_fmt", ""))
                 val hasMaxDownMbps = record.has("max_down_mbps") && !record.isNull("max_down_mbps")
                 val hasMaxUpMbps = record.has("max_up_mbps") && !record.isNull("max_up_mbps")
