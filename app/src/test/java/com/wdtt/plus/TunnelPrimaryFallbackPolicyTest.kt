@@ -94,6 +94,12 @@ class TunnelPrimaryFallbackPolicyTest {
                 TunnelStopReason.VpnStoppedExternally,
             ) == TunnelStopReason.VpnStoppedExternally,
         )
+        assertTrue(
+            mergePendingTunnelStopReason(
+                TunnelStopReason.CriticalError,
+                TunnelStopReason.ProxyCapturedByVpn,
+            ) == TunnelStopReason.ProxyCapturedByVpn,
+        )
     }
 
     @Test
