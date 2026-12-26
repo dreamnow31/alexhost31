@@ -74,6 +74,16 @@ class TarvisImportPreviewParserTest {
     }
 
     @Test
+    fun sourceRecordFingerprintsAreStableAcrossPreviews() {
+        val payload = backup(database())
+        val first = TarvisImportPreviewParser.parse(payload, 1_800_000_000L)
+        val second = TarvisImportPreviewParser.parse(payload, 1_800_000_000L)
+
+        assertEquals(first.clients.map { it.sourceRecordSha256 }, second.clients.map { it.sourceRecordSha256 })
+        assertNotEquals(first.clients.map { it.rowId }, second.clients.map { it.rowId })
+    }
+
+    @Test
     fun preservesSplitTrafficQuotaWithoutFlatteningIt() {
         val json = JSONObject(database())
         val limits = json.getJSONObject("passwords")
@@ -112,6 +122,21 @@ class TarvisImportPreviewParserTest {
     }
 
     @Test
+    fun rejectsTamperedAuxiliaryFileChecksums() {
+        val invalidWgKeys = JSONObject(backup(database()))
+            .put("wg_keys_dat_sha256", "0".repeat(64))
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(invalidWgKeys.toString(), 1_800_000_000L)
+        }
+
+        val invalidPolicy = JSONObject(backup(database()))
+            .put("backup_policy_json_sha256", "f".repeat(64))
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(invalidPolicy.toString(), 1_800_000_000L)
+        }
+    }
+
+    @Test
     fun rejectsUnsupportedFormatAndInvalidCounters() {
         val unsupported = JSONObject(backup(database())).put("version", 99)
         assertThrows(IllegalArgumentException::class.java) {
@@ -135,6 +160,14 @@ class TarvisImportPreviewParserTest {
             .put("down_bytes", "not-a-number")
         assertThrows(IllegalArgumentException::class.java) {
             TarvisImportPreviewParser.parse(backup(invalidCounter.toString()), 1_800_000_000L)
+        }
+
+        val invalidDecimalCounter = JSONObject(database())
+        invalidDecimalCounter.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-1")
+            .put("down_bytes", 12.5)
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidDecimalCounter.toString()), 1_800_000_000L)
         }
 
         val invalidExpiry = JSONObject(database())
@@ -165,6 +198,19 @@ class TarvisImportPreviewParserTest {
 
         assertThrows(IllegalArgumentException::class.java) {
             TarvisImportPreviewParser.parse(payload.toString(), 1_800_000_000L)
+        }
+    }
+
+    @Test
+    fun rejectsStringCoercionInTarvisManifest() {
+        val stringVersion = JSONObject(backup(database())).put("version", "4")
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(stringVersion.toString(), 1_800_000_000L)
+        }
+
+        val stringCount = JSONObject(backup(database())).put("password_count", "2")
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(stringCount.toString(), 1_800_000_000L)
         }
     }
 
@@ -212,6 +258,29 @@ class TarvisImportPreviewParserTest {
     }
 
     @Test
+    fun rejectsCoercedTrafficHistoryValues() {
+        val invalidCounter = JSONObject(database())
+        invalidCounter.getJSONObject("passwords").getJSONObject("legacy-vpn-key-secret-1")
+            .put("traffic", org.json.JSONArray().put(JSONObject()
+                .put("date", "2026-12-25")
+                .put("down_bytes", "12")
+                .put("up_bytes", 4)))
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidCounter.toString()), 1_800_000_000L)
+        }
+
+        val invalidDate = JSONObject(database())
+        invalidDate.getJSONObject("passwords").getJSONObject("legacy-vpn-key-secret-1")
+            .put("traffic", org.json.JSONArray().put(JSONObject()
+                .put("date", 20261225)
+                .put("down_bytes", 12)
+                .put("up_bytes", 4)))
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidDate.toString()), 1_800_000_000L)
+        }
+    }
+
+    @Test
     fun rejectsInvalidBackupTimestampAndSourceHost() {
         val invalidTimestamp = JSONObject(backup(database())).put("created_at", "yesterday")
         assertThrows(IllegalArgumentException::class.java) {
@@ -221,6 +290,51 @@ class TarvisImportPreviewParserTest {
         val invalidHost = JSONObject(backup(database())).put("source_host", "https://example.test/path")
         assertThrows(IllegalArgumentException::class.java) {
             TarvisImportPreviewParser.parse(invalidHost.toString(), 1_800_000_000L)
+        }
+    }
+
+    @Test
+    fun rejectsWrongJsonTypesForEncodedFilesAndOptionalClientMetadata() {
+        val invalidDatabaseEncoding = JSONObject(backup(database()))
+            .put("passwords_json_b64", 123)
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(invalidDatabaseEncoding.toString(), 1_800_000_000L)
+        }
+
+        val invalidDatabaseHash = JSONObject(backup(database()))
+            .put("passwords_json_sha256", JSONObject().put("value", "hash"))
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(invalidDatabaseHash.toString(), 1_800_000_000L)
+        }
+
+        val invalidAuxiliaryFile = JSONObject(backup(database()))
+            .put("outbound_profile_env_b64", JSONObject())
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(invalidAuxiliaryFile.toString(), 1_800_000_000L)
+        }
+
+        val invalidHistory = JSONObject(database())
+        invalidHistory.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-1")
+            .put("traffic", JSONObject())
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidHistory.toString()), 1_800_000_000L)
+        }
+
+        val invalidLimits = JSONObject(database())
+        invalidLimits.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-1")
+            .put("limits", "unlimited")
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidLimits.toString()), 1_800_000_000L)
+        }
+
+        val invalidLabel = JSONObject(database())
+        invalidLabel.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-1")
+            .put("label", 42)
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidLabel.toString()), 1_800_000_000L)
         }
     }
 
