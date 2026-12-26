@@ -10,6 +10,41 @@ class TunnelAutomationPolicyTest {
         override fun write(state: TunnelAutomationState) { this.state = state }
     }
 
+    @Test fun `launcher restores the selected profile only when no tunnel is active`() {
+        assertTrue(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = 2,
+        ))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = true,
+            selectedProfile = 2,
+        ))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = false,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = 2,
+        ))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(
+            isLauncherLaunch = true,
+            alreadyAttemptedInProcess = false,
+            hasActiveTunnel = false,
+            selectedProfile = VPN_PROFILE_COUNT,
+        ))
+    }
+
+    @Test fun `preferred auto-start gate allows one claim and can release it`() {
+        val gate = PreferredVpnAutoStartGate()
+        assertTrue(gate.claim())
+        assertFalse(gate.claim())
+        gate.releaseClaim()
+        assertTrue(gate.claim())
+    }
+
     @Test fun `first-launch VPN1 is skipped for upgrades and repeated launches`() {
         assertTrue(shouldAttemptFirstLaunchVpn(
             isLauncherLaunch = true,
