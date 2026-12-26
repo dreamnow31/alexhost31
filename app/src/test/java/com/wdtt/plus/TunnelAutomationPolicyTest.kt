@@ -505,6 +505,22 @@ class TunnelAutomationPolicyTest {
     }
 
     @Test
+    fun manualDisconnectCancelsQueuedLauncherRestoreButNotExplicitManualConnect() {
+        assertTrue(shouldAbortPreferredVpnAutoStart(
+            isPreferredAutoStart = true,
+            manualDisconnectSuppressed = true,
+        ))
+        assertFalse(shouldAbortPreferredVpnAutoStart(
+            isPreferredAutoStart = true,
+            manualDisconnectSuppressed = false,
+        ))
+        assertFalse(shouldAbortPreferredVpnAutoStart(
+            isPreferredAutoStart = false,
+            manualDisconnectSuppressed = true,
+        ))
+    }
+
+    @Test
     fun manualDisconnectOverridesAlwaysBootRestoreAcrossReboots() {
         val stopped = TunnelAutomationState(
             profile = null,
