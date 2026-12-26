@@ -211,8 +211,13 @@ internal object WdttOfflineBackup {
 
     private fun decodeCanonicalBase64(value: String, expectedSize: Int): ByteArray {
         val decoded = Base64.getDecoder().decode(value)
-        require(decoded.size == expectedSize && Base64.getEncoder().encodeToString(decoded) == value)
-        return decoded
+        try {
+            require(decoded.size == expectedSize && Base64.getEncoder().encodeToString(decoded) == value)
+            return decoded
+        } catch (failure: Exception) {
+            decoded.fill(0)
+            throw failure
+        }
     }
 
     private fun readGzipBounded(compressed: ByteArray, maxBytes: Int): ByteArray {
