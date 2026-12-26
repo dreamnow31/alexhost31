@@ -66,6 +66,24 @@ class WdttOfflineBackupTest {
         }
     }
 
+    @Test
+    fun rejectsMissingRequiredDatabaseFieldsAndManifestCountMismatch() {
+        val missingDevices = """{"main_password":"redacted","passwords":{}}""".toByteArray()
+        val missingDevicesFixture = encryptedFixture(missingDevices)
+        assertThrows(IllegalArgumentException::class.java) {
+            WdttOfflineBackup.decryptServerBackup(missingDevicesFixture, "test-backup-password".toCharArray())
+        }
+        val mismatch = """{"main_password":"redacted","passwords":{},"devices":{}}""".toByteArray()
+        val mismatchFixture = encryptedFixture(mismatch)
+        assertThrows(IllegalArgumentException::class.java) {
+            WdttOfflineBackup.decryptServerBackup(mismatchFixture, "test-backup-password".toCharArray())
+        }
+        missingDevices.fill(0)
+        missingDevicesFixture.fill(0)
+        mismatch.fill(0)
+        mismatchFixture.fill(0)
+    }
+
     private fun encryptedFixture(database: ByteArray): ByteArray {
         val digest = MessageDigest.getInstance("SHA-256")
         fun encodedFile(bytes: ByteArray) = Base64.getEncoder().encodeToString(bytes)
