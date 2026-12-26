@@ -165,7 +165,7 @@ func validateWDTTOfflineImportCommit(in WDTTOfflineImportCommitRequest) error {
 			!wdttFingerprintPattern.MatchString(record.Signature) ||
 			user.Username != "wdtt_"+user.SourceKey[:20] ||
 			!usernamePattern.MatchString(user.Username) ||
-			!user.Importable || user.Duplicate || !user.ActiveKnown || user.ExpiryNeedsReview ||
+			!user.Importable || user.Duplicate || !user.Active || !user.ActiveKnown || user.ExpiryNeedsReview ||
 			!user.RequiresPasswordReset || len(user.DisplayName) > 100 || len(user.TrafficUsedLabel) > 64 ||
 			user.SourceDeviceLimit < 1 || user.SourceDeviceLimit > wdttimport.WDTTMaxDevices ||
 			user.TargetDeviceLimit < 1 || user.TargetDeviceLimit > wdttimport.WDTTMaxDevices ||
