@@ -530,7 +530,7 @@ internal class AccountSessionStore(context: Context) {
         .getSharedPreferences("alexhost31_account_session", Context.MODE_PRIVATE)
 
     fun readAccessToken(): String? = readEncrypted(TOKEN_KEY) {
-        it.length in 1..MAX_TOKEN_LENGTH && it.none(Char::isISOControl)
+        it.length in 1..MAX_TOKEN_LENGTH && it.none { character -> Character.isISOControl(character) }
     }
 
     fun writeAccessToken(token: String) {
