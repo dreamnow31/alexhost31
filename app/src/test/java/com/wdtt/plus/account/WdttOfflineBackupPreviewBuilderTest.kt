@@ -217,4 +217,20 @@ class WdttOfflineBackupPreviewBuilderTest {
             filterWdttOfflinePreviewClients(preview.clients, "", "disabled").map { it.label },
         )
     }
+    @Test
+    fun expiredTimestampIsConclusiveEvenWhenActivationFlagIsMissing() {
+        val database = """
+            {"main_password":"x","passwords":{"client-secret":{"label":"Expired","expires_at":1760000000}},"devices":{}}
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "legacy-source",
+            SecretKeySpec(ByteArray(32) { 6 }, "HmacSHA256"),
+            asOfEpochSeconds = 1_798_000_000L,
+        )
+        assertEquals("expired", preview.clients.single().accessStatus)
+        assertEquals(1, preview.expiredClients)
+        assertEquals(0, preview.reviewClients)
+    }
+
 }
