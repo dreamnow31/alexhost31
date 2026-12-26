@@ -291,6 +291,10 @@ internal object WdttOfflineBackupPreviewBuilder {
     }
 }
 
+/** Only records with confirmed active status and known expiry can be selected for import. */
+internal fun isWdttOfflinePreviewClientSelectable(client: WdttOfflinePreviewClient): Boolean =
+    client.accessStatus == "active"
+
 /** Filters only sanitized local-preview fields; source fingerprints are never searchable or displayed. */
 internal fun filterWdttOfflinePreviewClients(
     clients: List<WdttOfflinePreviewClient>,
