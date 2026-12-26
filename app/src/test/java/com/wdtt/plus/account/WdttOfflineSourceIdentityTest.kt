@@ -22,6 +22,19 @@ class WdttOfflineSourceIdentityTest {
     }
 
     @Test
+    fun equivalentIpHostSpellingsShareOneNamespace() {
+        val export = ByteArray(128) { (it + 1).toByte() }
+        assertEquals(
+            stableWdttOfflineSourceId(export, "192.168.001.010"),
+            stableWdttOfflineSourceId(export, "192.168.1.10"),
+        )
+        assertEquals(
+            stableWdttOfflineSourceId(export, "2001:0db8:0:0:0:0:0:1"),
+            stableWdttOfflineSourceId(export, "2001:db8::1"),
+        )
+    }
+
+    @Test
     fun differentSourceHostsProduceDifferentNamespaces() {
         val export = ByteArray(128) { it.toByte() }
         assertNotEquals(
