@@ -887,8 +887,13 @@ class TunnelService : Service() {
                     preservePreferredProfile = intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false),
                 )
             }
-            "STOP" -> stopTunnel(if (intent.getBooleanExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, false))
-                TunnelStopReason.Shortcut else TunnelStopReason.User)
+            "STOP" -> {
+                MainActivity.suppressPreferredVpnAutoStartForProcess(applicationContext)
+                stopTunnel(
+                    if (intent.getBooleanExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, false))
+                        TunnelStopReason.Shortcut else TunnelStopReason.User
+                )
+            }
             "DEPLOY_START" -> {
                 val notification = createNotification("Установка на сервер...", "DEPLOY_CANCEL", "Отменить")
                 startPersistentForeground(notification)
@@ -1283,6 +1288,10 @@ class TunnelService : Service() {
         params: TunnelParams,
         preservePreferredProfile: Boolean = false,
     ) {
+        if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) {
+            Log.i("TunnelService", "Manual disconnect is persisted; refusing automatic tunnel start")
+            return
+        }
         if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(params.profileIndex)) return
         val generation = startRequestGate.next()
         pendingStartJob?.cancel()
@@ -1475,6 +1484,11 @@ class TunnelService : Service() {
         proxyVpnCaptureConfirmationJob = null
         invalidatePendingStart()
         val effectiveReason = requestedStopReason ?: reason
+        if (shouldSuppressPreferredVpnAutoStartForStopReason(effectiveReason)) {
+            // Any explicit user/system handoff must suppress same-process auto-start,
+            // regardless of whether it came from the app, notification, shortcut, or tile.
+            MainActivity.suppressPreferredVpnAutoStartForProcess(applicationContext)
+        }
         requestedStopReason = effectiveReason
         updateJob?.cancel()
         profileNameJob?.cancel()
