@@ -21,6 +21,9 @@ internal fun readBoundedWdttOfflineDocument(
     input: InputStream,
     declaredLength: Long = -1L,
 ): ByteArray {
+    if (declaredLength < -1L) {
+        throw IOException("Источник файла сообщил некорректный размер.")
+    }
     if (declaredLength > MAX_WDTT_OFFLINE_DOCUMENT_BYTES) {
         throw IOException("Файл резервной копии превышает допустимый размер.")
     }
