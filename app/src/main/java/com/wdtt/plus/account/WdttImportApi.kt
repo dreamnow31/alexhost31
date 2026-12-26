@@ -18,6 +18,7 @@ import java.nio.charset.CodingErrorAction
 import java.util.Locale
 import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit
+import javax.crypto.spec.SecretKeySpec
 
 internal data class WdttImportPlan(
     val id: String,
@@ -373,6 +374,35 @@ internal class WdttImportApi(
     }
 
     companion object {
+
+        internal fun parseOfflineIdentityKey(
+            json: JSONObject,
+            expectedSourceNamespace: String,
+        ): SecretKeySpec {
+            require(expectedSourceNamespace.matches(Regex("offline-[0-9a-f]{32}"))) {
+                "Invalid offline WDTT source namespace."
+            }
+            val sourceNamespace = json.opt("source_namespace") as? String
+                ?: throw IOException("WDTT import API returned an invalid offline source namespace.")
+            val identityKeyHex = json.opt("identity_key") as? String
+                ?: throw IOException("WDTT import API returned an invalid offline identity key.")
+            if (sourceNamespace != expectedSourceNamespace ||
+                !identityKeyHex.matches(Regex("[0-9a-f]{64}"))
+            ) {
+                throw IOException("WDTT import API returned an invalid offline identity key.")
+            }
+            val keyBytes = ByteArray(32)
+            try {
+                for (index in keyBytes.indices) {
+                    val offset = index * 2
+                    keyBytes[index] = identityKeyHex.substring(offset, offset + 2).toInt(16).toByte()
+                }
+                return SecretKeySpec(keyBytes, "HmacSHA256")
+            } finally {
+                keyBytes.fill(0)
+            }
+        }
+
         internal fun parseAdminAccessToken(json: JSONObject): String {
             val token = json.opt("access_token") as? String
                 ?: throw AccountApiException("Сервер не вернул корректный токен администратора.")
