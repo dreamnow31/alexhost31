@@ -181,6 +181,7 @@ internal fun WdttImportWizard(
     val selectedOfflineFingerprints = remember { mutableStateListOf<String>() }
     var offlineSourceNamespace by remember { mutableStateOf<String?>(null) }
     var offlineCommitIdempotencyKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    var offlineCommitPlanId by rememberSaveable { mutableStateOf<String?>(null) }
     var offlineCommitUnknown by rememberSaveable { mutableStateOf(false) }
     var offlineReviewOpen by remember { mutableStateOf(false) }
     var offlineSearch by rememberSaveable { mutableStateOf("") }
@@ -202,6 +203,7 @@ internal fun WdttImportWizard(
             offlineSourceNamespace = null
             if (!preserveUnknownOfflineCommit) {
                 offlineCommitUnknown = false
+                offlineCommitPlanId = null
                 offlineCommitIdempotencyKey = UUID.randomUUID().toString()
             }
             selectedOfflineFingerprints.clear()
@@ -315,6 +317,7 @@ internal fun WdttImportWizard(
                 clearRecoveryRequestMetadata()
                 commitOutcomeUnknown = false
                 offlineCommitUnknown = false
+                offlineCommitPlanId = null
                 panelPassword = ""
                 panelUsername = ""
                 panelUrl = ""
@@ -518,6 +521,7 @@ internal fun WdttImportWizard(
                                         offlineCommitUnknown = true
                                     } else if (!commitOutcomeUnknown) {
                                         offlineCommitIdempotencyKey = UUID.randomUUID().toString()
+                                        offlineCommitPlanId = null
                                         offlineCommitUnknown = false
                                     }
                                     offlineSearch = ""
@@ -704,7 +708,8 @@ internal fun WdttImportWizard(
                     val offlineRetryMatches = offlineCommitUnknown &&
                         committedSourceNamespace == offlineSourceNamespace &&
                         recoverySourceKeys.isNotEmpty() &&
-                        recoverySourceKeys.toSet() == selectedOfflineFingerprints.toSet()
+                        recoverySourceKeys.toSet() == selectedOfflineFingerprints.toSet() &&
+                        offlineCommitPlanId == offlinePlan?.id
                     val offlineCanCommit = !commitOutcomeUnknown &&
                         adminToken != null &&
                         offlineSourceNamespace != null &&
@@ -806,6 +811,7 @@ internal fun WdttImportWizard(
                                                     )
                                                 }
                                                 committedSourceNamespace = namespace
+                                                if (!offlineCommitUnknown) offlineCommitPlanId = plan.id
                                                 recoverySourceKeys = chosen.map { it.sourceFingerprint }
                                                 recoveryPendingKeys = recoverySourceKeys
                                                 commitOutcomeUnknown = true
@@ -825,6 +831,7 @@ internal fun WdttImportWizard(
                                                 recoveryNotFoundCount = 0
                                                 recoveryAlreadyActiveCount = 0
                                                 offlineCommitUnknown = false
+                                                offlineCommitPlanId = null
                                                 commitOutcomeUnknown = false
                                                 offlinePreview = null
                                                 selectedOfflineFingerprints.clear()
@@ -836,6 +843,7 @@ internal fun WdttImportWizard(
                                                     recoverySourceKeys = emptyList()
                                                     recoveryPendingKeys = emptyList()
                                                     committedSourceNamespace = null
+                                                    offlineCommitPlanId = null
                                                 } else {
                                                     offlineCommitUnknown = true
                                                 }
@@ -907,7 +915,11 @@ internal fun WdttImportWizard(
                             throw failure
                         }
                         plans = eligiblePlans
-                        selectedPlan = eligiblePlans.firstOrNull()
+                        selectedPlan = if (commitOutcomeUnknown && offlineCommitPlanId != null) {
+                            eligiblePlans.firstOrNull { it.id == offlineCommitPlanId } ?: eligiblePlans.firstOrNull()
+                        } else {
+                            eligiblePlans.firstOrNull()
+                        }
                         adminToken = token
                         // A pre-login preview uses a device-local key. Discard it so the
                         // next decryption obtains the authenticated server-issued key.
