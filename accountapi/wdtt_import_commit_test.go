@@ -95,6 +95,11 @@ func TestWDTTOfflineImportRecordSignatureBindsNamespaceFingerprintAndUsername(t 
 		t.Fatal("changed username must invalidate the record signature")
 	}
 	record.User.Username = "wdtt_" + strings.Repeat("a", 20)
+	record.User.TargetDeviceLimit = 10
+	if verifyWDTTOfflineImportRecord(key, "offline-0123456789abcdef0123456789abcdef", record) {
+		t.Fatal("changed normalized import data must invalidate the record signature")
+	}
+	record.User.TargetDeviceLimit = 0
 	if verifyWDTTOfflineImportRecord(key, "offline-fedcba9876543210fedcba9876543210", record) {
 		t.Fatal("changed source namespace must invalidate the record signature")
 	}
@@ -187,5 +192,18 @@ func TestWDTTOfflineIdentityKeyEndpointIsSuperAdminOnlyAndNoStore(t *testing.T) 
 	readOnlyHandler.ServeHTTP(readOnlyRec, readOnlyReq)
 	if readOnlyRec.Code != http.StatusForbidden {
 		t.Fatalf("read-only identity key status=%d body=%s", readOnlyRec.Code, readOnlyRec.Body.String())
+	}
+}
+
+
+func TestWDTTOfflineCommitIsSuperAdminOnly(t *testing.T) {
+	store := &testAdminStore{identity: AdminIdentity{ID: "support-1", Email: "support@example.com", Role: "support_readonly"}}
+	handler := NewHTTPHandlerWithAdminAndWDTTImport(store, YooMoneyConfig{}, true, []byte(strings.Repeat("m", 32)))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/import/wdtt/offline/commit", strings.NewReader(`{}`))
+	req.Header.Set("Authorization", "Bearer admin-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("read-only offline commit status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
