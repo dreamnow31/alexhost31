@@ -11,6 +11,21 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TunnelManualDisconnectPreferenceTest {
     @Test
+    fun quickToggleStopSuppressesAutomaticReconnectAndExplicitConnectClearsIt() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val previous = TunnelAutomationRuntime.isManualDisconnectSuppressed(context)
+        try {
+            assertTrue(updateManualDisconnectForQuickToggle(context, connecting = false))
+            assertTrue(TunnelAutomationRuntime.isManualDisconnectSuppressed(context))
+
+            assertTrue(updateManualDisconnectForQuickToggle(context, connecting = true))
+            assertFalse(TunnelAutomationRuntime.isManualDisconnectSuppressed(context))
+        } finally {
+            TunnelAutomationRuntime.setManualDisconnectSuppressed(context, previous)
+        }
+    }
+
+    @Test
     fun manualDisconnectPreferenceIsDurableAndExplicitReconnectClearsIt() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val preferences = context.getSharedPreferences("tunnel_automation_runtime", Context.MODE_PRIVATE)
