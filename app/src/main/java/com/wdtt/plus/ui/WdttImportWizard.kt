@@ -7,9 +7,12 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -62,11 +65,15 @@ import com.wdtt.plus.account.WdttImportPlan
 import com.wdtt.plus.account.WdttImportPreview
 import com.wdtt.plus.account.WdttImportPreviewUser
 import com.wdtt.plus.account.WdttImportUserOverride
+import com.wdtt.plus.account.WdttOfflineBackupDecryptor
+import com.wdtt.plus.account.WdttOfflineBackupPreviewBuilder
+import com.wdtt.plus.account.WdttOfflinePreview
 import com.wdtt.plus.account.encodeWdttImportUserOverrides
 import com.wdtt.plus.account.parseWdttImportUserOverrides
 import com.wdtt.plus.account.validateWdttImportUserOverrides
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.Locale
@@ -145,9 +152,6 @@ internal fun WdttImportWizard(
             if (currentText != null && (currentText == lastCopiedSetupToken || currentText in visibleSetupTokens)) {
                 runCatching { systemClipboard.setPrimaryClip(ClipData.newPlainText("", "")) }
             }
-
-            // The wizard may be dismissed after preview, login, or token recovery.
-            // Drop every credential-bearing state reference on all disposal paths.
             adminPassword = ""
             adminToken = null
             panelPassword = ""
@@ -162,6 +166,18 @@ internal fun WdttImportWizard(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
+    var offlineUri by remember { mutableStateOf<Uri?>(null) }
+    var offlineBackupPassword by remember { mutableStateOf("") }
+    var offlinePreview by remember { mutableStateOf<WdttOfflinePreview?>(null) }
+    val offlineFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            offlineUri = uri
+            offlinePreview = null
+            offlineBackupPassword = ""
+            status = if (uri == null) null else "Файл выбран. Пароль будет использован только локально."
+        },
+    )
 
     // Capture only state restored at composition start; a partial recovery must not
     // reset its unresolved queue during the same process.
@@ -367,6 +383,93 @@ internal fun WdttImportWizard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CircularProgressIndicator()
                 Text("Выполняется…")
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Локальный импорт зашифрованного .wdtt", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Файл открывается на устройстве. Пароль не отправляется на сервер. Сейчас доступен безопасный предпросмотр; создание аккаунтов из этого локального файла ещё не подключено.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    enabled = !loading && !commitOutcomeUnknown,
+                    onClick = { offlineFilePicker.launch(arrayOf("*/*")) },
+                ) { Text(if (offlineUri == null) "Выбрать файл .wdtt" else "Выбрать другой файл") }
+                if (offlineUri != null) {
+                    OutlinedTextField(
+                        value = offlineBackupPassword,
+                        onValueChange = { offlineBackupPassword = it },
+                        label = { Text("Пароль резервной копии") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        enabled = !loading,
+                    )
+                    Button(
+                        enabled = !loading && offlineBackupPassword.isNotEmpty(),
+                        onClick = {
+                            val selectedUri = offlineUri ?: return@Button
+                            runRequest {
+                                // Allocate the mutable secret only after runRequest accepts
+                                // the operation; a duplicate tap must not strand an unwiped copy.
+                                val passwordChars = offlineBackupPassword.toCharArray()
+                                offlineBackupPassword = ""
+                                var document: ByteArray? = null
+                                var database: ByteArray? = null
+                                try {
+                                    document = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        context.contentResolver.openInputStream(selectedUri)?.use {
+                                            readBoundedOfflineWdttDocument(it)
+                                        } ?: throw IllegalArgumentException("Не удалось открыть файл.")
+                                    }
+                                    require(WdttOfflineBackupDecryptor.isEncryptedServerBackup(document!!)) {
+                                        "Выбранный файл не является зашифрованной резервной копией TARVIS."
+                                    }
+                                    database = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                        WdttOfflineBackupDecryptor.decrypt(document!!, passwordChars)
+                                    }
+                                    val identityKey = ByteArray(32).also(java.security.SecureRandom()::nextBytes)
+                                    val sourceId = "offline-" + UUID.randomUUID().toString().replace("-", "")
+                                    offlinePreview = WdttOfflineBackupPreviewBuilder.build(
+                                        database!!,
+                                        sourceId,
+                                        identityKey,
+                                    )
+                                    status = "Локальный предпросмотр готов. Исходные пароли и VPN-ключи не включены."
+                                } finally {
+                                    passwordChars.fill('\u0000')
+                                    document?.fill(0)
+                                    database?.fill(0)
+                                }
+                            }
+                        },
+                    ) { Text("Расшифровать и проверить локально") }
+                }
+                offlinePreview?.let { local ->
+                    Text(
+                        "Пользователей: ${local.totalClients} · активных: ${local.activeClients} · истекших: ${local.expiredClients} · отключённых: ${local.disabledClients} · устройств: ${local.boundDevices}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 260.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        itemsIndexed(local.clients) { _, user ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(10.dp)) {
+                                    Text(user.label.ifBlank { "Запись без имени" }, style = MaterialTheme.typography.titleSmall)
+                                    Text("Статус: ${user.accessStatus} · устройств: ${if (user.hasBoundDevice) 1 else 0}")
+                                    if (user.deviceFound) Text("Устройство: ${listOf(user.deviceName, user.deviceModel).filter { it.isNotBlank() }.joinToString(" · ")}")
+                                    Text("Квота: ${user.quotaBytes} байт · использовано: ${user.usedBytes} байт")
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1163,3 +1266,40 @@ internal fun canConfirmWdttRecovery(
     recoveredTokensWereInMemory: Boolean,
     pendingKeys: List<String>,
 ): Boolean = recoveredTokensWereInMemory && pendingKeys.isEmpty()
+
+
+private class WipingOfflineWdttBuffer : java.io.ByteArrayOutputStream() {
+    fun wipe() {
+        buf.fill(0)
+        reset()
+    }
+}
+
+private fun readBoundedOfflineWdttDocument(input: java.io.InputStream): ByteArray {
+    val output = WipingOfflineWdttBuffer()
+    val buffer = ByteArray(8192)
+    try {
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (count == 0) {
+                val single = input.read()
+                if (single < 0) break
+                if (output.size() >= WdttOfflineBackupDecryptor.MAX_DOCUMENT_BYTES) {
+                    throw java.io.IOException("Файл резервной копии слишком большой.")
+                }
+                output.write(single)
+            } else {
+                if (output.size() + count > WdttOfflineBackupDecryptor.MAX_DOCUMENT_BYTES) {
+                    throw java.io.IOException("Файл резервной копии слишком большой.")
+                }
+                output.write(buffer, 0, count)
+            }
+        }
+        if (output.size() == 0) throw java.io.IOException("Файл пуст.")
+        return output.toByteArray()
+    } finally {
+        buffer.fill(0)
+        output.wipe()
+    }
+}
