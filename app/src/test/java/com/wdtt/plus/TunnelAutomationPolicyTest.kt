@@ -312,6 +312,29 @@ class TunnelAutomationPolicyTest {
         assertEquals(2, restored?.lastProfile)
     }
 
+    @Test fun `launch fallback can preserve a selected profile when its configuration is unavailable`() {
+        val journal = TunnelAutomationJournal(MemoryPersistence())
+        journal.start(1, 10, 100L)
+        journal.confirm(1)
+
+        val fallback = journal.startFallback(
+            profile = 0,
+            bootCount = 10,
+            elapsedMs = 200L,
+            preferredProfile = 2,
+        )
+        assertEquals(0, fallback.profile)
+        assertEquals(2, fallback.lastProfile)
+
+        val restored = journal.acceptBoot(
+            fallback.generation,
+            BootRestoreMode.PREVIOUS,
+            11,
+            300L,
+        )
+        assertEquals(2, restored?.profile)
+    }
+
     @Test fun `unexpected failure of a secondary profile falls back to VPN1`() {
         val failures = listOf(
             TunnelStopReason.NetworkRecoveryFailed,
