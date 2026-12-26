@@ -334,7 +334,7 @@ internal object WdttOfflineBackupPreviewBuilder {
             encoded.fill(0)
         }
         target += id
-        require(target.size <= 20)
+        // Preserve larger legacy device lists in the local review; the commit gate rejects >20.
     }
 
     private fun safeTrafficLabel(value: String): String {
