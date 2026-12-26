@@ -80,6 +80,7 @@ class QuickToggleTileService : TileService() {
             val running = TunnelManager.running.value
             val trustedWifiWaiting = TrustedWifiManager.state.value.waiting
             if (running || trustedWifiWaiting) {
+                MainActivity.suppressPreferredVpnAutoStartForProcess(this@QuickToggleTileService)
                 startService(Intent(this, TunnelService::class.java).apply { action = "STOP" })
                 return
             }
@@ -94,6 +95,7 @@ class QuickToggleTileService : TileService() {
                 when (action) {
                 TunnelToggleAction.STOP -> {
                     // Состояние плитки изменится после фактической остановки службы.
+                    MainActivity.suppressPreferredVpnAutoStartForProcess(this@QuickToggleTileService)
                     startService(
                         Intent(this@QuickToggleTileService, TunnelService::class.java)
                             .setAction("STOP")
@@ -120,6 +122,18 @@ class QuickToggleTileService : TileService() {
                             return@launch
                         }
 
+                        // A deliberate Quick Settings connect is an explicit user action.
+                        // Clear a previous manual-disconnect suppression before sending START;
+                        // automatic launcher restoration never passes through this path.
+                        if (!MainActivity.allowPreferredVpnAutoStartAfterManualConnect(this@QuickToggleTileService)) {
+                            Toast.makeText(
+                                this@QuickToggleTileService,
+                                "Не удалось сохранить повторное подключение. Откройте AlexHost31.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                            openMainActivity()
+                            return@launch
+                        }
                         if (Build.VERSION.SDK_INT >= 26) {
                             startForegroundService(intent)
                         } else {
