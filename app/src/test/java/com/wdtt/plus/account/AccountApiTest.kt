@@ -10,7 +10,6 @@ import org.junit.Test
 
 class AccountApiTest {
     @Test
-    @Test
     fun checkoutUrlMustUseCanonicalYooMoneyEndpoint() {
         assertEquals(true, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru/quickpay/confirm?receiver=4100&sum=100"))
         assertEquals(false, AccountApi.isSafeCheckoutUrl("https://quickpay.yoomoney.ru/quickpay/confirm"))
