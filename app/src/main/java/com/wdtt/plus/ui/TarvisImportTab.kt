@@ -269,7 +269,9 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
                                         durationDays = days,
                                         preview = resultPreview,
                                     )
-                                    val requestKey = getOrCreateTarvisStagingIdempotencyKey(context, requestFingerprint)
+                                    val requestKey = withContext(Dispatchers.IO) {
+                                        getOrCreateTarvisStagingIdempotencyKey(context, requestFingerprint)
+                                    }
                                     stagedOperation = api.stageTarvisImport(regionId, planId, days, requestKey, resultPreview)
                                 } catch (failure: Exception) {
                                     if (failure is CancellationException) throw failure
