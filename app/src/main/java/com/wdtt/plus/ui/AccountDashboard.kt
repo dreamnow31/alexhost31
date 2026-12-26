@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
@@ -129,6 +130,8 @@ fun AccountDashboard(
     var prepaidPurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    // Never persist the reveal state across activity/process recreation.
+    var passwordVisible by remember { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -158,6 +161,7 @@ fun AccountDashboard(
             selectedPlan = null
             selectedCancellation = null
             password = ""
+            passwordVisible = false
             paymentIdempotencyKey = UUID.randomUUID().toString()
             immediatePurchaseKey = UUID.randomUUID().toString()
             prepaidPurchaseKey = UUID.randomUUID().toString()
@@ -324,7 +328,18 @@ fun AccountDashboard(
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Пароль") },
                         singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = accountPasswordVisualTransformation(passwordVisible),
+                        trailingIcon = {
+                            TextButton(
+                                onClick = { passwordVisible = !passwordVisible },
+                                modifier = Modifier.semantics {
+                                    androidx.compose.ui.semantics.contentDescription =
+                                        accountPasswordToggleLabel(passwordVisible)
+                                },
+                            ) {
+                                Text(if (passwordVisible) "Скрыть" else "Показать")
+                            }
+                        },
                     )
                     Button(
                         onClick = {
@@ -348,6 +363,7 @@ fun AccountDashboard(
                                         }
                                     }
                                     password = ""
+                                    passwordVisible = false
                                     username = ""
                                     // The accessToken change triggers the single canonical dashboard load below.
                                     accessToken = token
