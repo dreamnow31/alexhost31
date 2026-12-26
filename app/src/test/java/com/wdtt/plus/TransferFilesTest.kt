@@ -9,7 +9,7 @@ class TransferFilesTest {
     @Test
     fun readsWellFormedUtf8WithoutChangingContent() {
         val content = """{"format":"wdtt-plus-transfer","name":"Тариф"}"""
-        val result = TransferFiles.readBoundedTransferText(
+        val result = readBoundedTransferText(
             ByteArrayInputStream(content.toByteArray(Charsets.UTF_8))
         )
         assertEquals(content, result)
