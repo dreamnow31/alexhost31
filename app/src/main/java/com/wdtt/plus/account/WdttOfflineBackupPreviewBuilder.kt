@@ -222,7 +222,9 @@ internal object WdttOfflineBackupPreviewBuilder {
                 }
                 require(trafficUsedBytes in 0L..((1L shl 61) - 1))
                 val trafficUsedKnown = hasTrafficUsedField || hasTrafficUsedLegacyField ||
-                    hasLimitsUsedField || record.has("down_bytes") || record.has("up_bytes")
+                    hasLimitsUsedField ||
+                    (record.has("down_bytes") && !record.isNull("down_bytes")) ||
+                    (record.has("up_bytes") && !record.isNull("up_bytes"))
                 val trafficUsedLabel = safeTrafficLabel(exactString(record, "traffic_used_fmt", ""))
                 val hasMaxDownMbps = record.has("max_down_mbps") && !record.isNull("max_down_mbps")
                 val hasMaxUpMbps = record.has("max_up_mbps") && !record.isNull("max_up_mbps")
