@@ -7,7 +7,6 @@ import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Instant
-import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -189,6 +188,7 @@ class AdminConsoleApi(context: Context) {
         targetRegionId: String,
         targetPlanId: String,
         durationDays: Int,
+        idempotencyKey: String,
         preview: TarvisImportPreview,
     ) = withContext(Dispatchers.IO) {
         require(targetRegionId.isNotBlank()) { "Выберите целевой регион." }
@@ -218,7 +218,7 @@ class AdminConsoleApi(context: Context) {
         }
         val body = JSONObject()
             .put("target_region_id", targetRegionId)
-            .put("idempotency_key", "tarvis-" + UUID.randomUUID().toString())
+            .put("idempotency_key", idempotencyKey)
             .put("source_format_version", preview.sourceFormatVersion)
             .put("clients", clients)
         val response = request("POST", "/api/v1/admin/tarvis-imports", body = body)
