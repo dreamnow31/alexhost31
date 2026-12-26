@@ -408,6 +408,24 @@ class WdttImportApiTest {
     }
 
     @Test
+    fun previewNeverMarksInactiveRecordsImportableEvenWhenServerFlagIsTrue() {
+        val preview = WdttImportApi.parsePreview(JSONObject()
+            .put("source_version", "1.5.76")
+            .put("source_namespace", "https://panel.example/wdtt")
+            .put("total", 1)
+            .put("users", JSONArray().put(JSONObject()
+                .put("source_key", "a".repeat(64))
+                .put("username", "wdtt_inactive")
+                .put("active", false)
+                .put("active_known", true)
+                .put("target_device_limit", 5)
+                .put("importable", true))))
+        assertFalse(preview.users.single().active)
+        assertFalse(preview.users.single().importable)
+        assertEquals(0, preview.importable)
+    }
+
+    @Test
     fun previewNeverMarksUnknownOrExpiredRecordsImportableByDefault() {
         val preview = WdttImportApi.parsePreview(JSONObject()
             .put("source_version", "1.5.76")
