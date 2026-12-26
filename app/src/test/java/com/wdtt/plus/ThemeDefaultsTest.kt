@@ -1,11 +1,16 @@
 package com.wdtt.plus
 
+import com.wdtt.plus.ui.paletteDisplayName
+
 import androidx.compose.ui.graphics.Color
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.json.JSONObject
 import org.junit.Test
 
 class ThemeDefaultsTest {
@@ -25,35 +30,44 @@ class ThemeDefaultsTest {
     }
 
     @Test
-    fun brightPaletteResolvesToBrightLightAndDarkColors() {
-        assertEquals(Color(0xFFBF4A00), getAppColorScheme("bright", isDark = false).primary)
-        assertEquals(Color(0xFFFFB77D), getAppColorScheme("bright", isDark = true).primary)
+    fun animeAeroPaletteResolvesToNeonBlueLightAndDarkColors() {
+        assertEquals(Color(0xFF075985), getAppColorScheme("anime-aero", isDark = false).primary)
+        assertEquals(Color(0xFF75C8FF), getAppColorScheme("anime-aero", isDark = true).primary)
     }
 
     @Test
-    fun legacyPalettesRemainDistinctFromBrightPalette() {
-        assertNotEquals(
-            getAppColorScheme("bright", isDark = false).primary,
-            getAppColorScheme("indigo", isDark = false).primary
-        )
-        assertNotEquals(
-            getAppColorScheme("bright", isDark = false).primary,
-            getAppColorScheme("espresso", isDark = false).primary
-        )
+    fun forestPaletteUsesDistinctGreenAccentsInBothModes() {
+        assertEquals(Color(0xFF2E6B45), getAppColorScheme("forest", isDark = false).primary)
+        assertEquals(Color(0xFF9BD4A8), getAppColorScheme("forest", isDark = true).primary)
     }
+
     @Test
-    fun brightPaletteTextAndActionColorsMeetWcagAaContrast() {
-        listOf(false, true).forEach { isDark ->
-            val scheme = getAppColorScheme("bright", isDark)
-            assertAaContrast("primary", scheme.onPrimary, scheme.primary)
-            assertAaContrast("secondary", scheme.onSecondary, scheme.secondary)
-            assertAaContrast("tertiary", scheme.onTertiary, scheme.tertiary)
-            assertAaContrast("primary container", scheme.onPrimaryContainer, scheme.primaryContainer)
-            assertAaContrast("secondary container", scheme.onSecondaryContainer, scheme.secondaryContainer)
-            assertAaContrast("tertiary container", scheme.onTertiaryContainer, scheme.tertiaryContainer)
-            assertAaContrast("background", scheme.onBackground, scheme.background)
-            assertAaContrast("surface", scheme.onSurface, scheme.surface)
-            assertAaContrast("surface variant", scheme.onSurfaceVariant, scheme.surfaceVariant)
+    fun standardAndAlternativePalettesRemainDistinctFromAnimeAero() {
+        assertEquals(Color(0xFF5B588D), getAppColorScheme("indigo", isDark = false).primary)
+        listOf("bright", "indigo", "forest", "espresso").forEach { palette ->
+            assertNotEquals(
+                "$palette must remain distinct from Anime Aero",
+                getAppColorScheme("anime-aero", isDark = false).primary,
+                getAppColorScheme(palette, isDark = false).primary,
+            )
+        }
+    }
+
+    @Test
+    fun allSelectablePalettesMeetWcagAaTextAndActionContrast() {
+        listOf("anime-aero", "bright", "indigo", "forest", "espresso").forEach { palette ->
+            listOf(false, true).forEach { isDark ->
+                val scheme = getAppColorScheme(palette, isDark)
+                assertAaContrast("$palette primary", scheme.onPrimary, scheme.primary)
+                assertAaContrast("$palette secondary", scheme.onSecondary, scheme.secondary)
+                assertAaContrast("$palette tertiary", scheme.onTertiary, scheme.tertiary)
+                assertAaContrast("$palette primary container", scheme.onPrimaryContainer, scheme.primaryContainer)
+                assertAaContrast("$palette secondary container", scheme.onSecondaryContainer, scheme.secondaryContainer)
+                assertAaContrast("$palette tertiary container", scheme.onTertiaryContainer, scheme.tertiaryContainer)
+                assertAaContrast("$palette background", scheme.onBackground, scheme.background)
+                assertAaContrast("$palette surface", scheme.onSurface, scheme.surface)
+                assertAaContrast("$palette surface variant", scheme.onSurfaceVariant, scheme.surfaceVariant)
+            }
         }
     }
 
@@ -103,7 +117,7 @@ class ThemeDefaultsTest {
     }
 
     @Test
-    fun freshInstallUsesBrightAppearanceWithoutSystemDynamicColors() {
+    fun freshInstallUsesBrightThemeWithoutSystemDynamicColors() {
         val defaults = resolveThemePreferenceDefaults(
             isExistingInstall = false,
             supportsDynamicColor = true,
@@ -155,5 +169,61 @@ class ThemeDefaultsTest {
         assertEquals("bright", values["theme_palette"])
         assertEquals(false, values["is_dynamic_color"])
     }
+    @Test
+    fun standardPaletteHasAnExplicitVisibleName() {
+        assertEquals("Стандартная", paletteDisplayName("indigo"))
+    }
 
+    @Test
+    fun animeAeroPaletteHasAnExplicitVisibleName() {
+        assertEquals("Anime Aero", paletteDisplayName("anime-aero"))
+    }
+
+    @Test
+    fun unknownPaletteNameRemainsReadable() {
+        assertEquals("custom-palette", paletteDisplayName("custom-palette"))
+    }
+    @Test
+    fun legacySettingsBackupWithoutThemeFieldsPreservesCurrentTheme() {
+        val imported = parseImportedThemeSettings(JSONObject().put("format", "wdtt-plus-admin-settings"))
+        assertNull(imported.mode)
+        assertNull(imported.dynamicColor)
+        assertNull(imported.palette)
+    }
+
+    @Test
+    fun importedThemeFieldsAcceptOnlyKnownValuesAndRealBooleans() {
+        val imported = parseImportedThemeSettings(
+            JSONObject()
+                .put("themeMode", "light")
+                .put("dynamicColor", true)
+                .put("themePalette", "indigo"),
+        )
+        assertEquals("light", imported.mode)
+        assertEquals(true, imported.dynamicColor)
+        assertEquals("indigo", imported.palette)
+    }
+
+    @Test
+    fun unknownThemeValuesAreIgnoredInsteadOfReplacingTheCurrentChoice() {
+        val imported = parseImportedThemeSettings(
+            JSONObject()
+                .put("themeMode", "future-mode")
+                .put("dynamicColor", false)
+                .put("themePalette", "future-palette"),
+        )
+        assertNull(imported.mode)
+        assertEquals(false, imported.dynamicColor)
+        assertNull(imported.palette)
+    }
+
+    @Test
+    fun malformedImportedThemeTypesAreRejectedBeforeSettingsMutation() {
+        assertThrows(IllegalArgumentException::class.java) {
+            parseImportedThemeSettings(JSONObject().put("themeMode", true))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            parseImportedThemeSettings(JSONObject().put("dynamicColor", "true"))
+        }
+    }
 }
