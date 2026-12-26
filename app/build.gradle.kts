@@ -535,6 +535,23 @@ tasks.configureEach {
     }
 }
 
+
+val generateAnimeLauncherIcons = tasks.register<Exec>("generateAnimeLauncherIcons") {
+    group = "branding"
+    description = "Generates Android launcher, adaptive, monochrome and TV icons from the AlexHost31 anime artwork."
+    val iconSource = rootProject.file("docs/icon-sources/alexhost31_anime_icon.jpg")
+    inputs.file(iconSource)
+    inputs.file(rootProject.file("generate_icon_assets.py"))
+    outputs.dir(layout.projectDirectory.dir("src/main/res/mipmap-mdpi"))
+    outputs.file(layout.projectDirectory.file("src/main/res/drawable/ic_launcher_foreground.png"))
+    val python = if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+    commandLine(python, rootProject.file("generate_icon_assets.py").absolutePath, "--source", iconSource.absolutePath)
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn(generateAnimeLauncherIcons)
+}
+
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.webkit:webkit:1.13.0")

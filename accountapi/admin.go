@@ -24,7 +24,7 @@ type AdminStore interface {
 }
 
 var adminPermissions = map[string]map[string]bool{
- "super_admin": {"admin.profile.read":true,"admin.audit.read":true,"admins.manage":true,"plans.read":true,"plans.write":true,"plans.publish":true,"billing.read":true,"billing.write":true},
+ "super_admin": {"admin.profile.read":true,"admin.audit.read":true,"admins.manage":true,"plans.read":true,"plans.write":true,"plans.publish":true,"billing.read":true,"billing.write":true,"clients.import.preview":true,"clients.import.commit":true},
  "billing_admin": {"admin.profile.read":true,"admin.audit.read":true,"plans.read":true,"plans.write":true,"plans.publish":true,"billing.read":true,"billing.write":true},
  "support_readonly": {"admin.profile.read":true,"admin.audit.read":true,"plans.read":true,"billing.read":true},
 }
@@ -43,6 +43,7 @@ func (a *API) registerAdminRoutes(m *http.ServeMux) {
  m.Handle("POST /api/v1/admin/auth/logout", a.requireAdminPermission("", http.HandlerFunc(a.adminLogout)))
  m.Handle("GET /api/v1/admin/me", a.requireAdminPermission("admin.profile.read", http.HandlerFunc(a.adminMe)))
  a.registerAdminCatalogRoutes(m)
+ a.registerWDTTImportRoutes(m)
 }
 
 func (a *API) adminLogin(w http.ResponseWriter, r *http.Request) {
