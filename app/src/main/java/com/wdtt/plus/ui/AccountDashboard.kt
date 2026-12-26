@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.wdtt.plus.R
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import android.provider.Settings
 import android.os.Build
 import android.content.Intent
@@ -992,9 +993,11 @@ private fun PendingTariffCard(
     }
 }
 
-internal fun accountHeaderUsesCompactLayout(widthDp: Float): Boolean = widthDp < 380f
+internal fun accountHeaderUsesCompactLayout(widthDp: Float, fontScale: Float = 1f): Boolean =
+    widthDp < (380f * fontScale.coerceAtLeast(1f)).toInt().toFloat()
 
-internal fun accountSummaryUsesSingleColumn(widthDp: Float): Boolean = widthDp < 420f
+internal fun accountSummaryUsesSingleColumn(widthDp: Float, fontScale: Float = 1f): Boolean =
+    widthDp < (420f * fontScale.coerceAtLeast(1f)).toInt().toFloat()
 
 internal fun accountPasswordVisibleForSession(accessToken: String?, currentlyVisible: Boolean): Boolean =
     !accessToken.isNullOrBlank() && currentlyVisible
@@ -1008,7 +1011,7 @@ private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
     ) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             val statusLabel = if (connected) "ВЫ ВОШЛИ" else "ГОСТЬ"
-            if (accountHeaderUsesCompactLayout(maxWidth.value)) {
+            if (accountHeaderUsesCompactLayout(maxWidth.value, LocalDensity.current.fontScale)) {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1070,7 +1073,7 @@ private fun SummaryPair(
     second: @Composable () -> Unit,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (accountSummaryUsesSingleColumn(maxWidth.value)) {
+        if (accountSummaryUsesSingleColumn(maxWidth.value, LocalDensity.current.fontScale)) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 first()
                 second()
