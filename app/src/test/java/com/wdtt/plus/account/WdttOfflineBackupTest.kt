@@ -19,7 +19,7 @@ import javax.crypto.spec.SecretKeySpec
 class WdttOfflineBackupTest {
     @Test
     fun decryptsOnlyVerifiedDatabaseFromValidServerBackup() {
-        val database = """{"passwords":{"client-a":{"device_id":"","bind_history":[]}}}""".toByteArray()
+        val database = """{"main_password":"redacted","passwords":{"client-a":{"device_id":"","bind_history":[]}},"devices":{}}""".toByteArray()
         val password = "test-backup-password".toCharArray()
         val decoded = WdttOfflineBackup.decryptServerBackup(encryptedFixture(database), password)
         try {
@@ -34,7 +34,7 @@ class WdttOfflineBackupTest {
 
     @Test
     fun wrongPasswordAndAuthenticatedCiphertextTamperingFailClosed() {
-        val fixture = encryptedFixture("""{"passwords":{}}""".toByteArray())
+        val fixture = encryptedFixture("""{"main_password":"redacted","passwords":{},"devices":{}}""".toByteArray())
         val wrongPassword = "wrong-password".toCharArray()
         assertThrows(IllegalArgumentException::class.java) {
             WdttOfflineBackup.decryptServerBackup(fixture, wrongPassword)
