@@ -453,7 +453,7 @@ fun AccountDashboard(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(device.displayName, fontWeight = FontWeight.SemiBold)
                                 Text("${device.platform} · ${device.billingStatus}", style = MaterialTheme.typography.bodySmall)
-                                device.billingPeriodEndsAt?.let { Text("Оплачено до: $it", style = MaterialTheme.typography.bodySmall) }
+                                device.billingPeriodEndsAt?.let { Text("Оплачено до: ${formatBillingHistoryDate(it)}", style = MaterialTheme.typography.bodySmall) }
                             }
                             TextButton(enabled = !isBusy, onClick = {
                                 selectedDeviceToRevoke = device
@@ -632,7 +632,7 @@ fun AccountDashboard(
                     ) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(purchase.planName, fontWeight = FontWeight.SemiBold)
-                            Text("Покупка: ${purchase.purchasedAt}", style = MaterialTheme.typography.bodySmall)
+                            Text("Покупка: ${formatBillingHistoryDate(purchase.purchasedAt)}", style = MaterialTheme.typography.bodySmall)
                             Text("Сумма: ${DecimalFormat("#,##0.00").format(purchase.priceKopecks / 100.0)} ₽ · Статус: ${purchase.status}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -922,7 +922,7 @@ private fun SubscriptionCard(
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(subscription.planName, fontWeight = FontWeight.SemiBold)
             Text("Статус: ${subscription.status}", style = MaterialTheme.typography.bodySmall)
-            Text("Окончание: ${subscription.endsAt ?: "—"}", style = MaterialTheme.typography.bodySmall)
+            Text("Окончание: ${subscription.endsAt?.let(::formatBillingHistoryDate) ?: "—"}", style = MaterialTheme.typography.bodySmall)
             Text("Цена: ${DecimalFormat("#,##0.00").format(subscription.priceKopecks / 100.0)} ₽", style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Автопродление", modifier = Modifier.weight(1f))
@@ -951,7 +951,7 @@ private fun PendingTariffCard(
                     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(purchase.planName, fontWeight = FontWeight.SemiBold)
-            Text("Куплен: ${purchase.purchasedAt}", style = MaterialTheme.typography.bodySmall)
+            Text("Куплен: ${formatBillingHistoryDate(purchase.purchasedAt)}", style = MaterialTheme.typography.bodySmall)
             Text("Стоимость: ${DecimalFormat("#,##0.00").format(purchase.priceKopecks / 100.0)} ₽", style = MaterialTheme.typography.bodySmall)
             Button(onClick = onActivate, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                 Text("Активировать")
