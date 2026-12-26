@@ -73,9 +73,10 @@ class WdttOfflineBackupPreviewBuilderTest {
         )
 
         assertEquals(3, preview.totalClients)
-        assertEquals(1, preview.activeClients)
+        assertEquals(0, preview.activeClients)
         assertEquals(1, preview.expiredClients)
         assertEquals(1, preview.disabledClients)
+        assertEquals(1, preview.reviewClients)
         assertEquals(1, preview.boundDevices)
         assertEquals(1, preview.deviceRecords)
         assertEquals("Family device", preview.clients.first { it.label == "Family device" }.label)
@@ -97,7 +98,7 @@ class WdttOfflineBackupPreviewBuilderTest {
         val identityKeyBytes = ByteArray(32) { (it + 1).toByte() }
         val identityKey = SecretKeySpec(identityKeyBytes, "HmacSHA256")
         val database = """
-            {"main_password":"x","passwords":{"$rawPasswordKey":{"label":"Account"}},"devices":{}}
+            {"main_password":"x","passwords":{"$rawPasswordKey":{"label":"Account","is_deactivated":false,"expires_at":null}},"devices":{}}
         """.trimIndent().toByteArray()
 
         val preview = WdttOfflineBackupPreviewBuilder.build(database, namespace, identityKey)
@@ -181,8 +182,8 @@ class WdttOfflineBackupPreviewBuilderTest {
             {
               "main_password":"x",
               "passwords":{
-                "client-a":{"label":"Alpha phone","device_id":"device-a"},
-                "client-b":{"label":"Beta tablet","is_deactivated":true}
+                "client-a":{"label":"Alpha phone","device_id":"device-a","is_deactivated":false,"expires_at":null},
+                "client-b":{"label":"Beta tablet","is_deactivated":true,"expires_at":null}
               },
               "devices":{"device-a":{"name":"Pixel","model":"Android"}}
             }
