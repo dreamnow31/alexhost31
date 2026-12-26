@@ -20,8 +20,8 @@ concurrency:
 jobs:
   go:
     name: Go server tests and build
-    # Trusted branch pushes use the VPS runner; pull requests stay on GitHub-hosted runners.
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","alexhost31-trusted"]') }}
+    # Only the trusted project branch uses the persistent VPS runner; PRs and other branches stay hosted.
+    runs-on: ${{ github.event_name == 'push' && github.repository == 'dreamnow31/alexhost31' && github.ref == 'refs/heads/fix/alexhost31-connect-preferred-profile-on-launch' && fromJSON('["self-hosted","linux","x64","alexhost31-trusted"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v6
