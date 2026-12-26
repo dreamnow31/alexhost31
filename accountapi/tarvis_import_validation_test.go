@@ -85,3 +85,23 @@ func TestValidateTarvisImportStageRequestRejectsDuplicateSourceRecords(t *testin
 		t.Fatal("duplicate source-record digest was accepted")
 	}
 }
+
+func TestValidateTarvisImportStageRequestRequiresValidPlanAndDuration(t *testing.T) {
+	request := validTarvisStageRequestForTest()
+	request.Clients[0].TargetPlanID = "Invalid Plan"
+	if err := validateTarvisImportStageRequest(request); err == nil {
+		t.Fatal("invalid target plan ID was accepted")
+	}
+
+	request = validTarvisStageRequestForTest()
+	request.Clients[0].DurationDays = 0
+	if err := validateTarvisImportStageRequest(request); err == nil {
+		t.Fatal("zero subscription duration was accepted")
+	}
+
+	request = validTarvisStageRequestForTest()
+	request.Clients[0].DurationDays = 3651
+	if err := validateTarvisImportStageRequest(request); err == nil {
+		t.Fatal("excessive subscription duration was accepted")
+	}
+}
