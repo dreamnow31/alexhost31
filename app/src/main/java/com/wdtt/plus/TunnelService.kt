@@ -882,7 +882,10 @@ class TunnelService : Service() {
                     elapsedMs = SystemClock.elapsedRealtime(),
                     preferredProfile = preferredProfile,
                 )
-                requestTunnelStart(params, preservePreferredProfile = preferredAutoStart)
+                requestTunnelStart(
+                    params,
+                    preservePreferredProfile = intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false),
+                )
             }
             "STOP" -> stopTunnel(if (intent.getBooleanExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, false))
                 TunnelStopReason.Shortcut else TunnelStopReason.User)

@@ -6,6 +6,58 @@ internal enum class BootRestoreMode(val storedValue: Int) {
     OFF(0), PREVIOUS(1), ALWAYS(2);
 }
 
+/** Legacy first-install gate retained for compatibility with the first-launch migration test. */
+internal fun shouldAttemptFirstLaunchVpn(
+    isLauncherLaunch: Boolean,
+    isUpdatedInstall: Boolean,
+    alreadyAttempted: Boolean,
+): Boolean = isLauncherLaunch && !isUpdatedInstall && !alreadyAttempted
+
+
+/** Only a fresh process launcher start with no active tunnel may auto-connect. */
+internal fun shouldAttemptPreferredVpnOnProcessLaunch(
+    isLauncherLaunch: Boolean,
+    alreadyAttemptedInProcess: Boolean,
+    hasActiveTunnel: Boolean,
+    selectedProfile: Int,
+    manualDisconnectSuppressed: Boolean = false,
+): Boolean = isLauncherLaunch && !alreadyAttemptedInProcess && !hasActiveTunnel &&
+    !manualDisconnectSuppressed && selectedProfile in 0 until VPN_PROFILE_COUNT
+
+/** Process-scoped one-shot gate; recreated only when Android starts a new app process. */
+internal class PreferredVpnAutoStartGate {
+    private var claimed = false
+    private var suppressed = false
+
+    @Synchronized
+    fun claim(): Boolean {
+        if (claimed || suppressed) return false
+        claimed = true
+        return true
+    }
+
+    /** Explicit user disconnect cancels a claimed but not-yet-dispatched launch. */
+    @Synchronized
+    fun suppress() {
+        suppressed = true
+    }
+
+    /** Release a claim when no configuration was available; never undo a manual stop. */
+    @Synchronized
+    fun releaseClaim() {
+        if (!suppressed) claimed = false
+    }
+
+    /** A deliberate manual connect re-enables future launch restoration. */
+    @Synchronized
+    fun allow() {
+        suppressed = false
+    }
+
+    @Synchronized
+    fun mayStart(): Boolean = !suppressed
+}
+
 internal fun resolveBootRestoreMode(value: Int?, legacyEnabled: Boolean): BootRestoreMode =
     if (value == null) {
         if (legacyEnabled) BootRestoreMode.PREVIOUS else BootRestoreMode.OFF
@@ -57,6 +109,13 @@ internal data class TunnelAutomationState(
         if (profile == null || interval <= 0 || interval != intervalMinutes) null
         else restartElapsedMs + normalizePeriodicRestartMinutes(interval) * 60_000L
 }
+
+internal fun shouldRestoreTunnelAfterBoot(
+    state: TunnelAutomationState,
+    mode: BootRestoreMode,
+    currentBootCount: Int,
+    manualDisconnectSuppressed: Boolean,
+): Boolean = !manualDisconnectSuppressed && state.canRestoreAfterBoot(mode, currentBootCount)
 
 internal interface TunnelAutomationPersistence {
     fun read(): TunnelAutomationState
@@ -205,6 +264,12 @@ internal fun tunnelControlDecision(
 }
 
 /** Select VPN1 only after an unexpected failure of a non-default profile. */
+internal fun shouldSuppressPreferredVpnAutoStartForStopReason(reason: TunnelStopReason): Boolean =
+    reason == TunnelStopReason.User ||
+        reason == TunnelStopReason.Shortcut ||
+        reason == TunnelStopReason.VpnStoppedExternally ||
+        reason == TunnelStopReason.VpnSlotTransferred
+
 internal fun fallbackProfileAfterUnexpectedStop(
     reason: TunnelStopReason,
     activeProfile: Int?,
