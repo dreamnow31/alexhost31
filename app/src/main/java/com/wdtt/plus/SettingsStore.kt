@@ -648,7 +648,8 @@ class SettingsStore(context: Context) {
                             initializeThemePreferenceDefaults(
                                 prefs,
                                 resolveThemePreferenceDefaults(
-                                    isExistingInstall(migrationContext),
+                                    isExistingInstall(migrationContext) ||
+                                        hasPreviousSettingsMigrationMarker(currentData),
                                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
                                 ),
                             )
@@ -1119,6 +1120,10 @@ class SettingsStore(context: Context) {
             if (!prefs.contains(IS_DYNAMIC_COLOR)) prefs[IS_DYNAMIC_COLOR] = defaults.dynamicColor
             prefs[THEME_DEFAULTS_INITIALIZED] = true
         }
+
+        /** Existing installs already ran the earlier settings migration before theme defaults existed. */
+        internal fun hasPreviousSettingsMigrationMarker(prefs: Preferences): Boolean =
+            prefs[VK_TEAMS_DEFAULTS_INITIALIZED] == true
 
         private fun isExistingInstall(context: Context): Boolean =
             runCatching {
