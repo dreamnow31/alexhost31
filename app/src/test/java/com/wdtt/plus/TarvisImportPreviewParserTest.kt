@@ -60,6 +60,7 @@ class TarvisImportPreviewParserTest {
 
         assertEquals("legacy.example.test", result.sourceHost)
         assertEquals(4, result.sourceFormatVersion)
+        assertTrue(result.sourceDatabaseSha256.matches(Regex("^[0-9a-f]{64}$")))
         assertEquals(2, result.clients.size)
         assertEquals(1, result.activeCount)
         assertEquals(0, result.expiredCount)
