@@ -20,8 +20,8 @@ class ThemeDefaultsTest {
     }
 
     @Test
-    fun freshInstallUsesAnimeAeroPaletteByDefault() {
-        assertEquals("anime-aero", DEFAULT_THEME_PALETTE)
+    fun freshInstallUsesBrightPaletteByDefault() {
+        assertEquals("bright", DEFAULT_THEME_PALETTE)
     }
 
     @Test
