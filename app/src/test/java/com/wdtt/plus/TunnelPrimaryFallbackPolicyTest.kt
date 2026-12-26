@@ -50,6 +50,13 @@ class TunnelPrimaryFallbackPolicyTest {
     }
 
     @Test
+    fun delayedVpn1FallbackRechecksManualDisconnectAfterTeardown() {
+        assertTrue(shouldRunPrimaryVpnFallback(fallbackEligible = true, manualDisconnectSuppressed = false))
+        assertFalse(shouldRunPrimaryVpnFallback(fallbackEligible = true, manualDisconnectSuppressed = true))
+        assertFalse(shouldRunPrimaryVpnFallback(fallbackEligible = false, manualDisconnectSuppressed = false))
+    }
+
+    @Test
     fun explicitDisconnectReasonsAreTheOnlyReasonsThatPersistManualSuppression() {
         assertTrue(TunnelStopReason.User.isUserInitiated)
         assertTrue(TunnelStopReason.Shortcut.isUserInitiated)
