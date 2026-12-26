@@ -1,0 +1,27 @@
+package wdttimport
+
+import (
+ "net"
+ "testing"
+)
+
+func TestIsPublicWDTTIP(t *testing.T) {
+ cases:=[]struct{name,ip string;want bool}{
+  {"public IPv4","8.8.8.8",true},
+  {"public IPv6","2606:4700:4700::1111",true},
+  {"loopback IPv4","127.0.0.1",false},
+  {"private IPv4","10.0.0.1",false},
+  {"private IPv4 range","192.168.1.1",false},
+  {"link local IPv4","169.254.169.254",false},
+  {"shared carrier range","100.64.0.1",false},
+  {"documentation IPv4","203.0.113.10",false},
+  {"benchmark IPv4","198.18.0.1",false},
+  {"loopback IPv6","::1",false},
+  {"unique local IPv6","fd00::1",false},
+  {"link local IPv6","fe80::1",false},
+  {"documentation IPv6","2001:db8::1",false},
+ }
+ for _,tc:=range cases { t.Run(tc.name,func(t *testing.T){
+  if got:=isPublicWDTTIP(net.ParseIP(tc.ip));got!=tc.want {t.Fatalf("isPublicWDTTIP(%s)=%v, want %v",tc.ip,got,tc.want)}
+ }) }
+}
