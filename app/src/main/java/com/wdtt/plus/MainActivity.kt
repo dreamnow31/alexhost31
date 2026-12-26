@@ -260,7 +260,9 @@ class MainActivity : ComponentActivity() {
                 alreadyScheduledProfiles = profiles,
             )
         }
-        maybeStartFirstLaunchVpn()
+    }
+
+maybeStartFirstLaunchVpn()
     }
 
     /**
