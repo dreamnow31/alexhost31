@@ -25,10 +25,11 @@ internal fun stableWdttOfflineSourceId(document: ByteArray, sourceHost: String? 
     }
 }
 
- 
+
 private fun canonicalizeWdttSourceHost(host: String): String {
     if (host.contains(':')) {
-        return java.net.InetAddress.getByName(host).hostAddress.lowercase(Locale.ROOT)
+        val canonicalAddress = requireNotNull(java.net.InetAddress.getByName(host).hostAddress)
+        return canonicalAddress.lowercase(Locale.ROOT)
     }
     if (host.matches(Regex("^[0-9.]+$"))) {
         return host.split('.').joinToString(".") { it.toInt().toString() }
