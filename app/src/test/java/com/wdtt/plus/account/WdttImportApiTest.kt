@@ -598,6 +598,30 @@ class WdttImportApiTest {
                 )
             }
         }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.offlineCommit(
+                    "admin-token", namespace, "standard", "idempotency-key-123456", key,
+                    listOf(valid.copy(duplicate = true)),
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.offlineCommit(
+                    "admin-token", namespace, "standard", "idempotency-key-123456", key,
+                    listOf(valid.copy(billableDevices = 1)),
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.offlineCommit(
+                    "admin-token", namespace, "standard", "idempotency-key-123456", key,
+                    listOf(valid.copy(boundDevices = 0, deviceIds = listOf("device-1"))),
+                )
+            }
+        }
     }
 
     @Test
