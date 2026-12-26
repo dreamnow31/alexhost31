@@ -67,6 +67,10 @@ class TarvisImportPreviewParserTest {
         assertNull(permanent.expiresAtUnix)
         assertEquals(5_000_000_000L, permanent.quotaBytes)
         assertEquals(100L, permanent.downloadKbps)
+        assertEquals(64, permanent.sourceRecordSha256.length)
+        assertTrue(permanent.sourceRecordSha256.matches(Regex("^[0-9a-f]{64}$")))
+        assertNotEquals("legacy-vpn-key-secret-1", permanent.sourceRecordSha256)
+        assertFalse(result.toString().contains("legacy-vpn-key-secret-1"))
         assertNotEquals(result.clients[0].rowId, result.clients[1].rowId)
     }
 
