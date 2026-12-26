@@ -141,6 +141,23 @@ class SplashBrandingTest {
         assertEquals("Play Store artwork height", 512, storeBitmap.height)
     }
 
+    @Test
+    fun adaptiveLauncherBackgroundColorIsDefined() {
+        val launcher = parseResource("mipmap-anydpi-v26/ic_launcher.xml")
+        val background = launcher.getElementsByTagName("background").item(0) as Element
+        val backgroundReference = background.getAttribute("android:drawable")
+        assertEquals("@color/alexhost_splash_background", backgroundReference)
+
+        val colors = parseResource("values/colors.xml")
+        val entries = colors.getElementsByTagName("color")
+        val defined = (0 until entries.length).any { index ->
+            val entry = entries.item(index) as Element
+            entry.getAttribute("name") == "alexhost_splash_background" &&
+                entry.textContent.trim().isNotEmpty()
+        }
+        assertTrue("Adaptive launcher background color must be defined", defined)
+    }
+
     private fun parseResource(relativePath: String) = DocumentBuilderFactory.newInstance()
         .newDocumentBuilder()
         .parse(
