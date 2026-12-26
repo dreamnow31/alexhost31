@@ -271,7 +271,7 @@ internal fun WdttImportWizard(
                 status = "Локальная проверка завершена. Учётных записей: $clients; записей устройств: $devices."
             } finally {
                 database.fill(0)
-                password.fill('\\u0000')
+                password.fill('\u0000')
             }
         }
     }
