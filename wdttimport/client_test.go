@@ -97,3 +97,12 @@ func TestNewClientUsesPinnedTransportByDefault(t *testing.T) {
   t.Fatal("default client must disable proxies and install the public-IP-pinning dialer")
  }
 }
+
+
+func TestNewClientRejectsMismatchedSuppliedTLSServerName(t *testing.T) {
+ transport:=http.DefaultTransport.(*http.Transport).Clone()
+ transport.TLSClientConfig=&tls.Config{ServerName:"other.example"}
+ if _,err:=NewClient("https://panel.example","admin","secret",&http.Client{Transport:transport});err==nil {
+  t.Fatal("mismatched TLS server name must be rejected")
+ }
+}
