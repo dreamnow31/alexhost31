@@ -1460,7 +1460,9 @@ class TunnelService : Service() {
     private fun stopTunnel(reason: TunnelStopReason = TunnelStopReason.User) {
         // Capture the active session before stop cleanup clears the selected profile.
         val wasRunningBeforeStop = TunnelManager.running.value
+        val journalBeforeStop = TunnelAutomationRuntime.journal(applicationContext).snapshot()
         val profileBeforeStop = connectionProfileIndex ?: TunnelManager.activeTunnelProfile.value
+            ?: journalBeforeStop.profile ?: journalBeforeStop.lastProfile
         bootRestoreGeneration = null
         TunnelAutomationRuntime.journal(applicationContext).stop()
         TunnelAutomationRuntime.cancelRestart(applicationContext)
