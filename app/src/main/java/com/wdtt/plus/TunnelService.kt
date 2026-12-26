@@ -887,8 +887,13 @@ class TunnelService : Service() {
                     preservePreferredProfile = intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false),
                 )
             }
-            "STOP" -> stopTunnel(if (intent.getBooleanExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, false))
-                TunnelStopReason.Shortcut else TunnelStopReason.User)
+            "STOP" -> {
+                MainActivity.suppressPreferredVpnAutoStartForProcess(applicationContext)
+                stopTunnel(
+                    if (intent.getBooleanExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, false))
+                        TunnelStopReason.Shortcut else TunnelStopReason.User
+                )
+            }
             "DEPLOY_START" -> {
                 val notification = createNotification("Установка на сервер...", "DEPLOY_CANCEL", "Отменить")
                 startPersistentForeground(notification)
@@ -1282,8 +1287,12 @@ class TunnelService : Service() {
     private fun requestTunnelStart(
         params: TunnelParams,
         preservePreferredProfile: Boolean = false,
-    ) {
-        if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(params.profileIndex)) return
+    ): Boolean {
+        if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) {
+            Log.i("TunnelService", "Manual disconnect is persisted; refusing automatic tunnel start")
+            return false
+        }
+        if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(params.profileIndex)) return false
         val generation = startRequestGate.next()
         pendingStartJob?.cancel()
         pendingStartProfileIndex = params.profileIndex
@@ -1330,6 +1339,7 @@ class TunnelService : Service() {
         pendingStartJob?.invokeOnCompletion {
             if (startRequestGate.isCurrent(generation)) pendingStartProfileIndex = null
         }
+        return true
     }
 
     private fun applyUpdatedTunnelProfile(profileIndex: Int) {
@@ -1475,6 +1485,11 @@ class TunnelService : Service() {
         proxyVpnCaptureConfirmationJob = null
         invalidatePendingStart()
         val effectiveReason = requestedStopReason ?: reason
+        if (shouldSuppressPreferredVpnAutoStartForStopReason(effectiveReason)) {
+            // Any explicit user/system handoff must suppress same-process auto-start,
+            // regardless of whether it came from the app, notification, shortcut, or tile.
+            MainActivity.suppressPreferredVpnAutoStartForProcess(applicationContext)
+        }
         requestedStopReason = effectiveReason
         updateJob?.cancel()
         profileNameJob?.cancel()
@@ -1540,21 +1555,31 @@ class TunnelService : Service() {
                         !com.wdtt.plus.vk.VkAuthorizedLogout.blocks(fallbackProfile) &&
                         activeInstance === this@TunnelService &&
                         !TunnelManager.running.value &&
-                        requestedStopReason == effectiveReason
+                        requestedStopReason == effectiveReason &&
+                        MainActivity.mayStartPreferredVpnAutoStart(applicationContext)
                     ) {
-                        TunnelAutomationRuntime.journal(applicationContext).startFallback(
+                        val fallbackState = TunnelAutomationRuntime.journal(applicationContext).startFallback(
                             fallbackProfile,
                             TunnelAutomationRuntime.bootCount(applicationContext),
                             SystemClock.elapsedRealtime(),
                         )
-                        requestedStopReason = null
-                        intentionalStopCompleted = false
-                        // Release the stop-job guard before asynchronous access checks;
-                        // a denied access decision must be able to schedule its own stop.
-                        stopSequenceJob = null
-                        updateNotification("Переключение на VPN1…")
-                        requestTunnelStart(fallbackParams, preservePreferredProfile = true)
-                        fallbackStartRequested = true
+                        // A manual stop can arrive while the failed tunnel is being
+                        // torn down. It invalidates the journal generation and suppresses
+                        // the process gate; never let this late fallback undo that stop.
+                        if (MainActivity.mayStartPreferredVpnAutoStart(applicationContext) &&
+                            TunnelAutomationRuntime.journal(applicationContext).snapshot().generation == fallbackState.generation
+                        ) {
+                            requestedStopReason = null
+                            intentionalStopCompleted = false
+                            // Release the stop-job guard before asynchronous access checks;
+                            // a denied access decision must be able to schedule its own stop.
+                            stopSequenceJob = null
+                            updateNotification("Переключение на VPN1…")
+                            fallbackStartRequested = requestTunnelStart(
+                                fallbackParams,
+                                preservePreferredProfile = true,
+                            )
+                        }
                     }
                 }
             } finally {

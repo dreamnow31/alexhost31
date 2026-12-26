@@ -18,6 +18,7 @@ concurrency:
 jobs:
   cleanup:
     name: Verify incomplete fragment removal
+    # Only the trusted project branch uses the persistent VPS runner; PRs and other branches stay hosted.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
