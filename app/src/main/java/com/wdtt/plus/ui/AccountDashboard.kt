@@ -1143,7 +1143,6 @@ internal fun formatBillingHistoryDate(value: String, zoneId: java.time.ZoneId = 
 
     return normalized
 }
-\n
 
 internal fun accountSubscriptionStatusLabel(status: String): String = when (status.trim().lowercase()) {
     "trial" -> "Пробный период"
@@ -1173,7 +1172,6 @@ internal fun tariffPurchaseStatusLabel(status: String): String = when (status.tr
     "failed" -> "Ошибка"
     else -> status.ifBlank { "Статус неизвестен" }
 }
-\n
 
 internal fun accountDevicePlatformLabel(platform: String): String = when (platform.trim().lowercase()) {
     "android" -> "Android"
