@@ -702,9 +702,25 @@ internal fun WdttImportWizard(
                             onDismissRequest = { if (!loading) offlineReviewOpen = false },
                             title = { Text("Подтверждение офлайн-переноса") },
                             text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(
+                                    modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
                                     Text("Будет создано аккаунтов: " + offlineChosen.size + ".")
                                     Text("Тариф: " + (offlinePlan?.name ?: "не выбран") + ".")
+                                    offlineChosen.forEach { user ->
+                                        val quotaLabel = if (user.quotaBytesForImport == 0L) "без ограничения" else user.quotaBytesForImport.toString() + " байт"
+                                        val expiryLabel = user.expiresAtEpochSeconds?.let { Instant.ofEpochSecond(it).toString() } ?: "без ограничения срока"
+                                        val monthlyExtra = maxOf(user.boundDevices - 5, 0) * 20L
+                                        Text(
+                                            (user.label.ifBlank { "Запись без имени" }) +
+                                                " · устройства " + user.boundDevices + "/" + user.sourceDeviceLimit +
+                                                " · квота " + quotaLabel +
+                                                " · окончание " + expiryLabel +
+                                                " · доп. устройства " + monthlyExtra + " ₽/мес.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
                                     Text("Старые пароли, VPN-ключи и сетевые адреса не переносятся. Для новых аккаунтов будут созданы одноразовые токены установки пароля.")
                                     Text("Устройства и VPN-конфигурации нужно зарегистрировать заново.")
                                     if (offlineCommitUnknown) {
