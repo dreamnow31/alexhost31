@@ -13,6 +13,7 @@ internal fun decodeWdttUtf8(bytes: ByteArray): String =
             .decode(ByteBuffer.wrap(bytes))
             .toString()
     } catch (_: CharacterCodingException) {
+        // Never leak decoder details or attacker-controlled input through UI/logs.
         throw IllegalArgumentException("Invalid UTF-8 input")
     }
 
