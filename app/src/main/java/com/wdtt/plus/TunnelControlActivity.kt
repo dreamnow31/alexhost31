@@ -67,7 +67,9 @@ class TunnelControlActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         awaitingPermission = savedInstanceState?.getBoolean("awaiting_vpn_permission") == true
-        startGeneration = savedInstanceState?.getLong(EXTRA_CONTROL_GENERATION)
+        startGeneration = savedInstanceState
+            ?.takeIf { it.containsKey(EXTRA_CONTROL_GENERATION) }
+            ?.getLong(EXTRA_CONTROL_GENERATION)
             ?: intent.getLongExtra(
                 EXTRA_CONTROL_GENERATION,
                 TunnelAutomationRuntime.journal(applicationContext).snapshot().generation,
