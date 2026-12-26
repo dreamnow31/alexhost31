@@ -86,6 +86,9 @@ func TestPostgresTarvisImportStagingSchema(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = db.Exec("INSERT INTO plans(id,name,monthly_price_kopecks,is_active) VALUES('tarvis-basic','TARVIS basic',0,TRUE)"); err != nil {
+		t.Fatal(err)
+	}
 
 	digest := make([]byte, 32)
 	for i := range digest {
@@ -158,6 +161,43 @@ func TestPostgresTarvisImportStagingSchema(t *testing.T) {
 	if count != 1 {
 		t.Fatalf("staged client count=%d, want 1", count)
 	}
+
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_clients(
+			operation_id,client_index,target_plan_id,duration_days,source_label,
+			source_record_sha256,source_status,source_download_speed_kbps,source_upload_speed_kbps,state
+		) VALUES($1::uuid,1,'tarvis-basic',30,'Main client',$2,'active',100,200,'staged')
+	`, operationID, bytesOfLength32(13))
+	if err != nil {
+		t.Fatalf("valid target plan, label and directional speeds rejected: %v", err)
+	}
+
+	// New metadata bounds are also enforced for direct SQL writers.
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_clients(operation_id,client_index,target_plan_id,duration_days,source_record_sha256,source_status,state)
+		VALUES($1::uuid,9,'tarvis-basic',0,$2,'active','staged')
+	`, operationID, bytesOfLength32(14))
+	if err == nil { t.Fatal("database accepted an invalid target plan duration") }
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_clients(operation_id,client_index,source_label,source_record_sha256,source_status,state)
+		VALUES($1::uuid,10,E'bad\\nlabel',$2,'active','staged')
+	`, operationID, bytesOfLength32(15))
+	if err == nil { t.Fatal("database accepted control characters in a source label") }
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_clients(operation_id,client_index,source_download_speed_kbps,source_record_sha256,source_status,state)
+		VALUES($1::uuid,11,10000001,$2,'active','staged')
+	`, operationID, bytesOfLength32(16))
+	if err == nil { t.Fatal("database accepted an out-of-range directional speed") }
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_clients(operation_id,client_index,source_traffic_bytes,source_record_sha256,source_status,state)
+		VALUES($1::uuid,12,2305843009213693952,$2,'active','staged')
+	`, operationID, bytesOfLength32(17))
+	if err == nil { t.Fatal("database accepted an out-of-range traffic counter") }
+	_, err = db.Exec(`
+		INSERT INTO tarvis_import_clients(operation_id,client_index,source_quota_bytes,source_record_sha256,source_status,state)
+		VALUES($1::uuid,13,1000000000000001,$2,'active','staged')
+	`, operationID, bytesOfLength32(18))
+	if err == nil { t.Fatal("database accepted an out-of-range quota") }
 
     // Directional quota shape and counters are also enforced for direct SQL writers.
     _, err = db.Exec(`
