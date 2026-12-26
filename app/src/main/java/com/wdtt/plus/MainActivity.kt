@@ -227,9 +227,17 @@ class MainActivity : ComponentActivity() {
             TunnelAutomationRuntime.setManualDisconnectSuppressed(context, true)
         }
 
-        internal fun allowPreferredVpnAutoStartAfterManualConnect(context: Context) {
-            preferredVpnAutoStartGate.allow()
-            TunnelAutomationRuntime.setManualDisconnectSuppressed(context, false)
+        internal fun allowPreferredVpnAutoStartAfterManualConnect(context: Context): Boolean {
+            val persisted = !TunnelAutomationRuntime.isManualDisconnectSuppressed(context) ||
+                TunnelAutomationRuntime.setManualDisconnectSuppressed(context, false)
+            if (persisted) {
+                preferredVpnAutoStartGate.allow()
+            } else {
+                // Keep the process gate closed if the explicit-connect intent
+                // could not durably clear a previous manual disconnect.
+                preferredVpnAutoStartGate.suppress()
+            }
+            return persisted
         }
 
         var activeActivities = 0
