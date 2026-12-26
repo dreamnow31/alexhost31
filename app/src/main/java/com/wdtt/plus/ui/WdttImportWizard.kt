@@ -564,6 +564,7 @@ internal fun WdttImportWizard(
                                     .filter(::isWdttOfflinePreviewClientSelectable)
                                     .map { it.sourceFingerprint }
                                     .filterNot { selectedOfflineFingerprints.contains(it) }
+                                    .take((20 - selectedOfflineFingerprints.size).coerceAtLeast(0))
                                     .forEach { selectedOfflineFingerprints.add(it) }
                             },
                             enabled = !offlineCommitUnknown && filteredOfflineClients.any(::isWdttOfflinePreviewClientSelectable),
@@ -596,7 +597,9 @@ internal fun WdttImportWizard(
                                             enabled = !offlineCommitUnknown && isWdttOfflinePreviewClientSelectable(user),
                                             onCheckedChange = { checked ->
                                                 if (checked) {
-                                                    if (!selectedOfflineFingerprints.contains(user.sourceFingerprint)) {
+                                                    if (!selectedOfflineFingerprints.contains(user.sourceFingerprint) &&
+                                                        selectedOfflineFingerprints.size < 20
+                                                    ) {
                                                         selectedOfflineFingerprints.add(user.sourceFingerprint)
                                                     }
                                                 } else {
@@ -779,6 +782,7 @@ internal fun WdttImportWizard(
                                                 } else {
                                                     offlineCommitUnknown = true
                                                 }
+                                                commitOutcomeUnknown = offlineCommitUnknown
                                                 throw failure
                                             } finally {
                                                 (identityKey as? com.wdtt.plus.account.WdttOfflineIdentityKey)?.destroy()
