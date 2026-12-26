@@ -2,6 +2,8 @@ package com.wdtt.plus.account
 
 import android.content.Context
 import android.util.Base64
+import javax.crypto.Cipher
+import java.security.KeyStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.security.KeyStore
@@ -112,6 +114,39 @@ class AccountSessionStoreInstrumentedTest {
         assertNull(store.readAccessToken())
         assertTrue(preferences.all.isEmpty())
     }
+    @Test
+    fun malformedUtf8AndInvalidCredentialShapesInvalidateTheWholeSession() {
+        store.writeAccessToken("valid-session-before-invalid-utf8")
+        store.writeDeviceId("66666666-6666-4666-8666-666666666666")
+        putEncryptedValue("encrypted_access_token", byteArrayOf(0xC3.toByte(), 0x28))
+        assertNull(store.readAccessToken())
+        assertTrue(preferences.all.isEmpty())
+        assertNull(store.readDeviceId())
+
+        store.writeAccessToken("valid-session-before-invalid-device-id")
+        store.writeDeviceId("77777777-7777-4777-8777-777777777777")
+        putEncryptedValue("encrypted_registered_device_id", "not-a-uuid-000000000000000000000000".toByteArray(Charsets.UTF_8))
+        assertNull(store.readDeviceId())
+        assertTrue(preferences.all.isEmpty())
+        assertNull(store.readAccessToken())
+    }
+
+    private fun putEncryptedValue(preferenceKey: String, plaintext: ByteArray) {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val secretKey = keyStore.getKey("alexhost31.account.session.v1", null) as java.security.Key
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+        val encrypted = cipher.doFinal(plaintext)
+        val stored = cipher.iv + encrypted
+        assertTrue(preferences.edit().putString(
+            preferenceKey,
+            Base64.encodeToString(stored, Base64.NO_WRAP),
+        ).commit())
+        plaintext.fill(0)
+        encrypted.fill(0)
+        stored.fill(0)
+    }
+
     @Test
     fun lostKeystoreKeyInvalidatesOldSessionAndAllowsFreshLogin() {
         store.writeAccessToken("session-encrypted-with-old-key")
