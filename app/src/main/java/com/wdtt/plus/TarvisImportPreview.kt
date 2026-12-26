@@ -32,6 +32,7 @@ data class TarvisImportPreviewClient(
     val uploadQuotaBytes: Long?,
     val downloadKbps: Long,
     val uploadKbps: Long,
+    val speedLimitMbps: Int? = null,
     val sourceRecordSha256: String = "",
 )
 
@@ -202,6 +203,7 @@ object TarvisImportPreviewParser {
                 val uploadUsed = limits.strictLong("upload_used_bytes", 0L)
                 val downloadKbps = limits.strictLong("download_kbps", 0L)
                 val uploadKbps = limits.strictLong("upload_kbps", 0L)
+                val speedLimitMbps = limits.strictLong("speed_limit_mbps", 0L)
                 require(down in 0..MAX_COUNTER && up in 0..MAX_COUNTER) {
                     "В базе найдены некорректные счётчики трафика."
                 }
@@ -209,7 +211,8 @@ object TarvisImportPreviewParser {
                     uploadQuota in 0..MAX_QUOTA && used in 0..MAX_COUNTER &&
                     downloadUsed >= 0L && uploadUsed >= 0L &&
                     downloadUsed <= used && uploadUsed <= used - downloadUsed &&
-                    downloadKbps in 0..MAX_RATE_KBPS && uploadKbps in 0..MAX_RATE_KBPS) {
+                    downloadKbps in 0..MAX_RATE_KBPS && uploadKbps in 0..MAX_RATE_KBPS &&
+                    speedLimitMbps in 0L..100_000L) {
                     "В базе найдены некорректные ограничения клиента."
                 }
                 val deactivated = record.strictBoolean("is_deactivated", false)
@@ -233,6 +236,7 @@ object TarvisImportPreviewParser {
                     uploadQuota.takeIf { it > 0L && quotaMode == "split" }?.toString().orEmpty(),
                     downloadKbps.toString(),
                     uploadKbps.toString(),
+                    speedLimitMbps.toString(),
                 )
                 val fingerprintMaterial = fingerprintFields.joinToString(separator = "") { "${it.length}:$it;" }
                 val sourceRecordSha256 = MessageDigest.getInstance("SHA-256")
@@ -252,6 +256,7 @@ object TarvisImportPreviewParser {
                     uploadQuotaBytes = uploadQuota.takeIf { it > 0L && quotaMode == "split" },
                     downloadKbps = downloadKbps,
                     uploadKbps = uploadKbps,
+                    speedLimitMbps = speedLimitMbps.takeIf { it > 0L }?.toInt(),
                     sourceRecordSha256 = sourceRecordSha256,
                 )
                 // Do not retain the legacy key in the preview model.
