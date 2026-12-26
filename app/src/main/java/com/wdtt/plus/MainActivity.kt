@@ -405,6 +405,7 @@ class MainActivity : ComponentActivity() {
                     .putExtra(TUNNEL_PROFILE_INDEX_EXTRA, connectProfile)
                     .putExtra(EXTRA_CONTROL_GENERATION, generation)
                     .putExtra(EXTRA_PREFERRED_AUTO_START, true)
+                    .putExtra(EXTRA_PREFERRED_PROFILE_INDEX, selectedProfile)
             )
         }
     }
