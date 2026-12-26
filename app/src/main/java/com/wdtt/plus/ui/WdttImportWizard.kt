@@ -196,11 +196,14 @@ internal fun WdttImportWizard(
     val offlineFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
         onResult = { uri ->
+            val preserveUnknownOfflineCommit = commitOutcomeUnknown && recoverySourceKeys.isNotEmpty()
             offlineUri = uri
             offlinePreview = null
             offlineSourceNamespace = null
-            offlineCommitUnknown = false
-            offlineCommitIdempotencyKey = UUID.randomUUID().toString()
+            if (!preserveUnknownOfflineCommit) {
+                offlineCommitUnknown = false
+                offlineCommitIdempotencyKey = UUID.randomUUID().toString()
+            }
             selectedOfflineFingerprints.clear()
             offlineSearch = ""
             offlineStatusFilter = "all"
@@ -311,6 +314,7 @@ internal fun WdttImportWizard(
                 userOverrides = emptyMap()
                 clearRecoveryRequestMetadata()
                 commitOutcomeUnknown = false
+                offlineCommitUnknown = false
                 panelPassword = ""
                 panelUsername = ""
                 panelUrl = ""
@@ -425,7 +429,7 @@ internal fun WdttImportWizard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Button(
-                    enabled = !loading && !commitOutcomeUnknown,
+                    enabled = !loading && (!commitOutcomeUnknown || offlinePreview == null || committedSourceNamespace != offlineSourceNamespace),
                     onClick = { offlineFilePicker.launch(arrayOf("*/*")) },
                 ) { Text(if (offlineUri == null) "Выбрать файл .wdtt или .json" else "Выбрать другой файл") }
                 if (offlineUri != null) {
@@ -508,9 +512,24 @@ internal fun WdttImportWizard(
                                         (identityKey as? com.wdtt.plus.account.WdttOfflineIdentityKey)?.destroy()
                                     }
                                     selectedOfflineFingerprints.clear()
+                                    offlineSourceNamespace = sourceId
+                                    val resumeOfflineCommit = commitOutcomeUnknown &&
+                                        committedSourceNamespace == sourceId &&
+                                        recoverySourceKeys.isNotEmpty()
+                                    if (resumeOfflineCommit) {
+                                        selectedOfflineFingerprints.addAll(recoverySourceKeys)
+                                        offlineCommitUnknown = true
+                                    } else if (!commitOutcomeUnknown) {
+                                        offlineCommitIdempotencyKey = UUID.randomUUID().toString()
+                                        offlineCommitUnknown = false
+                                    }
                                     offlineSearch = ""
                                     offlineStatusFilter = "all"
-                                    status = "Локальный предпросмотр готов. Исходные пароли и VPN-ключи не включены."
+                                    status = if (resumeOfflineCommit) {
+                                        "Предпросмотр восстановлен. Выбранные записи и ключ повтора сохранены."
+                                    } else {
+                                        "Локальный предпросмотр готов. Исходные пароли и VPN-ключи не включены."
+                                    }
                                 } finally {
                                     passwordChars.fill('\u0000')
                                     document?.fill(0)
@@ -685,7 +704,12 @@ internal fun WdttImportWizard(
                         it.sourceFingerprint in selectedOfflineFingerprints
                     }
                     val offlinePlan = selectedPlan
-                    val offlineCanCommit = adminToken != null &&
+                    val offlineRetryMatches = offlineCommitUnknown &&
+                        committedSourceNamespace == offlineSourceNamespace &&
+                        recoverySourceKeys.isNotEmpty() &&
+                        recoverySourceKeys.toSet() == selectedOfflineFingerprints.toSet()
+                    val offlineCanCommit = !commitOutcomeUnknown &&
+                        adminToken != null &&
                         offlineSourceNamespace != null &&
                         offlinePlan != null &&
                         offlineChosen.isNotEmpty() &&
@@ -707,7 +731,7 @@ internal fun WdttImportWizard(
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Button(
-                            enabled = !loading && (offlineCanCommit || offlineCommitUnknown),
+                            enabled = !loading && (offlineCanCommit || offlineRetryMatches),
                             onClick = { offlineReviewOpen = true },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -747,7 +771,7 @@ internal fun WdttImportWizard(
                             },
                             confirmButton = {
                                 TextButton(
-                                    enabled = !loading && (offlineCanCommit || offlineCommitUnknown),
+                                    enabled = !loading && (offlineCanCommit || offlineRetryMatches),
                                     onClick = {
                                         val token = adminToken ?: return@TextButton
                                         val namespace = offlineSourceNamespace ?: return@TextButton
