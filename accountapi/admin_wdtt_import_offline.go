@@ -1,7 +1,6 @@
 package accountapi
 
 import (
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -185,5 +184,3 @@ func (a *API) adminCommitWDTTOfflineImport(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-// Keep the request context in the signature for testability and future audit enrichment.
-var _ = context.Canceled
