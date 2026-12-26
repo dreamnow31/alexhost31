@@ -34,6 +34,32 @@ class TunnelAutomationPolicyTest {
         assertFalse(accepted.canRestoreAfterBoot(BootRestoreMode.PREVIOUS, -1))
     }
 
+    @Test fun `temporary VPN1 fallback preserves the preferred secondary profile for reboot restore`() {
+        val journal = TunnelAutomationJournal(MemoryPersistence())
+        journal.start(2, 10, 100L)
+        journal.confirm(2)
+        journal.stop()
+
+        val fallback = journal.startFallback(
+            profile = 0,
+            bootCount = 10,
+            elapsedMs = 200L,
+            preferredProfile = 2,
+        )
+        assertEquals(0, fallback.profile)
+        assertEquals(2, fallback.lastProfile)
+        journal.confirm(0)
+
+        val restored = journal.acceptBoot(
+            fallback.generation,
+            BootRestoreMode.PREVIOUS,
+            11,
+            300L,
+        )
+        assertEquals(2, restored?.profile)
+        assertEquals(2, restored?.lastProfile)
+    }
+
     @Test fun `manual stop or VPN transfer invalidates an already queued boot request`() {
         val persistence = MemoryPersistence()
         val journal = TunnelAutomationJournal(persistence)
