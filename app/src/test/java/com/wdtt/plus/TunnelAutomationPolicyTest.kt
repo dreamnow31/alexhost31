@@ -266,4 +266,158 @@ class TunnelAutomationPolicyTest {
         assertEquals(TunnelControlDecision.STOP, control(TunnelControlCommand.DISCONNECT, waiting = true))
         assertEquals(TunnelControlDecision.STOP, control(TunnelControlCommand.DISCONNECT, desired = 1))
     }
+
+    @Test fun `temporary VPN1 fallback preserves the preferred secondary profile`() {
+        val journal = TunnelAutomationJournal(MemoryPersistence())
+        journal.start(2, 10, 100L)
+        journal.confirm(2)
+
+        val fallback = journal.startFallback(0, 10, 200L)
+        assertEquals(0, fallback.profile)
+        assertEquals(2, fallback.lastProfile)
+        journal.confirm(0)
+        assertEquals(0, journal.snapshot().profile)
+        assertEquals(2, journal.snapshot().lastProfile)
+
+        val restored = journal.acceptBoot(
+            fallback.generation,
+            BootRestoreMode.PREVIOUS,
+            11,
+            300L,
+        )
+        assertEquals(2, restored?.profile)
+        assertEquals(2, restored?.lastProfile)
+    }
+
+    @Test fun `launch fallback can preserve the selected profile when its configuration is unavailable`() {
+        val journal = TunnelAutomationJournal(MemoryPersistence())
+        journal.start(1, 10, 100L)
+        journal.confirm(1)
+
+        val fallback = journal.startFallback(
+            profile = 0,
+            bootCount = 10,
+            elapsedMs = 200L,
+            preferredProfile = 2,
+        )
+        assertEquals(0, fallback.profile)
+        assertEquals(2, fallback.lastProfile)
+        journal.confirm(0)
+
+        val restored = journal.acceptBoot(
+            fallback.generation,
+            BootRestoreMode.PREVIOUS,
+            11,
+            300L,
+        )
+        assertEquals(2, restored?.profile)
+    }
+
+    @Test fun `auto-start journal records the active fallback and retains the selected preference`() {
+        val journal = TunnelAutomationJournal(MemoryPersistence())
+        val started = journal.start(
+            profile = 0,
+            bootCount = 10,
+            elapsedMs = 100L,
+            preferredProfile = 2,
+        )
+        assertEquals(0, started.profile)
+        assertEquals(2, started.lastProfile)
+        journal.confirm(0)
+
+        val restored = journal.acceptBoot(
+            started.generation,
+            BootRestoreMode.PREVIOUS,
+            11,
+            200L,
+        )
+        assertEquals(2, restored?.profile)
+    }
+
+    @Test fun `unexpected failure of a secondary profile falls back to VPN1`() {
+        val failures = listOf(
+            TunnelStopReason.NetworkRecoveryFailed,
+            TunnelStopReason.WakeRecoveryFailed,
+            TunnelStopReason.CriticalError,
+            TunnelStopReason.VpnInterfaceLost,
+            TunnelStopReason.AccessExpired,
+        )
+        failures.forEach { reason ->
+            assertEquals("$reason", 0, fallbackProfileAfterUnexpectedStop(reason, 2))
+        }
+        assertNull(fallbackProfileAfterUnexpectedStop(TunnelStopReason.NetworkRecoveryFailed, 0))
+        assertNull(fallbackProfileAfterUnexpectedStop(TunnelStopReason.NetworkRecoveryFailed, null))
+    }
+
+    @Test fun `fallback requires a previously running tunnel`() {
+        assertNull(
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.NetworkRecoveryFailed,
+                2,
+                wasRunning = false,
+            ),
+        )
+        assertEquals(
+            0,
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.NetworkRecoveryFailed,
+                2,
+                wasRunning = true,
+            ),
+        )
+    }
+
+    @Test fun `restore failure of a saved secondary profile falls back even before tunnel becomes active`() {
+        assertEquals(
+            0,
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.RestoreFailed,
+                activeProfile = 2,
+                wasRunning = false,
+            ),
+        )
+        assertNull(
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.RestoreFailed,
+                activeProfile = 0,
+                wasRunning = false,
+            ),
+        )
+    }
+
+    @Test fun `manual stop VPN slot transfer pause and access end never trigger fallback`() {
+        val excluded = listOf(
+            TunnelStopReason.User,
+            TunnelStopReason.Shortcut,
+            TunnelStopReason.ProxyCapturedByVpn,
+            TunnelStopReason.VpnSlotTransferred,
+            TunnelStopReason.VpnStoppedExternally,
+            TunnelStopReason.VpnSlotUnavailable,
+            TunnelStopReason.CaptchaCancelled,
+            TunnelStopReason.TrustedWifi,
+            TunnelStopReason.ServiceDestroyed,
+        )
+        excluded.forEach { reason ->
+            assertNull("$reason", fallbackProfileAfterUnexpectedStop(reason, 2))
+        }
+        assertNull(fallbackProfileAfterUnexpectedStop(TunnelStopReason.User, 0))
+    }
+    @Test fun `expired secondary profile falls back even if restore never reached running state`() {
+        assertEquals(
+            0,
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.AccessExpired,
+                activeProfile = 2,
+                wasRunning = false,
+            ),
+        )
+        assertNull(
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.AccessExpired,
+                activeProfile = 0,
+                wasRunning = false,
+            ),
+        )
+    }
+
 }
