@@ -250,6 +250,19 @@ fun AccountDashboard(
             connected = accessToken != null,
         )
 
+        if (errorMessage != null) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+            ) {
+                Text(
+                    errorMessage!!,
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+
         if (isSessionLoading) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
@@ -923,10 +936,6 @@ fun AccountDashboard(
                     }
                 },
             )
-        }
-
-        if (errorMessage != null) {
-            Text(errorMessage!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
 
         HorizontalDivider()
