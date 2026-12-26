@@ -33,14 +33,16 @@ func TestAdminTarvisImportStagingRequiresAdminAndUsesServerDigest(t *testing.T) 
     unauthorized := httptest.NewRecorder()
     handler.ServeHTTP(unauthorized, httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports", strings.NewReader("{}")))
     if unauthorized.Code != http.StatusUnauthorized { t.Fatalf("missing bearer status=%d, want 401", unauthorized.Code) }
-    req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports", strings.NewReader("{\"target_region_id\":\"de-frankfurt\",\"idempotency_key\":\"tarvis-http-test-0001\",\"source_format_version\":4,\"clients\":[{\"target_plan_id\":\"tarvis-basic\",\"duration_days\":30,\"source_record_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"source_status\":\"active\",\"traffic_bytes\":1024,\"download_traffic_bytes\":700,\"upload_traffic_bytes\":324,\"quota_mode\":\"split\",\"download_quota_bytes\":4096,\"upload_quota_bytes\":2048,\"speed_limit_mbps\":25}]}"))
+    req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports", strings.NewReader("{\"target_region_id\":\"de-frankfurt\",\"idempotency_key\":\"tarvis-http-test-0001\",\"source_format_version\":4,\"clients\":[{\"target_plan_id\":\"tarvis-basic\",\"duration_days\":30,\"source_record_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"source_label\":\"client-a\",\"source_status\":\"active\",\"download_speed_kbps\":100,\"upload_speed_kbps\":200,\"traffic_bytes\":1024,\"download_traffic_bytes\":700,\"upload_traffic_bytes\":324,\"quota_mode\":\"split\",\"download_quota_bytes\":4096,\"upload_quota_bytes\":2048,\"speed_limit_mbps\":25}]}"))
     req.Header.Set("Authorization", "Bearer admin-session-token")
     rec := httptest.NewRecorder()
     handler.ServeHTTP(rec, req)
     if rec.Code != http.StatusCreated { t.Fatalf("stage status=%d body=%s", rec.Code, rec.Body.String()) }
     if store.token != "admin-session-token" { t.Fatalf("store received token %q", store.token) }
     if store.request.TargetRegionID != "de-frankfurt" || store.request.SourceFormatVersion != 4 || len(store.request.Clients) != 1 ||
-		store.request.Clients[0].TargetPlanID != "tarvis-basic" || store.request.Clients[0].DurationDays != 30 { t.Fatalf("unexpected staged request: %+v", store.request) }
+		store.request.Clients[0].TargetPlanID != "tarvis-basic" || store.request.Clients[0].DurationDays != 30 ||
+		store.request.Clients[0].SourceLabel != "client-a" || store.request.Clients[0].DownloadSpeedKbps != 100 ||
+		store.request.Clients[0].UploadSpeedKbps != 200 { t.Fatalf("unexpected staged request: %+v", store.request) }
     if store.request.Clients[0].DownloadQuotaBytes == nil || *store.request.Clients[0].DownloadQuotaBytes != 4096 { t.Fatalf("split quota lost: %+v", store.request.Clients[0]) }
     if store.request.RequestSHA256 == ([32]byte{}) { t.Fatal("server did not compute a request digest") }
     var response TarvisImportOperation
@@ -53,7 +55,7 @@ func TestAdminTarvisImportStagingRejectsMalformedDigestAndUnknownFields(t *testi
     store := &tarvisImportHTTPTestStore{AccountStore: base, allowed: true}
     handler := NewHTTPHandler(store)
     cases := map[string]string{
-        "bad digest": "{\"target_region_id\":\"de\",\"idempotency_key\":\"tarvis-http-test-0002\",\"source_format_version\":4,\"clients\":[{\"target_plan_id\":\"tarvis-basic\",\"duration_days\":30,\"source_record_sha256\":\"not-a-digest\",\"source_status\":\"active\"}]}",
+        "bad digest": "{\"target_region_id\":\"de\",\"idempotency_key\":\"tarvis-http-test-0002\",\"source_format_version\":4,\"clients\":[{\"target_plan_id\":\"tarvis-basic\",\"duration_days\":30,\"source_record_sha256\":\"not-a-digest\",\"source_label\":\"client-a\",\"source_status\":\"active\",\"download_speed_kbps\":100,\"upload_speed_kbps\":200}]}",
         "unknown field": "{\"target_region_id\":\"de\",\"idempotency_key\":\"tarvis-http-test-0003\",\"source_format_version\":4,\"clients\":[],\"backup_password\":\"must-not-be-accepted\"}",
     }
     for name, body := range cases {
@@ -84,7 +86,7 @@ func TestAdminTarvisImportStagingMapsIdempotencyConflict(t *testing.T) {
     _, base := testAPI(t)
     store := &tarvisImportHTTPTestStore{AccountStore: base, allowed: true, stageErr: ErrTarvisImportIdempotencyConflict}
     handler := NewHTTPHandler(store)
-    req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports", strings.NewReader("{\"target_region_id\":\"de\",\"idempotency_key\":\"tarvis-http-test-0004\",\"source_format_version\":4,\"clients\":[{\"target_plan_id\":\"tarvis-basic\",\"duration_days\":30,\"source_record_sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"source_status\":\"active\"}]}"))
+    req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports", strings.NewReader("{\"target_region_id\":\"de\",\"idempotency_key\":\"tarvis-http-test-0004\",\"source_format_version\":4,\"clients\":[{\"target_plan_id\":\"tarvis-basic\",\"duration_days\":30,\"source_record_sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"source_label\":\"client-a\",\"source_status\":\"active\",\"download_speed_kbps\":100,\"upload_speed_kbps\":200}]}"))
     req.Header.Set("Authorization", "Bearer admin-session-token")
     rec := httptest.NewRecorder()
     handler.ServeHTTP(rec, req)
