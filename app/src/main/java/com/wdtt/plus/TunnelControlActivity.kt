@@ -31,9 +31,9 @@ internal const val ACTION_TUNNEL_CONNECT = "com.wdtt.plus.action.CONNECT"
 internal const val ACTION_TUNNEL_DISCONNECT = "com.wdtt.plus.action.DISCONNECT"
 internal const val EXTRA_IDEMPOTENT_CONNECT = "idempotent_connect"
 internal const val EXTRA_CONTROL_GENERATION = "control_generation"
-internal const val EXTRA_DISCONNECT_FROM_SHORTCUT = "disconnect_from_shortcut"
 internal const val EXTRA_PREFERRED_AUTO_START = "preferred_vpn_auto_start"
 internal const val EXTRA_PREFERRED_PROFILE_INDEX = "preferred_profile_index"
+internal const val EXTRA_DISCONNECT_FROM_SHORTCUT = "disconnect_from_shortcut"
 
 internal object TunnelControlShortcuts {
     fun label(command: TunnelControlCommand): String = when (command) {
@@ -151,9 +151,6 @@ class TunnelControlActivity : ComponentActivity() {
                                 vpnPermissionLauncher.launch(permission)
                                 return@launch
                             }
-                            // Clear suppression only after VPN permission is granted (or
-                            // when this tunnel mode does not require that permission).
-                            // A denied permission must leave manual disconnect durable.
                             if (!intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false) &&
                                 !MainActivity.allowPreferredVpnAutoStartAfterManualConnect(this@TunnelControlActivity)
                             ) {
