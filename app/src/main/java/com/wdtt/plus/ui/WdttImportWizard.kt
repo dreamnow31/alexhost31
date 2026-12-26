@@ -423,6 +423,7 @@ internal fun WdttImportWizard(
                                 offlineBackupPassword = ""
                                 var document: ByteArray? = null
                                 var database: ByteArray? = null
+                                var offlineIdentityKey: ByteArray? = null
                                 try {
                                     document = withContext(kotlinx.coroutines.Dispatchers.IO) {
                                         context.contentResolver.openInputStream(selectedUri)?.use {
@@ -435,18 +436,19 @@ internal fun WdttImportWizard(
                                     database = withContext(kotlinx.coroutines.Dispatchers.Default) {
                                         WdttOfflineBackupDecryptor.decrypt(document!!, passwordChars)
                                     }
-                                    val identityKey = ByteArray(32).also(java.security.SecureRandom()::nextBytes)
+                                    offlineIdentityKey = ByteArray(32).also(java.security.SecureRandom()::nextBytes)
                                     val sourceId = "offline-" + UUID.randomUUID().toString().replace("-", "")
                                     offlinePreview = WdttOfflineBackupPreviewBuilder.build(
                                         database!!,
                                         sourceId,
-                                        identityKey,
+                                        offlineIdentityKey!!,
                                     )
                                     status = "Локальный предпросмотр готов. Исходные пароли и VPN-ключи не включены."
                                 } finally {
                                     passwordChars.fill('\u0000')
                                     document?.fill(0)
                                     database?.fill(0)
+                                    offlineIdentityKey?.fill(0)
                                 }
                             }
                         },
