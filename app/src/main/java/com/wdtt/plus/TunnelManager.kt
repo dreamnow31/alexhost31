@@ -746,6 +746,19 @@ internal fun shouldFallbackToPrimaryVpnProfile(
             TunnelStopReason.VpnSlotUnavailable,
         )
 
+/** Preserve a manual stop or a policy/OS handover that arrives during teardown. */
+internal fun mergePendingTunnelStopReason(
+    current: TunnelStopReason?,
+    incoming: TunnelStopReason,
+): TunnelStopReason {
+    if (current?.isUserInitiated == true) return current
+    if (
+        incoming.isUserInitiated ||
+        !shouldFallbackToPrimaryVpnProfile(incoming, TUNNEL_MODE_VPN, 1)
+    ) return incoming
+    return current ?: incoming
+}
+
 enum class TunnelTransition {
     IDLE,
     STARTING,
