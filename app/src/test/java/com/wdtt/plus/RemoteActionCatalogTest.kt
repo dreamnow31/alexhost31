@@ -1,6 +1,7 @@
 package com.wdtt.plus
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -204,5 +205,10 @@ class RemoteActionCatalogTest {
 
         assertEquals("https://actions.example.org/opaque", target.primaryUrl)
         assertEquals("https://example.org/fallback", target.fallbackUrl)
+    }
+    @Test
+    fun previewBuildCannotFetchOrExecuteRemoteActions() {
+        assertFalse(remoteActionsAllowed(previewBuild = true))
+        assertTrue(remoteActionsAllowed(previewBuild = false))
     }
 }

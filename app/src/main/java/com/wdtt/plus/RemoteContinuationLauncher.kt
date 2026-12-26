@@ -66,6 +66,9 @@ object RemoteContinuationLauncher {
         device: String,
         localDocument: String? = null,
     ): RemoteLaunchTarget {
+        check(remoteActionsAllowed(BuildConfig.REMOTE_ACTION_PREVIEW)) {
+            "Удалённые продолжения отключены в предварительной сборке."
+        }
         require(capability.available && opaqueValue(capability.key)) {
             "Автоматическое заполнение недоступно для этого профиля."
         }
@@ -167,6 +170,9 @@ object RemoteContinuationLauncher {
         completion: RemoteActionCompletion,
         device: String,
     ): RemoteActionCompletionState {
+        check(remoteActionsAllowed(BuildConfig.REMOTE_ACTION_PREVIEW)) {
+            "Проверка удалённого результата отключена в предварительной сборке."
+        }
         require(
             completion.available &&
                 safeServiceUrl(completion.url) &&
@@ -200,6 +206,9 @@ object RemoteContinuationLauncher {
         target: RemoteLaunchTarget,
         authTabLauncher: ActivityResultLauncher<Intent>? = null,
     ) {
+        check(remoteActionsAllowed(BuildConfig.REMOTE_ACTION_PREVIEW)) {
+            "Открытие удалённых продолжений отключено в предварительной сборке."
+        }
         require(safeExternalUrl(target.primaryUrl)) { "Адрес продолжения повреждён." }
         val handlerPackages = target.handlerPackages()
         require(handlerPackages.size <= MAX_HANDLER_PACKAGES) {

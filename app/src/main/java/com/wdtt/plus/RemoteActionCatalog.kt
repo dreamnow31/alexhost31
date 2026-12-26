@@ -70,6 +70,8 @@ data class RemoteActionForm(
 
 class RemoteActionExecutionException(message: String) : IllegalStateException(message)
 
+internal fun remoteActionsAllowed(previewBuild: Boolean): Boolean = !previewBuild
+
 data class RemoteActionCatalog(
     val actions: Map<String, RemoteUiAction> = emptyMap(),
 ) {
@@ -93,11 +95,14 @@ object RemoteActionCatalogGateway {
     private var cachedCatalog = RemoteActionCatalog.Empty
 
     fun hasFreshCache(): Boolean =
-        System.currentTimeMillis() - cachedAt in 0 until CACHE_TTL_MS
+        remoteActionsAllowed(BuildConfig.REMOTE_ACTION_PREVIEW) &&
+            System.currentTimeMillis() - cachedAt in 0 until CACHE_TTL_MS
 
-    fun cached(): RemoteActionCatalog = cachedCatalog
+    fun cached(): RemoteActionCatalog =
+        if (remoteActionsAllowed(BuildConfig.REMOTE_ACTION_PREVIEW)) cachedCatalog else RemoteActionCatalog.Empty
 
     suspend fun fetch(force: Boolean = false): RemoteActionCatalog {
+        if (!remoteActionsAllowed(BuildConfig.REMOTE_ACTION_PREVIEW)) return RemoteActionCatalog.Empty
         val now = System.currentTimeMillis()
         if (!force && now - cachedAt in 0 until CACHE_TTL_MS) return cachedCatalog
         return withContext(Dispatchers.IO) {
@@ -117,8 +122,12 @@ object RemoteActionCatalogGateway {
     }
 
     suspend fun fetchQuestionAction(): RemoteUiAction? =
-        withContext(Dispatchers.IO) {
-            runCatching { request(context = "question").at("about") }.getOrNull()
+        if (!remoteActionsAllowed(BuildConfig.REMOTE_ACTION_PREVIEW)) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching { request(context = "question").at("about") }.getOrNull()
+            }
         }
 
     suspend fun execute(
@@ -126,6 +135,9 @@ object RemoteActionCatalogGateway {
         requestId: String,
         value: String,
     ): RemoteLaunchTarget = withContext(Dispatchers.IO) {
+        if (!remoteActionsAllowed(BuildConfig.REMOTE_ACTION_PREVIEW)) {
+            throw RemoteActionExecutionException("Удалённые действия отключены в предварительной сборке.")
+        }
         require(validOpaqueToken(form.token)) { "Действие устарело. Обновите экран." }
         require(safeExternalUrl(form.submitUrl)) { "Получен небезопасный адрес действия." }
         require(runCatching { UUID.fromString(requestId) }.isSuccess) {
@@ -416,10 +428,14 @@ object RemoteActionCatalogGateway {
 
 object RemoteUiActionLauncher {
     suspend fun open(context: Context, action: RemoteUiAction): Boolean =
-        withContext(Dispatchers.Main.immediate) {
-            runCatching {
-                RemoteContinuationLauncher.launch(context, action.target)
-                true
-            }.getOrDefault(false)
+        if (!remoteActionsAllowed(BuildConfig.REMOTE_ACTION_PREVIEW)) {
+            false
+        } else {
+            withContext(Dispatchers.Main.immediate) {
+                runCatching {
+                    RemoteContinuationLauncher.launch(context, action.target)
+                    true
+                }.getOrDefault(false)
+            }
         }
 }
