@@ -222,3 +222,27 @@ func (a *API) adminRevokeAddon(w http.ResponseWriter, r *http.Request) {
 	if err!=nil{if strings.Contains(err.Error(),"invalid"){writeError(w,http.StatusBadRequest,"invalid account or add-on ID")}else{writeError(w,http.StatusInternalServerError,"could not revoke add-on")};return}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+func (a *API) adminListRegions(w http.ResponseWriter, r *http.Request) {
+	token, ok := a.requireAdminRequest(w, r)
+	if !ok {
+		return
+	}
+	store, ok := a.store.(interface {
+		ListAdminRegions(string) (AccountLocations, error)
+	})
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "administrator region listing requires PostgreSQL storage")
+		return
+	}
+	result, err := store.ListAdminRegions(token)
+	if err != nil {
+		if errors.Is(err, ErrInvalidAccountSession) {
+			writeError(w, http.StatusUnauthorized, "administrator session expired or revoked")
+		} else {
+			writeError(w, http.StatusInternalServerError, "could not list target regions")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
