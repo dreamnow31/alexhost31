@@ -40,6 +40,7 @@ func NewHTTPHandlerWithYooMoney(store AccountStore,cfg YooMoneyConfig)http.Handl
  m.HandleFunc("POST /api/v1/account/payments/yoomoney",a.createYooMoneyPayment)
  m.HandleFunc("POST /api/v1/payments/yoomoney/notify",a.yooMoneyNotification)
  m.HandleFunc("GET /api/v1/admin/me",a.adminMe)
+ m.HandleFunc("POST /api/v1/admin/tarvis-imports",a.adminStageTarvisImport)
  m.HandleFunc("GET /api/v1/admin/accounts",a.adminListAccounts)
  m.HandleFunc("POST /api/v1/admin/accounts",a.adminCreateAccount)
  m.HandleFunc("GET /api/v1/admin/accounts/{accountID}",a.adminGetAccount)
