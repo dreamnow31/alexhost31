@@ -248,7 +248,7 @@ internal fun readBoundedTransferText(input: InputStream): String {
             if (count < 0) break
             if (count == 0) continue
             total += count
-            require(total <= 5 * 1024 * 1024) { "Файл передачи слишком большой." }
+            require(total <= MAX_TRANSFER_BYTES) { "Файл передачи слишком большой." }
             output.write(buffer, 0, count)
         }
         val bytes = output.toByteArray()
