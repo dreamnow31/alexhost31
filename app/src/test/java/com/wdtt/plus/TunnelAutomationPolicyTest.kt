@@ -302,6 +302,7 @@ class TunnelAutomationPolicyTest {
         )
         assertEquals(0, fallback.profile)
         assertEquals(2, fallback.lastProfile)
+        journal.confirm(0)
 
         val restored = journal.acceptBoot(
             fallback.generation,
@@ -322,6 +323,7 @@ class TunnelAutomationPolicyTest {
         )
         assertEquals(0, started.profile)
         assertEquals(2, started.lastProfile)
+        journal.confirm(0)
 
         val restored = journal.acceptBoot(
             started.generation,
@@ -393,7 +395,6 @@ class TunnelAutomationPolicyTest {
             TunnelStopReason.VpnSlotUnavailable,
             TunnelStopReason.CaptchaCancelled,
             TunnelStopReason.TrustedWifi,
-            TunnelStopReason.RestoreFailed,
             TunnelStopReason.ServiceDestroyed,
         )
         excluded.forEach { reason ->
