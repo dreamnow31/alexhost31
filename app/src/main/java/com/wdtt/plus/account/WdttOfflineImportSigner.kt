@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.time.Instant
 import javax.crypto.Mac
 import javax.crypto.SecretKey
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Exact Android counterpart of accountapi.wdttOfflineRecordSignaturePayload.
@@ -43,16 +44,19 @@ internal object WdttOfflineImportSigner {
         require(identityKey.algorithm.equals("HmacSHA256", ignoreCase = true))
         require(sourceNamespace.matches(Regex("offline-[0-9a-f]{32}")))
         val payload = signaturePayload(sourceNamespace, record)
+        val encodedKey = identityKey.encoded
+            ?: throw IllegalArgumentException("offline WDTT identity key is not exportable")
         val mac = Mac.getInstance("HmacSHA256")
         var signature: ByteArray? = null
         try {
-            mac.init(identityKey)
+            mac.init(SecretKeySpec(encodedKey, "HmacSHA256"))
             signature = mac.doFinal(payload)
             return signature.joinToString("") {
                 (it.toInt() and 0xff).toString(16).padStart(2, '0')
             }
         } finally {
             payload.fill(0)
+            encodedKey.fill(0)
             signature?.fill(0)
             mac.reset()
         }
