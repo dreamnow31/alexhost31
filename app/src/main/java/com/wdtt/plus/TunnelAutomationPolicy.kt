@@ -39,9 +39,6 @@ internal class PreferredVpnAutoStartGate {
     fun releaseClaim() {
         claimed = false
     }
-
-    @Synchronized
-    fun mayStart(): Boolean = true
 }
 
 /** A persisted manual disconnect always wins over automatic boot/service restoration. */
