@@ -147,3 +147,5 @@ A stage is complete only when code is reviewed, relevant automated checks pass, 
 - WDTT SSRF transport review follow-up: supplied TLS server-name overrides are now rejected unless they match the configured panel hostname, preventing caller-provided transport settings from weakening hostname verification. A dedicated regression test is included; Account API CI is rerunning.
 
 - WDTT public-IP validation now also rejects special-purpose IPv4/IPv6 ranges that can pass broad global-unicast checks, including NAT64, 6to4, IETF protocol assignments, deprecated relay space, and documentation ranges; regression cases are included.
+
+- Offline WDTT backup preview: the temporary HMAC identity key used for local source/device fingerprints is now wiped after preview construction, including validation failures, alongside the password and decrypted buffers. PR #261 CI is rerunning.
