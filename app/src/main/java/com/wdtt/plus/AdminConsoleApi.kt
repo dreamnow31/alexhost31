@@ -190,6 +190,46 @@ private fun JSONObject.requiredAdminInt(key: String, min: Int, max: Int): Int {
     return value.toInt()
 }
 
+internal fun parseAdminImportRegions(response: JSONObject): List<AdminConsoleRegion> {
+    val regions = response.opt("regions") as? JSONArray
+        ?: throw IllegalArgumentException("Account API вернул некорректный список локаций.")
+    require(regions.length() <= 100) { "Account API вернул слишком много локаций." }
+    val seenIds = mutableSetOf<String>()
+    return buildList {
+        for (index in 0 until regions.length()) {
+            val item = regions.opt(index) as? JSONObject
+                ?: throw IllegalArgumentException("Account API вернул некорректную локацию.")
+            val id = item.requiredAdminString("id", 64)
+            require(id.matches(Regex("^[A-Za-z0-9._-]{1,64}$")) && seenIds.add(id)) {
+                "Account API вернул некорректный идентификатор локации."
+            }
+            val countryCode = item.requiredAdminString("country_code", 2)
+            require(countryCode.matches(Regex("^[A-Za-z]{2}$"))) {
+                "Account API вернул некорректный код страны локации."
+            }
+            val status = item.requiredAdminString("status", 32)
+            require(status != "offline") { "Account API вернул недоступную локацию." }
+            val maintenance = item.opt("maintenance") as? Boolean
+                ?: throw IllegalArgumentException("Account API вернул некорректный статус обслуживания локации.")
+            require(!maintenance) { "Account API вернул локацию на обслуживании." }
+            val loadPercent = if (!item.has("load_percent") || item.isNull("load_percent")) {
+                null
+            } else {
+                item.requiredAdminInt("load_percent", 0, 100)
+            }
+            add(AdminConsoleRegion(
+                id = id,
+                name = item.requiredAdminString("name", 80),
+                countryCode = countryCode,
+                city = item.requiredAdminString("city", 80),
+                status = status,
+                loadPercent = loadPercent,
+                maintenance = maintenance,
+            ))
+        }
+    }
+}
+
 internal fun parseAdminTarvisImportOperation(response: JSONObject): AdminTarvisImportOperation {
     val operationId = response.requiredAdminString("operation_id", 36)
     require(adminTarvisOperationIdPattern.matches(operationId)) {
@@ -411,21 +451,7 @@ class AdminConsoleApi(context: Context) {
 
 
     suspend fun listTarvisImportRegions() = withContext(Dispatchers.IO) {
-        val array = request("GET", "/api/v1/admin/tarvis-import-regions").optJSONArray("regions") ?: JSONArray()
-        buildList {
-            for (i in 0 until array.length()) {
-                val item = array.getJSONObject(i)
-                add(AdminConsoleRegion(
-                    id = item.getString("id"),
-                    name = item.optString("name"),
-                    countryCode = item.optString("country_code"),
-                    city = item.optString("city"),
-                    status = item.optString("status"),
-                    loadPercent = if (item.isNull("load_percent")) null else item.optInt("load_percent"),
-                    maintenance = item.optBoolean("maintenance"),
-                ))
-            }
-        }
+        parseAdminImportRegions(request("GET", "/api/v1/admin/tarvis-import-regions"))
     }
 
     suspend fun stageTarvisImport(
