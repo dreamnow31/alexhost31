@@ -1,6 +1,7 @@
 package com.wdtt.plus.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AccountStatusPresentationTest {
@@ -30,9 +31,9 @@ class AccountStatusPresentationTest {
     @Test
     fun deviceRevocationPromptNamesTheTargetAndExplainsAccessImpact() {
         val message = deviceRevocationConfirmationMessage("Мой телефон")
-        assertEquals(true, message.contains("«Мой телефон»"))
-        assertEquals(true, message.contains("потеряет доступ к аккаунту и VPN"))
-        assertEquals(true, message.contains("не удаляет сам аккаунт"))
+        assertTrue(message.contains("«Мой телефон»"))
+        assertTrue(message.contains("потеряет доступ к аккаунту и VPN"))
+        assertTrue(message.contains("не удаляет сам аккаунт"))
     }
 
     @Test
