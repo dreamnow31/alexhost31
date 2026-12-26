@@ -2,14 +2,19 @@ package com.wdtt.plus.account
 
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
+import java.nio.charset.CharacterCodingException
 
 /** Decode untrusted backup bytes without silently replacing malformed UTF-8. */
 internal fun decodeWdttUtf8(bytes: ByteArray): String =
-    Charsets.UTF_8.newDecoder()
-        .onMalformedInput(CodingErrorAction.REPORT)
-        .onUnmappableCharacter(CodingErrorAction.REPORT)
-        .decode(ByteBuffer.wrap(bytes))
-        .toString()
+    try {
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes))
+            .toString()
+    } catch (_: CharacterCodingException) {
+        throw IllegalArgumentException("Invalid UTF-8 input")
+    }
 
 /**
  * Reject adversarially deep JSON before org.json recursively materializes objects.
