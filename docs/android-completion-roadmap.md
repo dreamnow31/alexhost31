@@ -111,3 +111,6 @@ A stage is complete only when code is reviewed, relevant automated checks pass, 
 - Latest PR #261 head: `55cd52e30ca72552b9cd7eecfb2fd50b94b60eaf`. No workflow run or commit status was returned for this head at the last check; validation remains pending, not passed.
 
 - Follow-up hardening on PR #261 adds a 64-level JSON nesting guard before `org.json` materialization for the encrypted envelope, decrypted backup, and preview database; a regression test verifies deeply nested input is rejected and the password buffer is wiped. Latest tested-source head is recorded on PR #261; CI must still run before merge.
+
+
+- PR #255 latest hardening: the WDTT import wizard now clears its in-memory admin password, admin bearer token, source-panel password, recovery password, and one-time setup-token result references when the dialog is disposed. Clipboard cleanup runs before dropping the token references so the existing sensitive-clipboard safeguard remains effective. CI for this new head is pending; do not treat the earlier green run as validation of this follow-up.
