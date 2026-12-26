@@ -18,6 +18,7 @@ func(a *API)registerWDTTImportRoutes(m *http.ServeMux) {
  m.HandleFunc("GET /admin/import/wdtt/app.js",a.adminWDTTImportJS)
  m.Handle("POST /api/v1/admin/import/wdtt/preview",a.requireAdminPermission("clients.import.preview",http.HandlerFunc(a.adminPreviewWDTTImport)))
  a.registerWDTTImportCommitRoutes(m)
+ registerWDTTOfflineImportRoutes(a,m)
 }
 
 func(a *API)adminPreviewWDTTImport(w http.ResponseWriter,r *http.Request) {
