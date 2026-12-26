@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,12 +18,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,8 +34,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.wdtt.plus.AdminConsoleApi
+import com.wdtt.plus.AdminConsolePlan
+import com.wdtt.plus.AdminConsoleRegion
+import com.wdtt.plus.AdminTarvisImportOperation
 import com.wdtt.plus.TarvisImportPreview
 import com.wdtt.plus.TarvisImportPreviewClient
 import com.wdtt.plus.TarvisImportPreviewParser
@@ -53,7 +63,7 @@ import kotlinx.coroutines.withContext
 private const val MAX_TARVIS_FILE_BYTES = 24_000_000
 
 @Composable
-fun TarvisImportTab() {
+fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     DisposableEffect(activity) {
@@ -72,12 +82,40 @@ fun TarvisImportTab() {
     var preview by remember { mutableStateOf<TarvisImportPreview?>(null) }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var stagingBusy by remember { mutableStateOf(false) }
+    var regions by remember { mutableStateOf(emptyList<AdminConsoleRegion>()) }
+    var selectedRegionId by remember { mutableStateOf("") }
+    var selectedPlanId by remember { mutableStateOf("") }
+    var durationDaysText by remember { mutableStateOf("30") }
+    var showRegionMenu by remember { mutableStateOf(false) }
+    var showPlanMenu by remember { mutableStateOf(false) }
+    var stagedOperation by remember { mutableStateOf<AdminTarvisImportOperation?>(null) }
+
+    val activePlans = plans.filter { it.isActive }
+    val selectedRegion = regions.firstOrNull { it.id == selectedRegionId }
+    val selectedPlan = activePlans.firstOrNull { it.id == selectedPlanId }
+
+    LaunchedEffect(api) {
+        try {
+            regions = api.listRegions()
+            if (selectedRegionId.isBlank()) selectedRegionId = regions.firstOrNull()?.id.orEmpty()
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            error = failure.message ?: "Не удалось загрузить список регионов."
+        }
+    }
+    LaunchedEffect(activePlans) {
+        if (selectedPlanId.isBlank() || activePlans.none { it.id == selectedPlanId }) {
+            selectedPlanId = activePlans.firstOrNull()?.id.orEmpty()
+        }
+    }
 
     val documentPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         selectedUri = uri
         preview = null
+        stagedOperation = null
         error = ""
         password = ""
     }
@@ -161,10 +199,86 @@ fun TarvisImportTab() {
                 }
             }
             Text(
-                "Безопасный предпросмотр. На сервер ничего не отправлено и учётные записи не изменены.",
+                "Проверьте список клиентов. Следующий шаг отправит только очищенные метаданные в очередь; учётные записи и VPN-подключения на этом этапе ещё не создаются.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
             )
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Параметры импорта", style = MaterialTheme.typography.titleMedium)
+                    Box {
+                        OutlinedButton(
+                            onClick = { showRegionMenu = true },
+                            enabled = !busy && !stagingBusy && regions.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(selectedRegion?.let { "${it.name} · ${it.countryCode}" } ?: "Выберите целевой регион")
+                        }
+                        DropdownMenu(expanded = showRegionMenu, onDismissRequest = { showRegionMenu = false }) {
+                            regions.forEach { region ->
+                                DropdownMenuItem(
+                                    text = { Text("${region.name} · ${region.countryCode}") },
+                                    onClick = { selectedRegionId = region.id; showRegionMenu = false },
+                                )
+                            }
+                        }
+                    }
+                    Box {
+                        OutlinedButton(
+                            onClick = { showPlanMenu = true },
+                            enabled = !busy && !stagingBusy && activePlans.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(selectedPlan?.name ?: "Выберите целевой тариф")
+                        }
+                        DropdownMenu(expanded = showPlanMenu, onDismissRequest = { showPlanMenu = false }) {
+                            activePlans.forEach { plan ->
+                                DropdownMenuItem(
+                                    text = { Text(plan.name) },
+                                    onClick = { selectedPlanId = plan.id; showPlanMenu = false },
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = durationDaysText,
+                        onValueChange = { durationDaysText = it.filter(Char::isDigit).take(4) },
+                        label = { Text("Срок подписки, дней (1–3650)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        enabled = !busy && !stagingBusy,
+                    )
+                    Button(
+                        onClick = {
+                            val resultPreview = preview ?: return@Button
+                            val days = durationDaysText.toIntOrNull() ?: return@Button
+                            val regionId = selectedRegionId
+                            val planId = selectedPlanId
+                            stagingBusy = true
+                            error = ""
+                            stagedOperation = null
+                            scope.launch {
+                                try {
+                                    stagedOperation = api.stageTarvisImport(regionId, planId, days, resultPreview)
+                                } catch (failure: Exception) {
+                                    if (failure is CancellationException) throw failure
+                                    error = failure.message ?: "Не удалось поставить импорт в очередь."
+                                } finally {
+                                    stagingBusy = false
+                                }
+                            }
+                        },
+                        enabled = !busy && !stagingBusy && selectedRegion != null && selectedPlan != null &&
+                            durationDaysText.toIntOrNull()?.let { it in 1..3650 } == true && result.clients.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (stagingBusy) "Отправка метаданных..." else "Поставить импорт в очередь") }
+                    stagedOperation?.let { operation ->
+                        Text("Операция создана: ${operation.operationId}", style = MaterialTheme.typography.bodySmall)
+                        Text("Состояние: ${operation.state} · Клиентов: ${operation.clientCount}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
