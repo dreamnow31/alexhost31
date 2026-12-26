@@ -435,4 +435,34 @@ class WdttOfflineBackupPreviewBuilderTest {
     }
 
 
+    @Test
+    fun keepsOversizedDeviceIdListsVisibleButNotImportable() {
+        val ids = (1..21).joinToString(",") { "\"device-$it\"" }
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "many-devices":{
+                  "label":"Many devices",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":25,
+                  "device_ids":[$ids]
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "e".repeat(32),
+            SecretKeySpec(ByteArray(32) { 15 }, "HmacSHA256"),
+        )
+        val client = preview.clients.single()
+        assertEquals(21, client.deviceIds.size)
+        assertEquals(21, client.boundDevices)
+        assertFalse(isWdttOfflinePreviewClientSelectable(client))
+    }
+
+
 }
