@@ -1,7 +1,10 @@
 package com.wdtt.plus.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.net.Uri
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +25,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +45,16 @@ import com.wdtt.plus.TarvisImportPreviewClient
 import com.wdtt.plus.TarvisImportPreviewParser
 import com.wdtt.plus.WdttTransferCodec
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,6 +64,17 @@ private const val MAX_TARVIS_FILE_BYTES = 24_000_000
 @Composable
 fun TarvisImportTab(api: AdminConsoleApi) {
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    DisposableEffect(activity) {
+        val window = activity?.window
+        val hadSecureFlag = window?.attributes?.flags?.and(WindowManager.LayoutParams.FLAG_SECURE) != 0
+        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            if (window != null && !hadSecureFlag) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+    }
     val scope = rememberCoroutineScope()
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
     var password by remember { mutableStateOf("") }
@@ -134,7 +158,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                             preview = withContext(Dispatchers.IO) {
                                 val encryptedBytes = readBoundedDocument(context, uri)
                                 try {
-                                    val encryptedDocument = encryptedBytes.toString(Charsets.UTF_8)
+                                    val encryptedDocument = decodeTarvisUtf8Strict(encryptedBytes)
                                     val decrypted = WdttTransferCodec.decryptServerBackup(encryptedDocument, secret)
                                     TarvisImportPreviewParser.parse(
                                         decrypted,
@@ -147,11 +171,12 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                             }
                         } catch (failure: Exception) {
                             secret.fill('\u0000')
+                            if (failure is CancellationException) throw failure
                             error = failure.message ?: "Не удалось прочитать резервную копию."
                         } finally {
                             busy = false
                         }
-                    }
+                    }.also { job -> job.invokeOnCompletion { secret.fill('\u0000') } }
                 },
                 enabled = !busy && !stageBusy && selectedUri != null && password.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
@@ -304,7 +329,7 @@ private fun TarvisImportClientCard(client: TarvisImportPreviewClient) {
             )
             Text(
                 if (client.neverExpires) "Срок: бессрочно"
-                else "Окончание: ${client.expiresAtUnix ?: "не указано"}",
+                else "Окончание: ${formatImportExpiry(client.expiresAtUnix)}",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text("Трафик: ↓ ${formatImportBytes(client.downBytes)} · ↑ ${formatImportBytes(client.upBytes)}")
@@ -324,27 +349,65 @@ private fun TarvisImportClientCard(client: TarvisImportPreviewClient) {
     }
 }
 
-private fun readBoundedDocument(context: Context, uri: Uri): ByteArray {
-    val input = context.contentResolver.openInputStream(uri)
-        ?: throw IllegalArgumentException("Не удалось открыть выбранный файл.")
-    input.use { stream ->
-        val output = ByteArrayOutputStream()
-        val buffer = ByteArray(16 * 1024)
-        var total = 0
-        while (true) {
-            val count = stream.read(buffer)
-            if (count < 0) break
-            total += count
-            require(total in 1..MAX_TARVIS_FILE_BYTES) { "Файл резервной копии слишком большой." }
-            output.write(buffer, 0, count)
-        }
-        buffer.fill(0)
-        return output.toByteArray()
+private fun Context.findActivity(): Activity? {
+    var current: Context = this
+    while (current is ContextWrapper && current !is Activity) {
+        current = current.baseContext
+    }
+    return current as? Activity
+}
+
+private class WipingByteArrayOutputStream : ByteArrayOutputStream() {
+    fun wipe() {
+        buf.fill(0)
+        reset()
     }
 }
 
-private fun formatImportBytes(value: Long): String = when {
-    value >= 1_000_000_000L -> "${value / 1_000_000_000.0} GB"
-    value >= 1_000_000L -> "${value / 1_000_000.0} MB"
+private fun readBoundedDocument(context: Context, uri: Uri): ByteArray {
+    val input = context.contentResolver.openInputStream(uri)
+        ?: throw IllegalArgumentException("Не удалось открыть выбранный файл.")
+    return input.use(::readBoundedTarvisStream)
+}
+
+internal fun readBoundedTarvisStream(input: InputStream): ByteArray {
+    val output = WipingByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    try {
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (count == 0) continue
+            total += count
+            require(total <= MAX_TARVIS_FILE_BYTES) { "Файл резервной копии слишком большой." }
+            output.write(buffer, 0, count)
+        }
+        require(total in 1..MAX_TARVIS_FILE_BYTES) { "Файл резервной копии пуст или слишком большой." }
+        return output.toByteArray()
+    } finally {
+        buffer.fill(0)
+        output.wipe()
+    }
+}
+
+internal fun decodeTarvisUtf8Strict(bytes: ByteArray): String = try {
+    StandardCharsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes))
+        .toString()
+} catch (_: CharacterCodingException) {
+    throw IllegalArgumentException("Файл резервной копии содержит некорректный UTF-8.")
+}
+
+internal fun formatImportBytes(value: Long): String = when {
+    value >= 1_000_000_000L -> "%.2f GB".format(Locale.ROOT, value / 1_000_000_000.0)
+    value >= 1_000_000L -> "%.2f MB".format(Locale.ROOT, value / 1_000_000.0)
     else -> "$value B"
 }
+
+internal fun formatImportExpiry(unixSeconds: Long?): String =
+    unixSeconds?.let {
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it * 1_000L))
+    } ?: "не указано"
