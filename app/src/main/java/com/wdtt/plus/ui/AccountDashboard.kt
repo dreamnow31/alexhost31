@@ -73,6 +73,7 @@ import com.wdtt.plus.account.AccountTariffs
 import com.wdtt.plus.account.AccountSubscription
 import com.wdtt.plus.account.TariffPurchase
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -316,6 +317,7 @@ fun AccountDashboard(
                                         }
                                     }
                                     password = ""
+                                    username = ""
                                     passwordVisible = false
                                     // The accessToken change triggers the single canonical dashboard load below.
                                     accessToken = token
@@ -719,20 +721,40 @@ fun AccountDashboard(
                     val token = accessToken
                     scope.launch {
                         isBusy = true
-                        runCatching { if (token != null) api.logout(token) }
-                        withContext(Dispatchers.IO) { sessionStore.clear() }
-                        accessToken = null
-                        summary = null
-                        tariffs = null
-                        devices = emptyList()
-                        devicePolicy = null
-                        locations = null
-                        locationMessage = null
-                        billingHistory = null
-                        billingHistoryMessage = null
-                        password = ""
-                        errorMessage = null
-                        isBusy = false
+                        try {
+                            performAccountLogout(
+                                token = token,
+                                logout = { api.logout(it) },
+                                clearSession = {
+                                    withContext(Dispatchers.IO) { sessionStore.clear() }
+                                },
+                                onLocalSessionCleared = { serverConfirmed ->
+                                    accessToken = null
+                                    summary = null
+                                    tariffs = null
+                                    selectedDeviceToRevoke = null
+                                    selectedPlan = null
+                                    selectedCancellation = null
+                                    plans = emptyList()
+                                    devices = emptyList()
+                                    devicePolicy = null
+                                    locations = null
+                                    locationMessage = null
+                                    billingHistory = null
+                                    billingHistoryMessage = null
+                                    password = ""
+                                    username = ""
+                                    passwordVisible = false
+                                    errorMessage = if (serverConfirmed) null else
+                                        "Локальная сессия удалена, но сервер не подтвердил выход. При следующем запросе потребуется повторный вход."
+                                },
+                            )
+                        } catch (error: Exception) {
+                            if (error is CancellationException) throw error
+                            errorMessage = "Не удалось безопасно очистить сохранённую сессию. Повторите выход."
+                        } finally {
+                            isBusy = false
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -1110,6 +1132,34 @@ private fun formatBytes(bytes: Long): String {
     if (bytes < 0) return "—"
     if (bytes < 1_000_000_000L) return String.format(Locale.getDefault(), "%.0f МБ", bytes / 1_000_000.0)
     return String.format(Locale.getDefault(), "%.2f ГБ", bytes / 1_000_000_000.0)
+}
+
+internal suspend fun performAccountLogout(
+    token: String?,
+    logout: suspend (String) -> Unit,
+    clearSession: suspend () -> Unit,
+    onLocalSessionCleared: (serverConfirmed: Boolean) -> Unit = {},
+): Boolean {
+    var serverConfirmed = token == null
+    var cancellation: CancellationException? = null
+    if (token != null) {
+        try {
+            logout(token)
+            serverConfirmed = true
+        } catch (error: CancellationException) {
+            cancellation = error
+        } catch (_: Exception) {
+            serverConfirmed = false
+        }
+    }
+
+    // Local revocation and in-memory UI cleanup must finish even if the screen coroutine is cancelled.
+    withContext(NonCancellable) {
+        clearSession()
+        onLocalSessionCleared(serverConfirmed)
+    }
+    cancellation?.let { throw it }
+    return serverConfirmed
 }
 
 internal fun billingHistoryKindLabel(kind: String): String = when (kind) {
