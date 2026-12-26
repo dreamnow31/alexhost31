@@ -19,7 +19,8 @@ concurrency:
 jobs:
   go:
     name: Go tests and account API builds
-    runs-on: ubuntu-latest
+    # Trusted branch pushes use the VPS runner; pull requests stay on GitHub-hosted runners.
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted","linux","x64","alexhost31-trusted"]') }}
     services:
       postgres:
         image: postgres:16
