@@ -1100,17 +1100,18 @@ private fun formatBytes(bytes: Long): String {
     return String.format(Locale.getDefault(), "%.2f ГБ", bytes / 1_000_000_000.0)
 }
 
-internal fun billingHistoryKindLabel(kind: String): String = when (kind) {
+internal fun billingHistoryKindLabel(kind: String): String = when (kind.trim().lowercase()) {
     "top_up" -> "Пополнение баланса"
     "refund" -> "Возврат средств"
     "payment" -> "Платёж"
     "subscription_charge" -> "Оплата подписки"
     "tariff_purchase" -> "Покупка тарифа"
     "device_charge" -> "Оплата дополнительного устройства"
-    else -> kind.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    else -> kind.trim().takeIf { it.isNotEmpty() }?.replace('_', ' ')?.replaceFirstChar { it.uppercase() }
+        ?: "Тип операции неизвестен"
 }
 
-internal fun billingHistoryStatusLabel(status: String): String = when (status.lowercase()) {
+internal fun billingHistoryStatusLabel(status: String): String = when (status.trim().lowercase()) {
     "completed", "confirmed", "succeeded" -> "Успешно"
     "pending", "processing" -> "В обработке"
     "refunded" -> "Возвращено"
