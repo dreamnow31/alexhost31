@@ -21,6 +21,12 @@ import javax.crypto.spec.SecretKeySpec
  * integrity-checked passwords.json database; all other decrypted backup material
  * is validated and immediately discarded.
  */
+internal data class WdttDecodedOfflineDocument(
+    val database: ByteArray,
+    val sourceHost: String?,
+    val backupVersion: Int?,
+)
+
 internal object WdttOfflineBackupDecryptor {
     const val MAX_DOCUMENT_BYTES = 24_000_000
     private const val MAX_PLAINTEXT_BYTES = 16_000_000
@@ -44,7 +50,14 @@ internal object WdttOfflineBackupDecryptor {
      * Accepts an encrypted .wdtt server backup or a supported plaintext passwords.json export.
      * Plain JSON exports never require a backup password and are copied only into transient memory.
      */
-    fun decodeSelectedDocument(document: ByteArray, displayName: String, password: CharArray): ByteArray {
+    fun decodeSelectedDocument(document: ByteArray, displayName: String, password: CharArray): ByteArray =
+        decodeSelectedDocumentWithMetadata(document, displayName, password).database
+
+    fun decodeSelectedDocumentWithMetadata(
+        document: ByteArray,
+        displayName: String,
+        password: CharArray,
+    ): WdttDecodedOfflineDocument {
         require(document.isNotEmpty() && document.size <= MAX_DOCUMENT_BYTES)
         require(
             displayName.isBlank() ||
@@ -53,7 +66,7 @@ internal object WdttOfflineBackupDecryptor {
         ) { "unsupported WDTT export file extension" }
         if (isEncryptedServerBackup(document)) {
             require(password.isNotEmpty()) { "backup password is required for encrypted .wdtt files" }
-            return decrypt(document, password)
+            return decryptWithMetadata(document, password)
         }
         require(displayName.endsWith(".json", ignoreCase = true)) {
             "unencrypted files must be a supported .json export"
@@ -62,11 +75,15 @@ internal object WdttOfflineBackupDecryptor {
         val root = JSONObject(decodeWdttJsonUtf8(document))
         require(root.opt("main_password") is String)
         require(root.opt("passwords") is JSONObject && root.opt("devices") is JSONObject)
-        return document.copyOf()
+        val sourceHost = (root.opt("source_host") as? String)?.takeIf(::validBackupHost)
+        return WdttDecodedOfflineDocument(document.copyOf(), sourceHost, null)
     }
 
     /** Returns only verified passwords.json bytes. Caller owns and must wipe the result. */
-    fun decrypt(document: ByteArray, password: CharArray): ByteArray {
+    fun decrypt(document: ByteArray, password: CharArray): ByteArray =
+        decryptWithMetadata(document, password).database
+
+    fun decryptWithMetadata(document: ByteArray, password: CharArray): WdttDecodedOfflineDocument {
         var salt: ByteArray? = null
         var nonce: ByteArray? = null
         var ciphertext: ByteArray? = null
@@ -120,7 +137,11 @@ internal object WdttOfflineBackupDecryptor {
                 database.fill(0)
                 throw error
             }
-            return database
+            return WdttDecodedOfflineDocument(
+                database = database,
+                sourceHost = requiredString(backup, "source_host"),
+                backupVersion = requiredInt(backup, "version"),
+            )
         } catch (_: Exception) {
             throw IllegalArgumentException("invalid TARVIS backup or password")
         } finally {
