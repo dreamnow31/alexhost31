@@ -15,6 +15,8 @@ func validTarvisStageRequestForTest() TarvisImportStageRequest {
 		RequestSHA256: requestDigest,
 		SourceFormatVersion: 4,
 		Clients: []TarvisImportStageClient{{
+			TargetPlanID: "tarvis-basic",
+			DurationDays: 30,
 			SourceRecordSHA256: sourceDigest,
 			SourceStatus: "active",
 			TrafficBytes: 1024,
