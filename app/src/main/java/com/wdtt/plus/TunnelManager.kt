@@ -724,6 +724,27 @@ enum class TunnelStopReason(val displayText: String) {
     val isUserInitiated: Boolean get() = this == User || this == Shortcut
 }
 
+/**
+ * A failed secondary VPN profile may fall back to the primary free profile.
+ * Explicit user stops, trusted-Wi-Fi pauses, cancelled challenges and Android
+ * VPN-slot handovers must never trigger a competing automatic connection.
+ */
+internal fun shouldFallbackToPrimaryVpnProfile(
+    reason: TunnelStopReason,
+    tunnelMode: String,
+    stoppedProfileIndex: Int?,
+): Boolean =
+    tunnelMode == TUNNEL_MODE_VPN &&
+        stoppedProfileIndex in 1 until VPN_PROFILE_COUNT &&
+        reason !in setOf(
+            TunnelStopReason.User,
+            TunnelStopReason.Shortcut,
+            TunnelStopReason.TrustedWifi,
+            TunnelStopReason.CaptchaCancelled,
+            TunnelStopReason.VpnSlotTransferred,
+            TunnelStopReason.VpnSlotUnavailable,
+        )
+
 enum class TunnelTransition {
     IDLE,
     STARTING,
