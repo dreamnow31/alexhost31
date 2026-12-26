@@ -149,3 +149,5 @@ A stage is complete only when code is reviewed, relevant automated checks pass, 
 - WDTT public-IP validation now also rejects special-purpose IPv4/IPv6 ranges that can pass broad global-unicast checks, including NAT64, 6to4, IETF protocol assignments, deprecated relay space, and documentation ranges; regression cases are included.
 
 - Offline WDTT backup preview: the temporary HMAC identity key used for local source/device fingerprints is now wiped after preview construction, including validation failures, alongside the password and decrypted buffers. PR #261 CI is rerunning.
+
+- WDTT migration PR consolidation: PR #256 was closed after its changed files were compared against the newer PR #255 and PR #243. The cabinet/API/UI work is already in #255; its only additional transfer-file implementation/tests are byte-identical to #243. The cancellation-safe `TransferCenter` lifecycle from PR #244 is already present in #255, so the duplicate PR was closed as well.
