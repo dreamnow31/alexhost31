@@ -62,3 +62,43 @@ jobs:
           path: /tmp/alexhost31-legacy-import/alexhost31-legacy-import.exe
           if-no-files-found: error
           retention-days: 7
+
+  android-build:
+    name: Build Android cabinet debug APK (test artifact)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Android icon tooling
+        run: python -m pip install --disable-pip-version-check Pillow
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Assemble Android debug variant
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:assembleDebug --no-daemon
+      - name: Verify and locate generated APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find app/build -type f -path '*/outputs/apk/*/*.apk' -print | sort)
+          if [ "${#apks[@]}" -eq 0 ]; then
+            echo "Gradle completed but no APK was found under app/build."
+            find app/build/outputs -maxdepth 6 -type f -print 2>/dev/null || true
+            exit 1
+          fi
+          printf 'Found Android APK(s):\\n'
+          printf ' - %s\\n' "${apks[@]}"
+      - name: Upload Android debug APK for testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: alexhost31-android-cabinet-debug-apk
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 7
