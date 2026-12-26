@@ -220,6 +220,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private val remoteDocumentRequests = ConcurrentHashMap.newKeySet<String>()
+        private val preferredVpnAutoStartGate = PreferredVpnAutoStartGate()
         var activeActivities = 0
         var isForeground: Boolean
             get() = activeActivities > 0
@@ -258,6 +259,114 @@ class MainActivity : ComponentActivity() {
             AccessLifecycleCoordinator.refreshAllOnForeground(
                 context = this@MainActivity,
                 alreadyScheduledProfiles = profiles,
+            )
+        }
+        maybeStartPreferredVpnOnProcessLaunch()
+    }
+
+    private fun maybeStartPreferredVpnOnProcessLaunch() {
+        val isLauncherLaunch = intent.action == Intent.ACTION_MAIN &&
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+        if (!isLauncherLaunch) return
+
+        // Claim at the first launcher entry, not after asynchronous preparation.
+        // This also prevents a later foreground return from undoing a manual stop.
+        if (!preferredVpnAutoStartGate.claim()) return
+
+        lifecycleScope.launch {
+            val manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)
+            // Capture before any suspension: a manual disconnect while settings or
+            // profile preparation is pending must invalidate this queued start.
+            val journal = TunnelAutomationRuntime.journal(applicationContext)
+            var generation = journal.snapshot().generation
+            val selectedProfile = try {
+                withContext(Dispatchers.IO) {
+                    settingsStore.activeProfile.first()
+                }.coerceIn(0, VPN_PROFILE_COUNT - 1)
+            } catch (cancelled: CancellationException) {
+                preferredVpnAutoStartGate.releaseClaim()
+                throw cancelled
+            } catch (_: Exception) {
+                preferredVpnAutoStartGate.releaseClaim()
+                return@launch
+            }
+            val hasActiveTunnel = TunnelManager.running.value ||
+                TunnelManager.transition.value != TunnelTransition.IDLE
+            if (!shouldAttemptPreferredVpnOnProcessLaunch(
+                    isLauncherLaunch = isLauncherLaunch,
+                    alreadyAttemptedInProcess = false,
+                    hasActiveTunnel = hasActiveTunnel,
+                    selectedProfile = selectedProfile,
+                    manualDisconnectSuppressed = manualDisconnectSuppressed,
+                )
+            ) return@launch
+
+            var connectProfile = selectedProfile
+            var start = try {
+                withContext(Dispatchers.IO) {
+                    buildTunnelStartIntentFromSettings(this@MainActivity, selectedProfile)
+                }
+            } catch (cancelled: CancellationException) {
+                preferredVpnAutoStartGate.releaseClaim()
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+
+            // If the saved non-default profile is no longer configured, use VPN1
+            // for this session while retaining the user's selected profile as the
+            // preferred profile for the next launch/recovery attempt.
+            if (start == null && selectedProfile != 0) {
+                if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) return@launch
+                val vpn1Start = try {
+                    withContext(Dispatchers.IO) {
+                        buildTunnelStartIntentFromSettings(this@MainActivity, 0)
+                    }
+                } catch (cancelled: CancellationException) {
+                    preferredVpnAutoStartGate.releaseClaim()
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                val stateBeforeFallback = journal.snapshot()
+                val tunnelBecameActive = TunnelManager.running.value ||
+                    TunnelManager.transition.value != TunnelTransition.IDLE
+                if (vpn1Start != null &&
+                    !tunnelBecameActive &&
+                    !TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext) &&
+                    stateBeforeFallback.generation == generation
+                ) {
+                    val fallbackState = journal.startFallback(
+                        profile = 0,
+                        bootCount = TunnelAutomationRuntime.bootCount(applicationContext),
+                        elapsedMs = android.os.SystemClock.elapsedRealtime(),
+                        preferredProfile = selectedProfile,
+                    )
+                    generation = fallbackState.generation
+                    connectProfile = 0
+                    start = vpn1Start
+                }
+            }
+            if (start == null) {
+                preferredVpnAutoStartGate.releaseClaim()
+                return@launch
+            }
+            // A manual disconnect can happen after the process gate was claimed
+            // but before this coroutine first runs. Suppression is independent of
+            // the one-shot claim and remains visible across every suspension.
+            if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) return@launch
+            // Recheck because a connection may have started while configuration
+            // was being prepared. The captured generation also rejects a manual
+            // disconnect that happened during that preparation.
+            val tunnelBecameActive = TunnelManager.running.value ||
+                TunnelManager.transition.value != TunnelTransition.IDLE
+            if (tunnelBecameActive) return@launch
+            startActivity(
+                Intent(this@MainActivity, TunnelControlActivity::class.java)
+                    .setAction(ACTION_TUNNEL_CONNECT)
+                    .putExtra(TUNNEL_PROFILE_INDEX_EXTRA, connectProfile)
+                    .putExtra(EXTRA_CONTROL_GENERATION, generation)
+                    .putExtra(EXTRA_PREFERRED_AUTO_START, true)
             )
         }
     }

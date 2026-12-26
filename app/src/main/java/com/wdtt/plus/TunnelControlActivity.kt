@@ -67,8 +67,13 @@ class TunnelControlActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         awaitingPermission = savedInstanceState?.getBoolean("awaiting_vpn_permission") == true
-        startGeneration = savedInstanceState?.getLong(EXTRA_CONTROL_GENERATION)
-            ?: TunnelAutomationRuntime.journal(applicationContext).snapshot().generation
+        startGeneration = savedInstanceState
+            ?.takeIf { it.containsKey(EXTRA_CONTROL_GENERATION) }
+            ?.getLong(EXTRA_CONTROL_GENERATION)
+            ?: intent.getLongExtra(
+                EXTRA_CONTROL_GENERATION,
+                TunnelAutomationRuntime.journal(applicationContext).snapshot().generation,
+            )
         when (intent.action) {
             Intent.ACTION_CREATE_SHORTCUT -> showShortcutChooser()
             ACTION_TUNNEL_CONNECT -> if (!awaitingPermission) execute(TunnelControlCommand.CONNECT)
@@ -86,8 +91,14 @@ class TunnelControlActivity : ComponentActivity() {
     private fun execute(command: TunnelControlCommand) {
         lifecycleScope.launch {
             try {
-                if (command == TunnelControlCommand.CONNECT &&
-                    !TunnelAutomationRuntime.journal(applicationContext).snapshot().canAcceptControlStart(startGeneration)
+                val preferredAutoStart = intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false)
+                if (command == TunnelControlCommand.CONNECT && (
+                    !TunnelAutomationRuntime.journal(applicationContext).snapshot().canAcceptControlStart(startGeneration) ||
+                        !shouldAllowPreferredVpnAutoStart(
+                            manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext),
+                            preferredAutoStart = preferredAutoStart,
+                        )
+                    )
                 ) {
                     finish()
                     return@launch
@@ -114,8 +125,18 @@ class TunnelControlActivity : ComponentActivity() {
                             .putExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, true))
                     }
                     TunnelControlDecision.START -> {
-                        val start = buildTunnelStartIntentFromSettings(this@TunnelControlActivity)
-                        if (!TunnelAutomationRuntime.journal(applicationContext).snapshot().canAcceptControlStart(startGeneration)) {
+                        val requestedProfile = intent.getIntExtra(TUNNEL_PROFILE_INDEX_EXTRA, -1)
+                            .takeIf { it in 0 until VPN_PROFILE_COUNT }
+                        val start = buildTunnelStartIntentFromSettings(
+                            this@TunnelControlActivity,
+                            requestedProfile,
+                        )
+                        if (!TunnelAutomationRuntime.journal(applicationContext).snapshot().canAcceptControlStart(startGeneration) ||
+                            !shouldAllowPreferredVpnAutoStart(
+                                manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext),
+                                preferredAutoStart = preferredAutoStart,
+                            )
+                        ) {
                             finish()
                             return@launch
                         }
@@ -131,7 +152,8 @@ class TunnelControlActivity : ComponentActivity() {
                                 return@launch
                             }
                             startForegroundService(start.putExtra(EXTRA_IDEMPOTENT_CONNECT, true)
-                                .putExtra(EXTRA_CONTROL_GENERATION, startGeneration))
+                                .putExtra(EXTRA_CONTROL_GENERATION, startGeneration)
+                                .putExtra(EXTRA_PREFERRED_AUTO_START, preferredAutoStart))
                         }
                     }
                     TunnelControlDecision.NO_OP, TunnelControlDecision.WAIT_FOR_STOP -> {

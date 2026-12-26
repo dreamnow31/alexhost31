@@ -18,13 +18,40 @@ internal const val ACTION_RESTORE_AFTER_BOOT = "com.wdtt.plus.action.RESTORE_AFT
 internal const val ACTION_PERIODIC_RESTART = "com.wdtt.plus.action.PERIODIC_RESTART"
 internal const val EXTRA_AUTOMATION_GENERATION = "automation_generation"
 internal const val EXTRA_RESTART_DEADLINE = "restart_deadline_elapsed_ms"
+internal const val EXTRA_PREFERRED_AUTO_START = "preferred_auto_start"
 
 internal object TunnelAutomationRuntime {
+    private const val PREFERENCES_NAME = "tunnel_automation_runtime"
+    private const val KEY_MANUAL_DISCONNECT_SUPPRESSED = "manual_disconnect_suppressed"
+
     @Volatile private var journal: TunnelAutomationJournal? = null
+    @Volatile private var manualDisconnectSuppressedInProcess = false
+
+    private fun preferences(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+
+    fun isManualDisconnectSuppressed(context: Context): Boolean =
+        manualDisconnectSuppressedInProcess ||
+            preferences(context).getBoolean(KEY_MANUAL_DISCONNECT_SUPPRESSED, false)
+
+    fun setManualDisconnectSuppressed(context: Context, suppressed: Boolean): Boolean {
+        if (suppressed) manualDisconnectSuppressedInProcess = true
+        val saved = preferences(context).edit()
+            .putBoolean(KEY_MANUAL_DISCONNECT_SUPPRESSED, suppressed)
+            .commit()
+        if (saved) {
+            manualDisconnectSuppressedInProcess = suppressed
+        } else {
+            // Fail closed: a failed disk write must not let a queued fallback undo a stop.
+            manualDisconnectSuppressedInProcess = true
+            Log.e("TunnelAutomationRuntime", "Не удалось сохранить состояние ручного отключения VPN")
+        }
+        return saved
+    }
 
     fun journal(context: Context): TunnelAutomationJournal = journal ?: synchronized(this) {
         journal ?: run {
-            val prefs = context.applicationContext.getSharedPreferences("tunnel_automation_runtime", Context.MODE_PRIVATE)
+            val prefs = preferences(context)
             TunnelAutomationJournal(object : TunnelAutomationPersistence {
                 override fun read() = TunnelAutomationState(
                     profile = prefs.getInt("profile", -1).takeIf { it in 0 until VPN_PROFILE_COUNT },
@@ -92,7 +119,12 @@ class TunnelBootReceiver : BroadcastReceiver() {
                 withTimeout(8_000L) {
                     val mode = SettingsStore(app).readBootRestoreMode()
                     val state = TunnelAutomationRuntime.journal(app).snapshot()
-                    if (state.canRestoreAfterBoot(mode, TunnelAutomationRuntime.bootCount(app))) {
+                    if (shouldRestoreTunnelAfterBoot(
+                            state = state,
+                            mode = mode,
+                            currentBootCount = TunnelAutomationRuntime.bootCount(app),
+                            manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(app),
+                        )) {
                         app.startForegroundService(Intent(app, TunnelService::class.java)
                             .setAction(ACTION_RESTORE_AFTER_BOOT)
                             .putExtra(EXTRA_AUTOMATION_GENERATION, state.generation))

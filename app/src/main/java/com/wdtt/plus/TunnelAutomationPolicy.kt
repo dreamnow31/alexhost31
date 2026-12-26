@@ -14,6 +14,58 @@ internal fun resolveBootRestoreMode(value: Int?, legacyEnabled: Boolean): BootRe
 internal fun normalizePeriodicRestartMinutes(minutes: Int): Int =
     minutes.coerceIn(0, MAX_PERIODIC_RESTART_MINUTES)
 
+/** Only a fresh launcher entry without an active tunnel may restore the saved profile. */
+internal fun shouldAttemptPreferredVpnOnProcessLaunch(
+    isLauncherLaunch: Boolean,
+    alreadyAttemptedInProcess: Boolean,
+    hasActiveTunnel: Boolean,
+    selectedProfile: Int,
+    manualDisconnectSuppressed: Boolean,
+): Boolean = isLauncherLaunch && !alreadyAttemptedInProcess && !hasActiveTunnel &&
+    !manualDisconnectSuppressed && selectedProfile in 0 until VPN_PROFILE_COUNT
+
+/** Process-scoped one-shot gate; recreated only when Android starts a new app process. */
+internal class PreferredVpnAutoStartGate {
+    private var claimed = false
+
+    @Synchronized
+    fun claim(): Boolean {
+        if (claimed) return false
+        claimed = true
+        return true
+    }
+
+    @Synchronized
+    fun releaseClaim() {
+        claimed = false
+    }
+}
+
+/** A persisted manual disconnect always wins over automatic boot/service restoration. */
+internal fun shouldRestoreTunnelAfterBoot(
+    state: TunnelAutomationState,
+    mode: BootRestoreMode,
+    currentBootCount: Int,
+    manualDisconnectSuppressed: Boolean,
+): Boolean = !manualDisconnectSuppressed && state.canRestoreAfterBoot(mode, currentBootCount)
+
+internal fun shouldRestoreTunnelService(
+    state: TunnelAutomationState,
+    currentBootCount: Int,
+    manualDisconnectSuppressed: Boolean,
+): Boolean = !manualDisconnectSuppressed && state.canRestoreService(currentBootCount)
+
+internal fun shouldAllowPreferredVpnAutoStart(
+    manualDisconnectSuppressed: Boolean,
+    preferredAutoStart: Boolean,
+): Boolean = !manualDisconnectSuppressed || !preferredAutoStart
+
+/** Re-check the user's durable disconnect choice after asynchronous tunnel teardown. */
+internal fun shouldRunPrimaryVpnFallback(
+    fallbackEligible: Boolean,
+    manualDisconnectSuppressed: Boolean,
+): Boolean = fallbackEligible && !manualDisconnectSuppressed
+
 internal data class PeriodicRestartSetting(val enabled: Boolean = false, val minutes: Int = 0) {
     val effectiveMinutes: Int get() = if (enabled) normalizePeriodicRestartMinutes(minutes) else 0
 }
@@ -77,6 +129,29 @@ internal class TunnelAutomationJournal(private val persistence: TunnelAutomation
             lastProfile = profile, bootRestorePending = false).also(persistence::write)
     }
 
+    /** Start a temporary fallback while retaining the user's preferred profile for reboot restore. */
+    @Synchronized
+    fun startFallback(
+        profile: Int,
+        bootCount: Int,
+        elapsedMs: Long,
+        preferredProfile: Int? = null,
+    ): TunnelAutomationState {
+        require(profile in 0 until VPN_PROFILE_COUNT)
+        val old = persistence.read()
+        val preferred = preferredProfile ?: old.lastProfile ?: old.profile ?: profile
+        require(preferred in 0 until VPN_PROFILE_COUNT)
+        return old.copy(
+            profile = profile,
+            generation = old.generation + 1L,
+            bootCount = bootCount,
+            restartElapsedMs = elapsedMs,
+            confirmed = false,
+            lastProfile = preferred,
+            bootRestorePending = false,
+        ).also(persistence::write)
+    }
+
     @Synchronized
     fun remember(profile: Int, bootCount: Int, elapsedMs: Long) {
         val old = persistence.read()
@@ -95,7 +170,8 @@ internal class TunnelAutomationJournal(private val persistence: TunnelAutomation
         fallbackProfile: Int = 0): TunnelAutomationState? {
         val old = persistence.read()
         if (old.generation != generation || !old.canRestoreAfterBoot(mode, bootCount)) return null
-        val profile = old.profile ?: old.lastProfile ?: fallbackProfile
+        // A temporary VPN1 fallback must not replace the saved preferred secondary profile.
+        val profile = old.lastProfile ?: old.profile ?: fallbackProfile
         require(profile in 0 until VPN_PROFILE_COUNT)
         return old.copy(profile = profile, lastProfile = profile,
             generation = old.generation + 1L, bootCount = bootCount,

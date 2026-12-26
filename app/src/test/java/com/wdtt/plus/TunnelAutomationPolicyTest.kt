@@ -34,6 +34,35 @@ class TunnelAutomationPolicyTest {
         assertFalse(accepted.canRestoreAfterBoot(BootRestoreMode.PREVIOUS, -1))
     }
 
+    @Test fun `temporary VPN1 fallback preserves the preferred secondary profile for reboot restore`() {
+        val journal = TunnelAutomationJournal(MemoryPersistence())
+        journal.start(2, 10, 100L)
+        journal.confirm(2)
+        journal.stop()
+
+        val fallback = journal.startFallback(
+            profile = 0,
+            bootCount = 10,
+            elapsedMs = 200L,
+            preferredProfile = 2,
+        )
+        assertEquals(0, fallback.profile)
+        assertEquals(2, fallback.lastProfile)
+        // The service's ordinary active-profile bookkeeping must not overwrite the preferred profile.
+        journal.remember(0, 10, 250L)
+        assertEquals(2, journal.snapshot().lastProfile)
+        journal.confirm(0)
+
+        val restored = journal.acceptBoot(
+            fallback.generation,
+            BootRestoreMode.PREVIOUS,
+            11,
+            300L,
+        )
+        assertEquals(2, restored?.profile)
+        assertEquals(2, restored?.lastProfile)
+    }
+
     @Test fun `manual stop or VPN transfer invalidates an already queued boot request`() {
         val persistence = MemoryPersistence()
         val journal = TunnelAutomationJournal(persistence)
@@ -265,5 +294,75 @@ class TunnelAutomationPolicyTest {
         assertEquals(TunnelControlDecision.STOP, control(TunnelControlCommand.DISCONNECT, starting = true))
         assertEquals(TunnelControlDecision.STOP, control(TunnelControlCommand.DISCONNECT, waiting = true))
         assertEquals(TunnelControlDecision.STOP, control(TunnelControlCommand.DISCONNECT, desired = 1))
+    }
+
+    @Test fun `manual disconnect blocks every automatic restoration path but permits explicit connect`() {
+        val state = TunnelAutomationState(
+            profile = 2,
+            generation = 7L,
+            bootCount = 4,
+            confirmed = true,
+            lastProfile = 2,
+        )
+
+        assertTrue(shouldRestoreTunnelAfterBoot(
+            state = state,
+            mode = BootRestoreMode.PREVIOUS,
+            currentBootCount = 5,
+            manualDisconnectSuppressed = false,
+        ))
+        assertFalse(shouldRestoreTunnelAfterBoot(
+            state = state,
+            mode = BootRestoreMode.PREVIOUS,
+            currentBootCount = 5,
+            manualDisconnectSuppressed = true,
+        ))
+        assertTrue(shouldRestoreTunnelService(state, 4, false))
+        assertFalse(shouldRestoreTunnelService(state, 4, true))
+
+        assertTrue(shouldAllowPreferredVpnAutoStart(
+            manualDisconnectSuppressed = false,
+            preferredAutoStart = true,
+        ))
+        assertFalse(shouldAllowPreferredVpnAutoStart(
+            manualDisconnectSuppressed = true,
+            preferredAutoStart = true,
+        ))
+        assertTrue(shouldAllowPreferredVpnAutoStart(
+            manualDisconnectSuppressed = true,
+            preferredAutoStart = false,
+        ))
+
+        assertTrue(shouldRunPrimaryVpnFallback(
+            fallbackEligible = true,
+            manualDisconnectSuppressed = false,
+        ))
+        assertFalse(shouldRunPrimaryVpnFallback(
+            fallbackEligible = true,
+            manualDisconnectSuppressed = true,
+        ))
+        assertFalse(shouldRunPrimaryVpnFallback(
+            fallbackEligible = false,
+            manualDisconnectSuppressed = false,
+        ))
+    }
+
+    @Test
+    fun preferredProfileLauncherRequiresFreshLauncherAndNoManualDisconnect() {
+        assertTrue(shouldAttemptPreferredVpnOnProcessLaunch(true, false, false, 2, false))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(false, false, false, 2, false))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(true, true, false, 2, false))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(true, false, true, 2, false))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(true, false, false, 2, true))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(true, false, false, VPN_PROFILE_COUNT, false))
+    }
+
+    @Test
+    fun preferredProfileLauncherGateClaimsOnlyOnceAndCanRetryUnavailableSetup() {
+        val gate = PreferredVpnAutoStartGate()
+        assertTrue(gate.claim())
+        assertFalse(gate.claim())
+        gate.releaseClaim()
+        assertTrue(gate.claim())
     }
 }

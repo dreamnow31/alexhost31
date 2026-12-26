@@ -742,7 +742,11 @@ class TunnelService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null) {
             val state = TunnelAutomationRuntime.journal(applicationContext).snapshot()
-            if (!state.canRestoreService(TunnelAutomationRuntime.bootCount(applicationContext))) {
+            if (!shouldRestoreTunnelService(
+                    state = state,
+                    currentBootCount = TunnelAutomationRuntime.bootCount(applicationContext),
+                    manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext),
+                )) {
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -761,6 +765,10 @@ class TunnelService : Service() {
                     START_STICKY else START_NOT_STICKY
             }
             ACTION_RESTORE_AFTER_BOOT -> {
+                if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) {
+                    stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
                 startPersistentForeground(createNotification("Восстановление после перезагрузки..."))
                 if (!TunnelManager.running.value && !trustedWifiWaiting && connectionProfileIndex == null &&
                     pendingStartJob?.isActive != true && stopSequenceJob?.isActive != true
@@ -788,6 +796,14 @@ class TunnelService : Service() {
                 return START_NOT_STICKY
             }
             "START" -> {
+                val preferredAutoStart = intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false)
+                if (!shouldAllowPreferredVpnAutoStart(
+                        manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext),
+                        preferredAutoStart = preferredAutoStart,
+                    )) {
+                    Log.i("TunnelService", "Manual disconnect is persisted; refusing preferred-profile auto-start")
+                    return START_NOT_STICKY
+                }
                 // A late tap must not attach a new notification/start to a service
                 // whose accepted stop is still completing.
                 if (requestedStopReason != null || intentionalStopCompleted) return START_NOT_STICKY
@@ -811,6 +827,14 @@ class TunnelService : Service() {
                         pendingStartJob?.isActive == true || stopSequenceJob?.isActive == true)
                 ) return START_STICKY
                 val requestedMode = normalizeTunnelMode(intent.getStringExtra("tunnel_mode"))
+                // Clear only after stale-generation and in-flight guards have accepted the explicit user start.
+                if (!preferredAutoStart &&
+                    !TunnelAutomationRuntime.setManualDisconnectSuppressed(applicationContext, false)
+                ) {
+                    Log.e("TunnelService", "Explicit connect refused because manual-disconnect preference could not be cleared")
+                    stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
                 // Это явный пользовательский старт. В SOCKS5 флаг тоже очищаем:
                 // режим не создаёт VpnService и не может отнять слот у другого приложения.
                 TunnelManager.allowVpnSlotAcquisition()
@@ -1267,8 +1291,8 @@ class TunnelService : Service() {
         releaseWifiLock()
     }
 
-    private fun requestTunnelStart(params: TunnelParams) {
-        if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(params.profileIndex)) return
+    private fun requestTunnelStart(params: TunnelParams): Boolean {
+        if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(params.profileIndex)) return false
         val generation = startRequestGate.next()
         pendingStartJob?.cancel()
         pendingStartProfileIndex = params.profileIndex
@@ -1312,6 +1336,7 @@ class TunnelService : Service() {
         pendingStartJob?.invokeOnCompletion {
             if (startRequestGate.isCurrent(generation)) pendingStartProfileIndex = null
         }
+        return true
     }
 
     private fun applyUpdatedTunnelProfile(profileIndex: Int) {
@@ -1430,13 +1455,24 @@ class TunnelService : Service() {
     }
 
     private fun stopTunnel(reason: TunnelStopReason = TunnelStopReason.User) {
+        if (reason.isUserInitiated) {
+            // Persist before teardown so queued fallback, launcher and boot starts cannot undo a manual stop.
+            TunnelAutomationRuntime.setManualDisconnectSuppressed(applicationContext, true)
+        }
         bootRestoreGeneration = null
         TunnelAutomationRuntime.journal(applicationContext).stop()
         TunnelAutomationRuntime.cancelRestart(applicationContext)
         periodicRestartJob?.cancel()
         releaseBackgroundConnectionLocks()
         TunnelManager.noteStopRequested()
-        if (stopSequenceJob?.isActive == true) return
+        if (stopSequenceJob?.isActive == true) {
+            // Manual disconnects and system/policy handovers must cancel a pending fallback.
+            requestedStopReason = mergePendingTunnelStopReason(requestedStopReason, reason)
+            return
+        }
+        // Capture the active profile/mode before stop cleanup clears both values.
+        val stoppedProfileIndex = connectionProfileIndex ?: TunnelManager.activeTunnelProfile.value
+        val stoppedTunnelMode = lastStartParams?.mode ?: TunnelManager.activeMode.value
         clearSleepWakeResult()
         sleepPausedByPolicy = false
         cancelSleepExecution()
@@ -1453,6 +1489,11 @@ class TunnelService : Service() {
         invalidatePendingStart()
         val effectiveReason = requestedStopReason ?: reason
         requestedStopReason = effectiveReason
+        val shouldStartPrimaryFallback = shouldFallbackToPrimaryVpnProfile(
+            reason = effectiveReason,
+            tunnelMode = stoppedTunnelMode,
+            stoppedProfileIndex = stoppedProfileIndex,
+        )
         updateJob?.cancel()
         profileNameJob?.cancel()
         activeProfileRefreshJob?.cancel()
@@ -1499,12 +1540,52 @@ class TunnelService : Service() {
         // Иначе быстрый повторный тап создаёт новую службу, пока прежний транспорт
         // ещё завершается, а onDestroy ошибочно записывает системную остановку.
         stopSequenceJob = serviceScope.launch {
+            var fallbackStarted = false
             try {
                 TunnelManager.stopAndWait(effectiveReason)
+                if (
+                    shouldRunPrimaryVpnFallback(
+                        fallbackEligible = shouldStartPrimaryFallback,
+                        manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext),
+                    ) &&
+                    activeInstance === this@TunnelService &&
+                    requestedStopReason == effectiveReason &&
+                    pendingStartJob?.isActive != true
+                ) {
+                    val primaryParams = withContext(Dispatchers.IO) {
+                        buildTunnelParamsFromSettings(applicationContext, 0)
+                    }
+                    if (
+                        primaryParams?.mode == TUNNEL_MODE_VPN &&
+                        !TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext) &&
+                        activeInstance === this@TunnelService &&
+                        requestedStopReason == effectiveReason &&
+                        pendingStartJob?.isActive != true &&
+                        !com.wdtt.plus.vk.VkAuthorizedLogout.blocks(0)
+                    ) {
+                        // Keep this foreground service alive and start VPN1 only after
+                        // the previous WireGuard/native transport has fully stopped.
+                        requestedStopReason = null
+                        stopSequenceJob = null
+                        TunnelAutomationRuntime.journal(applicationContext).startFallback(
+                            profile = 0,
+                            bootCount = TunnelAutomationRuntime.bootCount(applicationContext),
+                            elapsedMs = SystemClock.elapsedRealtime(),
+                            preferredProfile = stoppedProfileIndex,
+                        )
+                        TunnelManager.noteSystemLifecycleEvent(
+                            "vpn1_fallback_start",
+                            "Профиль VPN отключился; после полной остановки запускаем VPN1.",
+                        )
+                        fallbackStarted = requestTunnelStart(primaryParams)
+                    }
+                }
             } finally {
-                intentionalStopCompleted = true
-                removeTunnelNotification()
-                stopSelf()
+                if (!fallbackStarted) {
+                    intentionalStopCompleted = true
+                    removeTunnelNotification()
+                    stopSelf()
+                }
             }
         }
     }
