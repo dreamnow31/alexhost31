@@ -741,6 +741,10 @@ class TunnelService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null) {
+            if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
             val state = TunnelAutomationRuntime.journal(applicationContext).snapshot()
             if (!state.canRestoreService(TunnelAutomationRuntime.bootCount(applicationContext))) {
                 stopSelf()
@@ -761,6 +765,10 @@ class TunnelService : Service() {
                     START_STICKY else START_NOT_STICKY
             }
             ACTION_RESTORE_AFTER_BOOT -> {
+                if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) {
+                    stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
                 startPersistentForeground(createNotification("Восстановление после перезагрузки..."))
                 if (!TunnelManager.running.value && !trustedWifiWaiting && connectionProfileIndex == null &&
                     pendingStartJob?.isActive != true && stopSequenceJob?.isActive != true
@@ -788,6 +796,16 @@ class TunnelService : Service() {
                 return START_NOT_STICKY
             }
             "START" -> {
+                val preferredAutoStart = intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false)
+                if (preferredAutoStart) {
+                    if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) {
+                        Log.i("TunnelService", "Manual disconnect is persisted; refusing preferred-profile auto-start")
+                        return START_NOT_STICKY
+                    }
+                } else if (!TunnelAutomationRuntime.setManualDisconnectSuppressed(applicationContext, false)) {
+                    Log.e("TunnelService", "Explicit connect refused because manual-disconnect preference could not be cleared")
+                    return START_NOT_STICKY
+                }
                 // A late tap must not attach a new notification/start to a service
                 // whose accepted stop is still completing.
                 if (requestedStopReason != null || intentionalStopCompleted) return START_NOT_STICKY
@@ -1431,6 +1449,10 @@ class TunnelService : Service() {
     }
 
     private fun stopTunnel(reason: TunnelStopReason = TunnelStopReason.User) {
+        if (reason.isUserInitiated) {
+            // Persist before teardown so queued fallback, launcher and boot starts cannot undo a manual stop.
+            TunnelAutomationRuntime.setManualDisconnectSuppressed(applicationContext, true)
+        }
         bootRestoreGeneration = null
         TunnelAutomationRuntime.journal(applicationContext).stop()
         TunnelAutomationRuntime.cancelRestart(applicationContext)
