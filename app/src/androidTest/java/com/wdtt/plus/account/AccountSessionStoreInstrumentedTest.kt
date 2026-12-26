@@ -4,7 +4,10 @@ import android.content.Context
 import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import java.security.InvalidKeyException
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -164,6 +167,47 @@ class AccountSessionStoreInstrumentedTest {
         plaintext.fill(0)
         encrypted.fill(0)
         stored.fill(0)
+    }
+
+    @Test
+    fun permanentlyInvalidatedOrUnrecoverableKeyIsDeletedBeforeFreshLogin() {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val failures = listOf(
+            KeyPermanentlyInvalidatedException("simulated invalidation"),
+            UnrecoverableKeyException("simulated unrecoverable key"),
+        )
+
+        failures.forEachIndexed { index, failure ->
+            store.writeAccessToken("old-session-$index")
+            store.writeDeviceId("55555555-5555-4555-8555-555555555555")
+            assertTrue(keyStore.containsAlias("alexhost31.account.session.v1"))
+
+            store.resetAfterReadFailure(failure)
+
+            assertFalse(keyStore.containsAlias("alexhost31.account.session.v1"))
+            assertTrue(preferences.all.isEmpty())
+            assertNull(store.readAccessToken())
+            assertNull(store.readDeviceId())
+
+            store.writeAccessToken("fresh-session-$index")
+            assertEquals("fresh-session-$index", store.readAccessToken())
+        }
+    }
+
+    @Test
+    fun wrappedPermanentlyInvalidatedKeyFailureAlsoDeletesAlias() {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        store.writeAccessToken("session-before-wrapped-invalidation")
+        assertTrue(keyStore.containsAlias("alexhost31.account.session.v1"))
+
+        val wrappedFailure = InvalidKeyException("cipher initialization failed").apply {
+            initCause(KeyPermanentlyInvalidatedException("simulated nested invalidation"))
+        }
+        store.resetAfterReadFailure(wrappedFailure)
+
+        assertFalse(keyStore.containsAlias("alexhost31.account.session.v1"))
+        assertTrue(preferences.all.isEmpty())
+        assertNull(store.readAccessToken())
     }
 
     @Test
