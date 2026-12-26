@@ -122,6 +122,8 @@ class AccountSessionStoreInstrumentedTest {
     @Test
     fun corruptedCiphertextDoesNotReturnAnUnverifiedCredential() {
         store.writeAccessToken("credential-before-tampering")
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        assertTrue(keyStore.containsAlias("alexhost31.account.session.v1"))
         val encoded = preferences.getString("encrypted_access_token", null)
         assertNotNull(encoded)
         val bytes = Base64.decode(encoded, Base64.NO_WRAP)
@@ -135,6 +137,8 @@ class AccountSessionStoreInstrumentedTest {
 
         assertNull(store.readAccessToken())
         assertTrue(preferences.all.isEmpty())
+        // Tampering clears untrusted data but leaves a healthy Keystore key intact.
+        assertTrue(keyStore.containsAlias("alexhost31.account.session.v1"))
     }
     @Test
     fun malformedUtf8AndInvalidCredentialShapesInvalidateTheWholeSession() {
