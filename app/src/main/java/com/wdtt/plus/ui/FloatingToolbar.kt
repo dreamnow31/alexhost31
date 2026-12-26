@@ -676,7 +676,7 @@ fun FloatingToolbar(
                                 PaletteCircle("anime-aero", 0xFF168BCB, currentPalette, onPaletteChange)
                                 PaletteCircle("bright", 0xFFBF4A00, currentPalette, onPaletteChange)
                                 PaletteCircle("indigo", 0xFF5B588D, currentPalette, onPaletteChange)
-                                PaletteCircle("forest", 0xFF5F5D68, currentPalette, onPaletteChange)
+                                PaletteCircle("forest", 0xFF2E6B45, currentPalette, onPaletteChange)
                                 PaletteCircle("espresso", 0xFF6D4C41, currentPalette, onPaletteChange)
                             }
                             Text(
