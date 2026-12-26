@@ -18,7 +18,7 @@ import java.nio.charset.CodingErrorAction
 import java.util.Locale
 import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit
-import javax.crypto.spec.SecretKeySpec
+import javax.crypto.SecretKey
 
 internal data class WdttImportPlan(
     val id: String,
@@ -267,7 +267,7 @@ internal class WdttImportApi(
     suspend fun offlineIdentityKey(
         adminAccessToken: String,
         sourceNamespace: String,
-    ): SecretKeySpec = withContext(Dispatchers.IO) {
+    ): WdttOfflineIdentityKey = withContext(Dispatchers.IO) {
         require(adminAccessToken.isNotBlank())
         require(sourceNamespace.matches(Regex("offline-[0-9a-f]{32}"))) {
             "Invalid offline WDTT source namespace."
@@ -288,7 +288,7 @@ internal class WdttImportApi(
         sourceNamespace: String,
         planId: String,
         idempotencyKey: String,
-        identityKey: SecretKeySpec,
+        identityKey: SecretKey,
         records: List<WdttOfflineImportRecord>,
     ): WdttImportCommitResult = withContext(Dispatchers.IO) {
         require(adminAccessToken.isNotBlank())
@@ -469,7 +469,7 @@ internal class WdttImportApi(
         internal fun parseOfflineIdentityKey(
             json: JSONObject,
             expectedSourceNamespace: String,
-        ): SecretKeySpec {
+        ): WdttOfflineIdentityKey {
             require(expectedSourceNamespace.matches(Regex("offline-[0-9a-f]{32}"))) {
                 "Invalid offline WDTT source namespace."
             }
@@ -488,7 +488,7 @@ internal class WdttImportApi(
                     val offset = index * 2
                     keyBytes[index] = identityKeyHex.substring(offset, offset + 2).toInt(16).toByte()
                 }
-                return SecretKeySpec(keyBytes, "HmacSHA256")
+                return WdttOfflineIdentityKey(keyBytes)
             } finally {
                 keyBytes.fill(0)
             }
