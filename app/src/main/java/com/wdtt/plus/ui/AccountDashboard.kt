@@ -348,6 +348,7 @@ fun AccountDashboard(
                                         }
                                     }
                                     password = ""
+                                    username = ""
                                     // The accessToken change triggers the single canonical dashboard load below.
                                     accessToken = token
                                 } catch (error: Exception) {
