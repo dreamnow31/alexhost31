@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.json.JSONObject
 import org.junit.Test
 
@@ -92,6 +93,21 @@ class ThemeDefaultsTest {
         return 0.2126 * linear(color.red) +
             0.7152 * linear(color.green) +
             0.0722 * linear(color.blue)
+    }
+
+    @Test
+    fun previousSettingsMigrationMarkerIdentifiesExistingInstall() {
+        val prefs = mutablePreferencesOf(
+            booleanPreferencesKey("vk_teams_defaults_initialized") to true,
+        )
+        assertTrue(SettingsStore.hasPreviousSettingsMigrationMarker(prefs))
+        val defaults = resolveThemePreferenceDefaults(
+            isExistingInstall = SettingsStore.hasPreviousSettingsMigrationMarker(prefs),
+            supportsDynamicColor = true,
+        )
+        assertEquals("system", defaults.mode)
+        assertEquals("indigo", defaults.palette)
+        assertEquals(true, defaults.dynamicColor)
     }
 
     @Test
