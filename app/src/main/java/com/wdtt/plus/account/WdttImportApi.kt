@@ -264,6 +264,25 @@ internal class WdttImportApi(
         parsePlans(response)
     }
 
+    suspend fun offlineIdentityKey(
+        adminAccessToken: String,
+        sourceNamespace: String,
+    ): SecretKeySpec = withContext(Dispatchers.IO) {
+        require(adminAccessToken.isNotBlank())
+        require(sourceNamespace.matches(Regex("offline-[0-9a-f]{32}"))) {
+            "Invalid offline WDTT source namespace."
+        }
+        val payload = JSONObject().put("source_namespace", sourceNamespace)
+        parseOfflineIdentityKey(
+            execute(
+                Request.Builder().url("$baseUrl/api/v1/admin/import/wdtt/offline/identity-key")
+                    .header("Authorization", "Bearer $adminAccessToken")
+                    .post(payload.toString().toRequestBody(jsonMediaType)).build()
+            ),
+            sourceNamespace,
+        )
+    }
+
     suspend fun preview(
         adminAccessToken: String,
         panelUrl: String,
