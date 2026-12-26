@@ -1407,7 +1407,7 @@ internal fun isAllowedYooMoneyCheckoutUrl(value: String): Boolean {
         uri.host?.equals("yoomoney.ru", ignoreCase = true) == true &&
         (uri.port == -1 || uri.port == 443) &&
         uri.userInfo == null && uri.fragment == null &&
-        uri.path == "/quickpay/confirm"
+        uri.rawPath == "/quickpay/confirm"
 }
 
 internal fun paymentIdempotencyKeyForAmount(
