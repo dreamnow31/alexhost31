@@ -39,6 +39,7 @@ data class TarvisImportPreviewClient(
 data class TarvisImportPreview(
     val sourceHost: String,
     val createdAt: String,
+    val sourceFormatVersion: Int,
     val clients: List<TarvisImportPreviewClient>,
 ) {
     val activeCount: Int get() = clients.count { it.accessStatus == "active" }
@@ -237,7 +238,7 @@ object TarvisImportPreviewParser {
                 )
                 // Do not retain the legacy key in the preview model.
             }
-            return TarvisImportPreview(sourceHost, createdAt, clients)
+            return TarvisImportPreview(sourceHost, createdAt, version.toInt(), clients)
         } finally {
             database.fill(0)
         }
