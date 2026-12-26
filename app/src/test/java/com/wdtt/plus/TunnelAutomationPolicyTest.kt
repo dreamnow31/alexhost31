@@ -296,3 +296,54 @@ class TunnelAutomationPolicyTest {
         assertEquals(TunnelControlDecision.STOP, control(TunnelControlCommand.DISCONNECT, desired = 1))
     }
 }
+
+    @Test fun `manual disconnect blocks every automatic restoration path but permits explicit connect`() {
+        val state = TunnelAutomationState(
+            profile = 2,
+            generation = 7L,
+            bootCount = 4,
+            confirmed = true,
+            lastProfile = 2,
+        )
+
+        assertTrue(shouldRestoreTunnelAfterBoot(
+            state = state,
+            mode = BootRestoreMode.PREVIOUS,
+            currentBootCount = 5,
+            manualDisconnectSuppressed = false,
+        ))
+        assertFalse(shouldRestoreTunnelAfterBoot(
+            state = state,
+            mode = BootRestoreMode.PREVIOUS,
+            currentBootCount = 5,
+            manualDisconnectSuppressed = true,
+        ))
+        assertTrue(shouldRestoreTunnelService(state, 4, false))
+        assertFalse(shouldRestoreTunnelService(state, 4, true))
+
+        assertTrue(shouldAllowPreferredVpnAutoStart(
+            manualDisconnectSuppressed = false,
+            preferredAutoStart = true,
+        ))
+        assertFalse(shouldAllowPreferredVpnAutoStart(
+            manualDisconnectSuppressed = true,
+            preferredAutoStart = true,
+        ))
+        assertTrue(shouldAllowPreferredVpnAutoStart(
+            manualDisconnectSuppressed = true,
+            preferredAutoStart = false,
+        ))
+
+        assertTrue(shouldRunPrimaryVpnFallback(
+            fallbackEligible = true,
+            manualDisconnectSuppressed = false,
+        ))
+        assertFalse(shouldRunPrimaryVpnFallback(
+            fallbackEligible = true,
+            manualDisconnectSuppressed = true,
+        ))
+        assertFalse(shouldRunPrimaryVpnFallback(
+            fallbackEligible = false,
+            manualDisconnectSuppressed = false,
+        ))
+    }
