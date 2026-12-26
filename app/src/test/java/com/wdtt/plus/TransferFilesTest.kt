@@ -19,8 +19,29 @@ class TransferFilesTest {
     fun rejectsMalformedUtf8InsteadOfReplacingInvalidBytes() {
         val invalid = byteArrayOf(0xC3.toByte(), 0x28)
         assertThrows(IllegalArgumentException::class.java) {
-            TransferFiles.readBoundedTransferText(ByteArrayInputStream(invalid))
+            readBoundedTransferText(ByteArrayInputStream(invalid))
         }
+    }
+
+    @Test
+    fun handlesInputStreamsThatOccasionallyReportZeroBytesRead() {
+        val content = "transfer"
+        val delegate = ByteArrayInputStream(content.toByteArray(Charsets.UTF_8))
+        val unusualStream = object : java.io.InputStream() {
+            private var reportZero = true
+
+            override fun read(): Int = delegate.read()
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (reportZero) {
+                    reportZero = false
+                    return 0
+                }
+                return delegate.read(buffer, offset, length)
+            }
+        }
+
+        assertEquals(content, readBoundedTransferText(unusualStream))
     }
 
     @Test
@@ -34,7 +55,7 @@ class TransferFilesTest {
     fun rejectsTransferFileLargerThanFiveMegabytes() {
         val oversized = ByteArray(5 * 1024 * 1024 + 1)
         assertThrows(IllegalArgumentException::class.java) {
-            TransferFiles.readBoundedTransferText(ByteArrayInputStream(oversized))
+            readBoundedTransferText(ByteArrayInputStream(oversized))
         }
     }
 }
