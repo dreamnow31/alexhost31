@@ -43,6 +43,18 @@ internal data class WdttOfflinePreviewClient(
     val uploadKbps: Long,
     val quotaHeld: Boolean,
     val trafficDays: Int,
+    val activeKnown: Boolean,
+    val expiryNeedsReview: Boolean,
+    val deviceIds: List<String>,
+    val boundDevices: Int,
+    val sourceDeviceLimit: Int,
+    val quotaBytesForImport: Long,
+    val trafficUsedBytes: Long,
+    val trafficUsedKnown: Boolean,
+    val trafficUsedLabel: String,
+    val maxDownMbps: Double,
+    val maxUpMbps: Double,
+    val importable: Boolean,
 )
 
 internal object WdttOfflineBackupPreviewBuilder {
@@ -149,16 +161,40 @@ internal object WdttOfflineBackupPreviewBuilder {
                 }
 
                 val rawDeviceId = exactString(record, "device_id", "").trim()
-                val encodedDeviceId = rawDeviceId.toByteArray(Charsets.UTF_8)
-                try {
-                    require(encodedDeviceId.size <= 128)
-                } finally {
-                    encodedDeviceId.fill(0)
+                val deviceIds = parseDeviceIds(record, rawDeviceId)
+                val hasDevice = deviceIds.isNotEmpty()
+                val deviceFingerprint = deviceIds.firstOrNull()?.let { id ->
+                    keyedFingerprint(identityKey, sourceId, "device", id).also(boundDeviceFingerprints::add)
                 }
-                val hasDevice = rawDeviceId.isNotEmpty()
-                val deviceFingerprint = if (hasDevice) {
-                    keyedFingerprint(identityKey, sourceId, "device", rawDeviceId).also(boundDeviceFingerprints::add)
-                } else null
+                val declaredBoundDevices = exactLong(record, "devices_bound", deviceIds.size.toLong())
+                require(declaredBoundDevices in 0L..20L)
+                val boundDevices = maxOf(deviceIds.size.toLong(), declaredBoundDevices).toInt()
+                val sourceDeviceLimit = exactLong(record, "max_devices", 0L).toInt()
+                require(sourceDeviceLimit in 0..20)
+                val totalBytes = exactLong(record, "total_bytes", 0L)
+                val totalGb = exactDouble(record, "total_gb", 0.0)
+                require(totalBytes in 0L..MAX_QUOTA_BYTES && totalGb in 0.0..1_000_000.0)
+                val quotaBytesForImport = when {
+                    totalBytes > 0L -> totalBytes
+                    totalGb > 0.0 -> java.math.BigDecimal.valueOf(totalGb)
+                        .multiply(java.math.BigDecimal("1000000000"))
+                        .setScale(0, java.math.RoundingMode.HALF_UP)
+                        .longValueExact()
+                    else -> 0L
+                }
+                require(quotaBytesForImport in 0L..MAX_QUOTA_BYTES)
+                val trafficUsedBytes = when {
+                    record.has("traffic_used_bytes") -> exactLong(record, "traffic_used_bytes", 0L)
+                    record.has("traffic_used") -> exactLong(record, "traffic_used", 0L)
+                    else -> Math.addExact(downBytes, upBytes)
+                }
+                require(trafficUsedBytes in 0L..((1L shl 61) - 1))
+                val trafficUsedKnown = record.has("traffic_used_bytes") ||
+                    record.has("traffic_used") || record.has("down_bytes") || record.has("up_bytes")
+                val trafficUsedLabel = safeTrafficLabel(exactString(record, "traffic_used_fmt", ""))
+                val maxDownMbps = exactDouble(record, "max_down_mbps", 0.0)
+                val maxUpMbps = exactDouble(record, "max_up_mbps", 0.0)
+                require(maxDownMbps in 0.0..10_000.0 && maxUpMbps in 0.0..10_000.0)
                 var deviceFound = false
                 var deviceName = ""
                 var deviceModel = ""
@@ -180,6 +216,10 @@ internal object WdttOfflineBackupPreviewBuilder {
                     !statusKnown || !expiryKnown -> "unknown"
                     else -> "active"
                 }
+                val importable = status == "active" &&
+                    sourceDeviceLimit in 1..20 &&
+                    boundDevices <= sourceDeviceLimit &&
+                    boundDevices <= 20
                 when (status) {
                     "active" -> active++
                     "expired" -> expired++
@@ -210,6 +250,18 @@ internal object WdttOfflineBackupPreviewBuilder {
                     uploadKbps = uploadKbps,
                     quotaHeld = exactBoolean(limits, "quota_held", false),
                     trafficDays = trafficArray.length(),
+                    activeKnown = statusKnown,
+                    expiryNeedsReview = !expiryKnown,
+                    deviceIds = deviceIds,
+                    boundDevices = boundDevices,
+                    sourceDeviceLimit = sourceDeviceLimit,
+                    quotaBytesForImport = quotaBytesForImport,
+                    trafficUsedBytes = trafficUsedBytes,
+                    trafficUsedKnown = trafficUsedKnown,
+                    trafficUsedLabel = trafficUsedLabel,
+                    maxDownMbps = maxDownMbps,
+                    maxUpMbps = maxUpMbps,
+                    importable = importable,
                 )
             }
 
@@ -233,6 +285,65 @@ internal object WdttOfflineBackupPreviewBuilder {
     private fun exactBoolean(obj: JSONObject, key: String, default: Boolean): Boolean {
         if (!obj.has(key) || obj.isNull(key)) return default
         return obj.opt(key) as? Boolean ?: throw IllegalArgumentException()
+    }
+
+    private fun exactDouble(obj: JSONObject, key: String, default: Double): Double {
+        if (!obj.has(key) || obj.isNull(key)) return default
+        val value = obj.opt(key) as? Number ?: throw IllegalArgumentException()
+        val parsed = value.toDouble()
+        require(parsed.isFinite())
+        return parsed
+    }
+
+    private fun parseDeviceIds(record: JSONObject, legacyDeviceId: String): List<String> {
+        val result = LinkedHashSet<String>()
+        val raw = record.opt("device_ids")
+        if (raw != null && raw != JSONObject.NULL) {
+            val array = raw as? JSONArray ?: throw IllegalArgumentException()
+            require(array.length() <= 20)
+            for (index in 0 until array.length()) {
+                val id = array.opt(index) as? String ?: throw IllegalArgumentException()
+                addValidatedDeviceId(result, id)
+            }
+        }
+        if (legacyDeviceId.isNotEmpty()) addValidatedDeviceId(result, legacyDeviceId)
+        return result.toList()
+    }
+
+    private fun addValidatedDeviceId(target: MutableSet<String>, value: String) {
+        val id = value.trim()
+        val encoded = id.toByteArray(Charsets.UTF_8)
+        try {
+            require(id.isNotEmpty() && encoded.size <= 128)
+        } finally {
+            encoded.fill(0)
+        }
+        target += id
+        require(target.size <= 20)
+    }
+
+    private fun safeTrafficLabel(value: String): String {
+        val filtered = value.filterNot { it.isISOControl() }.trim()
+        val bytes = filtered.toByteArray(Charsets.UTF_8)
+        try {
+            if (bytes.size <= 64) return filtered
+        } finally {
+            bytes.fill(0)
+        }
+        val output = StringBuilder()
+        var size = 0
+        for (codePoint in filtered.codePoints().toArray()) {
+            val chars = String(Character.toChars(codePoint))
+            val encoded = chars.toByteArray(Charsets.UTF_8)
+            try {
+                if (size + encoded.size > 64) break
+                output.append(chars)
+                size += encoded.size
+            } finally {
+                encoded.fill(0)
+            }
+        }
+        return output.toString()
     }
 
     private fun exactLong(obj: JSONObject, key: String, default: Long): Long {
@@ -333,7 +444,7 @@ internal object WdttOfflineBackupPreviewBuilder {
 
 /** Only records with confirmed active status and known expiry can be selected for import. */
 internal fun isWdttOfflinePreviewClientSelectable(client: WdttOfflinePreviewClient): Boolean =
-    client.accessStatus == "active"
+    client.importable && client.accessStatus == "active" && client.activeKnown && !client.expiryNeedsReview
 
 /** Filters only sanitized local-preview fields; source fingerprints are never searchable or displayed. */
 internal fun filterWdttOfflinePreviewClients(
