@@ -797,13 +797,10 @@ class TunnelService : Service() {
             }
             "START" -> {
                 val preferredAutoStart = intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false)
-                if (preferredAutoStart) {
-                    if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) {
-                        Log.i("TunnelService", "Manual disconnect is persisted; refusing preferred-profile auto-start")
-                        return START_NOT_STICKY
-                    }
-                } else if (!TunnelAutomationRuntime.setManualDisconnectSuppressed(applicationContext, false)) {
-                    Log.e("TunnelService", "Explicit connect refused because manual-disconnect preference could not be cleared")
+                if (preferredAutoStart &&
+                    TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)
+                ) {
+                    Log.i("TunnelService", "Manual disconnect is persisted; refusing preferred-profile auto-start")
                     return START_NOT_STICKY
                 }
                 // A late tap must not attach a new notification/start to a service
@@ -829,6 +826,14 @@ class TunnelService : Service() {
                         pendingStartJob?.isActive == true || stopSequenceJob?.isActive == true)
                 ) return START_STICKY
                 val requestedMode = normalizeTunnelMode(intent.getStringExtra("tunnel_mode"))
+                // Clear only after stale-generation and in-flight guards have accepted the explicit user start.
+                if (!preferredAutoStart &&
+                    !TunnelAutomationRuntime.setManualDisconnectSuppressed(applicationContext, false)
+                ) {
+                    Log.e("TunnelService", "Explicit connect refused because manual-disconnect preference could not be cleared")
+                    stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
                 // Это явный пользовательский старт. В SOCKS5 флаг тоже очищаем:
                 // режим не создаёт VpnService и не может отнять слот у другого приложения.
                 TunnelManager.allowVpnSlotAcquisition()
