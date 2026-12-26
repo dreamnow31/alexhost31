@@ -351,6 +351,7 @@ class AdminConsoleApi(context: Context) {
                 .put("quota_bytes", if (client.quotaMode == "total") client.quotaBytes ?: JSONObject.NULL else JSONObject.NULL)
                 .put("download_quota_bytes", if (client.quotaMode == "split") client.downloadQuotaBytes ?: JSONObject.NULL else JSONObject.NULL)
                 .put("upload_quota_bytes", if (client.quotaMode == "split") client.uploadQuotaBytes ?: JSONObject.NULL else JSONObject.NULL)
+                .put("speed_limit_mbps", client.speedLimitMbps ?: JSONObject.NULL)
                 .put("download_speed_kbps", client.downloadKbps)
                 .put("upload_speed_kbps", client.uploadKbps)
             clients.put(item)
