@@ -221,7 +221,7 @@ internal fun parseAdminImportRegions(response: JSONObject): List<AdminConsoleReg
                 id = id,
                 name = item.requiredAdminString("name", 80),
                 countryCode = countryCode,
-                city = item.requiredAdminString("city", 80),
+                city = item.requiredAdminString("city", 80, allowBlank = true),
                 status = status,
                 loadPercent = loadPercent,
                 maintenance = maintenance,
