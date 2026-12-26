@@ -56,27 +56,20 @@ func NewClient(baseURL, username, password string, supplied *http.Client) (*Clie
  var hc *http.Client
  if supplied==nil {
   jar,_:=cookiejar.New(nil)
-  transport:=http.DefaultTransport.(*http.Transport).Clone()
-  // Resolve and pin a public destination for every connection. This prevents
-  // an administrator-supplied panel URL (or DNS rebinding) from reaching
-  // loopback, private, link-local, or other non-public network ranges.
-  transport.Proxy=nil
-  transport.DialContext=func(ctx context.Context,network,address string)(net.Conn,error) {
-   host,port,splitErr:=net.SplitHostPort(address)
-   if splitErr!=nil { return nil,errors.New("invalid WDTT destination") }
-   ips,resolveErr:=resolvePublicWDTTAddresses(ctx,host,net.DefaultResolver.LookupIPAddr)
-   if resolveErr!=nil { return nil,resolveErr }
-   dialer:=&net.Dialer{Timeout:8*time.Second,KeepAlive:30*time.Second}
-   for _,candidate:=range ips {
-    conn,dialErr:=dialer.DialContext(ctx,network,net.JoinHostPort(candidate.String(),port))
-    if dialErr==nil { return conn,nil }
-   }
-   return nil,errors.New("could not connect to WDTT destination")
-  }
-  hc=&http.Client{Jar:jar,Timeout:12*time.Second,Transport:transport}
+  hc=&http.Client{Jar:jar,Timeout:12*time.Second,Transport:newSecureWDTTTransport(http.DefaultTransport.(*http.Transport))}
  } else {
   copyClient:=*supplied
   if copyClient.Timeout==0 { copyClient.Timeout=12*time.Second }
+  baseTransport:=http.DefaultTransport.(*http.Transport)
+  if supplied.Transport!=nil {
+   customTransport,ok:=supplied.Transport.(*http.Transport)
+   if !ok { return nil,errors.New("custom WDTT transport must use the standard HTTP transport") }
+   baseTransport=customTransport
+  }
+  if baseTransport.TLSClientConfig!=nil && baseTransport.TLSClientConfig.InsecureSkipVerify {
+   return nil,errors.New("WDTT transport cannot disable TLS certificate verification")
+  }
+  copyClient.Transport=newSecureWDTTTransport(baseTransport)
   hc=&copyClient
   if hc.Jar==nil { jar,_:=cookiejar.New(nil); hc.Jar=jar }
  }
@@ -90,6 +83,26 @@ func NewClient(baseURL, username, password string, supplied *http.Client) (*Clie
 }
 
 
+
+func newSecureWDTTTransport(base *http.Transport) *http.Transport {
+ transport:=base.Clone()
+ transport.Proxy=nil
+ transport.DialTLS=nil
+ transport.DialTLSContext=nil
+ transport.DialContext=func(ctx context.Context,network,address string)(net.Conn,error) {
+  host,port,splitErr:=net.SplitHostPort(address)
+  if splitErr!=nil { return nil,errors.New("invalid WDTT destination") }
+  ips,resolveErr:=resolvePublicWDTTAddresses(ctx,host,net.DefaultResolver.LookupIPAddr)
+  if resolveErr!=nil { return nil,resolveErr }
+  dialer:=&net.Dialer{Timeout:8*time.Second,KeepAlive:30*time.Second}
+  for _,candidate:=range ips {
+   conn,dialErr:=dialer.DialContext(ctx,network,net.JoinHostPort(candidate.String(),port))
+   if dialErr==nil { return conn,nil }
+  }
+  return nil,errors.New("could not connect to WDTT destination")
+ }
+ return transport
+}
 
 func resolvePublicWDTTAddresses(
  ctx context.Context,
