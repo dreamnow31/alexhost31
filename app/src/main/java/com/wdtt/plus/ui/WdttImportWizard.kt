@@ -779,6 +779,9 @@ internal fun WdttImportWizard(
                                                 val code = (failure as? AccountApiException)?.httpStatusCode
                                                 if (code != null && code in 400..499 && code != 408 && code != 409 && code != 429) {
                                                     offlineCommitUnknown = false
+                                                    recoverySourceKeys = emptyList()
+                                                    recoveryPendingKeys = emptyList()
+                                                    committedSourceNamespace = null
                                                 } else {
                                                     offlineCommitUnknown = true
                                                 }
