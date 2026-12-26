@@ -70,6 +70,7 @@ import com.wdtt.plus.account.WdttImportUserOverride
 import com.wdtt.plus.account.WdttOfflineBackupDecryptor
 import com.wdtt.plus.account.readBoundedWdttOfflineDocument
 import com.wdtt.plus.account.filterWdttOfflinePreviewClients
+import com.wdtt.plus.account.isWdttOfflinePreviewClientSelectable
 import com.wdtt.plus.account.WdttOfflineBackupPreviewBuilder
 import com.wdtt.plus.account.WdttIdentityKey
 import com.wdtt.plus.account.stableWdttOfflineSourceId
@@ -548,11 +549,13 @@ internal fun WdttImportWizard(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(
                             onClick = {
-                                filteredOfflineClients.map { it.sourceFingerprint }
+                                filteredOfflineClients
+                                    .filter(::isWdttOfflinePreviewClientSelectable)
+                                    .map { it.sourceFingerprint }
                                     .filterNot { selectedOfflineFingerprints.contains(it) }
                                     .forEach { selectedOfflineFingerprints.add(it) }
                             },
-                            enabled = filteredOfflineClients.isNotEmpty(),
+                            enabled = filteredOfflineClients.any(::isWdttOfflinePreviewClientSelectable),
                         ) { Text("Выбрать видимые") }
                         TextButton(
                             onClick = {
@@ -579,6 +582,7 @@ internal fun WdttImportWizard(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Checkbox(
                                             checked = selectedOfflineFingerprints.contains(user.sourceFingerprint),
+                                            enabled = isWdttOfflinePreviewClientSelectable(user),
                                             onCheckedChange = { checked ->
                                                 if (checked) {
                                                     if (!selectedOfflineFingerprints.contains(user.sourceFingerprint)) {
