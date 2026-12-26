@@ -44,7 +44,7 @@ class WdttOfflineBackupDecryptorTest {
         try {
             assertEquals("legacy.example", decoded.sourceHost)
             assertEquals(3, decoded.backupVersion)
-            assertTrue(password.all { it == '\\u0000' })
+            assertTrue(password.all { it == '\u0000' })
             assertTrue(decoded.database.toString(Charsets.UTF_8).contains("\"passwords\":{}"))
         } finally {
             decoded.database.fill(0)
