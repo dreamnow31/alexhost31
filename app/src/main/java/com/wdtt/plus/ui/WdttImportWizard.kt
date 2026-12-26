@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.os.Build
 import android.os.PersistableBundle
 import android.view.WindowManager
@@ -66,6 +67,7 @@ import com.wdtt.plus.account.WdttImportPreview
 import com.wdtt.plus.account.WdttImportPreviewUser
 import com.wdtt.plus.account.WdttImportUserOverride
 import com.wdtt.plus.account.WdttOfflineBackupDecryptor
+import com.wdtt.plus.account.readBoundedWdttOfflineDocument
 import com.wdtt.plus.account.WdttOfflineBackupPreviewBuilder
 import com.wdtt.plus.account.WdttOfflinePreview
 import com.wdtt.plus.account.encodeWdttImportUserOverrides
@@ -426,9 +428,28 @@ internal fun WdttImportWizard(
                                 var offlineIdentityKey: ByteArray? = null
                                 try {
                                     document = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        context.contentResolver.openInputStream(selectedUri)?.use {
-                                            readBoundedOfflineWdttDocument(it)
-                                        } ?: throw IllegalArgumentException("Не удалось открыть файл.")
+                                        val displayName = context.contentResolver.query(
+                                            selectedUri,
+                                            arrayOf(OpenableColumns.DISPLAY_NAME),
+                                            null,
+                                            null,
+                                            null,
+                                        )?.use { cursor ->
+                                            val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                            if (column >= 0 && cursor.moveToFirst()) cursor.getString(column) else null
+                                        }.orEmpty()
+                                        require(
+                                            displayName.isBlank() ||
+                                                displayName.endsWith(".wdtt", ignoreCase = true) ||
+                                                displayName.endsWith(".json", ignoreCase = true)
+                                        ) { "Выберите файл .wdtt или JSON-экспорт." }
+                                        val descriptor = context.contentResolver.openAssetFileDescriptor(selectedUri, "r")
+                                            ?: throw IllegalArgumentException("Не удалось открыть файл.")
+                                        descriptor.use { asset ->
+                                            asset.createInputStream().use { stream ->
+                                                readBoundedWdttOfflineDocument(stream, asset.length)
+                                            }
+                                        }
                                     }
                                     require(WdttOfflineBackupDecryptor.isEncryptedServerBackup(document!!)) {
                                         "Выбранный файл не является зашифрованной резервной копией TARVIS."
@@ -1272,39 +1293,3 @@ internal fun canConfirmWdttRecovery(
     pendingKeys: List<String>,
 ): Boolean = recoveredTokensWereInMemory && pendingKeys.isEmpty()
 
-
-private class WipingOfflineWdttBuffer : java.io.ByteArrayOutputStream() {
-    fun wipe() {
-        buf.fill(0)
-        reset()
-    }
-}
-
-private fun readBoundedOfflineWdttDocument(input: java.io.InputStream): ByteArray {
-    val output = WipingOfflineWdttBuffer()
-    val buffer = ByteArray(8192)
-    try {
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            if (count == 0) {
-                val single = input.read()
-                if (single < 0) break
-                if (output.size() >= WdttOfflineBackupDecryptor.MAX_DOCUMENT_BYTES) {
-                    throw java.io.IOException("Файл резервной копии слишком большой.")
-                }
-                output.write(single)
-            } else {
-                if (output.size() + count > WdttOfflineBackupDecryptor.MAX_DOCUMENT_BYTES) {
-                    throw java.io.IOException("Файл резервной копии слишком большой.")
-                }
-                output.write(buffer, 0, count)
-            }
-        }
-        if (output.size() == 0) throw java.io.IOException("Файл пуст.")
-        return output.toByteArray()
-    } finally {
-        buffer.fill(0)
-        output.wipe()
-    }
-}
