@@ -2,6 +2,7 @@ package com.wdtt.plus.account
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.wdtt.plus.BuildConfig
@@ -12,6 +13,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -192,7 +194,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
         subscriptionId: String,
         enabled: Boolean,
     ) = withContext(Dispatchers.IO) {
-        require(subscriptionId.matches(Regex("[0-9a-fA-F-]{36}"))) { "Некорректный идентификатор подписки." }
+        require(purchaseIdRegex.matches(subscriptionId)) { "Некорректный идентификатор подписки." }
         val payload = JSONObject().put("enabled", enabled)
         execute(
             Request.Builder().url("$baseUrl/api/v1/account/subscriptions/$subscriptionId/auto-renew")
@@ -313,7 +315,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
     }
 
     suspend fun revokeDevice(accessToken: String, deviceId: String) = withContext(Dispatchers.IO) {
-        require(deviceId.matches(Regex("[0-9a-fA-F-]{36}"))) { "Некорректный идентификатор устройства." }
+        require(purchaseIdRegex.matches(deviceId)) { "Некорректный идентификатор устройства." }
         execute(
             Request.Builder().url("$baseUrl/api/v1/account/devices/$deviceId")
                 .header("Authorization", "Bearer $accessToken").delete().build()
@@ -529,17 +531,30 @@ internal class AccountSessionStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences("alexhost31_account_session", Context.MODE_PRIVATE)
 
-    fun readAccessToken(): String? = readEncrypted(TOKEN_KEY)
+    fun readAccessToken(): String? = readEncrypted(TOKEN_KEY) {
+        it.isNotBlank() && it.none { character ->
+            Character.isISOControl(character) || Character.isWhitespace(character)
+        }
+    }
 
     fun writeAccessToken(token: String) {
         require(token.isNotBlank())
+        require(token.none { character ->
+            Character.isISOControl(character) || Character.isWhitespace(character)
+        })
+        val tokenBytes = token.toByteArray(Charsets.UTF_8)
+        try {
+            require(tokenBytes.size in 1..MAX_TOKEN_BYTES)
+        } finally {
+            tokenBytes.fill(0)
+        }
         writeEncrypted(TOKEN_KEY, token)
     }
 
-    fun readDeviceId(): String? = readEncrypted(DEVICE_ID_KEY)
+    fun readDeviceId(): String? = readEncrypted(DEVICE_ID_KEY, DEVICE_ID_PATTERN::matches)
 
     fun writeDeviceId(deviceId: String) {
-        require(deviceId.matches(Regex("[0-9a-fA-F-]{36}")))
+        require(DEVICE_ID_PATTERN.matches(deviceId))
         writeEncrypted(DEVICE_ID_KEY, deviceId)
     }
 
@@ -555,31 +570,102 @@ internal class AccountSessionStore(context: Context) {
         }
     }
 
-    private fun readEncrypted(key: String): String? = runCatching {
+    private fun readEncrypted(key: String, isValid: (String) -> Boolean): String? {
         val encoded = preferences.getString(key, null) ?: return null
-        val bytes = Base64.decode(encoded, Base64.NO_WRAP)
-        require(bytes.size > IV_LENGTH)
-        val iv = bytes.copyOfRange(0, IV_LENGTH)
-        val encrypted = bytes.copyOfRange(IV_LENGTH, bytes.size)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
-        cipher.doFinal(encrypted).toString(Charsets.UTF_8).takeIf { it.isNotBlank() }
-    }.getOrElse {
-        clear()
-        null
+        var stored: ByteArray? = null
+        var iv: ByteArray? = null
+        var encrypted: ByteArray? = null
+        var plaintext: ByteArray? = null
+        try {
+            require(encoded.length <= MAX_ENCODED_SESSION_BYTES)
+            stored = Base64.decode(encoded, Base64.NO_WRAP)
+            require(stored.size > IV_LENGTH)
+            iv = stored.copyOfRange(0, IV_LENGTH)
+            encrypted = stored.copyOfRange(IV_LENGTH, stored.size)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
+            plaintext = cipher.doFinal(encrypted)
+            if (key == TOKEN_KEY) require(plaintext.size in 1..MAX_TOKEN_BYTES)
+            val value = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(plaintext))
+                .toString()
+            require(value.isNotBlank() && isValid(value))
+            return value
+        } catch (error: Exception) {
+            resetAfterReadFailure(error)
+            return null
+        } finally {
+            stored?.fill(0)
+            iv?.fill(0)
+            encrypted?.fill(0)
+            plaintext?.fill(0)
+        }
+    }
+
+    private fun hasInvalidatedKeyCause(error: Throwable): Boolean {
+        var cause: Throwable? = error
+        val visited = mutableSetOf<Throwable>()
+        while (cause != null && visited.add(cause)) {
+            if (cause is KeyPermanentlyInvalidatedException || cause is UnrecoverableKeyException) {
+                return true
+            }
+            cause = cause.cause
+        }
+        return false
+    }
+
+    internal fun resetAfterReadFailure(error: Throwable) {
+        try {
+            if (hasInvalidatedKeyCause(error)) {
+                KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }.deleteEntry(KEY_ALIAS)
+            }
+        } finally {
+            // Remove the token and device binding even if key deletion fails.
+            clear()
+        }
     }
 
     private fun writeEncrypted(key: String, value: String) {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        check(
-            preferences.edit().putString(
-                key,
-                Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
-            ).commit()
-        ) {
-            "Не удалось надёжно сохранить сессию аккаунта."
+        try {
+            writeEncryptedOnce(key, value)
+        } catch (error: Exception) {
+            if (!hasInvalidatedKeyCause(error)) throw error
+            // A fresh login can be the first operation after the key is invalidated,
+            // so recover here too instead of requiring a successful read first.
+            resetAfterReadFailure(error)
+            writeEncryptedOnce(key, value)
+        }
+    }
+
+    private fun writeEncryptedOnce(key: String, value: String) {
+        val plaintext = value.toByteArray(Charsets.UTF_8)
+        var encrypted: ByteArray? = null
+        var iv: ByteArray? = null
+        var stored: ByteArray? = null
+        try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+            encrypted = cipher.doFinal(plaintext)
+            iv = cipher.iv
+            stored = ByteArray(iv.size + encrypted.size).also {
+                System.arraycopy(iv, 0, it, 0, iv.size)
+                System.arraycopy(encrypted, 0, it, iv.size, encrypted.size)
+            }
+            check(
+                preferences.edit().putString(
+                    key,
+                    Base64.encodeToString(stored, Base64.NO_WRAP)
+                ).commit()
+            ) {
+                "Не удалось надёжно сохранить сессию аккаунта."
+            }
+        } finally {
+            plaintext.fill(0)
+            encrypted?.fill(0)
+            iv?.fill(0)
+            stored?.fill(0)
         }
     }
 
@@ -606,5 +692,8 @@ internal class AccountSessionStore(context: Context) {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_LENGTH = 12
         const val TAG_BITS = 128
+        const val MAX_TOKEN_BYTES = 8_192
+        const val MAX_ENCODED_SESSION_BYTES = 16_384
+        val DEVICE_ID_PATTERN = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     }
 }
