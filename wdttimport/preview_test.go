@@ -115,3 +115,19 @@ func TestBuildPreviewRequiresKnownExpirySemantics(t *testing.T) {
  if err!=nil{t.Fatal(err)}
  if p.Importable!=1||p.Users[0].ExpiryNeedsReview{t.Fatalf("explicit unlimited expiry was rejected: %+v",p)}
 }
+func TestBuildPreviewDoesNotImportInactiveOrExpiredAccounts(t *testing.T) {
+ inactive := false
+ p, err := BuildPreview([]User{{PasswordKey:"inactive", MaxDevices:2, Active:&inactive, ExpiresLabel:"бессрочно"}}, testPolicy())
+ if err != nil { t.Fatal(err) }
+ if p.Importable != 0 || p.Users[0].Importable || p.Users[0].Active {
+  t.Fatalf("inactive account must not be importable: %+v", p.Users[0])
+ }
+ active := true
+ expired := testPolicy()
+ expired.Now = time.Unix(2_000_000_000, 0)
+ p, err = BuildPreview([]User{{PasswordKey:"expired", MaxDevices:2, Active:&active, ExpiresAt:1_999_999_999}}, expired)
+ if err != nil { t.Fatal(err) }
+ if p.Importable != 0 || p.Users[0].Importable || p.Users[0].Active {
+  t.Fatalf("expired account must not be importable: %+v", p.Users[0])
+ }
+}
