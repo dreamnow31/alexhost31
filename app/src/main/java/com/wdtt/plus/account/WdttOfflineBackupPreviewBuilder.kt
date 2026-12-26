@@ -292,6 +292,17 @@ internal object WdttOfflineBackupPreviewBuilder {
         var index = 0
         var byteCount = 0
         while (index < filtered.length) {
+            val first = filtered[index]
+            if (Character.isHighSurrogate(first) &&
+                (index + 1 >= filtered.length || !Character.isLowSurrogate(filtered[index + 1]))
+            ) {
+                index++
+                continue
+            }
+            if (Character.isLowSurrogate(first)) {
+                index++
+                continue
+            }
             val codePoint = filtered.codePointAt(index)
             val encodedLength = String(Character.toChars(codePoint)).toByteArray(Charsets.UTF_8).size
             if (byteCount + encodedLength > 100) break
