@@ -21,9 +21,9 @@ func validTarvisStageRequestForTest() TarvisImportStageRequest {
 			DownloadTrafficBytes: 700,
 			UploadTrafficBytes: 324,
 			QuotaMode: "split",
-			DownloadQuotaBytes: int64Pointer(4096),
-			UploadQuotaBytes: int64Pointer(2048),
-			SpeedLimitMbps: intPointer(25),
+			DownloadQuotaBytes: tarvisInt64PointerForTest(4096),
+			UploadQuotaBytes: tarvisInt64PointerForTest(2048),
+			SpeedLimitMbps: tarvisIntPointerForTest(25),
 		}},
 	}
 }
@@ -73,5 +73,5 @@ func TestValidateTarvisImportStageRequestRejectsOutOfRangeExpiry(t *testing.T) {
 	}
 }
 
-func int64Pointer(value int64) *int64 { return &value }
-func intPointer(value int) *int { return &value }
+func tarvisInt64PointerForTest(value int64) *int64 { return &value }
+func tarvisIntPointerForTest(value int) *int { return &value }
