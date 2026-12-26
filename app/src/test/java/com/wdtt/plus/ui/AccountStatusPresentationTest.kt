@@ -14,7 +14,7 @@ class AccountStatusPresentationTest {
 
     @Test
     fun deviceBillingStatusesExplainIncludedAndPaidDevices() {
-        assertEquals("Оплачено", deviceBillingStatusLabel("active"))
+        assertEquals("Активно", deviceBillingStatusLabel("active"))
         assertEquals("Включено в тариф", deviceBillingStatusLabel("included"))
         assertEquals("Ожидает оплаты", deviceBillingStatusLabel("past_due"))
     }
