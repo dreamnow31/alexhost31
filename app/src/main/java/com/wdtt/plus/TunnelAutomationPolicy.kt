@@ -270,6 +270,19 @@ internal fun shouldSuppressPreferredVpnAutoStartForStopReason(reason: TunnelStop
         reason == TunnelStopReason.VpnStoppedExternally ||
         reason == TunnelStopReason.VpnSlotTransferred
 
+/** A queued launcher restore must stop if the user disconnects before dispatch. */
+internal fun shouldAbortPreferredVpnAutoStart(
+    isPreferredAutoStart: Boolean,
+    manualDisconnectSuppressed: Boolean,
+): Boolean = isPreferredAutoStart && manualDisconnectSuppressed
+
+/** Manual/system stop reasons suppress automatic reconnect instead of triggering fallback. */
+internal fun shouldSuppressPreferredVpnAutoStartForStopReason(reason: TunnelStopReason): Boolean =
+    reason == TunnelStopReason.User ||
+        reason == TunnelStopReason.Shortcut ||
+        reason == TunnelStopReason.VpnStoppedExternally ||
+        reason == TunnelStopReason.VpnSlotTransferred
+
 internal fun fallbackProfileAfterUnexpectedStop(
     reason: TunnelStopReason,
     activeProfile: Int?,
