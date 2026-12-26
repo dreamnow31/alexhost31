@@ -55,6 +55,7 @@ internal data class WdttOfflinePreviewClient(
     val trafficUsedLabel: String,
     val maxDownMbps: Double,
     val maxUpMbps: Double,
+    val speedMetadataConsistent: Boolean,
     val importable: Boolean,
 )
 
@@ -211,8 +212,19 @@ internal object WdttOfflineBackupPreviewBuilder {
                     record.has("traffic_used") || limits.has("used_bytes") ||
                     record.has("down_bytes") || record.has("up_bytes")
                 val trafficUsedLabel = safeTrafficLabel(exactString(record, "traffic_used_fmt", ""))
-                val maxDownMbps = exactDouble(record, "max_down_mbps", 0.0)
-                val maxUpMbps = exactDouble(record, "max_up_mbps", 0.0)
+                val hasMaxDownMbps = record.has("max_down_mbps") && !record.isNull("max_down_mbps")
+                val hasMaxUpMbps = record.has("max_up_mbps") && !record.isNull("max_up_mbps")
+                val nestedDownMbps = downloadKbps / 1000.0
+                val nestedUpMbps = uploadKbps / 1000.0
+                val declaredMaxDownMbps = exactDouble(record, "max_down_mbps", nestedDownMbps)
+                val declaredMaxUpMbps = exactDouble(record, "max_up_mbps", nestedUpMbps)
+                val speedMetadataConsistent =
+                    (!hasMaxDownMbps || !limits.has("download_kbps") ||
+                        kotlin.math.abs(declaredMaxDownMbps - nestedDownMbps) <= 0.000000001) &&
+                    (!hasMaxUpMbps || !limits.has("upload_kbps") ||
+                        kotlin.math.abs(declaredMaxUpMbps - nestedUpMbps) <= 0.000000001)
+                val maxDownMbps = declaredMaxDownMbps
+                val maxUpMbps = declaredMaxUpMbps
                 require(maxDownMbps in 0.0..10_000.0 && maxUpMbps in 0.0..10_000.0)
                 var deviceFound = false
                 var deviceName = ""
@@ -283,6 +295,7 @@ internal object WdttOfflineBackupPreviewBuilder {
                     trafficUsedLabel = trafficUsedLabel,
                     maxDownMbps = maxDownMbps,
                     maxUpMbps = maxUpMbps,
+                    speedMetadataConsistent = speedMetadataConsistent,
                     importable = importable,
                 )
             }
