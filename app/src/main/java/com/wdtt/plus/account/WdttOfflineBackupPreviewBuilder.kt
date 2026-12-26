@@ -49,6 +49,7 @@ internal data class WdttOfflinePreviewClient(
     val boundDevices: Int,
     val sourceDeviceLimit: Int,
     val quotaBytesForImport: Long,
+    val quotaMetadataConsistent: Boolean,
     val trafficUsedBytes: Long,
     val trafficUsedKnown: Boolean,
     val trafficUsedLabel: String,
@@ -179,19 +180,24 @@ internal object WdttOfflineBackupPreviewBuilder {
                 val totalBytes = exactLong(record, "total_bytes", 0L)
                 val totalGb = exactDouble(record, "total_gb", 0.0)
                 require(totalBytes in 0L..MAX_QUOTA_BYTES && totalGb in 0.0..1_000_000.0)
-                val quotaBytesForImport = when {
-                    totalBytes > 0L -> totalBytes
-                    totalGb > 0.0 -> java.math.BigDecimal.valueOf(totalGb)
+                val totalGbBytes = if (totalGb > 0.0) {
+                    java.math.BigDecimal.valueOf(totalGb)
                         .multiply(java.math.BigDecimal("1000000000"))
                         .setScale(0, java.math.RoundingMode.HALF_UP)
                         .longValueExact()
-                    quotaMode == "total" -> quotaBytes
-                    else -> 0L
+                } else 0L
+                val quotaCandidates = buildList {
+                    if (totalBytes > 0L) add(totalBytes)
+                    if (totalGbBytes > 0L) add(totalGbBytes)
+                    if (quotaMode == "total" && quotaBytes > 0L) add(quotaBytes)
                 }
+                val quotaMetadataConsistent = quotaCandidates.distinct().size <= 1
+                val quotaBytesForImport = quotaCandidates.firstOrNull() ?: 0L
                 require(quotaBytesForImport in 0L..MAX_QUOTA_BYTES)
                 val quotaSemanticsSupported = quotaMode != "split" &&
                     !quotaHeld &&
-                    !(quotaMode.isEmpty() && quotaBytes > 0L && totalBytes == 0L && totalGb == 0.0)
+                    quotaMetadataConsistent &&
+                    !(quotaMode.isEmpty() && quotaBytes > 0L && totalBytes == 0L && totalGbBytes == 0L)
                 val trafficUsedField = exactLong(record, "traffic_used_bytes", 0L)
                 val trafficUsedLegacyField = exactLong(record, "traffic_used", 0L)
                 val trafficUsedBytes = when {
@@ -271,6 +277,7 @@ internal object WdttOfflineBackupPreviewBuilder {
                     boundDevices = boundDevices,
                     sourceDeviceLimit = sourceDeviceLimit,
                     quotaBytesForImport = quotaBytesForImport,
+                    quotaMetadataConsistent = quotaMetadataConsistent,
                     trafficUsedBytes = trafficUsedBytes,
                     trafficUsedKnown = trafficUsedKnown,
                     trafficUsedLabel = trafficUsedLabel,
