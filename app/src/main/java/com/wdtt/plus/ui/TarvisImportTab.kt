@@ -55,6 +55,7 @@ import java.nio.charset.StandardCharsets
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -90,6 +91,7 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
     var showRegionMenu by remember { mutableStateOf(false) }
     var showPlanMenu by remember { mutableStateOf(false) }
     var stagedOperation by remember { mutableStateOf<AdminTarvisImportOperation?>(null) }
+    var stagingIdempotencyKey by remember { mutableStateOf(newTarvisIdempotencyKey()) }
 
     val activePlans = plans.filter { it.isActive }
     val selectedRegion = regions.firstOrNull { it.id == selectedRegionId }
@@ -116,6 +118,7 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
         selectedUri = uri
         preview = null
         stagedOperation = null
+        stagingIdempotencyKey = newTarvisIdempotencyKey()
         error = ""
         password = ""
     }
@@ -218,7 +221,7 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
                             regions.forEach { region ->
                                 DropdownMenuItem(
                                     text = { Text("${region.name} · ${region.countryCode}") },
-                                    onClick = { selectedRegionId = region.id; showRegionMenu = false },
+                                    onClick = { selectedRegionId = region.id; stagingIdempotencyKey = newTarvisIdempotencyKey(); stagedOperation = null; showRegionMenu = false },
                                 )
                             }
                         }
@@ -235,14 +238,14 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
                             activePlans.forEach { plan ->
                                 DropdownMenuItem(
                                     text = { Text(plan.name) },
-                                    onClick = { selectedPlanId = plan.id; showPlanMenu = false },
+                                    onClick = { selectedPlanId = plan.id; stagingIdempotencyKey = newTarvisIdempotencyKey(); stagedOperation = null; showPlanMenu = false },
                                 )
                             }
                         }
                     }
                     OutlinedTextField(
                         value = durationDaysText,
-                        onValueChange = { durationDaysText = it.filter(Char::isDigit).take(4) },
+                        onValueChange = { durationDaysText = it.filter(Char::isDigit).take(4); stagingIdempotencyKey = newTarvisIdempotencyKey(); stagedOperation = null },
                         label = { Text("Срок подписки, дней (1–3650)") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
@@ -260,7 +263,7 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
                             stagedOperation = null
                             scope.launch {
                                 try {
-                                    stagedOperation = api.stageTarvisImport(regionId, planId, days, resultPreview)
+                                    stagedOperation = api.stageTarvisImport(regionId, planId, days, stagingIdempotencyKey, resultPreview)
                                 } catch (failure: Exception) {
                                     if (failure is CancellationException) throw failure
                                     error = failure.message ?: "Не удалось поставить импорт в очередь."
@@ -389,3 +392,6 @@ internal fun formatImportExpiry(unixSeconds: Long?): String =
     unixSeconds?.let {
         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it * 1_000L))
     } ?: "не указано"
+
+
+private fun newTarvisIdempotencyKey(): String = "tarvis-${UUID.randomUUID()}"
