@@ -35,17 +35,20 @@ class AccountLogoutTest {
     }
 
     @Test
-    fun cancellationStillClearsLocalSessionBeforePropagating() = runBlocking {
+    fun cancellationStillClearsLocalSessionAndDashboardStateBeforePropagating() = runBlocking {
         var cleared = false
+        var dashboardCleared = false
         val error = runCatching {
             performAccountLogout(
                 token = "session-token",
                 logout = { throw CancellationException("screen closed") },
                 clearSession = { cleared = true },
+                onLocalSessionCleared = { dashboardCleared = true },
             )
         }.exceptionOrNull()
         assertTrue(error is CancellationException)
         assertTrue(cleared)
+        assertTrue(dashboardCleared)
     }
 
     @Test
