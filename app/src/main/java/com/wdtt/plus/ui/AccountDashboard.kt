@@ -331,6 +331,7 @@ fun AccountDashboard(
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Пароль") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         visualTransformation = accountPasswordVisualTransformation(passwordVisible),
                         trailingIcon = {
                             TextButton(
