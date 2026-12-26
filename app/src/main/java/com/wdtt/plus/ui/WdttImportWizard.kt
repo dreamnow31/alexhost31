@@ -61,6 +61,9 @@ import androidx.compose.ui.unit.dp
 import com.wdtt.plus.account.AccountApiException
 import com.wdtt.plus.account.WdttImportAccountResult
 import com.wdtt.plus.account.WdttOfflineBackup
+import com.wdtt.plus.account.WdttOfflinePreview
+import com.wdtt.plus.account.WdttLocalPreview
+import com.wdtt.plus.account.WdttIdentityKey
 import com.wdtt.plus.account.readWdttBackupDocument
 import com.wdtt.plus.account.WdttImportApi
 import com.wdtt.plus.account.WdttImportPlan
@@ -79,7 +82,7 @@ import java.util.UUID
 import java.util.Locale
 import java.util.Calendar
 import java.util.TimeZone
-import org.json.JSONObject
+import java.time.Instant
 import java.math.BigDecimal
 
 /**
@@ -174,11 +177,14 @@ internal fun WdttImportWizard(
     var offlineBackupName by remember { mutableStateOf<String?>(null) }
     var offlineBackupPassword by remember { mutableStateOf("") }
     var offlineBackupSummary by remember { mutableStateOf<String?>(null) }
+    var offlineSourceId by rememberSaveable { mutableStateOf("legacy-import") }
+    var offlineLocalPreview by remember { mutableStateOf<WdttLocalPreview?>(null) }
     val offlineBackupPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             offlineBackupUri = uri
             offlineBackupName = null
             offlineBackupSummary = null
+            offlineLocalPreview = null
             status = "Файл выбран. Пароль будет использован только для локальной расшифровки."
         }
     }
@@ -403,6 +409,14 @@ internal fun WdttImportWizard(
                 ) { Text("Выбрать файл .wdtt") }
                 offlineBackupName?.let { Text("Файл: $it", style = MaterialTheme.typography.bodySmall) }
                 OutlinedTextField(
+                    value = offlineSourceId,
+                    onValueChange = { offlineSourceId = it.trim().lowercase(Locale.ROOT) },
+                    label = { Text("Идентификатор источника (например, region-a)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = !loading,
+                )
+                OutlinedTextField(
                     value = offlineBackupPassword,
                     onValueChange = { offlineBackupPassword = it },
                     label = { Text("Пароль резервной копии") },
@@ -430,12 +444,17 @@ internal fun WdttImportWizard(
                                 database = withContext(Dispatchers.IO) {
                                     WdttOfflineBackup.decryptServerBackup(document.bytes, password)
                                 }
-                                val root = JSONObject(database!!.toString(Charsets.UTF_8))
-                                val clients = root.optJSONObject("passwords")?.length()
-                                    ?: throw IllegalArgumentException("В базе отсутствует список пользователей.")
-                                val devices = root.optJSONObject("devices")?.length() ?: 0
-                                offlineBackupSummary = "Локальная проверка пройдена. Записей пользователей: $clients; записей устройств: $devices. Старые пароли и VPN-ключи не извлекаются в интерфейс."
-                                status = "Резервная копия успешно расшифрована и проверена локально. Следующий этап — безопасный предпросмотр и передача только разрешённых полей."
+                                val localPreview = withContext(Dispatchers.IO) {
+                                    WdttOfflinePreview.build(
+                                        database!!,
+                                        offlineSourceId,
+                                        WdttIdentityKey.getOrCreate(),
+                                        Instant.now().epochSecond,
+                                    )
+                                }
+                                offlineLocalPreview = localPreview
+                                offlineBackupSummary = "Проверка пройдена. Пользователей: ${localPreview.totalClients}; активных: ${localPreview.activeClients}; истекших: ${localPreview.expiredClients}; отключённых: ${localPreview.disabledClients}; устройств: ${localPreview.boundDevices}."
+                                status = "Создан локальный обезличенный предпросмотр. Исходные пароли и VPN-ключи не отображаются и не отправляются."
                             } finally {
                                 password.fill('\u0000')
                                 documentBytes?.fill(0)
@@ -446,6 +465,28 @@ internal fun WdttImportWizard(
                 ) { Text("Проверить и расшифровать на устройстве") }
                 offlineBackupSummary?.let {
                     Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                }
+                offlineLocalPreview?.let { local ->
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        itemsIndexed(local.clients, key = { _, user -> user.fingerprint }) { _, user ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(user.label.ifBlank { "Пользователь без имени" }, style = MaterialTheme.typography.titleSmall)
+                                    Text("Статус: ${user.accessStatus}; устройство привязано: ${if (user.hasBoundDevice) "да" else "нет"}")
+                                    user.expiresAt?.let { Text("Истекает: $it") }
+                                    if (user.neverExpires) Text("Срок действия: без ограничения")
+                                    if (!user.deviceName.isNullOrBlank() || !user.deviceModel.isNullOrBlank()) {
+                                        Text("Устройство: ${listOfNotNull(user.deviceName, user.deviceModel).joinToString(" · ")}")
+                                    }
+                                    Text("Трафик: ↓ ${user.downBytes} Б / ↑ ${user.upBytes} Б; история: ${user.trafficDays} дней")
+                                    if (user.quotaHeld) Text("Внимание: для записи действует блокировка квоты", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
