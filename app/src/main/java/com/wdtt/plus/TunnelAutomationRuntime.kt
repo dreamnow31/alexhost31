@@ -118,8 +118,12 @@ class TunnelBootReceiver : BroadcastReceiver() {
                 withTimeout(8_000L) {
                     val mode = SettingsStore(app).readBootRestoreMode()
                     val state = TunnelAutomationRuntime.journal(app).snapshot()
-                    if (!TunnelAutomationRuntime.isManualDisconnectSuppressed(app) &&
-                        state.canRestoreAfterBoot(mode, TunnelAutomationRuntime.bootCount(app))) {
+                    if (shouldRestoreTunnelAfterBoot(
+                            state = state,
+                            mode = mode,
+                            currentBootCount = TunnelAutomationRuntime.bootCount(app),
+                            manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(app),
+                        )) {
                         app.startForegroundService(Intent(app, TunnelService::class.java)
                             .setAction(ACTION_RESTORE_AFTER_BOOT)
                             .putExtra(EXTRA_AUTOMATION_GENERATION, state.generation))
