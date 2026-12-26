@@ -810,14 +810,6 @@ class TunnelService : Service() {
                     (TunnelManager.running.value || trustedWifiWaiting || isTunnelPaused ||
                         pendingStartJob?.isActive == true || stopSequenceJob?.isActive == true)
                 ) return START_STICKY
-                // All explicit START entry points (including the Quick Settings tile)
-                // must clear a previous manual-disconnect suppression before startup.
-                // Control-generation validation above rejects a stale auto-start first.
-                if (!MainActivity.allowPreferredVpnAutoStartAfterManualConnect(applicationContext)) {
-                    Log.e("TunnelService", "Не удалось сохранить намерение пользователя повторно подключиться")
-                    stopSelfResult(startId)
-                    return START_NOT_STICKY
-                }
                 val requestedMode = normalizeTunnelMode(intent.getStringExtra("tunnel_mode"))
                 // Это явный пользовательский старт. В SOCKS5 флаг тоже очищаем:
                 // режим не создаёт VpnService и не может отнять слот у другого приложения.
