@@ -86,6 +86,11 @@ class AdminConsoleApiTest {
         assertThrows(IllegalArgumentException::class.java) {
             parseAdminTarvisImportStatus(invalidIndex)
         }
+        val nonContiguousIndex = JSONObject(client.toString()).put("client_index", 1)
+        val nonContiguous = JSONObject(valid.toString()).put("clients", JSONArray().put(nonContiguousIndex))
+        assertThrows(IllegalArgumentException::class.java) {
+            parseAdminTarvisImportStatus(nonContiguous)
+        }
     }
 
 }
