@@ -236,7 +236,7 @@ internal fun parseAdminTarvisImportStatus(response: JSONObject): AdminTarvisImpo
                 "Ответ Account API содержит неизвестное состояние клиента."
             }
             val failureCode = item.optionalAdminString("failure_code", 64)
-            require(failureCode == null || failureCode.matches(Regex("^[a-z0-9_]{1,64}$"))) {
+            require(failureCode == null || failureCode.matches(Regex("^[a-z0-9_-]{1,64}$"))) {
                 "Ответ Account API содержит некорректный код ошибки клиента."
             }
             add(AdminTarvisImportClientStatus(
@@ -252,7 +252,7 @@ internal fun parseAdminTarvisImportStatus(response: JSONObject): AdminTarvisImpo
         "Ответ Account API содержит неполную нумерацию клиентов."
     }
     val failureCode = response.optionalAdminString("failure_code", 64)
-    require(failureCode == null || failureCode.matches(Regex("^[a-z0-9_]{1,64}$"))) {
+    require(failureCode == null || failureCode.matches(Regex("^[a-z0-9_-]{1,64}$"))) {
         "Ответ Account API содержит некорректный код ошибки операции."
     }
     return AdminTarvisImportStatus(
