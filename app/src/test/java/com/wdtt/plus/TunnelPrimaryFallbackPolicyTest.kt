@@ -8,7 +8,6 @@ class TunnelPrimaryFallbackPolicyTest {
     @Test
     fun secondaryVpnFailuresFallBackToPrimaryProfile() {
         val failures = listOf(
-            TunnelStopReason.VpnStoppedExternally,
             TunnelStopReason.VpnInterfaceLost,
             TunnelStopReason.NetworkRecoveryFailed,
             TunnelStopReason.WakeRecoveryFailed,
@@ -47,6 +46,7 @@ class TunnelPrimaryFallbackPolicyTest {
             TunnelStopReason.TrustedWifi,
             TunnelStopReason.CaptchaCancelled,
             TunnelStopReason.VpnSlotTransferred,
+            TunnelStopReason.VpnStoppedExternally,
             TunnelStopReason.VpnSlotUnavailable,
         )
         excluded.forEach { reason ->
