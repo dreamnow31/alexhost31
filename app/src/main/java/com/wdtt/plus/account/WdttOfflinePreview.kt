@@ -6,7 +6,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
+import javax.crypto.SecretKey
 
 internal data class WdttLocalPreview(
     val sourceId: String,
@@ -57,12 +57,12 @@ internal object WdttOfflinePreview {
     fun build(
         database: ByteArray,
         sourceId: String,
-        identityKey: ByteArray,
+        identityKey: SecretKey,
         asOfEpochSeconds: Long,
     ): WdttLocalPreview {
         require(database.isNotEmpty() && database.size <= MAX_DATABASE_BYTES)
         require(sourceId.matches(Regex("[a-z0-9][a-z0-9._-]{1,63}")))
-        require(identityKey.size >= 32)
+        require(identityKey.algorithm.equals("HmacSHA256", ignoreCase = true))
         require(asOfEpochSeconds in 0..MAX_UNIX_SECONDS)
 
         val root = JSONObject(strictUtf8(database))
@@ -180,11 +180,11 @@ internal object WdttOfflinePreview {
         )
     }
 
-    private fun keyedId(key: ByteArray, sourceId: String, kind: String, value: String): String {
+    private fun keyedId(key: SecretKey, sourceId: String, kind: String, value: String): String {
         val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(key, "HmacSHA256"))
+        mac.init(key)
         mac.update(sourceId.toByteArray(Charsets.UTF_8))
-        mac.update(0)
+        mac.update(0.toByte())
         mac.update(kind.toByteArray(Charsets.UTF_8))
         mac.update(0)
         mac.update(value.toByteArray(Charsets.UTF_8))
