@@ -15,6 +15,12 @@ import org.junit.Test
 
 class ThemeDefaultsTest {
     @Test
+    fun packageInstallTimestampDetectionDistinguishesFreshAndUpdatedInstalls() {
+        org.junit.Assert.assertFalse(SettingsStore.packageInfoIndicatesExistingInstall(1_000L, 1_000L))
+        org.junit.Assert.assertTrue(SettingsStore.packageInfoIndicatesExistingInstall(1_000L, 2_000L))
+    }
+
+    @Test
     fun freshInstallUsesLightBrightAlexHost31ThemeByDefault() {
         assertEquals("light", DEFAULT_THEME_MODE)
     }
