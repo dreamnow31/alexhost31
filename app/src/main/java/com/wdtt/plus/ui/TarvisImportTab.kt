@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -32,8 +34,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.wdtt.plus.AdminConsoleApi
@@ -79,6 +84,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
     var password by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf<TarvisImportPreview?>(null) }
+    var selectedClientIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var regions by remember { mutableStateOf<List<AdminConsoleRegion>>(emptyList()) }
@@ -109,6 +115,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
     ) { uri ->
         selectedUri = uri
         preview = null
+        selectedClientIds = emptySet()
         error = ""
         password = ""
         stageIdempotencyKey = ""
@@ -155,7 +162,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                     operationStatus = null
                     scope.launch {
                         try {
-                            preview = withContext(Dispatchers.IO) {
+                            val parsed = withContext(Dispatchers.IO) {
                                 val encryptedBytes = readBoundedDocument(context, uri)
                                 try {
                                     val encryptedDocument = decodeTarvisUtf8Strict(encryptedBytes)
@@ -169,6 +176,8 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                                     secret.fill('\u0000')
                                 }
                             }
+                            preview = parsed
+                            selectedClientIds = emptySet()
                         } catch (failure: Exception) {
                             secret.fill('\u0000')
                             if (failure is CancellationException) throw failure
@@ -202,6 +211,29 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
             )
+            Text("Выбрано клиентов: ${selectedClientIds.size} из ${result.clients.size}", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = {
+                        selectedClientIds = allTarvisClientIds(result.clients)
+                        stageIdempotencyKey = ""
+                        stagedOperation = null
+                        operationStatus = null
+                    },
+                    enabled = !busy && !stageBusy && selectedClientIds.size != result.clients.size,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Выбрать всех") }
+                OutlinedButton(
+                    onClick = {
+                        selectedClientIds = emptySet()
+                        stageIdempotencyKey = ""
+                        stagedOperation = null
+                        operationStatus = null
+                    },
+                    enabled = !busy && !stageBusy && selectedClientIds.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                ) { Text("Снять выбор") }
+            }
             Text("Целевая локация", style = MaterialTheme.typography.titleSmall)
             Box {
                 OutlinedButton(
@@ -251,7 +283,13 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                     error = ""
                     scope.launch {
                         try {
-                            stagedOperation = api.stageTarvisImport(selectedRegionId, resultToStage, key)
+                            val selectedClients = resultToStage.clients.filter { it.rowId in selectedClientIds }
+                            stagedOperation = api.stageTarvisImport(
+                                selectedRegionId,
+                                resultToStage,
+                                key,
+                                selectedClients,
+                            )
                             operationStatus = api.getTarvisImportStatus(stagedOperation!!.operationId)
                         } catch (failure: Exception) {
                             error = failure.message ?: "Не удалось подготовить импорт TARVIS."
@@ -260,7 +298,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                         }
                     }
                 },
-                enabled = !busy && !stageBusy && selectedRegion != null,
+                enabled = !busy && !stageBusy && selectedRegion != null && selectedClientIds.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(if (stageBusy) "Сохранение черновика импорта..." else "Подготовить импорт (без создания доступа)")
@@ -307,7 +345,17 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(result.clients, key = { it.rowId }) { client ->
-                    TarvisImportClientCard(client)
+                    TarvisImportClientCard(
+                        client = client,
+                        selected = client.rowId in selectedClientIds,
+                        enabled = !busy && !stageBusy,
+                        onSelectedChange = { selected ->
+                            selectedClientIds = updateTarvisClientSelection(selectedClientIds, client.rowId, selected)
+                            stageIdempotencyKey = ""
+                            stagedOperation = null
+                            operationStatus = null
+                        },
+                    )
                 }
             }
         }
@@ -315,10 +363,29 @@ fun TarvisImportTab(api: AdminConsoleApi) {
 }
 
 @Composable
-private fun TarvisImportClientCard(client: TarvisImportPreviewClient) {
+private fun TarvisImportClientCard(
+    client: TarvisImportPreviewClient,
+    selected: Boolean,
+    enabled: Boolean,
+    onSelectedChange: (Boolean) -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(client.label.ifBlank { "Клиент без названия" }, style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = onSelectedChange,
+                    enabled = enabled,
+                    modifier = Modifier.semantics {
+                        contentDescription = "Выбрать клиента ${client.label.ifBlank { "без названия" }}"
+                    },
+                )
+                Text(
+                    client.label.ifBlank { "Клиент без названия" },
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Text(
                 when (client.accessStatus) {
                     "active" -> "Активен"
@@ -348,6 +415,12 @@ private fun TarvisImportClientCard(client: TarvisImportPreviewClient) {
         }
     }
 }
+
+internal fun updateTarvisClientSelection(current: Set<String>, rowId: String, selected: Boolean): Set<String> =
+    if (selected) current + rowId else current - rowId
+
+internal fun allTarvisClientIds(clients: List<TarvisImportPreviewClient>): Set<String> =
+    clients.mapTo(linkedSetOf()) { it.rowId }
 
 private fun Context.findActivity(): Activity? {
     var current: Context = this
