@@ -46,7 +46,7 @@ class TarvisImportPreviewParserTest {
                 .put("down_bytes", 1200)
                 .put("up_bytes", 3400)
                 .put("limits", JSONObject().put("quota_bytes", 5_000_000_000L)
-                    .put("download_kbps", 100).put("upload_kbps", 100)))
+                    .put("download_kbps", 100).put("upload_kbps", 100).put("speed_limit_mbps", 50)))
             .put("legacy-vpn-key-secret-2", JSONObject()
                 .put("label", "Отключённый")
                 .put("expires_at", 1_798_000_000L)
@@ -68,6 +68,7 @@ class TarvisImportPreviewParserTest {
         assertNull(permanent.expiresAtUnix)
         assertEquals(5_000_000_000L, permanent.quotaBytes)
         assertEquals(100L, permanent.downloadKbps)
+        assertEquals(50, permanent.speedLimitMbps)
         assertTrue(permanent.sourceRecordSha256.matches(Regex("^[0-9a-f]{64}$")))
         assertNotEquals(result.clients[0].sourceRecordSha256, result.clients[1].sourceRecordSha256)
         assertNotEquals(result.clients[0].rowId, result.clients[1].rowId)
@@ -176,6 +177,24 @@ class TarvisImportPreviewParserTest {
             .put("expires_at", "never")
         assertThrows(IllegalArgumentException::class.java) {
             TarvisImportPreviewParser.parse(backup(invalidExpiry.toString()), 1_800_000_000L)
+        }
+
+        val invalidSpeed = JSONObject(database())
+        invalidSpeed.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-1")
+            .getJSONObject("limits")
+            .put("speed_limit_mbps", "fast")
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(invalidSpeed.toString()), 1_800_000_000L)
+        }
+
+        val excessiveSpeed = JSONObject(database())
+        excessiveSpeed.getJSONObject("passwords")
+            .getJSONObject("legacy-vpn-key-secret-1")
+            .getJSONObject("limits")
+            .put("speed_limit_mbps", 100_001)
+        assertThrows(IllegalArgumentException::class.java) {
+            TarvisImportPreviewParser.parse(backup(excessiveSpeed.toString()), 1_800_000_000L)
         }
 
         val invalidFlag = JSONObject(database())
