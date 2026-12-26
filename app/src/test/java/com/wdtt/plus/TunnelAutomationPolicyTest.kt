@@ -48,6 +48,9 @@ class TunnelAutomationPolicyTest {
         )
         assertEquals(0, fallback.profile)
         assertEquals(2, fallback.lastProfile)
+        // The service's ordinary active-profile bookkeeping must not overwrite the preferred profile.
+        journal.remember(0, 10, 250L)
+        assertEquals(2, journal.snapshot().lastProfile)
         journal.confirm(0)
 
         val restored = journal.acceptBoot(
