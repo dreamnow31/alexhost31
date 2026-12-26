@@ -71,7 +71,7 @@ import com.wdtt.plus.account.WdttOfflineBackupDecryptor
 import com.wdtt.plus.account.readBoundedWdttOfflineDocument
 import com.wdtt.plus.account.filterWdttOfflinePreviewClients
 import com.wdtt.plus.account.WdttOfflineBackupPreviewBuilder
-import com.wdtt.plus.account.WdttIdentityKey
+import com.wdtt.plus.account.WipingHmacKey
 import com.wdtt.plus.account.stableWdttOfflineSourceId
 import com.wdtt.plus.account.WdttOfflinePreview
 import com.wdtt.plus.account.encodeWdttImportUserOverrides
@@ -477,15 +477,23 @@ internal fun WdttImportWizard(
                                         sourceHost = decoded.sourceHost
                                         decoded.database
                                     }
-                                    val identityKey = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        WdttIdentityKey.getOrCreate()
-                                    }
                                     val sourceId = stableWdttOfflineSourceId(document!!, sourceHost)
-                                    offlinePreview = WdttOfflineBackupPreviewBuilder.build(
-                                        database!!,
+                                    val identityKeyBytes = api.offlineIdentityKey(
+                                        adminToken ?: throw IllegalStateException("Войдите в Account API перед созданием предпросмотра."),
                                         sourceId,
-                                        identityKey,
                                     )
+                                    val identityKey = WipingHmacKey(identityKeyBytes)
+                                    try {
+                                        offlinePreview = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                            WdttOfflineBackupPreviewBuilder.build(
+                                                database!!,
+                                                sourceId,
+                                                identityKey,
+                                            )
+                                        }
+                                    } finally {
+                                        identityKey.clear()
+                                    }
                                     selectedOfflineFingerprints.clear()
                                     offlineSearch = ""
                                     offlineStatusFilter = "all"
