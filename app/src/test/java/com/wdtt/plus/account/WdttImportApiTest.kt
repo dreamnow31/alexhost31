@@ -334,6 +334,7 @@ class WdttImportApiTest {
                 .put("accounts", JSONArray().put(invalidToken)),
             JSONObject().put("batch_id", "batch-1").put("imported", 1)
                 .put("accounts", JSONArray().put(invalidExpiry)),
+            JSONObject().put("batch_id", "batch-1").put("imported", 1)
                 .put("accounts", JSONArray().put(invalidExpiryDate)),
             JSONObject().put("batch_id", "batch-1").put("imported", 1)
                 .put("accounts", JSONArray().put(invalidFlag)),
