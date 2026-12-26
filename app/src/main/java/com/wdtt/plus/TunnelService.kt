@@ -741,12 +741,12 @@ class TunnelService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent == null) {
-            if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) {
-                stopSelf()
-                return START_NOT_STICKY
-            }
             val state = TunnelAutomationRuntime.journal(applicationContext).snapshot()
-            if (!state.canRestoreService(TunnelAutomationRuntime.bootCount(applicationContext))) {
+            if (!shouldRestoreTunnelService(
+                    state = state,
+                    currentBootCount = TunnelAutomationRuntime.bootCount(applicationContext),
+                    manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext),
+                )) {
                 stopSelf()
                 return START_NOT_STICKY
             }
@@ -797,9 +797,10 @@ class TunnelService : Service() {
             }
             "START" -> {
                 val preferredAutoStart = intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false)
-                if (preferredAutoStart &&
-                    TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)
-                ) {
+                if (!shouldAllowPreferredVpnAutoStart(
+                        manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext),
+                        preferredAutoStart = preferredAutoStart,
+                    )) {
                     Log.i("TunnelService", "Manual disconnect is persisted; refusing preferred-profile auto-start")
                     return START_NOT_STICKY
                 }
