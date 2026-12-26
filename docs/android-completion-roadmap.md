@@ -143,3 +143,5 @@ A stage is complete only when code is reviewed, relevant automated checks pass, 
 - Windows VPN startup parity: PR #208 persists the user's selected profile for interactive launch and keeps manual-disconnect suppression durable; PR #216 ensures automatic startup passes validated VPN1 fallback candidates while preserving the preferred secondary profile. Windows CI is green on both current heads; final integration remains in the Windows feature stack.
 
 - Quick Settings tile branding (replacement PR #264): the previous tile-only branch inherited an outdated cabinet base and failed because the parent responsive-layout test helpers were absent. The replacement is rebased onto the current cabinet parent and changes only `ic_tile_logo.xml`; fresh Android/Account API CI is queued.
+
+- WDTT SSRF transport review follow-up: supplied TLS server-name overrides are now rejected unless they match the configured panel hostname, preventing caller-provided transport settings from weakening hostname verification. A dedicated regression test is included; Account API CI is rerunning.
