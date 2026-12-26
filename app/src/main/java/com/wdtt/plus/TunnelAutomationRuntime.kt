@@ -24,18 +24,27 @@ internal object TunnelAutomationRuntime {
     private const val KEY_MANUAL_DISCONNECT_SUPPRESSED = "manual_disconnect_suppressed"
 
     @Volatile private var journal: TunnelAutomationJournal? = null
+    @Volatile private var manualDisconnectSuppressedInProcess = false
 
     private fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     fun isManualDisconnectSuppressed(context: Context): Boolean =
-        preferences(context).getBoolean(KEY_MANUAL_DISCONNECT_SUPPRESSED, false)
+        manualDisconnectSuppressedInProcess ||
+            preferences(context).getBoolean(KEY_MANUAL_DISCONNECT_SUPPRESSED, false)
 
     fun setManualDisconnectSuppressed(context: Context, suppressed: Boolean): Boolean {
+        if (suppressed) manualDisconnectSuppressedInProcess = true
         val saved = preferences(context).edit()
             .putBoolean(KEY_MANUAL_DISCONNECT_SUPPRESSED, suppressed)
             .commit()
-        if (!saved) Log.e("TunnelAutomationRuntime", "Не удалось сохранить состояние ручного отключения VPN")
+        if (saved) {
+            manualDisconnectSuppressedInProcess = suppressed
+        } else {
+            // Fail closed: a failed disk write must not let a queued fallback undo a stop.
+            manualDisconnectSuppressedInProcess = true
+            Log.e("TunnelAutomationRuntime", "Не удалось сохранить состояние ручного отключения VPN")
+        }
         return saved
     }
 
