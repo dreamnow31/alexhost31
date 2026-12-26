@@ -185,8 +185,17 @@ internal object WdttOfflineBackup {
 
     private fun validateDatabaseCounts(database: ByteArray, expectedClients: Int, expectedDevices: Int) {
         val root = JSONObject(strictUtf8(database))
+        require(root.has("main_password") && root.opt("main_password") is String)
         val passwords = root.optJSONObject("passwords") ?: error("Missing clients")
+        val devices = root.optJSONObject("devices") ?: error("Missing devices")
         require(passwords.length() == expectedClients)
+        require(devices.length() in 0..2048)
+        val deviceKeys = devices.keys()
+        while (deviceKeys.hasNext()) {
+            val deviceId = deviceKeys.next()
+            require(deviceId.isNotBlank())
+            require(devices.optJSONObject(deviceId) != null)
+        }
         val deviceIds = mutableSetOf<String>()
         val keys = passwords.keys()
         while (keys.hasNext()) {
