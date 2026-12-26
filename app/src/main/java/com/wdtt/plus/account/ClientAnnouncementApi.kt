@@ -60,7 +60,17 @@ internal fun readBoundedAnnouncementResponse(input: InputStream): String {
         while (true) {
             val count = input.read(buffer)
             if (count < 0) break
-            if (count == 0) continue
+            if (count == 0) {
+                // Avoid a tight loop if a non-standard response stream reports no progress.
+                val singleByte = input.read()
+                if (singleByte < 0) break
+                total++
+                if (total > MAX_ANNOUNCEMENT_RESPONSE_BYTES) {
+                    throw IOException("Announcement service response is too large.")
+                }
+                output.write(singleByte)
+                continue
+            }
             total += count
             if (total > MAX_ANNOUNCEMENT_RESPONSE_BYTES) {
                 throw IOException("Announcement service response is too large.")
