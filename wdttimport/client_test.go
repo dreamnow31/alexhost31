@@ -1,6 +1,7 @@
 package wdttimport
 
 import (
+ "context"
  "net"
  "testing"
 )
@@ -24,4 +25,25 @@ func TestIsPublicWDTTIP(t *testing.T) {
  for _,tc:=range cases { t.Run(tc.name,func(t *testing.T){
   if got:=isPublicWDTTIP(net.ParseIP(tc.ip));got!=tc.want {t.Fatalf("isPublicWDTTIP(%s)=%v, want %v",tc.ip,got,tc.want)}
  }) }
+}
+
+func TestResolvePublicWDTTAddressesRejectsMixedPublicAndPrivateDNS(t *testing.T) {
+ lookup:=func(context.Context,string)([]net.IPAddr,error) {
+  return []net.IPAddr{{IP:net.ParseIP("8.8.8.8")},{IP:net.ParseIP("10.0.0.7")}},nil
+ }
+ if _,err:=resolvePublicWDTTAddresses(context.Background(),"panel.example",lookup);err==nil {
+  t.Fatal("mixed public/private DNS answer must be rejected")
+ }
+}
+
+func TestResolvePublicWDTTAddressesPinsOnlyValidatedIPs(t *testing.T) {
+ lookup:=func(_ context.Context,host string)([]net.IPAddr,error) {
+  if host!="panel.example" {t.Fatalf("unexpected lookup host %q",host)}
+  return []net.IPAddr{{IP:net.ParseIP("8.8.8.8")},{IP:net.ParseIP("2606:4700:4700::1111")}},nil
+ }
+ got,err:=resolvePublicWDTTAddresses(context.Background(),"panel.example",lookup)
+ if err!=nil {t.Fatal(err)}
+ if len(got)!=2 || got[0].String()!="8.8.8.8" || got[1].String()!="2606:4700:4700::1111" {
+  t.Fatalf("unexpected validated addresses: %v",got)
+ }
 }
