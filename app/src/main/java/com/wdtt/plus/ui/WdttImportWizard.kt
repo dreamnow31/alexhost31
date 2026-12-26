@@ -360,11 +360,24 @@ internal fun WdttImportWizard(
 
         if (adminToken == null) {
             Text("Вход администратора", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(email, { email = it }, label = { Text("Email администратора") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(adminPassword, { adminPassword = it }, label = { Text("Пароль администратора") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                visualTransformation = PasswordVisualTransformation(), enabled = !loading)
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("Email администратора") },
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                singleLine = true,
+            )
+            OutlinedTextField(
+                value = adminPassword,
+                onValueChange = { adminPassword = it },
+                label = { Text("Пароль администратора") },
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                enabled = !loading,
+            )
             Button(
                 enabled = !loading && email.isNotBlank() && adminPassword.isNotEmpty(),
                 onClick = {
@@ -411,8 +424,11 @@ internal fun WdttImportWizard(
                     invalidatePreviewForSourceChange()
                 }
             }, label = { Text("Пароль WDTT") },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                visualTransformation = PasswordVisualTransformation(), enabled = !loading && !commitOutcomeUnknown)
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                enabled = !loading && !commitOutcomeUnknown)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Тариф: ", style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = { planMenu = true }, enabled = plans.isNotEmpty() && !commitOutcomeUnknown) {
