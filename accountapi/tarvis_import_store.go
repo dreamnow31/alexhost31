@@ -16,6 +16,8 @@ var (
 )
 
 type TarvisImportStageClient struct {
+	TargetPlanID         string
+	DurationDays         int
 	SourceRecordSHA256   [32]byte
 	SourceStatus         string
 	SourceExpiresAt      *time.Time
@@ -81,6 +83,17 @@ func validateTarvisImportStageRequest(request TarvisImportStageRequest) error {
 			return fmt.Errorf("duplicate TARVIS source-record digest at client %d", i)
 		}
 		seenSourceDigests[client.SourceRecordSHA256] = struct{}{}
+		if client.TargetPlanID != strings.TrimSpace(client.TargetPlanID) || len(client.TargetPlanID) < 2 || len(client.TargetPlanID) > 64 {
+			return fmt.Errorf("invalid TARVIS target plan at client %d", i)
+		}
+		for _, character := range client.TargetPlanID {
+			if !(character >= 'a' && character <= 'z' || character >= '0' && character <= '9' || character == '-' || character == '_') {
+				return fmt.Errorf("invalid TARVIS target plan at client %d", i)
+			}
+		}
+		if client.DurationDays < 1 || client.DurationDays > 3650 {
+			return fmt.Errorf("invalid TARVIS subscription duration at client %d", i)
+		}
 		if client.SourceStatus != "active" && client.SourceStatus != "expired" && client.SourceStatus != "disabled" {
 			return fmt.Errorf("invalid TARVIS source status at client %d", i)
 		}
@@ -159,6 +172,22 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 		return TarvisImportOperation{}, fmt.Errorf("validate TARVIS target region: %w", err)
 	}
 
+	checkedPlans := make(map[string]bool)
+	for _, client := range request.Clients {
+		if checkedPlans[client.TargetPlanID] {
+			continue
+		}
+		var planActive bool
+		err = tx.QueryRow("SELECT is_active FROM plans WHERE id=$1 FOR SHARE", client.TargetPlanID).Scan(&planActive)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && !planActive) {
+			return TarvisImportOperation{}, ErrTarvisImportPlanUnavailable
+		}
+		if err != nil {
+			return TarvisImportOperation{}, fmt.Errorf("validate TARVIS target plan: %w", err)
+		}
+		checkedPlans[client.TargetPlanID] = true
+	}
+
 	operationID, err := newUUID()
 	if err != nil {
 		return TarvisImportOperation{}, err
@@ -207,14 +236,16 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 		}
 		_, err = tx.Exec(`
 			INSERT INTO tarvis_import_clients(
-				operation_id, client_index, source_record_sha256, source_status, source_expires_at,
+				operation_id, client_index, target_plan_id, duration_days,
+				source_record_sha256, source_status, source_expires_at,
 				source_traffic_bytes, source_download_traffic_bytes, source_upload_traffic_bytes,
 				source_quota_mode, source_quota_bytes, source_download_quota_bytes,
 				source_upload_quota_bytes, source_speed_limit_mbps, state
-			) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'staged')
-		`, operationID, index, client.SourceRecordSHA256[:], client.SourceStatus, client.SourceExpiresAt,
-			client.TrafficBytes, client.DownloadTrafficBytes, client.UploadTrafficBytes,
-			quotaMode, client.QuotaBytes, client.DownloadQuotaBytes, client.UploadQuotaBytes, client.SpeedLimitMbps)
+			) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'staged')
+		`, operationID, index, client.TargetPlanID, client.DurationDays, client.SourceRecordSHA256[:],
+			client.SourceStatus, client.SourceExpiresAt, client.TrafficBytes,
+			client.DownloadTrafficBytes, client.UploadTrafficBytes, quotaMode,
+			client.QuotaBytes, client.DownloadQuotaBytes, client.UploadQuotaBytes, client.SpeedLimitMbps)
 		if err != nil {
 			return TarvisImportOperation{}, fmt.Errorf("stage TARVIS client %d: %w", index, err)
 		}
