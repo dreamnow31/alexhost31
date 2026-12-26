@@ -173,7 +173,7 @@ private fun JSONObject.requiredAdminString(key: String, maxLength: Int, allowBla
 
 private fun JSONObject.optionalAdminString(key: String, maxLength: Int): String? {
     if (!has(key) || isNull(key)) return null
-    return requiredAdminString(key, maxLength, allowBlank = true)
+    return requiredAdminString(key, maxLength, allowBlank = true).takeIf { it.isNotBlank() }
 }
 
 private fun JSONObject.requiredAdminInt(key: String, min: Int, max: Int): Int {
