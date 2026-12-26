@@ -58,6 +58,54 @@ class TunnelPrimaryFallbackPolicyTest {
     }
 
     @Test
+    fun manualStopOverridesPendingFailureFallback() {
+        assertTrue(
+            mergePendingTunnelStopReason(
+                TunnelStopReason.CriticalError,
+                TunnelStopReason.User,
+            ) == TunnelStopReason.User,
+        )
+        assertTrue(
+            mergePendingTunnelStopReason(
+                TunnelStopReason.NetworkRecoveryFailed,
+                TunnelStopReason.Shortcut,
+            ) == TunnelStopReason.Shortcut,
+        )
+    }
+
+    @Test
+    fun trustedWifiAndVpnSlotHandoverOverridePendingFailureFallback() {
+        assertTrue(
+            mergePendingTunnelStopReason(
+                TunnelStopReason.CriticalError,
+                TunnelStopReason.TrustedWifi,
+            ) == TunnelStopReason.TrustedWifi,
+        )
+        assertTrue(
+            mergePendingTunnelStopReason(
+                TunnelStopReason.RestoreFailed,
+                TunnelStopReason.VpnSlotTransferred,
+            ) == TunnelStopReason.VpnSlotTransferred,
+        )
+        assertTrue(
+            mergePendingTunnelStopReason(
+                TunnelStopReason.CriticalError,
+                TunnelStopReason.VpnStoppedExternally,
+            ) == TunnelStopReason.VpnStoppedExternally,
+        )
+    }
+
+    @Test
+    fun pendingManualStopCannotBeOverriddenByLaterFailure() {
+        assertTrue(
+            mergePendingTunnelStopReason(
+                TunnelStopReason.User,
+                TunnelStopReason.CriticalError,
+            ) == TunnelStopReason.User,
+        )
+    }
+
+    @Test
     fun localProxyAndInvalidProfileIndexesNeverFallback() {
         assertFalse(
             shouldFallbackToPrimaryVpnProfile(
