@@ -236,7 +236,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
         subscriptionId: String,
         enabled: Boolean,
     ) = withContext(Dispatchers.IO) {
-        require(subscriptionId.matches(Regex("[0-9a-fA-F-]{36}"))) { "Некорректный идентификатор подписки." }
+        require(subscriptionId.matches(Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))) { "Некорректный идентификатор подписки." }
         val payload = JSONObject().put("enabled", enabled)
         execute(
             Request.Builder().url("$baseUrl/api/v1/account/subscriptions/$subscriptionId/auto-renew")
@@ -330,7 +330,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
     }
 
     suspend fun revokeDevice(accessToken: String, deviceId: String) = withContext(Dispatchers.IO) {
-        require(deviceId.matches(Regex("[0-9a-fA-F-]{36}"))) { "Некорректный идентификатор устройства." }
+        require(deviceId.matches(Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))) { "Некорректный идентификатор устройства." }
         execute(
             Request.Builder().url("$baseUrl/api/v1/account/devices/$deviceId")
                 .header("Authorization", "Bearer $accessToken").delete().build()
@@ -811,7 +811,7 @@ internal class AccountSessionStore(context: Context) {
     fun readDeviceId(): String? = synchronized(SESSION_LOCK) { readEncrypted(DEVICE_ID_KEY) }
 
     fun writeDeviceId(deviceId: String) = synchronized(SESSION_LOCK) {
-        require(deviceId.matches(Regex("[0-9a-fA-F-]{36}")))
+        require(deviceId.matches(Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")))
         writeEncrypted(DEVICE_ID_KEY, deviceId)
     }
 
