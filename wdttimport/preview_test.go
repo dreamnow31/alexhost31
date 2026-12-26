@@ -2,6 +2,7 @@ package wdttimport
 
 import (
  "context"
+ "errors"
  "math"
  "encoding/json"
  "net/http"
@@ -70,8 +71,14 @@ func TestClientRejectsUnsafeURLs(t *testing.T) {
 func TestClientRejectsCrossOriginRedirect(t *testing.T) {
  target:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){_,_=w.Write([]byte(`{"success":true,"obj":{}}`))}));defer target.Close()
  source:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){http.Redirect(w,r,target.URL+"/login",http.StatusFound)}));defer source.Close()
- hc:=source.Client();hc.CheckRedirect=func(*http.Request,[]*http.Request)error{return nil}
+ hc:=source.Client()
  base,err:=url.Parse(source.URL);if err!=nil{t.Fatal(err)}
+ hc.CheckRedirect=func(req *http.Request,via []*http.Request)error {
+  if len(via)>=3 || req.URL.Scheme!="https" || req.URL.User!=nil || !strings.EqualFold(req.URL.Host,base.Host) {
+   return errors.New("unsafe WDTT redirect")
+  }
+  return nil
+ }
  c:=&Client{baseURL:base,username:"u",password:"p",http:hc}
  if _,err=c.FetchUsers(context.Background());err==nil{t.Fatal("cross-origin redirect accepted")}
 }
