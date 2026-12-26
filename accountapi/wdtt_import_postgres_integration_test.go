@@ -106,6 +106,16 @@ func TestPostgresWDTTImportIntegrationAppliesPerRecordOverridesAtomically(t *tes
 	); err != ErrWDTTImportSelectionInvalid {
 		t.Fatalf("inactive source account must be rejected at storage boundary, got %v", err)
 	}
+	var inactiveAccountCount int
+	if err := store.db.QueryRowContext(ctx,
+		`SELECT count(*) FROM accounts WHERE username_normalized=$1`,
+		targetUsername,
+	).Scan(&inactiveAccountCount); err != nil {
+		t.Fatal(err)
+	}
+	if inactiveAccountCount != 0 {
+		t.Fatalf("inactive source account was partially committed: %d destination accounts exist", inactiveAccountCount)
+	}
 
 	result, err := store.ImportWDTTAccounts(
 		ctx,
