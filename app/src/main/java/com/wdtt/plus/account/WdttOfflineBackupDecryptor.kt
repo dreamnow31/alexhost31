@@ -24,7 +24,7 @@ import javax.crypto.spec.SecretKeySpec
 internal object WdttOfflineBackupDecryptor {
     const val MAX_DOCUMENT_BYTES = 24_000_000
     private const val MAX_PLAINTEXT_BYTES = 16_000_000
-    private const val MAX_DATABASE_BYTES = 5_000_000
+    const val MAX_DATABASE_BYTES = 5_000_000
     private const val MAX_WG_KEYS_BYTES = 4_096
     private const val MAX_OUTBOUND_BYTES = 2 shl 20
     private const val MAX_POLICY_BYTES = 65_536
@@ -38,6 +38,31 @@ internal object WdttOfflineBackupDecryptor {
             envelope.optString("format") == "wdtt-plus-transfer" &&
                 envelope.optString("kind") == "server-backup"
         }.getOrDefault(false)
+    }
+
+    /**
+     * Accepts an encrypted .wdtt server backup or a supported plaintext passwords.json export.
+     * Plain JSON exports never require a backup password and are copied only into transient memory.
+     */
+    fun decodeSelectedDocument(document: ByteArray, displayName: String, password: CharArray): ByteArray {
+        require(document.isNotEmpty() && document.size <= MAX_DOCUMENT_BYTES)
+        require(
+            displayName.isBlank() ||
+                displayName.endsWith(".wdtt", ignoreCase = true) ||
+                displayName.endsWith(".json", ignoreCase = true)
+        ) { "unsupported WDTT export file extension" }
+        if (isEncryptedServerBackup(document)) {
+            require(password.isNotEmpty()) { "backup password is required for encrypted .wdtt files" }
+            return decrypt(document, password)
+        }
+        require(displayName.endsWith(".json", ignoreCase = true)) {
+            "unencrypted files must be a supported .json export"
+        }
+        require(document.size <= MAX_DATABASE_BYTES) { "JSON export exceeds the database size limit" }
+        val root = JSONObject(decodeWdttJsonUtf8(document))
+        require(root.opt("main_password") is String)
+        require(root.opt("passwords") is JSONObject && root.opt("devices") is JSONObject)
+        return document.copyOf()
     }
 
     /** Returns only verified passwords.json bytes. Caller owns and must wipe the result. */
