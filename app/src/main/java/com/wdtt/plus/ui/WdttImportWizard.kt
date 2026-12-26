@@ -14,6 +14,7 @@ import android.os.PersistableBundle
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
@@ -68,6 +70,7 @@ import com.wdtt.plus.account.WdttImportPreviewUser
 import com.wdtt.plus.account.WdttImportUserOverride
 import com.wdtt.plus.account.WdttOfflineBackupDecryptor
 import com.wdtt.plus.account.readBoundedWdttOfflineDocument
+import com.wdtt.plus.account.filterWdttOfflinePreviewClients
 import com.wdtt.plus.account.WdttOfflineBackupPreviewBuilder
 import com.wdtt.plus.account.WdttOfflinePreview
 import com.wdtt.plus.account.encodeWdttImportUserOverrides
@@ -172,6 +175,13 @@ internal fun WdttImportWizard(
     var offlineUri by remember { mutableStateOf<Uri?>(null) }
     var offlineBackupPassword by remember { mutableStateOf("") }
     var offlinePreview by remember { mutableStateOf<WdttOfflinePreview?>(null) }
+    var offlineSearch by rememberSaveable { mutableStateOf("") }
+    var offlineStatusFilter by rememberSaveable { mutableStateOf("all") }
+    val filteredOfflineClients = remember(offlinePreview, offlineSearch, offlineStatusFilter) {
+        offlinePreview?.let {
+            filterWdttOfflinePreviewClients(it.clients, offlineSearch, offlineStatusFilter)
+        }.orEmpty()
+    }
     DisposableEffect(Unit) {
         onDispose { offlineBackupPassword = "" }
     }
@@ -180,6 +190,8 @@ internal fun WdttImportWizard(
         onResult = { uri ->
             offlineUri = uri
             offlinePreview = null
+            offlineSearch = ""
+            offlineStatusFilter = "all"
             offlineBackupPassword = ""
             status = if (uri == null) null else "Файл выбран. Пароль будет использован только локально."
         },
@@ -465,6 +477,8 @@ internal fun WdttImportWizard(
                                         sourceId,
                                         offlineIdentityKey!!,
                                     )
+                                    offlineSearch = ""
+                                    offlineStatusFilter = "all"
                                     status = "Локальный предпросмотр готов. Исходные пароли и VPN-ключи не включены."
                                 } finally {
                                     passwordChars.fill('\u0000')
@@ -481,11 +495,63 @@ internal fun WdttImportWizard(
                         "Пользователей: ${local.totalClients} · активных: ${local.activeClients} · истекших: ${local.expiredClients} · отключённых: ${local.disabledClients} · устройств: ${local.boundDevices}",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    OutlinedTextField(
+                        value = offlineSearch,
+                        onValueChange = { offlineSearch = it.take(80) },
+                        label = { Text("Поиск по имени или устройству") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = offlineStatusFilter == "all",
+                            onClick = { offlineStatusFilter = "all" },
+                            label = { Text("Все") },
+                        )
+                        FilterChip(
+                            selected = offlineStatusFilter == "active",
+                            onClick = { offlineStatusFilter = "active" },
+                            label = { Text("Активные") },
+                        )
+                        FilterChip(
+                            selected = offlineStatusFilter == "expired",
+                            onClick = { offlineStatusFilter = "expired" },
+                            label = { Text("Истекшие") },
+                        )
+                        FilterChip(
+                            selected = offlineStatusFilter == "disabled",
+                            onClick = { offlineStatusFilter = "disabled" },
+                            label = { Text("Отключённые") },
+                        )
+                    }
+                    Text(
+                        "Показано: ${filteredOfflineClients.size} из ${local.totalClients}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (filteredOfflineClients.isEmpty()) {
+                        Text(
+                            "По заданным условиям записей нет.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (offlineSearch.isNotBlank() || offlineStatusFilter != "all") {
+                            TextButton(onClick = {
+                                offlineSearch = ""
+                                offlineStatusFilter = "all"
+                            }) {
+                                Text("Сбросить фильтры")
+                            }
+                        }
+                    }
                     LazyColumn(
                         modifier = Modifier.heightIn(max = 260.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        itemsIndexed(local.clients) { _, user ->
+                        itemsIndexed(filteredOfflineClients) { _, user ->
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(10.dp)) {
                                     Text(user.label.ifBlank { "Запись без имени" }, style = MaterialTheme.typography.titleSmall)

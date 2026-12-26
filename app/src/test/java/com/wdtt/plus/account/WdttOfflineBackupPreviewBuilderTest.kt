@@ -135,4 +135,65 @@ class WdttOfflineBackupPreviewBuilderTest {
             assertTrue(key2.all { it == 0.toByte() })
         }
     }
+
+    @Test
+    fun searchesRussianLabelsWithoutCaseSensitivity() {
+        val database = """
+            {"main_password":"x","passwords":{"client-a":{"label":"Семейный телефон"}},"devices":{}}
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "legacy-source",
+            ByteArray(32) { 5 },
+            asOfEpochSeconds = 1_798_000_000L,
+        )
+
+        assertEquals(
+            listOf("Семейный телефон"),
+            filterWdttOfflinePreviewClients(preview.clients, "СЕМЕЙНЫЙ", "all").map { it.label },
+        )
+    }
+
+    @Test
+    fun filtersSanitizedPreviewByNameDeviceAndStatus() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "client-a":{"label":"Alpha phone","device_id":"device-a"},
+                "client-b":{"label":"Beta tablet","is_deactivated":true}
+              },
+              "devices":{"device-a":{"name":"Pixel","model":"Android"}}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "legacy-source",
+            ByteArray(32) { 9 },
+            asOfEpochSeconds = 1_798_000_000L,
+        )
+
+        assertEquals(2, filterWdttOfflinePreviewClients(preview.clients, "", "all").size)
+        assertEquals(
+            listOf("Alpha phone"),
+            filterWdttOfflinePreviewClients(preview.clients, "pixel", "all").map { it.label },
+        )
+        assertEquals(
+            listOf("Beta tablet"),
+            filterWdttOfflinePreviewClients(preview.clients, "BETA", "disabled").map { it.label },
+        )
+        assertTrue(filterWdttOfflinePreviewClients(preview.clients, "Beta", "active").isEmpty())
+        assertEquals(
+            listOf("Beta tablet"),
+            filterWdttOfflinePreviewClients(preview.clients, "", "disabled").map { it.label },
+        )
+        assertEquals(
+            2,
+            filterWdttOfflinePreviewClients(preview.clients, "  ", "unknown").size,
+        )
+        assertEquals(
+            listOf("Alpha phone"),
+            filterWdttOfflinePreviewClients(preview.clients, "  ALPHA  ", " ACTIVE ").map { it.label },
+        )
+    }
 }
