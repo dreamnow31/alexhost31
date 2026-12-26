@@ -88,3 +88,43 @@ func (s *PostgresStore) ListLocations(token string) (AccountLocations, error) {
 	}
 	return result, nil
 }
+
+func (s *PostgresStore) ListAdminRegions(token string) (AccountLocations, error) {
+	if _, err := s.requireAdmin(token); err != nil {
+		return AccountLocations{}, err
+	}
+	rows, err := s.db.Query(`SELECT r.id, r.display_name, r.country_code, r.city,
+		CASE WHEN r.maintenance THEN 'maintenance' ELSE r.status END,
+		r.load_percent, r.maintenance
+		FROM regions r
+		WHERE r.is_enabled = TRUE AND r.maintenance = FALSE
+		ORDER BY r.display_name, r.id`)
+	if err != nil {
+		return AccountLocations{}, fmt.Errorf("query administrator regions: %w", err)
+	}
+	defer rows.Close()
+
+	result := AccountLocations{
+		Locations: make([]Location, 0),
+		GeneratedAt: time.Now().UTC(),
+	}
+	for rows.Next() {
+		var item Location
+		var load sql.NullInt64
+		if err := rows.Scan(
+			&item.ID, &item.Name, &item.CountryCode, &item.City,
+			&item.Status, &load, &item.Maintenance,
+		); err != nil {
+			return AccountLocations{}, fmt.Errorf("read administrator region: %w", err)
+		}
+		if load.Valid {
+			value := int(load.Int64)
+			item.LoadPercent = &value
+		}
+		result.Locations = append(result.Locations, item)
+	}
+	if err := rows.Err(); err != nil {
+		return AccountLocations{}, fmt.Errorf("iterate administrator regions: %w", err)
+	}
+	return result, nil
+}
