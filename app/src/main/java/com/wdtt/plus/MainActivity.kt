@@ -315,7 +315,8 @@ class MainActivity : ComponentActivity() {
             }
             // Capture before any suspension: a manual disconnect while settings or
             // profile preparation is pending must invalidate this queued start.
-            val generation = TunnelAutomationRuntime.journal(applicationContext).snapshot().generation
+            val journal = TunnelAutomationRuntime.journal(applicationContext)
+            var generation = journal.snapshot().generation
             val selectedProfile = try {
                 withContext(Dispatchers.IO) {
                     settingsStore.activeProfile.first()
@@ -338,7 +339,8 @@ class MainActivity : ComponentActivity() {
                 )
             ) return@launch
 
-            val start = try {
+            var connectProfile = selectedProfile
+            var start = try {
                 withContext(Dispatchers.IO) {
                     buildTunnelStartIntentFromSettings(this@MainActivity, selectedProfile)
                 }
@@ -347,6 +349,34 @@ class MainActivity : ComponentActivity() {
                 throw cancelled
             } catch (_: Exception) {
                 null
+            }
+
+            // If the saved non-default profile is no longer configured, use VPN1
+            // for this session while retaining the user's selected profile as the
+            // preferred profile for the next launch/recovery attempt.
+            if (start == null && selectedProfile != 0) {
+                if (!preferredVpnAutoStartGate.mayStart()) return@launch
+                val vpn1Start = try {
+                    withContext(Dispatchers.IO) {
+                        buildTunnelStartIntentFromSettings(this@MainActivity, 0)
+                    }
+                } catch (cancelled: CancellationException) {
+                    preferredVpnAutoStartGate.releaseClaim()
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (vpn1Start != null) {
+                    val fallbackState = journal.startFallback(
+                        profile = 0,
+                        bootCount = TunnelAutomationRuntime.bootCount(applicationContext),
+                        elapsedMs = android.os.SystemClock.elapsedRealtime(),
+                        preferredProfile = selectedProfile,
+                    )
+                    generation = fallbackState.generation
+                    connectProfile = 0
+                    start = vpn1Start
+                }
             }
             if (start == null) {
                 preferredVpnAutoStartGate.releaseClaim()
@@ -365,7 +395,7 @@ class MainActivity : ComponentActivity() {
             startActivity(
                 Intent(this@MainActivity, TunnelControlActivity::class.java)
                     .setAction(ACTION_TUNNEL_CONNECT)
-                    .putExtra(TUNNEL_PROFILE_INDEX_EXTRA, selectedProfile)
+                    .putExtra(TUNNEL_PROFILE_INDEX_EXTRA, connectProfile)
                     .putExtra(EXTRA_CONTROL_GENERATION, generation)
                     .putExtra(EXTRA_PREFERRED_AUTO_START, true)
             )
