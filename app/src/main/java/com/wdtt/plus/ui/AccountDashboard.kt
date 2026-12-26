@@ -201,11 +201,11 @@ fun AccountDashboard(
 
     LaunchedEffect(accessToken) {
         val token = accessToken
+        passwordVisible = accountPasswordVisibleForSession(token, passwordVisible)
         if (token == null) {
             isDashboardLoading = false
             // A logout or expired session must never leave the password visible on the login form.
             password = ""
-            passwordVisible = false
             return@LaunchedEffect
         }
         isDashboardLoading = true
@@ -995,6 +995,9 @@ private fun PendingTariffCard(
 internal fun accountHeaderUsesCompactLayout(widthDp: Float): Boolean = widthDp < 380f
 
 internal fun accountSummaryUsesSingleColumn(widthDp: Float): Boolean = widthDp < 420f
+
+internal fun accountPasswordVisibleForSession(accessToken: String?, currentlyVisible: Boolean): Boolean =
+    accessToken != null && currentlyVisible
 
 @Composable
 private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
