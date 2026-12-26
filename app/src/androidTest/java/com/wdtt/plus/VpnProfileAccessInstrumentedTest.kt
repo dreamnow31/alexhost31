@@ -3,8 +3,10 @@ package com.wdtt.plus
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -88,9 +90,9 @@ class VpnProfileAccessInstrumentedTest {
             assertEquals(before, store.tunnelProfileSnapshot(0))
 
             store.saveInterfaceRole("admin")
-            assertEquals("admin", store.interfaceRole.first())
+            store.interfaceRole.first { it == "admin" }
             store.saveActiveProfile(0)
-            assertEquals(0, store.activeProfile.first())
+            store.activeProfile.first { it == 0 }
             store.saveManualTunnelConnection(
                 peer = "admin-write.example",
                 password = "admin-password",
@@ -99,7 +101,10 @@ class VpnProfileAccessInstrumentedTest {
                 serverWgPort = 56021,
                 listenPort = 9020,
             )
-            assertEquals("admin-write.example", store.tunnelProfileSnapshot(0).peer)
+            assertEquals(
+                "admin-write.example",
+                awaitTunnelSnapshot(store) { it.peer == "admin-write.example" }.peer,
+            )
         } finally {
             store.saveInterfaceRole("admin")
             store.saveManualTunnelConnection(
@@ -224,15 +229,14 @@ class VpnProfileAccessInstrumentedTest {
             store.saveInterfaceRole("admin")
             store.saveWdttLink(link)
             store.saveWdttLinkMode(true)
-            assertEquals("admin", store.interfaceRole.first())
-            assertEquals(0, store.activeProfile.first())
-            assertTrue(store.tunnelProfileSnapshot(0).linkMode)
-            val before = store.tunnelProfileSnapshot(0)
+            store.interfaceRole.first { it == "admin" }
+            store.activeProfile.first { it == 0 }
+            val before = awaitTunnelSnapshot(store) { it.linkMode && it.link == link }
 
             store.saveInterfaceRole("user")
-            assertEquals("user", store.interfaceRole.first())
+            store.interfaceRole.first { it == "user" }
             assertEquals(null, store.materializeActiveLinkProfile())
-            assertEquals(before, store.tunnelProfileSnapshot(0))
+            assertEquals(before, awaitTunnelSnapshot(store) { it == before })
         } finally {
             store.saveInterfaceRole("admin")
             store.saveWdttLink(original.link)
@@ -249,4 +253,16 @@ class VpnProfileAccessInstrumentedTest {
         assertTrue(canEditVpnProfile(2, "user"))
         assertTrue(canEditVpnProfile(0, "admin"))
     }
+    private suspend fun awaitTunnelSnapshot(
+        store: SettingsStore,
+        predicate: (TunnelProfileSnapshot) -> Boolean,
+    ): TunnelProfileSnapshot = withTimeout(5_000) {
+        var snapshot = store.tunnelProfileSnapshot(0)
+        while (!predicate(snapshot)) {
+            delay(25)
+            snapshot = store.tunnelProfileSnapshot(0)
+        }
+        snapshot
+    }
+
 }
