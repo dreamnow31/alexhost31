@@ -312,6 +312,31 @@ class WdttImportApiTest {
     }
 
     @Test
+    fun rejectsCommitResponsesLargerThanTheTwentyAccountRequestLimit() {
+        val accounts = JSONArray()
+        repeat(21) { index ->
+            accounts.put(JSONObject()
+                .put("username", "wdtt_$index")
+                .put("setup_token", "s".repeat(48))
+                .put("source_fingerprint", index.toString(16).padStart(64, 'a'))
+                .put("setup_token_expires_at", "2027-01-01T00:00:00Z")
+                .put("requires_device_reenrollment", true))
+        }
+        assertThrows(IOException::class.java) {
+            WdttImportApi.parseCommitResult(JSONObject()
+                .put("batch_id", "batch-oversized")
+                .put("imported", 21)
+                .put("accounts", accounts))
+        }
+        assertThrows(IOException::class.java) {
+            WdttImportApi.parseCommitResult(JSONObject()
+                .put("batch_id", "batch-empty")
+                .put("imported", 0)
+                .put("accounts", JSONArray()))
+        }
+    }
+
+    @Test
     fun rejectsCoercedTypesInCommittedOneTimeCredentials() {
         val validAccount = JSONObject()
             .put("username", "wdtt_a")
