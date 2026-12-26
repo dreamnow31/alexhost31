@@ -58,7 +58,7 @@ The eventual administrator API should expose a preview/validation operation and 
 
 The region agent should be a separate authenticated interface (prefer mutual TLS with per-region identity and rotation). It must not expose the daemon's Unix admin socket or accept arbitrary shell commands. Its narrow protocol should support prepare, commit, abort and status with strict JSON decoding, bounded bodies, request digests, and durable operation IDs.
 
-The admin-only staging route `POST /api/v1/admin/tarvis-imports` is now implemented for allowlisted metadata only. It accepts a bounded JSON request, rejects unknown fields, validates SHA-256 source-record digests, computes the request digest server-side, enforces administrator authorization and idempotency, and returns a staged operation. It does not accept backup bytes, source credentials, target passwords, or VPN private keys. The final import/provisioning routes remain proposed until their complete recovery workflow and tests exist.
+The admin-only staging route `POST /api/v1/admin/tarvis-imports` is now implemented for allowlisted metadata only. Each client row includes an active target tariff ID and a bounded subscription duration (1–3650 days). The endpoint accepts a bounded JSON request, rejects unknown fields, validates SHA-256 source-record digests, computes the request digest server-side, verifies the target region and tariffs are enabled, enforces administrator authorization and idempotency, and returns a staged operation. It does not accept backup bytes, source credentials, target passwords, or VPN private keys. The final import/provisioning routes remain proposed until their complete recovery workflow and tests exist.
 
 ## Required tests before enabling import
 
@@ -93,7 +93,7 @@ A PostgreSQL integration test applies the relevant migrations in an isolated sch
 
 - Requires a bearer session with the server-side administrator role.
 - Accepts at most 1 MiB of JSON and rejects unknown fields or trailing JSON values.
-- Accepts only allowlisted per-client counters, quota/speed metadata, source status/expiry, and a 32-byte source-record digest.
+- Accepts only allowlisted per-client target tariff/duration, counters, quota/speed metadata, source status/expiry, and a 32-byte source-record digest.
 - Computes the canonical request SHA-256 on the server rather than trusting a client-supplied digest.
-- Uses the existing administrator-scoped idempotency key and PostgreSQL staging transaction. The store rejects zero source digests, counters/quota values outside parser bounds, invalid expiry timestamps and invalid speed limits; migration `010` duplicates those numeric/time bounds for direct database paths.
+- Uses the existing administrator-scoped idempotency key and PostgreSQL staging transaction. The store rejects zero/duplicate source digests, inactive or unknown target tariffs, durations outside 1–3650 days, counters/quota values outside parser bounds, invalid expiry timestamps and invalid speed limits; migrations `010` and `011` duplicate metadata bounds and target-plan/duration pairing for direct database paths.
 - Returns the staged operation ID and state; it does not start provisioning.
