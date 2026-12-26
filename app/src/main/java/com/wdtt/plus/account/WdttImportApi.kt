@@ -412,6 +412,7 @@ internal class WdttImportApi(
                     val sourceKey = item.strictString("source_key").trim()
                     val username = item.strictString("username").trim().take(128)
                     val displayName = item.strictString("display_name", "").trim().take(100)
+                    val active = item.strictBoolean("active")
                     val activeKnown = item.strictBoolean("active_known")
                     val expiryNeedsReview = item.strictBoolean("expiry_needs_review")
                     val duplicate = item.strictBoolean("duplicate")
@@ -434,6 +435,7 @@ internal class WdttImportApi(
                         sourceKey.matches(Regex("[0-9a-f]{64}")) &&
                         username.isNotBlank() &&
                         activeKnown &&
+                        active &&
                         !expiryNeedsReview &&
                         !duplicate &&
                         targetDeviceLimit > 0 &&
@@ -442,7 +444,7 @@ internal class WdttImportApi(
                         sourceKey = sourceKey,
                         username = username,
                         displayName = displayName,
-                        active = item.strictBoolean("active"),
+                        active = active,
                         activeKnown = activeKnown,
                         expiresAt = item.strictString("expires_at", "").trim()
                             .takeIf { it.isNotBlank() && it != "null" },
