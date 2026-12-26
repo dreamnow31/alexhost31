@@ -15,8 +15,8 @@ import org.junit.Test
 
 class ThemeDefaultsTest {
     @Test
-    fun freshInstallUsesDarkAlexHost31ThemeByDefault() {
-        assertEquals("dark", DEFAULT_THEME_MODE)
+    fun freshInstallUsesLightBrightAlexHost31ThemeByDefault() {
+        assertEquals("light", DEFAULT_THEME_MODE)
     }
 
     @Test
@@ -122,7 +122,7 @@ class ThemeDefaultsTest {
             isExistingInstall = false,
             supportsDynamicColor = true,
         )
-        assertEquals("dark", defaults.mode)
+        assertEquals("light", defaults.mode)
         assertEquals("bright", defaults.palette)
         assertEquals(false, defaults.dynamicColor)
     }
@@ -147,7 +147,7 @@ class ThemeDefaultsTest {
             resolveThemePreferenceDefaults(isExistingInstall = false, supportsDynamicColor = true),
         )
         val values = prefs.asMap().entries.associate { it.key.name to it.value }
-        assertEquals("dark", values["theme_mode"])
+        assertEquals("light", values["theme_mode"])
         assertEquals("forest", values["theme_palette"])
         assertEquals(false, values["is_dynamic_color"])
     }
