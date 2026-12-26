@@ -17,6 +17,9 @@ func validTarvisStageRequestForTest() TarvisImportStageRequest {
 		Clients: []TarvisImportStageClient{{
 			TargetPlanID: "tarvis-basic",
 			DurationDays: 30,
+			SourceLabel: "Main client",
+			DownloadSpeedKbps: 100,
+			UploadSpeedKbps: 200,
 			SourceRecordSHA256: sourceDigest,
 			SourceStatus: "active",
 			TrafficBytes: 1024,
@@ -103,5 +106,19 @@ func TestValidateTarvisImportStageRequestRequiresValidPlanAndDuration(t *testing
 	request.Clients[0].DurationDays = 3651
 	if err := validateTarvisImportStageRequest(request); err == nil {
 		t.Fatal("excessive subscription duration was accepted")
+	}
+}
+
+func TestValidateTarvisImportStageRequestRejectsUnsafeLabelsAndSpeeds(t *testing.T) {
+	request := validTarvisStageRequestForTest()
+	request.Clients[0].SourceLabel = "unsafe\nlabel"
+	if err := validateTarvisImportStageRequest(request); err == nil {
+		t.Fatal("control character in source label was accepted")
+	}
+
+	request = validTarvisStageRequestForTest()
+	request.Clients[0].DownloadSpeedKbps = 10_000_001
+	if err := validateTarvisImportStageRequest(request); err == nil {
+		t.Fatal("excessive download speed was accepted")
 	}
 }
