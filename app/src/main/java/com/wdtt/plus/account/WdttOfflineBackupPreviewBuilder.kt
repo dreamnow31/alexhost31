@@ -142,6 +142,7 @@ internal object WdttOfflineBackupPreviewBuilder {
                 }
 
                 val rawDeviceId = exactString(record, "device_id", "").trim()
+                require(rawDeviceId.toByteArray(Charsets.UTF_8).size <= 128)
                 val hasDevice = rawDeviceId.isNotEmpty()
                 val deviceFingerprint = if (hasDevice) {
                     keyedFingerprint(identityKey, sourceId, "device", rawDeviceId).also(boundDeviceFingerprints::add)
@@ -286,8 +287,19 @@ internal object WdttOfflineBackupPreviewBuilder {
     }
 
     private fun safeLabel(value: String): String {
-        val filtered = value.filterNot { it.isISOControl() }.take(80).trim()
-        return filtered
+        val filtered = value.filterNot { it.isISOControl() }.trim()
+        val output = StringBuilder()
+        var index = 0
+        var byteCount = 0
+        while (index < filtered.length) {
+            val codePoint = filtered.codePointAt(index)
+            val encodedLength = String(Character.toChars(codePoint)).toByteArray(Charsets.UTF_8).size
+            if (byteCount + encodedLength > 100) break
+            output.appendCodePoint(codePoint)
+            byteCount += encodedLength
+            index += Character.charCount(codePoint)
+        }
+        return output.toString()
     }
 }
 
