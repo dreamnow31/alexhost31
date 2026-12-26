@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.io.InputStream
 
 class AccountApiTest {
     @Test
@@ -43,12 +44,41 @@ class AccountApiTest {
             readBoundedAccountApiResponse(ByteArrayInputStream(expected.toByteArray(Charsets.UTF_8))),
         )
         assertEquals("", readBoundedAccountApiResponse(ByteArrayInputStream(ByteArray(0))))
+        val exactLimit = ByteArray(4 * 1024 * 1024) { 'a'.code.toByte() }
+        assertEquals(exactLimit.size, readBoundedAccountApiResponse(ByteArrayInputStream(exactLimit)).length)
         org.junit.Assert.assertThrows(IOException::class.java) {
             readBoundedAccountApiResponse(ByteArrayInputStream(ByteArray(4 * 1024 * 1024 + 1)))
         }
         org.junit.Assert.assertThrows(IOException::class.java) {
             readBoundedAccountApiResponse(ByteArrayInputStream(byteArrayOf(0xC3.toByte(), 0x28)))
         }
+    }
+
+    @Test
+    fun accountApiResponseReaderMakesProgressWhenStreamReturnsZeroBytes() {
+        val expected = """{"ok":true,"title":"Личный кабинет"}"""
+        val bytes = expected.toByteArray(Charsets.UTF_8)
+        val stream = object : InputStream() {
+            private var returnZero = true
+            private var offset = 0
+
+            override fun read(): Int =
+                if (offset >= bytes.size) -1 else bytes[offset++].toInt() and 0xff
+
+            override fun read(target: ByteArray, start: Int, length: Int): Int {
+                if (returnZero) {
+                    returnZero = false
+                    return 0
+                }
+                if (offset >= bytes.size) return -1
+                val count = minOf(length, bytes.size - offset)
+                bytes.copyInto(target, start, offset, offset + count)
+                offset += count
+                return count
+            }
+        }
+
+        assertEquals(expected, readBoundedAccountApiResponse(stream))
     }
 
     @Test
