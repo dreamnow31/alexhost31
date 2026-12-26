@@ -145,6 +145,28 @@ class ThemeDefaultsTest {
     }
 
     @Test
+    fun repeatedThemeMigrationNeverOverwritesChoicesSavedAfterFirstLaunch() {
+        val prefs = mutablePreferencesOf()
+        SettingsStore.initializeThemePreferenceDefaults(
+            prefs,
+            resolveThemePreferenceDefaults(isExistingInstall = false, supportsDynamicColor = true),
+        )
+        prefs[stringPreferencesKey("theme_mode")] = "dark"
+        prefs[stringPreferencesKey("theme_palette")] = "anime-aero"
+        prefs[booleanPreferencesKey("is_dynamic_color")] = true
+
+        SettingsStore.initializeThemePreferenceDefaults(
+            prefs,
+            resolveThemePreferenceDefaults(isExistingInstall = true, supportsDynamicColor = true),
+        )
+
+        val values = prefs.asMap().entries.associate { it.key.name to it.value }
+        assertEquals("dark", values["theme_mode"])
+        assertEquals("anime-aero", values["theme_palette"])
+        assertEquals(true, values["is_dynamic_color"])
+    }
+
+    @Test
     fun themeMigrationRestoresLegacyDefaultsForExistingInstallWithoutPreferences() {
         val prefs = mutablePreferencesOf()
         SettingsStore.initializeThemePreferenceDefaults(
