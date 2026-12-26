@@ -137,8 +137,8 @@ func isPublicWDTTIP(ip net.IP) bool {
   addr.IsMulticast() {
   return false
  }
- // Shared address space, documentation, benchmarking, and protocol-assignment
- // ranges are not valid public panel destinations either.
+ // Shared, documentation, translation, relay, discard-only, benchmarking, and
+ // protocol-assignment ranges are not valid public panel destinations either.
  blocked:=[]netip.Prefix{
   netip.MustParsePrefix("100.64.0.0/10"),
   netip.MustParsePrefix("192.0.0.0/24"),
