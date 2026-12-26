@@ -22,7 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
-/** Screenshot-matched AlexHost31 midnight appearance for fresh installs. */
+/** Bright AlexHost31 brand palette for fresh installs; saved user choices remain unchanged. */
 internal const val DEFAULT_THEME_MODE = "dark"
 internal const val DEFAULT_THEME_PALETTE = "bright"
 internal const val DEFAULT_DYNAMIC_COLOR = false
