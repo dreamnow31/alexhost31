@@ -75,8 +75,9 @@ internal object WdttOfflineBackupDecryptor {
         val root = JSONObject(decodeWdttJsonUtf8(document))
         require(root.opt("main_password") is String)
         require(root.opt("passwords") is JSONObject && root.opt("devices") is JSONObject)
-        val sourceHost = (root.opt("source_host") as? String)?.takeIf(::validBackupHost)
-        return WdttDecodedOfflineDocument(document.copyOf(), sourceHost, null)
+        // Plain JSON exports are not authenticated server backups. Never trust a host
+        // field supplied by an editable document to establish cross-export source identity.
+        return WdttDecodedOfflineDocument(document.copyOf(), null, null)
     }
 
     /** Returns only verified passwords.json bytes. Caller owns and must wipe the result. */
