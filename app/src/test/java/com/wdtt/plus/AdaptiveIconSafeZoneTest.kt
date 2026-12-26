@@ -83,8 +83,30 @@ class AdaptiveIconSafeZoneTest {
 
             assertEquals(
                 "$resourceName foreground",
-                "@drawable/ic_alexhost31_brand",
+                "@drawable/ic_launcher_anime_foreground",
                 foreground.getAttribute("android:drawable"),
+            )
+            val foregroundResource = sequenceOf(
+                File("src/main/res/drawable/ic_launcher_anime_foreground.xml"),
+                File("app/src/main/res/drawable/ic_launcher_anime_foreground.xml"),
+            ).firstOrNull { it.isFile }
+                ?: error("Unable to locate the Anime Aero adaptive foreground resource.")
+            val foregroundDocument = DocumentBuilderFactory.newInstance()
+                .newDocumentBuilder()
+                .parse(foregroundResource)
+            val inset = foregroundDocument.documentElement
+            listOf("Left", "Top", "Right", "Bottom").forEach { side ->
+                assertEquals(
+                    "Anime Aero foreground $side inset",
+                    "22dp",
+                    inset.getAttribute("android:inset$side"),
+                )
+            }
+            val animeMark = foregroundDocument.getElementsByTagName("bitmap").item(0) as Element
+            assertEquals(
+                "Anime Aero foreground artwork",
+                "@drawable/ic_alexhost31_anime_brand",
+                animeMark.getAttribute("android:src"),
             )
             assertEquals(
                 "$resourceName monochrome",
