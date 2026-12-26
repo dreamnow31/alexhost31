@@ -18,3 +18,8 @@
 
 - `TunnelAutomationPolicyTest` covers the manual-stop reason mapping, suppression after a fresh process start, explicit manual-connect re-enable, and manual-disconnect override of `BootRestoreMode.ALWAYS`.
 - Android CI validates the unit-test and debug-build paths; the account/API workflow also exercises Android instrumentation tests.
+
+
+### Explicit reconnect from Quick Settings
+
+The Quick Settings tile sends the same explicit service `START` command as other direct-start entry points. The service clears the durable manual-disconnect suppression only after validating any queued control generation, and refuses the start if that preference cannot be committed. A stale launcher auto-start therefore cannot undo a later manual disconnect, while a deliberate tile reconnect re-enables future launch restoration.
