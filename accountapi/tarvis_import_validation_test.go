@@ -1,0 +1,77 @@
+package accountapi
+
+import (
+	"testing"
+	"time"
+)
+
+func validTarvisStageRequestForTest() TarvisImportStageRequest {
+	var requestDigest, sourceDigest [32]byte
+	requestDigest[0] = 1
+	sourceDigest[0] = 2
+	return TarvisImportStageRequest{
+		TargetRegionID: "de-frankfurt",
+		IdempotencyKey: "tarvis-validation-0001",
+		RequestSHA256: requestDigest,
+		SourceFormatVersion: 4,
+		Clients: []TarvisImportStageClient{{
+			SourceRecordSHA256: sourceDigest,
+			SourceStatus: "active",
+			TrafficBytes: 1024,
+			DownloadTrafficBytes: 700,
+			UploadTrafficBytes: 324,
+			QuotaMode: "split",
+			DownloadQuotaBytes: int64Pointer(4096),
+			UploadQuotaBytes: int64Pointer(2048),
+			SpeedLimitMbps: intPointer(25),
+		}},
+	}
+}
+
+func TestValidateTarvisImportStageRequestAcceptsBoundedAllowlistedMetadata(t *testing.T) {
+	if err := validateTarvisImportStageRequest(validTarvisStageRequestForTest()); err != nil {
+		t.Fatalf("valid request rejected: %v", err)
+	}
+}
+
+func TestValidateTarvisImportStageRequestRejectsZeroSourceDigest(t *testing.T) {
+	request := validTarvisStageRequestForTest()
+	request.Clients[0].SourceRecordSHA256 = [32]byte{}
+	if err := validateTarvisImportStageRequest(request); err == nil {
+		t.Fatal("zero source-record digest was accepted")
+	}
+}
+
+func TestValidateTarvisImportStageRequestRejectsOutOfRangeCountersAndQuotas(t *testing.T) {
+	request := validTarvisStageRequestForTest()
+	request.Clients[0].TrafficBytes = (int64(1) << 61)
+	if err := validateTarvisImportStageRequest(request); err == nil {
+		t.Fatal("oversized traffic counter was accepted")
+	}
+
+	request = validTarvisStageRequestForTest()
+	tooLarge := int64(1_000_000_000_000_001)
+	request.Clients[0].DownloadQuotaBytes = &tooLarge
+	if err := validateTarvisImportStageRequest(request); err == nil {
+		t.Fatal("oversized directional quota was accepted")
+	}
+}
+
+func TestValidateTarvisImportStageRequestRejectsOutOfRangeExpiry(t *testing.T) {
+	request := validTarvisStageRequestForTest()
+	beforeEpoch := time.Unix(-1, 0).UTC()
+	request.Clients[0].SourceExpiresAt = &beforeEpoch
+	if err := validateTarvisImportStageRequest(request); err == nil {
+		t.Fatal("pre-epoch expiry was accepted")
+	}
+
+	request = validTarvisStageRequestForTest()
+	afterSupportedRange := time.Unix(253_402_300_800, 0).UTC()
+	request.Clients[0].SourceExpiresAt = &afterSupportedRange
+	if err := validateTarvisImportStageRequest(request); err == nil {
+		t.Fatal("out-of-range expiry was accepted")
+	}
+}
+
+func int64Pointer(value int64) *int64 { return &value }
+func intPointer(value int) *int { return &value }
