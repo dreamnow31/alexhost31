@@ -60,6 +60,7 @@ class VpnProfileAccessInstrumentedTest {
         val previousRole = store.interfaceRole.first()
         val previousActiveProfile = store.activeProfile.first()
         store.saveActiveProfile(0)
+        store.activeProfile.first { it == 0 }
         val before = store.tunnelProfileSnapshot(0)
         try {
             store.saveInterfaceRole("user")
@@ -127,6 +128,7 @@ class VpnProfileAccessInstrumentedTest {
         val previousRole = store.interfaceRole.first()
         val previousActiveProfile = store.activeProfile.first()
         store.saveActiveProfile(0)
+        store.activeProfile.first { it == 0 }
         val before = store.tunnelProfileSnapshot(0)
         val link = "wdtt://example.com:56000:56001:9000:secure-password:validHash123"
         try {
@@ -157,6 +159,7 @@ class VpnProfileAccessInstrumentedTest {
         val previousRole = store.interfaceRole.first()
         val previousActiveProfile = store.activeProfile.first()
         store.saveActiveProfile(0)
+        store.activeProfile.first { it == 0 }
         val before = store.tunnelProfileSnapshot(0)
         val previousWbvSolveMethod = store.captchaWbvSolveMethod.first()
         val previousTeamsEnabled = store.teamsEnabledForProfile(0).first()
@@ -191,6 +194,7 @@ class VpnProfileAccessInstrumentedTest {
         val previousRole = store.interfaceRole.first()
         val previousActiveProfile = store.activeProfile.first()
         store.saveActiveProfile(0)
+        store.activeProfile.first { it == 0 }
         val before = store.tunnelProfileSnapshot(0)
         try {
             store.saveInterfaceRole("user")
@@ -222,6 +226,7 @@ class VpnProfileAccessInstrumentedTest {
         val previousActiveProfile = store.activeProfile.first()
         val link = "wdtt://example.com:56000:56001:9000:secure-password:validHash123"
         store.saveActiveProfile(0)
+        store.activeProfile.first { it == 0 }
         val original = store.tunnelProfileSnapshot(0)
         try {
             // Prepare the link while acting as administrator, then verify the
