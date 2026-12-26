@@ -18,6 +18,7 @@ func TestIsPublicWDTTIP(t *testing.T) {
   {"link local IPv4","169.254.169.254",false},
   {"shared carrier range","100.64.0.1",false},
   {"documentation IPv4","203.0.113.10",false},
+  {"deprecated relay IPv4","192.88.99.1",false},
   {"benchmark IPv4","198.18.0.1",false},
   {"loopback IPv6","::1",false},
   {"IPv4-mapped loopback IPv6","::ffff:127.0.0.1",false},
@@ -26,6 +27,12 @@ func TestIsPublicWDTTIP(t *testing.T) {
   {"unique local IPv6","fd00::1",false},
   {"link local IPv6","fe80::1",false},
   {"documentation IPv6","2001:db8::1",false},
+  {"IETF protocol assignment IPv6","2001:20::1",false},
+  {"well-known NAT64 IPv6","64:ff9b::808:808",false},
+  {"local-use NAT64 IPv6","64:ff9b:1::1",false},
+  {"6to4 IPv6","2002::1",false},
+  {"discard-only IPv6","100::1",false},
+  {"documentation IPv6 range","3fff::1",false},
  }
  for _,tc:=range cases { t.Run(tc.name,func(t *testing.T){
   if got:=isPublicWDTTIP(net.ParseIP(tc.ip));got!=tc.want {t.Fatalf("isPublicWDTTIP(%s)=%v, want %v",tc.ip,got,tc.want)}
