@@ -165,7 +165,8 @@ class TunnelControlActivity : ComponentActivity() {
                                 return@launch
                             }
                             startForegroundService(start.putExtra(EXTRA_IDEMPOTENT_CONNECT, true)
-                                .putExtra(EXTRA_CONTROL_GENERATION, startGeneration))
+                                .putExtra(EXTRA_CONTROL_GENERATION, startGeneration)
+                                .putExtra(EXTRA_PREFERRED_AUTO_START, intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false)))
                         }
                     }
                     TunnelControlDecision.NO_OP, TunnelControlDecision.WAIT_FOR_STOP -> {
