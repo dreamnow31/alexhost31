@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"math"
 	"strings"
 
 	"wg-turn-client/wdttimport"
@@ -81,7 +82,9 @@ func signWDTTOfflineImportRecord(key []byte, namespace, fingerprint, username st
 	_, _ = mac.Write([]byte(fingerprint))
 	_, _ = mac.Write([]byte{0})
 	_, _ = mac.Write([]byte(username))
-	return hex.EncodeToString(mac.Sum(nil))
+	sum := mac.Sum(nil)
+	defer clear(sum)
+	return hex.EncodeToString(sum)
 }
 
 func verifyWDTTOfflineImportRecord(key []byte, namespace string, record WDTTOfflineImportRecord) bool {
@@ -127,8 +130,20 @@ func validateWDTTOfflineImportCommit(in WDTTOfflineImportCommitRequest) error {
 			user.TargetDeviceLimit < 1 || user.TargetDeviceLimit > wdttimport.WDTTMaxDevices ||
 			user.TargetDeviceLimit > user.SourceDeviceLimit ||
 			user.BoundDevices < 0 || user.BoundDevices > user.TargetDeviceLimit ||
-			user.QuotaBytes < 0 || user.TrafficUsedBytes < 0 {
+			user.QuotaBytes < 0 || user.QuotaBytes > 1_000_000_000_000_000 ||
+			user.TrafficUsedBytes < 0 || user.TrafficUsedBytes > (1<<61)-1 ||
+			len(user.DeviceIDs) > wdttimport.WDTTMaxDevices ||
+			math.IsNaN(user.MaxDownMbps) || math.IsInf(user.MaxDownMbps, 0) ||
+			math.IsNaN(user.MaxUpMbps) || math.IsInf(user.MaxUpMbps, 0) ||
+			user.MaxDownMbps < 0 || user.MaxUpMbps < 0 {
 			return ErrWDTTImportSelectionInvalid
+		}
+		deviceIDs := make(map[string]bool, len(user.DeviceIDs))
+		for _, deviceID := range user.DeviceIDs {
+			if strings.TrimSpace(deviceID) == "" || len(deviceID) > 128 || deviceIDs[deviceID] {
+				return ErrWDTTImportSelectionInvalid
+			}
+			deviceIDs[deviceID] = true
 		}
 		seen[user.SourceKey] = true
 	}
