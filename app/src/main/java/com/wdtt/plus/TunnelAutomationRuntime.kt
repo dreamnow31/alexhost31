@@ -18,6 +18,7 @@ internal const val ACTION_RESTORE_AFTER_BOOT = "com.wdtt.plus.action.RESTORE_AFT
 internal const val ACTION_PERIODIC_RESTART = "com.wdtt.plus.action.PERIODIC_RESTART"
 internal const val EXTRA_AUTOMATION_GENERATION = "automation_generation"
 internal const val EXTRA_RESTART_DEADLINE = "restart_deadline_elapsed_ms"
+internal const val EXTRA_PREFERRED_AUTO_START = "preferred_auto_start"
 
 internal object TunnelAutomationRuntime {
     private const val PREFERENCES_NAME = "tunnel_automation_runtime"
