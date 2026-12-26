@@ -452,8 +452,9 @@ fun AccountDashboard(
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(device.displayName, fontWeight = FontWeight.SemiBold)
-                                Text("${device.platform} · ${device.billingStatus}", style = MaterialTheme.typography.bodySmall)
-                                device.billingPeriodEndsAt?.let { Text("Оплачено до: $it", style = MaterialTheme.typography.bodySmall) }
+                                Text("${accountDevicePlatformLabel(device.platform)} · ${deviceBillingStatusLabel(device.billingStatus)}", style = MaterialTheme.typography.bodySmall)
+                                device.billingPeriodEndsAt?.let { Text("Оплачено до: ${formatBillingHistoryDate(it)}", style = MaterialTheme.typography.bodySmall) }
+                                device.lastSeenAt?.let { Text("Последняя активность: ${formatBillingHistoryDate(it)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             }
                             TextButton(enabled = !isBusy, onClick = {
                                 selectedDeviceToRevoke = device
@@ -632,8 +633,8 @@ fun AccountDashboard(
                     ) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(purchase.planName, fontWeight = FontWeight.SemiBold)
-                            Text("Покупка: ${purchase.purchasedAt}", style = MaterialTheme.typography.bodySmall)
-                            Text("Сумма: ${DecimalFormat("#,##0.00").format(purchase.priceKopecks / 100.0)} ₽ · Статус: ${purchase.status}", style = MaterialTheme.typography.bodySmall)
+                            Text("Покупка: ${formatBillingHistoryDate(purchase.purchasedAt)}", style = MaterialTheme.typography.bodySmall)
+                            Text("Сумма: ${DecimalFormat("#,##0.00").format(purchase.priceKopecks / 100.0)} ₽ · Статус: ${tariffPurchaseStatusLabel(purchase.status)}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -671,7 +672,7 @@ fun AccountDashboard(
                                 "${formatBillingHistoryAmount(item)} · ${billingHistoryStatusLabel(item.status)}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
-                            Text(item.createdAt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(formatBillingHistoryDate(item.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (!item.provider.isNullOrBlank()) {
                                 Text("Провайдер: ${item.provider}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -921,8 +922,8 @@ private fun SubscriptionCard(
                     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(subscription.planName, fontWeight = FontWeight.SemiBold)
-            Text("Статус: ${subscription.status}", style = MaterialTheme.typography.bodySmall)
-            Text("Окончание: ${subscription.endsAt ?: "—"}", style = MaterialTheme.typography.bodySmall)
+            Text("Статус: ${accountSubscriptionStatusLabel(subscription.status)}", style = MaterialTheme.typography.bodySmall)
+            Text("Окончание: ${subscription.endsAt?.let(::formatBillingHistoryDate) ?: "—"}", style = MaterialTheme.typography.bodySmall)
             Text("Цена: ${DecimalFormat("#,##0.00").format(subscription.priceKopecks / 100.0)} ₽", style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Автопродление", modifier = Modifier.weight(1f))
@@ -951,7 +952,7 @@ private fun PendingTariffCard(
                     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(purchase.planName, fontWeight = FontWeight.SemiBold)
-            Text("Куплен: ${purchase.purchasedAt}", style = MaterialTheme.typography.bodySmall)
+            Text("Куплен: ${formatBillingHistoryDate(purchase.purchasedAt)}", style = MaterialTheme.typography.bodySmall)
             Text("Стоимость: ${DecimalFormat("#,##0.00").format(purchase.priceKopecks / 100.0)} ₽", style = MaterialTheme.typography.bodySmall)
             Button(onClick = onActivate, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                 Text("Активировать")
@@ -1102,7 +1103,7 @@ internal fun billingHistoryStatusLabel(status: String): String = when (status.lo
     "refunded" -> "Возвращено"
     "failed" -> "Ошибка"
     "cancelled", "canceled" -> "Отменено"
-    else -> status.ifBlank { "Статус неизвестен" }
+    else -> status.trim().ifBlank { "Статус неизвестен" }
 }
 
 internal fun formatBillingHistoryAmount(item: AccountBillingHistoryItem): String {
@@ -1123,3 +1124,60 @@ internal fun formatBillingHistoryAmount(item: AccountBillingHistoryItem): String
 
 internal fun deviceRevocationConfirmationMessage(displayName: String): String =
     "Устройство «$displayName» потеряет доступ к аккаунту и VPN. Это действие не удаляет сам аккаунт. Продолжить?"
+
+internal fun formatBillingHistoryDate(value: String, zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val normalized = value.trim()
+    if (normalized.isEmpty()) return "Дата не указана"
+
+    val parsed = runCatching { java.time.Instant.parse(normalized) }.getOrNull()
+        ?: runCatching { java.time.OffsetDateTime.parse(normalized).toInstant() }.getOrNull()
+    if (parsed != null) {
+        return java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm", java.util.Locale("ru"))
+            .withZone(zoneId)
+            .format(parsed)
+    }
+
+    val dateOnly = runCatching { java.time.LocalDate.parse(normalized) }.getOrNull()
+    if (dateOnly != null) {
+        return dateOnly.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy", java.util.Locale("ru")))
+    }
+
+    return normalized
+}
+
+internal fun accountSubscriptionStatusLabel(status: String): String = when (status.trim().lowercase()) {
+    "trial" -> "Пробный период"
+    "active" -> "Активна"
+    "past_due" -> "Ожидает оплаты"
+    "cancelled", "canceled" -> "Отменена"
+    "expired" -> "Истекла"
+    "suspended" -> "Приостановлена"
+    else -> status.trim().ifBlank { "Статус неизвестен" }
+}
+
+internal fun deviceBillingStatusLabel(status: String): String = when (status.trim().lowercase()) {
+    "active" -> "Активно"
+    "included" -> "Включено в тариф"
+    "past_due" -> "Ожидает оплаты"
+    "cancelled", "canceled" -> "Отключено"
+    else -> status.trim().ifBlank { "Статус неизвестен" }
+}
+
+internal fun tariffPurchaseStatusLabel(status: String): String = when (status.trim().lowercase()) {
+    "pending_activation" -> "Ожидает активации"
+    "activated" -> "Активирован"
+    "completed", "succeeded" -> "Успешно"
+    "pending", "processing" -> "В обработке"
+    "cancelled", "canceled" -> "Отменена"
+    "refunded" -> "Возвращена"
+    "failed" -> "Ошибка"
+    else -> status.trim().ifBlank { "Статус неизвестен" }
+}
+
+internal fun accountDevicePlatformLabel(platform: String): String = when (platform.trim().lowercase()) {
+    "android" -> "Android"
+    "windows" -> "Windows"
+    "ios" -> "iOS"
+    "other" -> "Другое устройство"
+    else -> platform.trim().ifBlank { "Устройство" }
+}
