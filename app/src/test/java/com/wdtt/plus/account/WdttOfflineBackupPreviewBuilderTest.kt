@@ -199,6 +199,7 @@ class WdttOfflineBackupPreviewBuilderTest {
         assertEquals(3, filterWdttOfflinePreviewClients(preview.clients, "", "all").size)
         assertEquals(1, preview.reviewClients)
         assertEquals("unknown", preview.clients.single { it.label == "Unknown status" }.accessStatus)
+        assertEquals(listOf("Alpha phone"), preview.clients.filter(::isWdttOfflinePreviewClientSelectable).map { it.label })
         assertEquals(
             listOf("Unknown status"),
             filterWdttOfflinePreviewClients(preview.clients, "", "unknown").map { it.label },
