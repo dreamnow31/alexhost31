@@ -287,7 +287,7 @@ fun AccountDashboard(
                             IconButton(onClick = { passwordVisible = !passwordVisible }) {
                                 Icon(
                                     imageVector = if (passwordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                    contentDescription = if (passwordVisible) "Скрыть пароль" else "Показать пароль",
+                                    contentDescription = passwordVisibilityContentDescription(passwordVisible),
                                 )
                             }
                         },
@@ -973,6 +973,9 @@ private fun PendingTariffCard(
         }
     }
 }
+
+internal fun passwordVisibilityContentDescription(isVisible: Boolean): String =
+    if (isVisible) "Скрыть пароль" else "Показать пароль"
 
 internal fun accountHeaderUsesCompactLayout(widthDp: Float): Boolean = widthDp < 380f
 
