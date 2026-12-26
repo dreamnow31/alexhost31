@@ -41,6 +41,7 @@ data class TarvisImportPreview(
     val createdAt: String,
     val clients: List<TarvisImportPreviewClient>,
     val sourceFormatVersion: Int = 4,
+    val sourceDatabaseSha256: String = "",
 ) {
     val activeCount: Int get() = clients.count { it.accessStatus == "active" }
     val expiredCount: Int get() = clients.count { it.accessStatus == "expired" }
@@ -261,7 +262,7 @@ object TarvisImportPreviewParser {
                 )
                 // Do not retain the legacy key in the preview model.
             }
-            return TarvisImportPreview(sourceHost, createdAt, clients, version.toInt())
+            return TarvisImportPreview(sourceHost, createdAt, clients, version.toInt(), expectedHash.lowercase())
         } finally {
             database.fill(0)
         }
