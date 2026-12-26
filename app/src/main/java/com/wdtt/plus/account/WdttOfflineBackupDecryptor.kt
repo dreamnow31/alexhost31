@@ -59,7 +59,12 @@ internal object WdttOfflineBackupDecryptor {
             "unencrypted files must be a supported .json export"
         }
         require(document.size <= MAX_DATABASE_BYTES) { "JSON export exceeds the database size limit" }
-        val root = JSONObject(decodeWdttJsonUtf8(document))
+        val root = try {
+            JSONObject(decodeWdttJsonUtf8(document))
+        } catch (_: Exception) {
+            // Normalize malformed UTF-8/JSON without exposing parser details or source contents.
+            throw IllegalArgumentException("invalid WDTT JSON export")
+        }
         require(root.opt("main_password") is String)
         require(root.opt("passwords") is JSONObject && root.opt("devices") is JSONObject)
         return document.copyOf()
