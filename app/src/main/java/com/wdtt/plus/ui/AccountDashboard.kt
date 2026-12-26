@@ -1152,3 +1152,9 @@ internal fun formatBillingHistoryAmount(item: AccountBillingHistoryItem): String
 
 internal fun deviceRevocationConfirmationMessage(displayName: String): String =
     "Устройство «$displayName» потеряет доступ к аккаунту и VPN. Это действие не удаляет сам аккаунт. Продолжить?"
+
+
+// Shared width policies used by the responsive account header and summary cards.
+internal fun accountHeaderUsesCompactLayout(widthDp: Float): Boolean = widthDp < 380f
+
+internal fun accountSummaryUsesSingleColumn(widthDp: Float): Boolean = widthDp < 420f
