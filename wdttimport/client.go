@@ -66,8 +66,13 @@ func NewClient(baseURL, username, password string, supplied *http.Client) (*Clie
    if !ok { return nil,errors.New("custom WDTT transport must use the standard HTTP transport") }
    baseTransport=customTransport
   }
-  if baseTransport.TLSClientConfig!=nil && baseTransport.TLSClientConfig.InsecureSkipVerify {
-   return nil,errors.New("WDTT transport cannot disable TLS certificate verification")
+  if baseTransport.TLSClientConfig!=nil {
+   if baseTransport.TLSClientConfig.InsecureSkipVerify {
+    return nil,errors.New("WDTT transport cannot disable TLS certificate verification")
+   }
+   if serverName:=baseTransport.TLSClientConfig.ServerName; serverName!="" && !strings.EqualFold(serverName,u.Hostname()) {
+    return nil,errors.New("WDTT transport TLS server name must match the panel host")
+   }
   }
   copyClient.Transport=newSecureWDTTTransport(baseTransport)
   hc=&copyClient
