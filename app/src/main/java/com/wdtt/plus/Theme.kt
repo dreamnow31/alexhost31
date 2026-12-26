@@ -213,11 +213,74 @@ private val ForestDarkColorScheme = darkColorScheme(
     outlineVariant = Color(0xFF48454E),
 )
 
+private val AnimeAeroLightColorScheme = lightColorScheme(
+    primary = Color(0xFF3157D5),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFDCE6FF),
+    onPrimaryContainer = Color(0xFF10265F),
+    secondary = Color(0xFF008C9E),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFC7F4FA),
+    onSecondaryContainer = Color(0xFF00363E),
+    tertiary = Color(0xFFB52D83),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFFD8EF),
+    onTertiaryContainer = Color(0xFF4A1035),
+    background = Color(0xFFF4F7FF),
+    onBackground = Color(0xFF171D35),
+    surface = Color(0xFFFCFDFF),
+    onSurface = Color(0xFF171D35),
+    surfaceVariant = Color(0xFFE9EEFF),
+    onSurfaceVariant = Color(0xFF414B68),
+    outline = Color(0xFF747F9F),
+    outlineVariant = Color(0xFFC7D0EB),
+    error = Color(0xFFBA1A1A),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002),
+    inverseSurface = Color(0xFF2C324B),
+    inverseOnSurface = Color(0xFFF0F2FF),
+    inversePrimary = Color(0xFFB8C7FF),
+    surfaceTint = Color(0xFF3157D5),
+)
+
+private val AnimeAeroDarkColorScheme = darkColorScheme(
+    primary = Color(0xFFB8C7FF),
+    onPrimary = Color(0xFF172D78),
+    primaryContainer = Color(0xFF2945A5),
+    onPrimaryContainer = Color(0xFFDCE6FF),
+    secondary = Color(0xFF70DCEB),
+    onSecondary = Color(0xFF00363E),
+    secondaryContainer = Color(0xFF00515C),
+    onSecondaryContainer = Color(0xFFC7F4FA),
+    tertiary = Color(0xFFFFA9D9),
+    onTertiary = Color(0xFF641B49),
+    tertiaryContainer = Color(0xFF852D63),
+    onTertiaryContainer = Color(0xFFFFD8EF),
+    background = Color(0xFF10172B),
+    onBackground = Color(0xFFE8EDFF),
+    surface = Color(0xFF171F37),
+    onSurface = Color(0xFFE8EDFF),
+    surfaceVariant = Color(0xFF252F4D),
+    onSurfaceVariant = Color(0xFFC5D0F0),
+    outline = Color(0xFF8996BE),
+    outlineVariant = Color(0xFF414D70),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6),
+    inverseSurface = Color(0xFFE8EDFF),
+    inverseOnSurface = Color(0xFF2C324B),
+    inversePrimary = Color(0xFF3157D5),
+    surfaceTint = Color(0xFFB8C7FF),
+)
+
 private fun getAppColorScheme(palette: String, isDark: Boolean): androidx.compose.material3.ColorScheme {
     return when (palette) {
         "espresso" -> if (isDark) DarkColorScheme else LightColorScheme
+        "anime" -> if (isDark) AnimeAeroDarkColorScheme else AnimeAeroLightColorScheme
         "forest" -> if (isDark) ForestDarkColorScheme else ForestLightColorScheme
-        else -> if (isDark) IndigoDarkColorScheme else IndigoLightColorScheme
+        else -> if (isDark) AnimeAeroDarkColorScheme else AnimeAeroLightColorScheme
     }
 }
 
@@ -258,7 +321,7 @@ object WDTTColors {
 fun WDTTTheme(
     themeMode: String = "system",
     dynamicColor: Boolean = false,
-    themePalette: String = "indigo",
+    themePalette: String = "anime",
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
