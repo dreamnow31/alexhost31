@@ -13,6 +13,7 @@ var (
 	ErrTarvisImportIdempotencyConflict = errors.New("TARVIS import idempotency key already used with different request")
 	ErrTarvisImportOperationNotFound   = errors.New("TARVIS import operation not found")
 	ErrTarvisImportRegionUnavailable   = errors.New("TARVIS import target region unavailable")
+	ErrTarvisImportPlanUnavailable     = errors.New("TARVIS import target plan unavailable")
 )
 
 type TarvisImportStageClient struct {
