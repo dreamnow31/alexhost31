@@ -1165,7 +1165,7 @@ internal fun accountSubscriptionStatusLabel(status: String): String = when (stat
     "cancelled", "canceled" -> "Отменена"
     "expired" -> "Истекла"
     "suspended" -> "Приостановлена"
-    else -> status.ifBlank { "Статус неизвестен" }
+    else -> status.trim().ifBlank { "Статус неизвестен" }
 }
 
 internal fun deviceBillingStatusLabel(status: String): String = when (status.trim().lowercase()) {
@@ -1173,7 +1173,7 @@ internal fun deviceBillingStatusLabel(status: String): String = when (status.tri
     "included" -> "Включено в тариф"
     "past_due" -> "Ожидает оплаты"
     "cancelled", "canceled" -> "Отключено"
-    else -> status.ifBlank { "Статус неизвестен" }
+    else -> status.trim().ifBlank { "Статус неизвестен" }
 }
 
 internal fun tariffPurchaseStatusLabel(status: String): String = when (status.trim().lowercase()) {
@@ -1184,7 +1184,7 @@ internal fun tariffPurchaseStatusLabel(status: String): String = when (status.tr
     "cancelled", "canceled" -> "Отменена"
     "refunded" -> "Возвращена"
     "failed" -> "Ошибка"
-    else -> status.ifBlank { "Статус неизвестен" }
+    else -> status.trim().ifBlank { "Статус неизвестен" }
 }
 
 internal fun accountDevicePlatformLabel(platform: String): String = when (platform.trim().lowercase()) {
@@ -1192,5 +1192,5 @@ internal fun accountDevicePlatformLabel(platform: String): String = when (platfo
     "windows" -> "Windows"
     "ios" -> "iOS"
     "other" -> "Другое устройство"
-    else -> platform.ifBlank { "Устройство" }
+    else -> platform.trim().ifBlank { "Устройство" }
 }
