@@ -132,7 +132,7 @@ class AccountDashboardSessionTest {
             "https://yoomoney.ru./quickpay/confirm",
             "https://yoomoney.ru@evil.example/quickpay/confirm",
             "https://evil.example@yoomoney.ru/quickpay/confirm",
-            "https://yoomoney.ru\\\\@evil.example/quickpay/confirm",
+            """https://yoomoney.ru\\@evil.example/quickpay/confirm""",
             "https://yoomoney.ru/quickpay%2fconfirm",
             "https://yoomoney.ru//quickpay/confirm",
             "https://yoomoney.ru:8443/quickpay/confirm",
