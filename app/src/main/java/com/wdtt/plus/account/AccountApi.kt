@@ -412,7 +412,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
                 for (index in 0 until items.length()) {
                     val item = items.optJSONObject(index) ?: continue
                     val id = (item.opt("id") as? String)
-                        ?.takeIf { it.isNotBlank() && it.length <= 128 } ?: continue
+                        ?.takeIf { it.isNotBlank() && it.length <= 128 && it.matches(Regex("[A-Za-z0-9._-]{1,128}")) } ?: continue
                     val name = (item.opt("name") as? String)
                         ?.takeIf { it.isNotBlank() && it.length <= 120 } ?: continue
                     val status = item.opt("status") as? String ?: continue
