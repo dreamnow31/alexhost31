@@ -530,12 +530,16 @@ internal class AccountSessionStore(context: Context) {
         .getSharedPreferences("alexhost31_account_session", Context.MODE_PRIVATE)
 
     fun readAccessToken(): String? = readEncrypted(TOKEN_KEY) {
-        it.isNotBlank() && it.none { character -> Character.isISOControl(character) }
+        it.isNotBlank() && it.none { character ->
+            Character.isISOControl(character) || Character.isWhitespace(character)
+        }
     }
 
     fun writeAccessToken(token: String) {
         require(token.isNotBlank())
-        require(token.none { character -> Character.isISOControl(character) })
+        require(token.none { character ->
+            Character.isISOControl(character) || Character.isWhitespace(character)
+        })
         val tokenBytes = token.toByteArray(Charsets.UTF_8)
         try {
             require(tokenBytes.size in 1..MAX_TOKEN_BYTES)
