@@ -86,7 +86,7 @@ func TestWDTTOfflineImportRecordSignatureBindsNamespaceFingerprintAndUsername(t 
 			Username: "wdtt_" + strings.Repeat("a", 20),
 		},
 	}
-	record.Signature = signWDTTOfflineImportRecord(key, "offline-0123456789abcdef0123456789abcdef", record.User.SourceKey, record.User.Username)
+	record.Signature = signWDTTOfflineImportRecord(key, "offline-0123456789abcdef0123456789abcdef", record.User)
 	if !verifyWDTTOfflineImportRecord(key, "offline-0123456789abcdef0123456789abcdef", record) {
 		t.Fatal("valid signed offline import record was rejected")
 	}
