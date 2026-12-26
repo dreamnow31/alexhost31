@@ -606,7 +606,8 @@ class SettingsStore(context: Context) {
     private val appContext = context.applicationContext
     internal val initialThemeDefaults: ThemePreferenceDefaults by lazy {
         resolveThemePreferenceDefaults(
-            isExistingInstall(appContext),
+            isExistingInstall(appContext) ||
+                preferencesState.value?.let(::hasPreviousSettingsMigrationMarker) == true,
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
         )
     }
