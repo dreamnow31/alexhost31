@@ -2,7 +2,9 @@ package wdttimport
 
 import (
  "context"
+ "crypto/tls"
  "net"
+ "net/http"
  "testing"
 )
 
@@ -49,4 +51,38 @@ func TestResolvePublicWDTTAddressesPinsOnlyValidatedIPs(t *testing.T) {
  if len(got)!=2 || got[0].String()!="8.8.8.8" || got[1].String()!="2606:4700:4700::1111" {
   t.Fatalf("unexpected validated addresses: %v",got)
  }
+}
+
+
+type wdttRoundTripperFunc func(*http.Request) (*http.Response,error)
+func (f wdttRoundTripperFunc) RoundTrip(req *http.Request) (*http.Response,error) { return f(req) }
+
+func TestNewClientRejectsCustomRoundTripper(t *testing.T) {
+ supplied:=&http.Client{Transport:wdttRoundTripperFunc(func(*http.Request)(*http.Response,error){return nil,nil})}
+ if _,err:=NewClient("https://panel.example","admin","secret",supplied);err==nil {
+  t.Fatal("custom RoundTripper must not bypass public-IP pinning")
+ }
+}
+
+func TestNewClientRejectsInsecureSuppliedTLS(t *testing.T) {
+ transport:=http.DefaultTransport.(*http.Transport).Clone()
+ transport.TLSClientConfig=&tls.Config{InsecureSkipVerify:true}
+ if _,err:=NewClient("https://panel.example","admin","secret",&http.Client{Transport:transport});err==nil {
+  t.Fatal("insecure TLS configuration must be rejected")
+ }
+}
+
+func TestNewClientHardensSuppliedHTTPTransport(t *testing.T) {
+ transport:=http.DefaultTransport.(*http.Transport).Clone()
+ transport.Proxy=http.ProxyFromEnvironment
+ transport.DialContext=func(context.Context,string,string)(net.Conn,error){return nil,nil}
+ transport.DialTLSContext=func(context.Context,string,string)(net.Conn,error){return nil,nil}
+ client,err:=NewClient("https://panel.example","admin","secret",&http.Client{Transport:transport})
+ if err!=nil { t.Fatal(err) }
+ hardened,ok:=client.http.Transport.(*http.Transport)
+ if !ok { t.Fatalf("unexpected transport type %T",client.http.Transport) }
+ if hardened.Proxy!=nil { t.Fatal("supplied proxy must be disabled") }
+ if hardened.DialContext==nil { t.Fatal("public-IP-pinning dialer was not installed") }
+ if hardened.DialTLSContext!=nil || hardened.DialTLS!=nil { t.Fatal("alternate TLS dialers must be cleared") }
+ if transport.Proxy==nil || transport.DialTLSContext==nil { t.Fatal("caller-owned transport must not be mutated") }
 }
