@@ -6,6 +6,7 @@ import (
  "math"
  "encoding/json"
  "net/http"
+ "net/http/cookiejar"
  "net/http/httptest"
  "net/url"
  "strings"
@@ -61,7 +62,8 @@ func TestClientFetchUsersUsesSessionCookie(t *testing.T) {
  }))
  defer srv.Close()
  base,err:=url.Parse(srv.URL+"/wdtt");if err!=nil{t.Fatal(err)}
- c:=&Client{baseURL:base,username:"admin",password:"secret",http:srv.Client()}
+ hc:=srv.Client();hc.Jar,_=cookiejar.New(nil)
+ c:=&Client{baseURL:base,username:"admin",password:"secret",http:hc}
  users,err:=c.FetchUsers(context.Background());if err!=nil{t.Fatal(err)}
  if !login||!cookie||len(users)!=1||users[0].Comment!="A"{t.Fatalf("users: %+v",users)}
 }
@@ -71,7 +73,7 @@ func TestClientRejectsUnsafeURLs(t *testing.T) {
 func TestClientRejectsCrossOriginRedirect(t *testing.T) {
  target:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){_,_=w.Write([]byte(`{"success":true,"obj":{}}`))}));defer target.Close()
  source:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){http.Redirect(w,r,target.URL+"/login",http.StatusFound)}));defer source.Close()
- hc:=source.Client()
+ hc:=source.Client();hc.Jar,_=cookiejar.New(nil)
  base,err:=url.Parse(source.URL);if err!=nil{t.Fatal(err)}
  hc.CheckRedirect=func(req *http.Request,via []*http.Request)error {
   if len(via)>=3 || req.URL.Scheme!="https" || req.URL.User!=nil || !strings.EqualFold(req.URL.Host,base.Host) {
