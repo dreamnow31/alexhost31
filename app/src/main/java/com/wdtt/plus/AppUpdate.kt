@@ -36,13 +36,13 @@ internal data class AutomaticUpdateSettings(
     fun canCheck(now: Long): Boolean = enabled && now >= postponedUntil
 }
 
-private const val UPDATE_LOG_TAG = "WDTT"
-private const val GITHUB_RELEASES_URL = "https://api.github.com/repos/Ivan4537/WDTT-Plus/releases?per_page=30"
-private const val GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/Ivan4537/WDTT-Plus/releases/latest"
-private const val GITHUB_LATEST_RELEASE_WEB_URL = "https://github.com/Ivan4537/WDTT-Plus/releases/latest"
-private const val GITHUB_RELEASE_TAG_URL_PREFIX = "https://github.com/Ivan4537/WDTT-Plus/releases/tag/"
-private const val GITHUB_TAGS_URL = "https://api.github.com/repos/Ivan4537/WDTT-Plus/tags?per_page=100"
-private const val GITHUB_TAG_TREE_URL_PREFIX = "https://github.com/Ivan4537/WDTT-Plus/tree/"
+private const val UPDATE_LOG_TAG = "AlexHost31"
+private const val GITHUB_RELEASES_URL = "https://api.github.com/repos/dreamnow31/alexhost31/releases?per_page=30"
+private const val GITHUB_LATEST_RELEASE_URL = "https://api.github.com/repos/dreamnow31/alexhost31/releases/latest"
+private const val GITHUB_LATEST_RELEASE_WEB_URL = "https://github.com/dreamnow31/alexhost31/releases/latest"
+private const val GITHUB_RELEASE_TAG_URL_PREFIX = "https://github.com/dreamnow31/alexhost31/releases/tag/"
+private const val GITHUB_TAGS_URL = "https://api.github.com/repos/dreamnow31/alexhost31/tags?per_page=100"
+private const val GITHUB_TAG_TREE_URL_PREFIX = "https://github.com/dreamnow31/alexhost31/tree/"
 private const val UPDATE_CHECK_TOTAL_TIMEOUT_MS = 25_000L
 private const val UPDATE_CHECK_REQUEST_TIMEOUT_MS = 6_000L
 private const val UPDATE_CHECK_MIN_REQUEST_TIMEOUT_MS = 1_000L
@@ -266,7 +266,7 @@ internal fun parseRelayedUpdateMetadata(payload: String): AppReleaseInfo? {
     )
 }
 
-private fun isTrustedRelayedReleaseUrl(
+internal fun isTrustedRelayedReleaseUrl(
     value: String,
     versionTag: String,
     source: RemoteVersionSource,
@@ -283,8 +283,8 @@ private fun isTrustedRelayedReleaseUrl(
         return false
     }
     val expectedPath = when (source) {
-        RemoteVersionSource.Release -> "/Ivan4537/WDTT-Plus/releases/tag/$versionTag"
-        RemoteVersionSource.Tag -> "/Ivan4537/WDTT-Plus/tree/$versionTag"
+        RemoteVersionSource.Release -> "/dreamnow31/alexhost31/releases/tag/$versionTag"
+        RemoteVersionSource.Tag -> "/dreamnow31/alexhost31/tree/$versionTag"
     }
     return uri.path == expectedPath
 }
@@ -345,7 +345,7 @@ suspend fun downloadUpdateApk(
         "Размер APK отсутствует или превышает безопасный лимит."
     }
     require(isTrustedUpdateDownloadUrl(asset.downloadUrl, initialRequest = true)) {
-        "Адрес APK не принадлежит официальному выпуску TARVIS."
+        "Адрес APK не принадлежит официальному выпуску AlexHost31."
     }
     val appContext = context.applicationContext
     val updatesDir = File(appContext.cacheDir, "updates").apply { mkdirs() }
@@ -379,7 +379,7 @@ suspend fun downloadUpdateApk(
                 )
                 currentConnection.setRequestProperty(
                     "User-Agent",
-                    "WDTTAndroid/${BuildConfig.VERSION_NAME}",
+                    "AlexHost31Android/${BuildConfig.VERSION_NAME}",
                 )
                 currentConnection.connectTimeout = if (relayAvailable) 3_000 else 15_000
                 currentConnection.readTimeout = if (relayAvailable) 5_000 else 30_000
@@ -532,7 +532,7 @@ internal fun isTrustedUpdateDownloadUrl(
     if (initialRequest) {
         return host == "github.com" &&
             uri.path.orEmpty().startsWith(
-                "/Ivan4537/WDTT-Plus/releases/download/",
+                "/dreamnow31/alexhost31/releases/download/",
                 ignoreCase = true,
             )
     }
@@ -558,7 +558,7 @@ private fun validateUpdatePackage(context: Context, apkFile: File) {
         installedSigners.isEmpty() ||
         archiveSigners != installedSigners
     ) {
-        throw SecurityException("Подпись APK не совпадает с установленным TARVIS.")
+        throw SecurityException("Подпись APK не совпадает с установленным AlexHost31.")
     }
 }
 
@@ -712,7 +712,7 @@ private fun fetchReleaseFromLatestEndpoint(budget: UpdateCheckBudget): AppReleas
 private fun fetchReleaseByTag(tag: String, budget: UpdateCheckBudget): AppReleaseInfo? {
     val normalizedTag = normalizeVersionTag(tag)
     if (normalizedTag.isBlank()) return null
-    val response = fetchGitHubApi("https://api.github.com/repos/Ivan4537/WDTT-Plus/releases/tags/$normalizedTag", budget)
+    val response = fetchGitHubApi("https://api.github.com/repos/dreamnow31/alexhost31/releases/tags/$normalizedTag", budget)
         ?: return null
     val json = try {
         JSONObject(response)
@@ -732,7 +732,7 @@ private fun fetchReleaseFromLatestWebRedirect(budget: UpdateCheckBudget): AppRel
         conn.instanceFollowRedirects = false
         conn.requestMethod = "GET"
         conn.setRequestProperty("Accept", "text/html,*/*")
-        conn.setRequestProperty("User-Agent", "WDTTAndroid/${BuildConfig.VERSION_NAME}")
+        conn.setRequestProperty("User-Agent", "AlexHost31Android/${BuildConfig.VERSION_NAME}")
         conn.connectTimeout = requestTimeout
         conn.readTimeout = requestTimeout
 
@@ -741,7 +741,10 @@ private fun fetchReleaseFromLatestWebRedirect(budget: UpdateCheckBudget): AppRel
         if (!location.isNullOrBlank()) {
             val releaseUrl = URL(URL(GITHUB_LATEST_RELEASE_WEB_URL), location).toString()
             val versionTag = extractTagFromReleaseUrl(releaseUrl)
-            if (!versionTag.isNullOrBlank()) {
+            if (
+                !versionTag.isNullOrBlank() &&
+                isTrustedRelayedReleaseUrl(releaseUrl, versionTag, RemoteVersionSource.Release)
+            ) {
                 return AppReleaseInfo(versionTag, releaseUrl, RemoteVersionSource.Release)
             }
         }
@@ -795,7 +798,7 @@ private fun fetchHttpText(
         if (isGitHubApi) {
             conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         }
-        conn.setRequestProperty("User-Agent", "WDTTAndroid/${BuildConfig.VERSION_NAME}")
+        conn.setRequestProperty("User-Agent", "AlexHost31Android/${BuildConfig.VERSION_NAME}")
         conn.connectTimeout = requestTimeout
         conn.readTimeout = requestTimeout
 
@@ -850,7 +853,10 @@ private fun noteGitHubApiCooldown(conn: HttpURLConnection, responseCode: Int, re
 private fun JSONObject.toAppReleaseInfo(): AppReleaseInfo? {
     val versionTag = normalizeVersionTag(optString("tag_name"))
     val releaseUrl = optString("html_url").trim()
-    if (versionTag.isBlank() || releaseUrl.isBlank()) return null
+    if (
+        versionTag.isBlank() ||
+        !isTrustedRelayedReleaseUrl(releaseUrl, versionTag, RemoteVersionSource.Release)
+    ) return null
     return AppReleaseInfo(
         versionTag = versionTag,
         releaseUrl = releaseUrl,
@@ -909,7 +915,7 @@ private fun String.safeUpdateAssetName(): String {
     val cleaned = replace(Regex("[^A-Za-z0-9._-]+"), "-")
         .trim('-', '.', '_')
         .takeIf { it.isNotBlank() }
-        ?: "TARVIS-update.apk"
+        ?: "AlexHost31-update.apk"
     return if (cleaned.endsWith(".apk", ignoreCase = true)) cleaned else "$cleaned.apk"
 }
 
