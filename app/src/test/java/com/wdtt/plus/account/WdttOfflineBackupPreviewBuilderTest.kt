@@ -283,4 +283,55 @@ class WdttOfflineBackupPreviewBuilderTest {
         }
     }
 
+    @Test
+    fun mapsAllowlistedOfflineCommitFieldsWithoutImportingSecrets() {
+        val database = """
+            {
+              "main_password":"admin-secret",
+              "passwords":{
+                "raw-client-key":{
+                  "label":"Imported account",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "devices_bound":2,
+                  "device_ids":["device-a","device-b"],
+                  "total_bytes":4096,
+                  "traffic_used_bytes":1234,
+                  "traffic_used_fmt":"1.2 KB",
+                  "max_down_mbps":12.5,
+                  "max_up_mbps":4.25,
+                  "password":"must-not-be-used",
+                  "wireguard_private_key":"must-not-be-used"
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "a".repeat(32),
+            SecretKeySpec(ByteArray(32) { 11 }, "HmacSHA256"),
+            asOfEpochSeconds = 1_798_000_000L,
+        )
+        val client = preview.clients.single()
+        assertTrue(isWdttOfflinePreviewClientSelectable(client))
+        assertTrue(client.activeKnown)
+        assertFalse(client.expiryNeedsReview)
+        assertTrue(client.neverExpires)
+        assertEquals(2, client.boundDevices)
+        assertEquals(listOf("device-a", "device-b"), client.deviceIds)
+        assertEquals(5, client.sourceDeviceLimit)
+        assertEquals(4096L, client.quotaBytesForImport)
+        assertEquals(1234L, client.trafficUsedBytes)
+        assertTrue(client.trafficUsedKnown)
+        assertEquals("1.2 KB", client.trafficUsedLabel)
+        assertEquals(12.5, client.maxDownMbps, 0.0)
+        assertEquals(4.25, client.maxUpMbps, 0.0)
+        assertFalse(client.toString().contains("raw-client-key"))
+        assertFalse(client.toString().contains("admin-secret"))
+        assertFalse(client.toString().contains("must-not-be-used"))
+    }
+
+
 }
