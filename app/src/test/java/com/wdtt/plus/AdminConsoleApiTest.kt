@@ -93,4 +93,33 @@ class AdminConsoleApiTest {
         }
     }
 
+
+    @Test
+    fun adminImportRegionParserRejectsCoercedAndUnavailableRegions() {
+        val validRegion = JSONObject()
+            .put("id", "eu-central")
+            .put("name", "Frankfurt")
+            .put("country_code", "DE")
+            .put("city", "Frankfurt")
+            .put("status", "ready")
+            .put("load_percent", 35)
+            .put("maintenance", false)
+        val parsed = parseAdminImportRegions(JSONObject().put("regions", JSONArray().put(validRegion)))
+        assertEquals("eu-central", parsed.single().id)
+        assertEquals(35, parsed.single().loadPercent)
+
+        val coercedLoad = JSONObject(validRegion.toString()).put("load_percent", "35")
+        assertThrows(IllegalArgumentException::class.java) {
+            parseAdminImportRegions(JSONObject().put("regions", JSONArray().put(coercedLoad)))
+        }
+        val maintenance = JSONObject(validRegion.toString()).put("maintenance", true)
+        assertThrows(IllegalArgumentException::class.java) {
+            parseAdminImportRegions(JSONObject().put("regions", JSONArray().put(maintenance)))
+        }
+        val duplicate = JSONArray().put(validRegion).put(validRegion)
+        assertThrows(IllegalArgumentException::class.java) {
+            parseAdminImportRegions(JSONObject().put("regions", duplicate))
+        }
+    }
+
 }
