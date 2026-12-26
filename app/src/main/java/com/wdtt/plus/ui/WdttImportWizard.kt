@@ -155,6 +155,7 @@ internal fun WdttImportWizard(
             adminPassword = ""
             adminToken = null
             panelPassword = ""
+            offlineBackupPassword = ""
             recoveryPassword = ""
             committed = emptyList()
             recoveryAccounts = emptyList()
