@@ -604,20 +604,21 @@ internal class AccountSessionStore(context: Context) {
         }
     }
 
-    internal fun resetAfterReadFailure(error: Throwable) {
+    private fun hasInvalidatedKeyCause(error: Throwable): Boolean {
         var cause: Throwable? = error
         val visited = mutableSetOf<Throwable>()
-        var invalidatedKey = false
         while (cause != null && visited.add(cause)) {
             if (cause is KeyPermanentlyInvalidatedException || cause is UnrecoverableKeyException) {
-                invalidatedKey = true
-                break
+                return true
             }
             cause = cause.cause
         }
+        return false
+    }
 
+    internal fun resetAfterReadFailure(error: Throwable) {
         try {
-            if (invalidatedKey) {
+            if (hasInvalidatedKeyCause(error)) {
                 KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }.deleteEntry(KEY_ALIAS)
             }
         } finally {
@@ -627,6 +628,18 @@ internal class AccountSessionStore(context: Context) {
     }
 
     private fun writeEncrypted(key: String, value: String) {
+        try {
+            writeEncryptedOnce(key, value)
+        } catch (error: Exception) {
+            if (!hasInvalidatedKeyCause(error)) throw error
+            // A fresh login can be the first operation after the key is invalidated,
+            // so recover here too instead of requiring a successful read first.
+            resetAfterReadFailure(error)
+            writeEncryptedOnce(key, value)
+        }
+    }
+
+    private fun writeEncryptedOnce(key: String, value: String) {
         val plaintext = value.toByteArray(Charsets.UTF_8)
         var encrypted: ByteArray? = null
         var iv: ByteArray? = null
