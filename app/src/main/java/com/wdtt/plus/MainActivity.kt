@@ -221,7 +221,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         private val remoteDocumentRequests = ConcurrentHashMap.newKeySet<String>()
         private val preferredVpnAutoStartGate = PreferredVpnAutoStartGate()
-
         internal fun suppressPreferredVpnAutoStartForProcess(context: Context) {
             preferredVpnAutoStartGate.suppress()
             TunnelAutomationRuntime.setManualDisconnectSuppressed(context, true)
@@ -233,12 +232,11 @@ class MainActivity : ComponentActivity() {
             if (persisted) {
                 preferredVpnAutoStartGate.allow()
             } else {
-                // Keep the process gate closed if the explicit-connect intent
-                // could not durably clear a previous manual disconnect.
                 preferredVpnAutoStartGate.suppress()
             }
             return persisted
         }
+
 
         var activeActivities = 0
         var isForeground: Boolean
@@ -295,18 +293,16 @@ class MainActivity : ComponentActivity() {
             intent.hasCategory(Intent.CATEGORY_LAUNCHER)
         if (!isLauncherLaunch) return
 
-        // A manual disconnect is durable across process restarts, reboot, and app updates.
         if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) {
             preferredVpnAutoStartGate.suppress()
             return
         }
+
         // Claim at the first launcher entry, not after asynchronous preparation.
         // This also prevents a later foreground return from undoing a manual stop.
         if (!preferredVpnAutoStartGate.claim()) return
 
         lifecycleScope.launch {
-            // Recheck after scheduling: a manual disconnect may have committed while
-            // this coroutine was waiting to run.
             val manualDisconnectSuppressed =
                 TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)
             if (manualDisconnectSuppressed) {
