@@ -263,13 +263,13 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
                             stagedOperation = null
                             scope.launch {
                                 try {
-                                    val requestFingerprint = tarvisImportRequestFingerprint(
-                                        targetRegionId = regionId,
-                                        targetPlanId = planId,
-                                        durationDays = days,
-                                        preview = resultPreview,
-                                    )
                                     val requestKey = withContext(Dispatchers.IO) {
+                                        val requestFingerprint = tarvisImportRequestFingerprint(
+                                            targetRegionId = regionId,
+                                            targetPlanId = planId,
+                                            durationDays = days,
+                                            preview = resultPreview,
+                                        )
                                         getOrCreateTarvisStagingIdempotencyKey(context, requestFingerprint)
                                     }
                                     stagedOperation = api.stageTarvisImport(regionId, planId, days, requestKey, resultPreview)
