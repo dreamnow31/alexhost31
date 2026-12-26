@@ -510,7 +510,7 @@ internal class WdttImportApi(
                 invalid = invalid,
                 skippedMain = skippedMain,
                 users = users,
-                supportsUserOverrides = json.strictBoolean("supports_user_overrides"),
+                supportsUserOverrides = if (json.has("supports_user_overrides")) json.strictBoolean("supports_user_overrides") else false,
             )
         }
 
