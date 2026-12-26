@@ -8,6 +8,8 @@ import java.util.UUID
 import java.time.Instant
 import java.time.LocalDate
 import java.util.regex.Pattern
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 
 /**
  * Sanitized, in-memory preview row for an encrypted TARVIS server backup.
@@ -68,32 +70,35 @@ object TarvisImportPreviewParser {
         }
         val backup = runCatching { JSONObject(decryptedBackupJson) }
             .getOrElse { throw IllegalArgumentException("Повреждённая структура резервной копии TARVIS.") }
-        require(backup.optString("format") == "wdtt-server-backup") {
+        require(backup.strictString("format") == "wdtt-server-backup") {
             "В файле отсутствует база сервера TARVIS."
         }
-        val sourceFormatVersion = backup.optInt("version")
-        require(sourceFormatVersion in 2..4) {
+        val version = backup.strictLong("version", -1L)
+        require(version in 2L..4L) {
             "Версия базы TARVIS не поддерживается."
         }
-        val createdAt = backup.optString("created_at")
+        val createdAt = backup.strictString("created_at")
         require(runCatching { Instant.parse(createdAt) }.isSuccess) {
             "Дата резервной копии TARVIS некорректна."
         }
-        val sourceHost = backup.optString("source_host")
+        val sourceHost = backup.strictString("source_host")
         require(isValidSourceHost(sourceHost)) {
             "Адрес исходного сервера TARVIS некорректен."
         }
-        val expectedClients = backup.optInt("password_count", -1)
-        val expectedDevices = backup.optInt("device_count", -1)
-        require(expectedClients in 1..MAX_CLIENTS && expectedDevices in 0..2048) {
+        val expectedClients = backup.strictLong("password_count", -1L)
+        val expectedDevices = backup.strictLong("device_count", -1L)
+        require(expectedClients in 1L..MAX_CLIENTS.toLong() && expectedDevices in 0L..2048L) {
             "Счётчики резервной копии TARVIS некорректны."
         }
-        require(backup.optString("owner_profile_source").let { it.isBlank() || it == "server" }) {
+        val ownerProfileSource = if (backup.has("owner_profile_source")) {
+            backup.strictString("owner_profile_source")
+        } else ""
+        require(ownerProfileSource.let { it.isBlank() || it == "server" }) {
             "Источник профиля владельца в резервной копии не поддерживается."
         }
-        validateBackupAuxiliaryFiles(backup, sourceFormatVersion)
-        val encoded = backup.optString("passwords_json_b64")
-        val expectedHash = backup.optString("passwords_json_sha256")
+        validateBackupAuxiliaryFiles(backup, version.toInt())
+        val encoded = backup.strictString("passwords_json_b64")
+        val expectedHash = backup.strictString("passwords_json_sha256")
         require(encoded.isNotBlank() && encoded.length <= 4 * ((MAX_DATABASE_BYTES + 2) / 3)) {
             "База клиентов отсутствует или слишком велика."
         }
@@ -114,7 +119,7 @@ object TarvisImportPreviewParser {
                 "Контрольная сумма базы клиентов не совпадает."
             }
 
-            val root = runCatching { JSONObject(database.toString(Charsets.UTF_8)) }
+            val root = runCatching { JSONObject(decodeUtf8Strict(database)) }
                 .getOrElse { throw IllegalArgumentException("База клиентов TARVIS имеет неверный формат.") }
             require(root.has("main_password") && root.opt("main_password") is String) {
                 "В базе TARVIS отсутствует пароль владельца."
@@ -123,10 +128,10 @@ object TarvisImportPreviewParser {
                 ?: throw IllegalArgumentException("В базе TARVIS отсутствует список клиентов.")
             val devices = root.optJSONObject("devices")
                 ?: throw IllegalArgumentException("В базе TARVIS отсутствует список устройств.")
-            require(passwords.length() == expectedClients) {
+            require(passwords.length().toLong() == expectedClients) {
                 "Количество клиентов не совпадает с манифестом резервной копии."
             }
-            require(devices.length() == expectedDevices) {
+            require(devices.length().toLong() == expectedDevices) {
                 "Количество устройств не совпадает с манифестом резервной копии."
             }
             require(passwords.length() <= MAX_CLIENTS) {
@@ -144,14 +149,17 @@ object TarvisImportPreviewParser {
             val keys = passwords.keys()
             while (keys.hasNext()) legacyKeys += keys.next()
             legacyKeys.sort()
-            for ((clientIndex, legacyKey) in legacyKeys.withIndex()) {
+            for ((clientIndex, legacyKey) in legacyKeys.withIndex())
                 require(legacyKey.isNotBlank()) { "В базе найден пустой идентификатор клиента." }
                 val record = passwords.optJSONObject(legacyKey)
                     ?: throw IllegalArgumentException("В базе найден повреждённый клиент.")
-                val limits = record.optJSONObject("limits") ?: JSONObject()
+                val limits = if (record.has("limits") && !record.isNull("limits")) {
+                    record.optJSONObject("limits")
+                        ?: throw IllegalArgumentException("Ограничения клиента TARVIS имеют неверный формат.")
+                } else JSONObject()
                 val expires = record.strictLong("expires_at", 0L)
                 require(expires in 0..MAX_UNIX_SECONDS) { "В базе найден некорректный срок доступа." }
-                val history = record.optJSONArray("bind_history")
+                val history = record.strictArray("bind_history")
                 require(history == null || history.length() <= MAX_BIND_HISTORY) {
                     "История привязки устройства превышает допустимый размер."
                 }
@@ -162,7 +170,7 @@ object TarvisImportPreviewParser {
                         }
                     }
                 }
-                val traffic = record.optJSONArray("traffic")
+                val traffic = record.strictArray("traffic")
                 require(traffic == null || traffic.length() <= MAX_TRAFFIC_DAYS) {
                     "История трафика клиента превышает допустимый размер."
                 }
@@ -170,11 +178,11 @@ object TarvisImportPreviewParser {
                     for (trafficIndex in 0 until traffic.length()) {
                         val day = traffic.optJSONObject(trafficIndex)
                             ?: throw IllegalArgumentException("История трафика клиента повреждена.")
-                        require(runCatching { LocalDate.parse(day.optString("date")) }.isSuccess) {
+                        require(runCatching { LocalDate.parse(day.strictString("date")) }.isSuccess) {
                             "История трафика клиента содержит неверную дату."
                         }
-                        val dayDown = day.optLong("down_bytes", -1L)
-                        val dayUp = day.optLong("up_bytes", -1L)
+                        val dayDown = day.strictLong("down_bytes", -1L)
+                        val dayUp = day.strictLong("up_bytes", -1L)
                         require(dayDown in 0..MAX_COUNTER && dayUp in 0..MAX_COUNTER) {
                             "История трафика клиента содержит некорректные счётчики."
                         }
@@ -182,7 +190,7 @@ object TarvisImportPreviewParser {
                 }
                 val down = record.strictLong("down_bytes", 0L)
                 val up = record.strictLong("up_bytes", 0L)
-                val quotaMode = limits.optString("quota_mode")
+                val quotaMode = limits.strictString("quota_mode", "")
                 require(quotaMode.isBlank() || quotaMode == "total" || quotaMode == "split") {
                     "В базе найден неизвестный режим ограничения трафика."
                 }
@@ -210,7 +218,7 @@ object TarvisImportPreviewParser {
                     expires > 0L && nowUnixSeconds >= expires -> "expired"
                     else -> "active"
                 }
-                val safeLabel = record.optString("label").filterNot { it.isISOControl() }.take(80)
+                val safeLabel = record.strictString("label", "").filterNot { it.isISOControl() }.take(80)
                 val fingerprintFields = listOf(
                     expectedHash.lowercase(),
                     clientIndex.toString(),
@@ -248,7 +256,7 @@ object TarvisImportPreviewParser {
                 )
                 // Do not retain the legacy key in the preview model.
             }
-            return TarvisImportPreview(sourceHost, createdAt, clients, sourceFormatVersion)
+            return TarvisImportPreview(sourceHost, createdAt, clients, version.toInt())
         } finally {
             database.fill(0)
         }
@@ -260,7 +268,7 @@ object TarvisImportPreviewParser {
             backup, "wg_keys_dat_b64", "wg_keys_dat_sha256", 4096, required = true,
         )
         try {
-            val lines = wgKeys.toString(Charsets.UTF_8).trim().split(Regex("\\s+"))
+            val lines = decodeUtf8Strict(wgKeys).trim().split(Regex("\\s+"))
             require(lines.size == 4 && lines.all { line ->
                 val decoded = runCatching { Base64.getDecoder().decode(line) }.getOrNull()
                 val valid = decoded?.size == 32 &&
@@ -272,14 +280,14 @@ object TarvisImportPreviewParser {
             wgKeys.fill(0)
         }
 
-        val policyEncoded = backup.optString("backup_policy_json_b64")
+        val policyEncoded = backup.strictString("backup_policy_json_b64", "")
         if (version >= 3 || policyEncoded.isNotBlank()) {
             val policy = decodeVerifiedFile(
                 backup, "backup_policy_json_b64", "backup_policy_json_sha256",
                 65_536, required = true,
             )
             try {
-                require(runCatching { JSONObject(policy.toString(Charsets.UTF_8)) }.isSuccess) {
+                require(runCatching { JSONObject(decodeUtf8Strict(policy)) }.isSuccess) {
                     "Политика резервного копирования TARVIS повреждена."
                 }
             } finally {
@@ -287,14 +295,14 @@ object TarvisImportPreviewParser {
             }
         }
 
-        val outboundEncoded = backup.optString("outbound_profile_env_b64")
+        val outboundEncoded = backup.strictString("outbound_profile_env_b64", "")
         if (outboundEncoded.isNotBlank()) {
             val outbound = decodeVerifiedFile(
                 backup, "outbound_profile_env_b64", "outbound_profile_env_sha256",
                 2 * 1024 * 1024, required = true, allowMissingHash = version == 2,
             )
             try {
-                val text = outbound.toString(Charsets.UTF_8)
+                val text = decodeUtf8Strict(outbound)
                 require(!text.contains('\u0000')) { "Профиль исходящего подключения повреждён." }
                 text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
                     val key = line.substringBefore('=', "")
@@ -317,7 +325,7 @@ object TarvisImportPreviewParser {
         required: Boolean,
         allowMissingHash: Boolean = false,
     ): ByteArray {
-        val encoded = backup.optString(dataField)
+        val encoded = backup.strictString(dataField, "")
         if (encoded.isBlank()) {
             require(!required) { "В резервной копии отсутствует обязательный файл." }
             return ByteArray(0)
@@ -332,7 +340,7 @@ object TarvisImportPreviewParser {
                 Base64.getEncoder().encodeToString(bytes) == encoded) {
                 "Размер или кодировка вложенного файла резервной копии недопустимы."
             }
-            val hash = backup.optString(hashField)
+            val hash = backup.strictString(hashField, "")
             if (hash.isBlank() && allowMissingHash) return bytes
             require(hash.matches(Regex("^[0-9a-fA-F]{64}$"))) {
                 "Для вложенного файла резервной копии отсутствует контрольная сумма."
@@ -350,10 +358,41 @@ object TarvisImportPreviewParser {
     }
 
 
+    private fun decodeUtf8Strict(bytes: ByteArray): String = try {
+        Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes))
+            .toString()
+    } catch (failure: Exception) {
+        throw IllegalArgumentException("Резервная копия содержит некорректный UTF-8 текст.", failure)
+    }
+
+    private fun JSONObject.strictString(key: String): String {
+        val value = opt(key)
+        return value as? String
+            ?: throw IllegalArgumentException("Поле $key должно быть строкой.")
+    }
+
+    private fun JSONObject.strictString(key: String, default: String): String {
+        if (!has(key) || isNull(key)) return default
+        return opt(key) as? String
+            ?: throw IllegalArgumentException("Поле $key должно быть строкой.")
+    }
+
+    private fun JSONObject.strictArray(key: String): org.json.JSONArray? {
+        if (!has(key) || isNull(key)) return null
+        return optJSONArray(key)
+            ?: throw IllegalArgumentException("Поле $key должно быть массивом.")
+    }
+
     private fun JSONObject.strictLong(key: String, default: Long): Long {
         if (!has(key) || isNull(key)) return default
         val number = opt(key) as? Number
             ?: throw IllegalArgumentException("Поле $key должно быть целым числом.")
+        require(number !is Float && number !is Double && number !is BigDecimal) {
+            "Поле $key должно быть целым числом без дробной части."
+        }
         return runCatching { BigDecimal(number.toString()).longValueExact() }
             .getOrElse { throw IllegalArgumentException("Поле $key должно быть целым числом в допустимом диапазоне.") }
     }
