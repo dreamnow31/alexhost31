@@ -15,6 +15,19 @@ class BillingHistoryDatePresentationTest {
             "25.12.2026 16:30",
             formatBillingHistoryDate("2026-12-25T15:30:00Z", ZoneId.of("Europe/Berlin")),
         )
+        assertEquals(
+            "25.12.2026 15:30",
+            formatBillingHistoryDate("2026-12-25T18:30:00+03:00", ZoneId.of("UTC")),
+        )
+    }
+
+    @Test
+    fun appliesDaylightSavingTransitionsInTheRequestedTimeZone() {
+        val berlin = ZoneId.of("Europe/Berlin")
+        assertEquals("29.03.2026 01:30", formatBillingHistoryDate("2026-03-29T00:30:00Z", berlin))
+        assertEquals("29.03.2026 03:30", formatBillingHistoryDate("2026-03-29T01:30:00Z", berlin))
+        assertEquals("25.10.2026 02:30", formatBillingHistoryDate("2026-10-25T00:30:00Z", berlin))
+        assertEquals("25.10.2026 02:30", formatBillingHistoryDate("2026-10-25T01:30:00Z", berlin))
     }
 
     @Test
