@@ -317,9 +317,7 @@ class MainActivity : ComponentActivity() {
             // for this session while retaining the user's selected profile as the
             // preferred profile for the next launch/recovery attempt.
             if (start == null && selectedProfile != 0) {
-                if (!preferredVpnAutoStartGate.mayStart() ||
-                TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)
-            ) return@launch
+                if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) return@launch
                 val vpn1Start = try {
                     withContext(Dispatchers.IO) {
                         buildTunnelStartIntentFromSettings(this@MainActivity, 0)
@@ -356,7 +354,7 @@ class MainActivity : ComponentActivity() {
             // A manual disconnect can happen after the process gate was claimed
             // but before this coroutine first runs. Suppression is independent of
             // the one-shot claim and remains visible across every suspension.
-            if (!preferredVpnAutoStartGate.mayStart()) return@launch
+            if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) return@launch
             // Recheck because a connection may have started while configuration
             // was being prepared. The captured generation also rejects a manual
             // disconnect that happened during that preparation.
