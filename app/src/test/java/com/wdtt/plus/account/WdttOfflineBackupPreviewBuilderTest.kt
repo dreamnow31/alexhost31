@@ -266,4 +266,21 @@ class WdttOfflineBackupPreviewBuilderTest {
         }
     }
 
+    @Test
+    fun rejectsOversizedRawSourceKeysBeforeFingerprinting() {
+        val sourceKey = "s".repeat(257)
+        val database = """
+            {"main_password":"x","passwords":{"$sourceKey":{"label":"Account"}},"devices":{}}
+        """.trimIndent().toByteArray()
+        try {
+            WdttOfflineBackupPreviewBuilder.build(
+                database,
+                "legacy-source",
+                SecretKeySpec(ByteArray(32) { 10 }, "HmacSHA256"),
+            )
+            throw AssertionError("oversized source key must be rejected")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
 }
