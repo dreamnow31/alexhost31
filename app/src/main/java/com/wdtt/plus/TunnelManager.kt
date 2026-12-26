@@ -742,6 +742,7 @@ internal fun shouldFallbackToPrimaryVpnProfile(
             TunnelStopReason.TrustedWifi,
             TunnelStopReason.CaptchaCancelled,
             TunnelStopReason.VpnSlotTransferred,
+            TunnelStopReason.VpnStoppedExternally,
             TunnelStopReason.VpnSlotUnavailable,
         )
 
