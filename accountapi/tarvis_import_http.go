@@ -14,6 +14,8 @@ import (
 const maxTarvisImportRequestBytes = 1 << 20
 
 type tarvisImportStageHTTPClient struct {
+	TargetPlanID         string     `json:"target_plan_id"`
+	DurationDays         int        `json:"duration_days"`
 	SourceRecordSHA256   string     `json:"source_record_sha256"`
 	SourceStatus         string     `json:"source_status"`
 	SourceExpiresAt      *time.Time `json:"source_expires_at,omitempty"`
@@ -93,6 +95,8 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 			quotaMode = "total"
 		}
 		request.Clients = append(request.Clients, TarvisImportStageClient{
+			TargetPlanID: client.TargetPlanID,
+			DurationDays: client.DurationDays,
 			SourceRecordSHA256: sourceDigest,
 			SourceStatus: client.SourceStatus,
 			SourceExpiresAt: client.SourceExpiresAt,
@@ -132,6 +136,8 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "idempotency key already used for a different TARVIS import")
 		case errors.Is(err, ErrTarvisImportRegionUnavailable):
 			writeError(w, http.StatusUnprocessableEntity, "target VPN region is unavailable")
+		case errors.Is(err, ErrTarvisImportPlanUnavailable):
+			writeError(w, http.StatusUnprocessableEntity, "target tariff is unavailable")
 		case errors.Is(err, ErrInvalidAccountSession):
 			writeError(w, http.StatusUnauthorized, "administrator session expired or revoked")
 		case strings.Contains(strings.ToLower(err.Error()), "invalid"),
