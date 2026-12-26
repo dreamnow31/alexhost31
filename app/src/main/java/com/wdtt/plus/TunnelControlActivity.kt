@@ -133,9 +133,16 @@ class TunnelControlActivity : ComponentActivity() {
                             Toast.makeText(this@TunnelControlActivity, "Заполните настройки подключения в AlexHost31", Toast.LENGTH_LONG).show()
                             startActivity(Intent(this@TunnelControlActivity, MainActivity::class.java))
                         } else {
-                            // Only a current, fully prepared explicit connect may clear
-                            // the durable manual-disconnect flag. A stale queued launcher
-                            // request is rejected by the generation check above.
+                            val permission = if (tunnelModeNeedsVpnPermission(start.getStringExtra("tunnel_mode")))
+                                VpnService.prepare(this@TunnelControlActivity) else null
+                            if (permission != null) {
+                                awaitingPermission = true
+                                vpnPermissionLauncher.launch(permission)
+                                return@launch
+                            }
+                            // Clear suppression only after VPN permission is granted (or
+                            // when this tunnel mode does not require that permission).
+                            // A denied permission must leave manual disconnect durable.
                             if (!intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false) &&
                                 !MainActivity.allowPreferredVpnAutoStartAfterManualConnect(this@TunnelControlActivity)
                             ) {
@@ -145,13 +152,6 @@ class TunnelControlActivity : ComponentActivity() {
                                     Toast.LENGTH_LONG,
                                 ).show()
                                 finish()
-                                return@launch
-                            }
-                            val permission = if (tunnelModeNeedsVpnPermission(start.getStringExtra("tunnel_mode")))
-                                VpnService.prepare(this@TunnelControlActivity) else null
-                            if (permission != null) {
-                                awaitingPermission = true
-                                vpnPermissionLauncher.launch(permission)
                                 return@launch
                             }
                             startForegroundService(start.putExtra(EXTRA_IDEMPOTENT_CONNECT, true)
