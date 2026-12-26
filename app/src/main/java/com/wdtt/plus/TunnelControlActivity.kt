@@ -50,7 +50,7 @@ internal object TunnelControlShortcuts {
     fun info(context: Context, command: TunnelControlCommand): ShortcutInfo =
         ShortcutInfo.Builder(context, if (command == TunnelControlCommand.CONNECT) "tunnel_connect" else "tunnel_disconnect")
             .setShortLabel(label(command))
-            .setLongLabel("${label(command)} AlexHost31")
+            .setLongLabel("${label(command)} TARVIS")
             .setIcon(Icon.createWithResource(context, if (command == TunnelControlCommand.CONNECT)
                 R.drawable.ic_shortcut_connect else R.drawable.ic_shortcut_disconnect))
             .setIntent(intent(context, command)).build()
@@ -70,7 +70,10 @@ class TunnelControlActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         awaitingPermission = savedInstanceState?.getBoolean("awaiting_vpn_permission") == true
         startGeneration = savedInstanceState?.getLong(EXTRA_CONTROL_GENERATION)
-            ?: TunnelAutomationRuntime.journal(applicationContext).snapshot().generation
+            ?: intent.getLongExtra(
+                EXTRA_CONTROL_GENERATION,
+                TunnelAutomationRuntime.journal(applicationContext).snapshot().generation,
+            )
         when (intent.action) {
             Intent.ACTION_CREATE_SHORTCUT -> showShortcutChooser()
             ACTION_TUNNEL_CONNECT -> if (!awaitingPermission) execute(TunnelControlCommand.CONNECT)
@@ -116,13 +119,18 @@ class TunnelControlActivity : ComponentActivity() {
                             .putExtra(EXTRA_DISCONNECT_FROM_SHORTCUT, true))
                     }
                     TunnelControlDecision.START -> {
-                        val start = buildTunnelStartIntentFromSettings(this@TunnelControlActivity)
+                        val requestedProfile = intent.getIntExtra(TUNNEL_PROFILE_INDEX_EXTRA, -1)
+                            .takeIf { it in 0 until VPN_PROFILE_COUNT }
+                        val start = buildTunnelStartIntentFromSettings(
+                            this@TunnelControlActivity,
+                            requestedProfile,
+                        )
                         if (!TunnelAutomationRuntime.journal(applicationContext).snapshot().canAcceptControlStart(startGeneration)) {
                             finish()
                             return@launch
                         }
                         if (start == null) {
-                            Toast.makeText(this@TunnelControlActivity, "Заполните настройки подключения в AlexHost31", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@TunnelControlActivity, "Заполните настройки подключения в TARVIS", Toast.LENGTH_LONG).show()
                             startActivity(Intent(this@TunnelControlActivity, MainActivity::class.java))
                         } else {
                             val permission = if (tunnelModeNeedsVpnPermission(start.getStringExtra("tunnel_mode")))
@@ -154,7 +162,7 @@ class TunnelControlActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                Toast.makeText(this@TunnelControlActivity, "Не удалось выполнить команду. Откройте AlexHost31", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@TunnelControlActivity, "Не удалось выполнить команду. Откройте TARVIS", Toast.LENGTH_LONG).show()
             }
             finish()
         }
@@ -167,7 +175,7 @@ class TunnelControlActivity : ComponentActivity() {
             val palette by store.themePalette.collectAsStateWithLifecycle(initialValue = "indigo")
             val dynamic by store.dynamicColorUiSetting.collectAsStateWithLifecycle()
             WDTTTheme(theme, dynamic?.value ?: false, palette) {
-                SettingsDialogLayout(title = "Ярлык AlexHost31", onDismiss = { finish() }) {
+                SettingsDialogLayout(title = "Ярлык TARVIS", onDismiss = { finish() }) {
                     Text("Выберите действие. Подключение использует выбранный в приложении профиль.")
                     TunnelControlCommand.entries.forEach { command ->
                         OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { returnShortcut(command) }) {
@@ -185,7 +193,7 @@ class TunnelControlActivity : ComponentActivity() {
             ?.createShortcutResultIntent(TunnelControlShortcuts.info(this, command)) ?: Intent()
         // MacroDroid and other legacy shortcut pickers read these result fields.
         result.putExtra(Intent.EXTRA_SHORTCUT_INTENT, TunnelControlShortcuts.intent(this, command))
-            .putExtra(Intent.EXTRA_SHORTCUT_NAME, "${TunnelControlShortcuts.label(command)} AlexHost31")
+            .putExtra(Intent.EXTRA_SHORTCUT_NAME, "${TunnelControlShortcuts.label(command)} TARVIS")
             .putExtra(Intent.EXTRA_SHORTCUT_ICON_RESOURCE,
                 Intent.ShortcutIconResource.fromContext(this, R.mipmap.ic_launcher))
         setResult(Activity.RESULT_OK, result)
