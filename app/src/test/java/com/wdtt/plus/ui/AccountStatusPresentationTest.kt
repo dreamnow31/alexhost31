@@ -20,6 +20,14 @@ class AccountStatusPresentationTest {
     }
 
     @Test
+    fun devicePlatformsUseReadableNames() {
+        assertEquals("Android", accountDevicePlatformLabel("android"))
+        assertEquals("Windows", accountDevicePlatformLabel("WINDOWS"))
+        assertEquals("iOS", accountDevicePlatformLabel("ios"))
+        assertEquals("Другое устройство", accountDevicePlatformLabel("other"))
+    }
+
+    @Test
     fun tariffPurchaseStatusesAreLocalizedAndUnknownValuesRemainVisible() {
         assertEquals("Ожидает активации", tariffPurchaseStatusLabel("pending_activation"))
         assertEquals("Активирован", tariffPurchaseStatusLabel("activated"))
