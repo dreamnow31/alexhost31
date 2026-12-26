@@ -81,6 +81,26 @@ class AccountSessionStoreInstrumentedTest {
     }
 
     @Test
+    fun writesRejectOversizedTokensAndNonCanonicalDeviceIds() {
+        var oversizedTokenRejected = false
+        try {
+            store.writeAccessToken("x".repeat(8_193))
+        } catch (_: IllegalArgumentException) {
+            oversizedTokenRejected = true
+        }
+        assertTrue(oversizedTokenRejected)
+
+        var malformedDeviceIdRejected = false
+        try {
+            store.writeDeviceId("12345678-1234-1234-1234-12345678901g")
+        } catch (_: IllegalArgumentException) {
+            malformedDeviceIdRejected = true
+        }
+        assertTrue(malformedDeviceIdRejected)
+        assertTrue(preferences.all.isEmpty())
+    }
+
+    @Test
     fun malformedEncryptedTokenInvalidatesTheWholeStoredSession() {
         store.writeAccessToken("valid-before-corruption")
         store.writeDeviceId("44444444-4444-4444-8444-444444444444")
