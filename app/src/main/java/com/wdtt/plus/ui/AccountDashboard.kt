@@ -352,23 +352,37 @@ fun AccountDashboard(
                     enabled = !isBusy,
                     onClick = {
                         scope.launch {
+                            val refreshToken = accessToken ?: return@launch
                             isBusy = true
                             errorMessage = null
                             try {
-                                summary = api.summary(accessToken!!)
-                                tariffs = api.tariffs(accessToken!!)
-                                plans = api.catalog()
-                                val accountDevices = api.devices(accessToken!!)
+                                val refreshedSummary = api.summary(refreshToken)
+                                if (!shouldContinueAccountRefresh(accessToken, refreshToken)) return@launch
+                                val refreshedTariffs = api.tariffs(refreshToken)
+                                if (!shouldContinueAccountRefresh(accessToken, refreshToken)) return@launch
+                                val refreshedPlans = api.catalog()
+                                if (!shouldContinueAccountRefresh(accessToken, refreshToken)) return@launch
+                                val accountDevices = api.devices(refreshToken)
+                                if (!shouldContinueAccountRefresh(accessToken, refreshToken)) return@launch
+
+                                summary = refreshedSummary
+                                tariffs = refreshedTariffs
+                                plans = refreshedPlans
                                 devices = accountDevices.devices
                                 devicePolicy = accountDevices
-                                refreshLocations(accessToken!!)
-                                refreshBillingHistory(accessToken!!)
-                            }
-                            catch (error: Exception) {
+
+                                refreshLocations(refreshToken)
+                                if (shouldContinueAccountRefresh(accessToken, refreshToken)) {
+                                    refreshBillingHistory(refreshToken)
+                                }
+                            } catch (error: Exception) {
                                 if (error is CancellationException) throw error
-                                handleAccountError(error, "Ошибка обновления.")
+                                if (shouldContinueAccountRefresh(accessToken, refreshToken)) {
+                                    handleAccountError(error, "Ошибка обновления.")
+                                }
+                            } finally {
+                                isBusy = false
                             }
-                            finally { isBusy = false }
                         }
                     },
                 ) {
