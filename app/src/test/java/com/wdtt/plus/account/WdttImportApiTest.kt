@@ -594,6 +594,14 @@ class WdttImportApiTest {
             runBlocking {
                 api.offlineCommit(
                     "admin-token", namespace, "standard", "idempotency-key-123456", key,
+                    listOf(valid.copy(active = false)),
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.offlineCommit(
+                    "admin-token", namespace, "standard", "idempotency-key-123456", key,
                     listOf(valid.copy(maxDownMbps = Double.POSITIVE_INFINITY)),
                 )
             }
