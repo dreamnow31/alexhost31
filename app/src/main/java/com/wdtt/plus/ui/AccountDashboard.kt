@@ -61,6 +61,8 @@ import android.os.Build
 import android.content.Intent
 import android.net.Uri
 import com.wdtt.plus.account.AccountApi
+import com.wdtt.plus.account.ClientAnnouncement
+import com.wdtt.plus.account.ClientAnnouncementApi
 import com.wdtt.plus.account.AccountBillingHistoryItem
 import com.wdtt.plus.account.AccountApiException
 import com.wdtt.plus.account.AccountDevice
@@ -112,6 +114,8 @@ fun AccountDashboard(
     val api = remember { AccountApi() }
     val sessionStore = remember { AccountSessionStore(context) }
     var accessToken by remember { mutableStateOf<String?>(null) }
+    var clientAnnouncement by remember { mutableStateOf<ClientAnnouncement?>(null) }
+    var announcementDismissed by rememberSaveable { mutableStateOf(false) }
     var isSessionLoading by remember { mutableStateOf(true) }
     var isDashboardLoading by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<AccountSummary?>(null) }
@@ -187,6 +191,18 @@ fun AccountDashboard(
         }
     }
 
+    LaunchedEffect(Unit) {
+        try {
+            val item = ClientAnnouncementApi().current()
+            clientAnnouncement = item
+            announcementDismissed = context.getSharedPreferences("client_announcements", android.content.Context.MODE_PRIVATE)
+                .getString("dismissed_key", null) == item.dismissalKey
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            // Announcements are optional and must never block the cabinet or VPN.
+        }
+    }
+
     LaunchedEffect(sessionStore) {
         try {
             accessToken = withContext(Dispatchers.IO) { sessionStore.readAccessToken() }
@@ -252,6 +268,18 @@ fun AccountDashboard(
                 else "Управление подпиской и VPN",
             connected = accessToken != null,
         )
+
+        val announcement = clientAnnouncement
+        if (announcement != null && announcement.isVisible && !announcementDismissed) {
+            ClientAnnouncementCard(
+                announcement = announcement,
+                onDismiss = {
+                    context.getSharedPreferences("client_announcements", android.content.Context.MODE_PRIVATE)
+                        .edit().putString("dismissed_key", announcement.dismissalKey).apply()
+                    announcementDismissed = true
+                },
+            )
+        }
 
         if (isSessionLoading) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
