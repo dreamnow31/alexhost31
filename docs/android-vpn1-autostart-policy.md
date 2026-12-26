@@ -22,4 +22,4 @@
 
 ### Explicit reconnect from Quick Settings
 
-The Quick Settings tile clears durable manual-disconnect suppression before sending its explicit service `START` command, and refuses the start if that preference cannot be committed. Launcher auto-start uses a separate control-activity path and does not clear suppression; its journal generation and durable suppression are rechecked before startup. A deliberate tile reconnect therefore re-enables future launch restoration without allowing a stale launcher request to undo a later manual disconnect.
+The Quick Settings tile clears durable manual-disconnect suppression before sending its explicit service `START` command, and refuses the start if that preference cannot be committed. Launcher auto-start uses a separate control-activity path and does not clear suppression; the control generation is revalidated and the start configuration is prepared before an explicit in-app connect clears suppression. A deliberate tile reconnect therefore re-enables future launch restoration without allowing a stale launcher request to undo a later manual disconnect.
