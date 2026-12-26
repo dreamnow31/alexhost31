@@ -13,6 +13,7 @@ internal data class WdttOfflinePreview(
     val activeClients: Int,
     val expiredClients: Int,
     val disabledClients: Int,
+    val reviewClients: Int,
     val boundDevices: Int,
     val deviceRecords: Int,
     val clients: List<WdttOfflinePreviewClient>,
@@ -89,6 +90,7 @@ internal object WdttOfflineBackupPreviewBuilder {
             var active = 0
             var expired = 0
             var disabled = 0
+            var review = 0
             val result = ArrayList<WdttOfflinePreviewClient>(sourceKeys.size)
 
             for (sourceKey in sourceKeys) {
@@ -99,6 +101,7 @@ internal object WdttOfflineBackupPreviewBuilder {
                     is JSONObject -> rawLimits
                     else -> throw IllegalArgumentException()
                 }
+                val expiryKnown = record.has("expires_at")
                 val expiresAt = exactLong(record, "expires_at", 0L)
                 require(expiresAt in 0L..MAX_UNIX_SECONDS)
                 val downBytes = exactLong(record, "down_bytes", 0L)
@@ -153,9 +156,14 @@ internal object WdttOfflineBackupPreviewBuilder {
                     deviceModel = safeLabel(exactString(device, "model", ""))
                 }
 
+                // Missing status/expiry is not proof of an active, perpetual account.
+                // Explicit null expiry is the legacy representation of no expiry.
+                val statusKnown = record.has("is_deactivated") && !record.isNull("is_deactivated")
                 val isDeactivated = exactBoolean(record, "is_deactivated", false)
+                val neverExpires = expiryKnown && (record.isNull("expires_at") || expiresAt == 0L)
                 val status = when {
-                    isDeactivated -> "disabled"
+                    statusKnown && isDeactivated -> "disabled"
+                    !statusKnown || !expiryKnown -> "unknown"
                     expiresAt > 0L && asOfEpochSeconds >= expiresAt -> "expired"
                     else -> "active"
                 }
@@ -163,13 +171,14 @@ internal object WdttOfflineBackupPreviewBuilder {
                     "active" -> active++
                     "expired" -> expired++
                     "disabled" -> disabled++
+                    else -> review++
                 }
                 result += WdttOfflinePreviewClient(
                     sourceFingerprint = keyedSourceFingerprint(identityKey, sourceId, sourceKey),
                     label = safeLabel(exactString(record, "label", "")),
                     accessStatus = status,
                     expiresAtEpochSeconds = expiresAt.takeIf { it > 0L },
-                    neverExpires = expiresAt == 0L,
+                    neverExpires = neverExpires,
                     hasBoundDevice = hasDevice,
                     deviceFingerprint = deviceFingerprint,
                     deviceFound = deviceFound,
@@ -196,6 +205,7 @@ internal object WdttOfflineBackupPreviewBuilder {
             activeClients = active,
             expiredClients = expired,
             disabledClients = disabled,
+            reviewClients = review,
             boundDevices = boundDeviceFingerprints.size,
             deviceRecords = devices.length(),
             clients = result,
