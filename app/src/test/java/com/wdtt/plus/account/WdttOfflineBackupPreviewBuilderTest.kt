@@ -234,4 +234,36 @@ class WdttOfflineBackupPreviewBuilderTest {
         assertEquals(0, preview.reviewClients)
     }
 
+    @Test
+    fun truncatesDisplayMetadataByUtf8BytesWithoutSplittingSurrogatePairs() {
+        val longLabel = "К".repeat(120) + "😀"
+        val database = """
+            {"main_password":"x","passwords":{"client-secret":{"label":"$longLabel","is_deactivated":false,"expires_at":null}},"devices":{}}
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "legacy-source",
+            SecretKeySpec(ByteArray(32) { 8 }, "HmacSHA256"),
+        )
+        val label = preview.clients.single().label
+        assertTrue(label.toByteArray(Charsets.UTF_8).size <= 100)
+        assertFalse(label.contains('\uD83D') && !label.contains("😀"))
+    }
+
+    @Test
+    fun rejectsOversizedRawDeviceIdentifiersBeforeFingerprinting() {
+        val database = """
+            {"main_password":"x","passwords":{"client-secret":{"device_id":"ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}},"devices":{}}
+        """.trimIndent().toByteArray()
+        try {
+            WdttOfflineBackupPreviewBuilder.build(
+                database,
+                "legacy-source",
+                SecretKeySpec(ByteArray(32) { 9 }, "HmacSHA256"),
+            )
+            throw AssertionError("oversized device identifier must be rejected")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
 }
