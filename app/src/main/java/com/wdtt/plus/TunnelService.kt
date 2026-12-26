@@ -869,9 +869,18 @@ class TunnelService : Service() {
                     socksUsername = intent.getStringExtra("socks_username") ?: "",
                     socksPassword = intent.getStringExtra("socks_password") ?: "",
                 )
+                val preferredAutoStart = intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false)
+                val preferredProfile = if (preferredAutoStart) {
+                    intent.getIntExtra(EXTRA_PREFERRED_PROFILE_INDEX, params.profileIndex)
+                        .coerceIn(0, VPN_PROFILE_COUNT - 1)
+                } else {
+                    null
+                }
                 TunnelAutomationRuntime.journal(applicationContext).start(
-                    params.profileIndex, TunnelAutomationRuntime.bootCount(applicationContext),
-                    SystemClock.elapsedRealtime(),
+                    profile = params.profileIndex,
+                    bootCount = TunnelAutomationRuntime.bootCount(applicationContext),
+                    elapsedMs = SystemClock.elapsedRealtime(),
+                    preferredProfile = preferredProfile,
                 )
                 requestTunnelStart(
                     params,
