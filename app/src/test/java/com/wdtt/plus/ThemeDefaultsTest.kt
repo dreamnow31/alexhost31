@@ -30,6 +30,12 @@ class ThemeDefaultsTest {
     }
 
     @Test
+    fun brightPaletteResolvesToItsBrandedLightAndDarkColors() {
+        assertEquals(Color(0xFFBF4A00), getAppColorScheme("bright", isDark = false).primary)
+        assertEquals(Color(0xFFFFB77D), getAppColorScheme("bright", isDark = true).primary)
+    }
+
+    @Test
     fun animeAeroPaletteResolvesToNeonBlueLightAndDarkColors() {
         assertEquals(Color(0xFF075985), getAppColorScheme("anime-aero", isDark = false).primary)
         assertEquals(Color(0xFF75C8FF), getAppColorScheme("anime-aero", isDark = true).primary)
