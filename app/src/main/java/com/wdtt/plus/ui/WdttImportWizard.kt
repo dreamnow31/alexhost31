@@ -519,8 +519,10 @@ internal fun WdttImportWizard(
                                         Text("Привязанных устройств: нет")
                                     }
                                     if (user.quotaMode == "split") {
+                                        val downloadQuota = if (user.downloadQuotaBytes == 0L) "без ограничения" else "${user.downloadQuotaBytes} байт"
+                                        val uploadQuota = if (user.uploadQuotaBytes == 0L) "без ограничения" else "${user.uploadQuotaBytes} байт"
                                         Text(
-                                            "Квота ↓ ${user.downloadQuotaBytes} байт / ↑ ${user.uploadQuotaBytes} байт; " +
+                                            "Квота ↓ $downloadQuota / ↑ $uploadQuota; " +
                                                 "использовано ↓ ${user.downloadUsedBytes} / ↑ ${user.uploadUsedBytes} байт",
                                         )
                                     } else {
