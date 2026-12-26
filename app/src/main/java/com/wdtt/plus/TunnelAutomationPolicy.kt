@@ -6,6 +6,14 @@ internal enum class BootRestoreMode(val storedValue: Int) {
     OFF(0), PREVIOUS(1), ALWAYS(2);
 }
 
+/** Legacy first-install gate retained for migration compatibility. */
+internal fun shouldAttemptFirstLaunchVpn(
+    isLauncherLaunch: Boolean,
+    isUpdatedInstall: Boolean,
+    alreadyAttempted: Boolean,
+): Boolean = isLauncherLaunch && !isUpdatedInstall && !alreadyAttempted
+
+
 /** Only a fresh process launcher start with no active tunnel may auto-connect. */
 internal fun shouldAttemptPreferredVpnOnProcessLaunch(
     isLauncherLaunch: Boolean,
