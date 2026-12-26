@@ -86,3 +86,14 @@ func TestNewClientHardensSuppliedHTTPTransport(t *testing.T) {
  if hardened.DialTLSContext!=nil || hardened.DialTLS!=nil { t.Fatal("alternate TLS dialers must be cleared") }
  if transport.Proxy==nil || transport.DialTLSContext==nil { t.Fatal("caller-owned transport must not be mutated") }
 }
+
+
+func TestNewClientUsesPinnedTransportByDefault(t *testing.T) {
+ client,err:=NewClient("https://panel.example","admin","secret",nil)
+ if err!=nil { t.Fatal(err) }
+ transport,ok:=client.http.Transport.(*http.Transport)
+ if !ok { t.Fatalf("unexpected transport type %T",client.http.Transport) }
+ if transport.Proxy!=nil || transport.DialContext==nil {
+  t.Fatal("default client must disable proxies and install the public-IP-pinning dialer")
+ }
+}
