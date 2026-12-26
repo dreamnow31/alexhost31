@@ -221,6 +221,32 @@ class MainActivity : ComponentActivity() {
     companion object {
         private val remoteDocumentRequests = ConcurrentHashMap.newKeySet<String>()
         private val preferredVpnAutoStartGate = PreferredVpnAutoStartGate()
+        internal fun suppressPreferredVpnAutoStartForProcess(context: Context) {
+            preferredVpnAutoStartGate.suppress()
+            TunnelAutomationRuntime.setManualDisconnectSuppressed(context, true)
+        }
+
+        internal fun releasePreferredVpnAutoStartClaimForRetry(context: Context) {
+            if (!TunnelAutomationRuntime.isManualDisconnectSuppressed(context)) {
+                preferredVpnAutoStartGate.releaseClaim()
+            }
+        }
+
+        internal fun mayStartPreferredVpnAutoStart(context: Context): Boolean =
+            !TunnelAutomationRuntime.isManualDisconnectSuppressed(context) &&
+                preferredVpnAutoStartGate.mayStart()
+
+        internal fun allowPreferredVpnAutoStartAfterManualConnect(context: Context): Boolean {
+            val persisted = !TunnelAutomationRuntime.isManualDisconnectSuppressed(context) ||
+                TunnelAutomationRuntime.setManualDisconnectSuppressed(context, false)
+            if (persisted) {
+                preferredVpnAutoStartGate.allow()
+            } else {
+                preferredVpnAutoStartGate.suppress()
+            }
+            return persisted
+        }
+
 
         var activeActivities = 0
         var isForeground: Boolean
@@ -267,7 +293,9 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Connect the persisted profile once per process when the user opens the app
-     * from its launcher icon. The process gate prevents duplicate queued starts, while
+     * from its launcher icon. A durable manual-disconnect preference prevents launch,
+     * boot, and background restoration until the user explicitly connects again.
+     * The process gate prevents a foreground return from undoing a manual stop, while
      * the control activity validates journal generation before dispatching this start.
      */
     private fun maybeStartPreferredVpnOnProcessLaunch() {
@@ -275,12 +303,22 @@ class MainActivity : ComponentActivity() {
             intent.hasCategory(Intent.CATEGORY_LAUNCHER)
         if (!isLauncherLaunch) return
 
+        if (TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)) {
+            preferredVpnAutoStartGate.suppress()
+            return
+        }
+
         // Claim at the first launcher entry, not after asynchronous preparation.
         // This also prevents a later foreground return from undoing a manual stop.
         if (!preferredVpnAutoStartGate.claim()) return
 
         lifecycleScope.launch {
-            val manualDisconnectSuppressed = false
+            val manualDisconnectSuppressed =
+                TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext)
+            if (manualDisconnectSuppressed) {
+                preferredVpnAutoStartGate.suppress()
+                return@launch
+            }
             // Capture before any suspension: a manual disconnect while settings or
             // profile preparation is pending must invalidate this queued start.
             val journal = TunnelAutomationRuntime.journal(applicationContext)
@@ -339,6 +377,7 @@ class MainActivity : ComponentActivity() {
                     TunnelManager.transition.value != TunnelTransition.IDLE
                 if (vpn1Start != null &&
                     !tunnelBecameActive &&
+                    !TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext) &&
                     stateBeforeFallback.generation == generation
                 ) {
                     val fallbackState = journal.startFallback(
