@@ -176,7 +176,7 @@ internal object WdttOfflineBackupPreviewBuilder {
                 val sourceDeviceLimitValue = exactLong(record, "max_devices", 0L)
                 require(sourceDeviceLimitValue in 0L..10_000L)
                 val sourceDeviceLimit = sourceDeviceLimitValue.toInt()
-                val totalBytes = exactLong(record, "total_bytes", quotaBytes)
+                val totalBytes = exactLong(record, "total_bytes", 0L)
                 val totalGb = exactDouble(record, "total_gb", 0.0)
                 require(totalBytes in 0L..MAX_QUOTA_BYTES && totalGb in 0.0..1_000_000.0)
                 val quotaBytesForImport = when {
@@ -185,12 +185,18 @@ internal object WdttOfflineBackupPreviewBuilder {
                         .multiply(java.math.BigDecimal("1000000000"))
                         .setScale(0, java.math.RoundingMode.HALF_UP)
                         .longValueExact()
+                    quotaMode == "total" -> quotaBytes
                     else -> 0L
                 }
                 require(quotaBytesForImport in 0L..MAX_QUOTA_BYTES)
+                val quotaSemanticsSupported = quotaMode != "split" &&
+                    !quotaHeld &&
+                    !(quotaMode.isEmpty() && quotaBytes > 0L && totalBytes == 0L && totalGb == 0.0)
+                val trafficUsedField = exactLong(record, "traffic_used_bytes", 0L)
+                val trafficUsedLegacyField = exactLong(record, "traffic_used", 0L)
                 val trafficUsedBytes = when {
-                    record.has("traffic_used_bytes") -> exactLong(record, "traffic_used_bytes", 0L)
-                    record.has("traffic_used") -> exactLong(record, "traffic_used", 0L)
+                    trafficUsedField > 0L -> trafficUsedField
+                    trafficUsedLegacyField > 0L -> trafficUsedLegacyField
                     limits.has("used_bytes") -> usedBytes
                     else -> Math.addExact(downBytes, upBytes)
                 }
@@ -228,8 +234,7 @@ internal object WdttOfflineBackupPreviewBuilder {
                     boundDevices <= sourceDeviceLimit &&
                     boundDevices <= 20 &&
                     deviceIds.size <= 20 &&
-                    quotaMode != "split" &&
-                    !quotaHeld
+                    quotaSemanticsSupported
                 when (status) {
                     "active" -> active++
                     "expired" -> expired++
