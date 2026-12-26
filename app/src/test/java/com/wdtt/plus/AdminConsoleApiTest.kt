@@ -106,7 +106,7 @@ class AdminConsoleApiTest {
             .put("maintenance", false)
         val parsed = parseAdminImportRegions(JSONObject().put("regions", JSONArray().put(validRegion)))
         assertEquals("eu-central", parsed.single().id)
-        assertEquals(35, parsed.single().loadPercent)
+        assertEquals(35, parsed.single().loadPercent ?: -1)
 
         val coercedLoad = JSONObject(validRegion.toString()).put("load_percent", "35")
         assertThrows(IllegalArgumentException::class.java) {
