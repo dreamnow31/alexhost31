@@ -182,7 +182,7 @@ class WdttOfflineBackupPreviewBuilderTest {
             {
               "main_password":"x",
               "passwords":{
-                "client-a":{"label":"Alpha phone","device_id":"device-a","is_deactivated":false,"expires_at":null},
+                "client-a":{"label":"Alpha phone","device_id":"device-a","is_deactivated":false,"expires_at":null,"max_devices":5,"devices_bound":1},
                 "client-b":{"label":"Beta tablet","is_deactivated":true,"expires_at":null},
                 "client-c":{"label":"Unknown status"}
               },
