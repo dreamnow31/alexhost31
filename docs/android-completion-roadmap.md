@@ -132,3 +132,8 @@ A stage is complete only when code is reviewed, relevant automated checks pass, 
 - PR #237's API 35 emulator instrumentation job now has a 45-minute job timeout in addition to the 15-minute emulator boot timeout; a fresh workflow run is queued.
 
 - PR #234 compilation repair: moved the legacy first-launch VPN hook back inside `MainActivity.onStart()`; it had been left at class scope and prematurely closed `MainActivity`, causing cascading unresolved references. Fresh parent CI is queued; PR #235 contains the preferred-profile replacement hook.
+
+
+- Account-cabinet stack synchronization: PR #212 was rebased onto the current PR #210 head, preserving the responsive-width helpers and session guards; fresh Android/Account API CI is running. PR #235 was rebased onto the corrected PR #234 VPN1 journal/lifecycle parent, and PR #236 was rebased onto the latest preferred-profile branch; fresh validation is running for both.
+- WDTT import SSRF hardening: supplied HTTP clients can no longer bypass public-IP pinning. Standard transports are cloned with proxies and alternate TLS dialers disabled; custom RoundTrippers and insecure TLS are rejected. Local TLS test fixtures now exercise request/cookie/redirect behavior independently from the production constructor. CI is rerunning after the fixture cleanup.
+- Android Keystore instrumentation: the API 35 emulator never registered with ADB on the Ubuntu 26.04 hosted runner. The instrumentation job is pinned to Ubuntu 24.04 and retains bounded emulator/job timeouts; a fresh emulator run is queued.
