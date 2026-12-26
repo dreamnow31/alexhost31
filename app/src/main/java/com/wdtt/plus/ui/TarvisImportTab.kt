@@ -30,7 +30,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -92,7 +91,6 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
     var showRegionMenu by remember { mutableStateOf(false) }
     var showPlanMenu by remember { mutableStateOf(false) }
     var stagedOperation by remember { mutableStateOf<AdminTarvisImportOperation?>(null) }
-    var stagingIdempotencyKey by rememberSaveable { mutableStateOf(newTarvisIdempotencyKey()) }
 
     val activePlans = plans.filter { it.isActive }
     val selectedRegion = regions.firstOrNull { it.id == selectedRegionId }
@@ -272,7 +270,6 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
                                         preview = resultPreview,
                                     )
                                     val requestKey = getOrCreateTarvisStagingIdempotencyKey(context, requestFingerprint)
-                                    stagingIdempotencyKey = requestKey
                                     stagedOperation = api.stageTarvisImport(regionId, planId, days, requestKey, resultPreview)
                                 } catch (failure: Exception) {
                                     if (failure is CancellationException) throw failure
