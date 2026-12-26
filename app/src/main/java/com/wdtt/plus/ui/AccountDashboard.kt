@@ -452,7 +452,7 @@ fun AccountDashboard(
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(device.displayName, fontWeight = FontWeight.SemiBold)
-                                Text("${device.platform} · ${deviceBillingStatusLabel(device.billingStatus)}", style = MaterialTheme.typography.bodySmall)
+                                Text("${accountDevicePlatformLabel(device.platform)} · ${deviceBillingStatusLabel(device.billingStatus)}", style = MaterialTheme.typography.bodySmall)
                                 device.billingPeriodEndsAt?.let { Text("Оплачено до: ${formatBillingHistoryDate(it)}", style = MaterialTheme.typography.bodySmall) }
                             }
                             TextButton(enabled = !isBusy, onClick = {
@@ -1174,3 +1174,11 @@ internal fun tariffPurchaseStatusLabel(status: String): String = when (status.tr
     else -> status.ifBlank { "Статус неизвестен" }
 }
 \n
+
+internal fun accountDevicePlatformLabel(platform: String): String = when (platform.trim().lowercase()) {
+    "android" -> "Android"
+    "windows" -> "Windows"
+    "ios" -> "iOS"
+    "other" -> "Другое устройство"
+    else -> platform.ifBlank { "Устройство" }
+}
