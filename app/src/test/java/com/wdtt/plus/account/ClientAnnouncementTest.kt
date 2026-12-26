@@ -52,6 +52,26 @@ class ClientAnnouncementTest {
     }
 
     @Test
+    fun announcementResponseReaderHandlesStreamsThatOccasionallyReportZeroBytesRead() {
+        val expected = """{"enabled":true,"title":"Notice","body":"Text"}"""
+        val delegate = ByteArrayInputStream(expected.toByteArray(Charsets.UTF_8))
+        val unusualStream = object : java.io.InputStream() {
+            private var reportZero = true
+
+            override fun read(): Int = delegate.read()
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (reportZero) {
+                    reportZero = false
+                    return 0
+                }
+                return delegate.read(buffer, offset, length)
+            }
+        }
+        assertEquals(expected, readBoundedAnnouncementResponse(unusualStream))
+    }
+
+    @Test
     fun malformedJsonFieldTypesFailClosedInsteadOfBeingCoercedToText() {
         val item = ClientAnnouncement.fromJson(
             JSONObject().put("enabled", "true").put("title", JSONObject().put("text", "Injected"))
