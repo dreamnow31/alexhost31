@@ -91,6 +91,31 @@ class SplashBrandingTest {
     }
 
     @Test
+    fun themedLauncherMonochromeUsesTheSafeZoneShieldAndLockSilhouette() {
+        val monochrome = parseResource("drawable/ic_launcher_monochrome.xml").documentElement
+        assertEquals("vector", monochrome.tagName)
+        assertEquals("108dp", monochrome.getAttribute("android:width"))
+        assertEquals("108dp", monochrome.getAttribute("android:height"))
+
+        val group = monochrome.getElementsByTagName("group").item(0) as Element
+        assertEquals("0.66", group.getAttribute("android:scaleX"))
+        assertEquals("0.66", group.getAttribute("android:scaleY"))
+        assertEquals("54", group.getAttribute("android:pivotX"))
+        assertEquals("54", group.getAttribute("android:pivotY"))
+
+        val paths = monochrome.getElementsByTagName("path")
+        assertTrue("Monochrome icon must contain shield and lock artwork", paths.length >= 2)
+        (0 until paths.length).forEach { index ->
+            val path = paths.item(index) as Element
+            assertEquals(
+                "Monochrome launcher paths must use the single-color mask",
+                "#FFFFFFFF",
+                path.getAttribute("android:fillColor"),
+            )
+        }
+    }
+
+    @Test
     fun densityLauncherBitmapsHaveExpectedDimensionsAndVisibleArtwork() {
         val expectedSizes = mapOf(
             "mdpi" to 48,
