@@ -171,10 +171,10 @@ internal object WdttOfflineBackupPreviewBuilder {
                     boundDeviceFingerprints += keyedFingerprint(identityKey, sourceId, "device", id)
                 }
                 val declaredBoundDevices = exactLong(record, "devices_bound", deviceIds.size.toLong())
-                require(declaredBoundDevices in 0L..20L)
+                require(declaredBoundDevices in 0L..10_000L)
                 val boundDevices = maxOf(deviceIds.size.toLong(), declaredBoundDevices).toInt()
                 val sourceDeviceLimitValue = exactLong(record, "max_devices", 0L)
-                require(sourceDeviceLimitValue in 0L..20L)
+                require(sourceDeviceLimitValue in 0L..10_000L)
                 val sourceDeviceLimit = sourceDeviceLimitValue.toInt()
                 val totalBytes = exactLong(record, "total_bytes", quotaBytes)
                 val totalGb = exactDouble(record, "total_gb", 0.0)
@@ -227,6 +227,7 @@ internal object WdttOfflineBackupPreviewBuilder {
                     sourceDeviceLimit in 1..20 &&
                     boundDevices <= sourceDeviceLimit &&
                     boundDevices <= 20 &&
+                    deviceIds.size <= 20 &&
                     quotaMode != "split" &&
                     !quotaHeld
                 when (status) {
@@ -309,7 +310,7 @@ internal object WdttOfflineBackupPreviewBuilder {
         val raw = record.opt("device_ids")
         if (raw != null && raw != JSONObject.NULL) {
             val array = raw as? JSONArray ?: throw IllegalArgumentException()
-            require(array.length() <= 20)
+            require(array.length() <= 64)
             for (index in 0 until array.length()) {
                 val id = array.opt(index) as? String ?: throw IllegalArgumentException()
                 addValidatedDeviceId(result, id)
@@ -451,7 +452,7 @@ internal object WdttOfflineBackupPreviewBuilder {
     }
 }
 
-/** Only records with confirmed active status and known expiry can be selected for import. */
+/** Only records with confirmed active status, known expiry, and fully supported metadata can be selected. */
 internal fun isWdttOfflinePreviewClientSelectable(client: WdttOfflinePreviewClient): Boolean =
     client.importable && client.accessStatus == "active" && client.activeKnown && !client.expiryNeedsReview
 
