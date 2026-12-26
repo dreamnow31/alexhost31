@@ -6,7 +6,7 @@ internal enum class BootRestoreMode(val storedValue: Int) {
     OFF(0), PREVIOUS(1), ALWAYS(2);
 }
 
-/** Legacy first-install gate retained for migration compatibility. */
+/** Legacy first-install gate retained for compatibility with the first-launch migration test. */
 internal fun shouldAttemptFirstLaunchVpn(
     isLauncherLaunch: Boolean,
     isUpdatedInstall: Boolean,
@@ -116,12 +116,6 @@ internal fun shouldRestoreTunnelAfterBoot(
     currentBootCount: Int,
     manualDisconnectSuppressed: Boolean,
 ): Boolean = !manualDisconnectSuppressed && state.canRestoreAfterBoot(mode, currentBootCount)
-
-/** A queued launcher restore must stop if the user disconnects before dispatch. */
-internal fun shouldAbortPreferredVpnAutoStart(
-    isPreferredAutoStart: Boolean,
-    manualDisconnectSuppressed: Boolean,
-): Boolean = isPreferredAutoStart && manualDisconnectSuppressed
 
 internal interface TunnelAutomationPersistence {
     fun read(): TunnelAutomationState
@@ -270,6 +264,19 @@ internal fun tunnelControlDecision(
 }
 
 /** Select VPN1 only after an unexpected failure of a non-default profile. */
+internal fun shouldSuppressPreferredVpnAutoStartForStopReason(reason: TunnelStopReason): Boolean =
+    reason == TunnelStopReason.User ||
+        reason == TunnelStopReason.Shortcut ||
+        reason == TunnelStopReason.VpnStoppedExternally ||
+        reason == TunnelStopReason.VpnSlotTransferred
+
+/** A queued launcher restore must stop if the user disconnects before dispatch. */
+internal fun shouldAbortPreferredVpnAutoStart(
+    isPreferredAutoStart: Boolean,
+    manualDisconnectSuppressed: Boolean,
+): Boolean = isPreferredAutoStart && manualDisconnectSuppressed
+
+/** Manual/system stop reasons suppress automatic reconnect instead of triggering fallback. */
 internal fun shouldSuppressPreferredVpnAutoStartForStopReason(reason: TunnelStopReason): Boolean =
     reason == TunnelStopReason.User ||
         reason == TunnelStopReason.Shortcut ||
