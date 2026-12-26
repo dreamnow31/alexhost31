@@ -24,7 +24,7 @@ import androidx.core.view.WindowCompat
 
 /** Screenshot-matched AlexHost31 midnight appearance for fresh installs. */
 internal const val DEFAULT_THEME_MODE = "dark"
-internal const val DEFAULT_THEME_PALETTE = "anime-aero"
+internal const val DEFAULT_THEME_PALETTE = "bright"
 internal const val DEFAULT_DYNAMIC_COLOR = false
 internal const val LEGACY_DEFAULT_THEME_MODE = "system"
 internal const val LEGACY_DEFAULT_THEME_PALETTE = "indigo"
