@@ -211,6 +211,11 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                 color = MaterialTheme.colorScheme.primary,
             )
             Text("Выбрано клиентов: ${selectedClientIds.size} из ${result.clients.size}", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "При сетевой ошибке повторяйте запрос с тем же набором. Для новой партии выберите файл заново.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = {
