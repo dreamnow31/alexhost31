@@ -82,7 +82,7 @@ class WdttOfflineBackupDecryptorTest {
             WdttOfflineBackupDecryptor.decrypt(document, password)
             fail("excessively nested JSON must be rejected")
         } catch (_: IllegalArgumentException) {
-            assertTrue(password.all { it == '\\u0000' })
+            assertTrue(password.all { it == '\u0000' })
         }
     }
 
@@ -97,7 +97,7 @@ class WdttOfflineBackupDecryptorTest {
                 WdttOfflineBackupDecryptor.decrypt(envelope.toString().toByteArray(), password)
                 fail("PBKDF2 iteration count outside the supported range must be rejected")
             } catch (_: IllegalArgumentException) {
-                assertTrue(password.all { it == '\\u0000' })
+                assertTrue(password.all { it == '\u0000' })
             }
         }
     }
