@@ -54,9 +54,12 @@ class WdttOfflinePreviewTest {
         assertEquals(1, first.disabledClients)
         assertEquals(1, first.boundDevices)
         assertEquals(first.clients.map { it.fingerprint }, again.clients.map { it.fingerprint })
-        assertNotEquals(first.clients.first().fingerprint, otherSource.clients.first().fingerprint)
-        assertEquals("Family device", first.clients.first().label)
-        assertEquals("Phone", first.clients.first().deviceName)
+        val family = first.clients.first { it.label == "Family device" }
+        val familyAgain = again.clients.first { it.label == "Family device" }
+        val familyOtherSource = otherSource.clients.first { it.label == "Family device" }
+        assertEquals(family.fingerprint, familyAgain.fingerprint)
+        assertNotEquals(family.fingerprint, familyOtherSource.fingerprint)
+        assertEquals("Phone", family.deviceName)
         assertTrue(first.clients.none { it.fingerprint.contains("old-client-secret") })
         val rendered = first.toString()
         assertTrue(!rendered.contains("do-not-copy-admin-secret"))
