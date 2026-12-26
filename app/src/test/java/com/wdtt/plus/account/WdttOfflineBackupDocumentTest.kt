@@ -31,6 +31,44 @@ class WdttOfflineBackupDocumentTest {
     }
 
     @Test
+    fun rejectsInvalidNegativeProviderLength() {
+        try {
+            readBoundedWdttOfflineDocument(ByteArrayInputStream(byteArrayOf(1)), -2L)
+            fail("only -1 may represent an unknown provider length")
+        } catch (_: IOException) {
+            // Expected.
+        }
+    }
+
+    @Test
+    fun enforcesLimitWhenProviderUnderReportsDocumentLength() {
+        val oversized = ByteArray(MAX_WDTT_OFFLINE_DOCUMENT_BYTES + 1)
+        try {
+            readBoundedWdttOfflineDocument(
+                ByteArrayInputStream(oversized),
+                declaredLength = 1L,
+            )
+            fail("actual streamed size must be checked even when provider under-reports")
+        } catch (_: IOException) {
+            // Expected.
+        } finally {
+            oversized.fill(0)
+        }
+    }
+
+    @Test
+    fun acceptsExactAdvertisedMaximumSize() {
+        val payload = ByteArray(MAX_WDTT_OFFLINE_DOCUMENT_BYTES) { 3 }
+        val actual = readBoundedWdttOfflineDocument(
+            ByteArrayInputStream(payload),
+            declaredLength = MAX_WDTT_OFFLINE_DOCUMENT_BYTES.toLong(),
+        )
+        assertEquals(payload.size, actual.size)
+        actual.fill(0)
+        payload.fill(0)
+    }
+
+    @Test
     fun enforcesLimitAgainstActualBytesWhenProviderLengthIsUnknown() {
         val oversized = ByteArray(MAX_WDTT_OFFLINE_DOCUMENT_BYTES + 1)
         try {
