@@ -151,3 +151,5 @@ A stage is complete only when code is reviewed, relevant automated checks pass, 
 - Offline WDTT backup preview: the temporary HMAC identity key used for local source/device fingerprints is now wiped after preview construction, including validation failures, alongside the password and decrypted buffers. PR #261 CI is rerunning.
 
 - WDTT migration PR consolidation: PR #256 was closed after its changed files were compared against the newer PR #255 and PR #243. The cabinet/API/UI work is already in #255; its only additional transfer-file implementation/tests are byte-identical to #243. The cancellation-safe `TransferCenter` lifecycle from PR #244 is already present in #255, so the duplicate PR was closed as well.
+
+- Android API 35 Keystore emulator root cause identified and corrected: hosted runners lack hardware acceleration; emulator 37.3 exits when launched with `-accel off` unless `ANDROID_I_WANT_MY_TCG=yes` is set. The instrumentation job now enables TCG software emulation and has extended boot/job bounds; a fresh run is queued.
