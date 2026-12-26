@@ -20,6 +20,8 @@ import java.nio.charset.CodingErrorAction
  */
 data class TarvisImportPreviewClient(
     val rowId: String,
+    /** One-way fingerprint of the legacy source record; the raw key is never retained. */
+    val sourceRecordSha256: String,
     val label: String,
     val accessStatus: String,
     val expiresAtUnix: Long?,
@@ -214,8 +216,12 @@ object TarvisImportPreviewParser {
                     expires > 0L && nowUnixSeconds >= expires -> "expired"
                     else -> "active"
                 }
+                val sourceRecordSha256 = MessageDigest.getInstance("SHA-256")
+                    .digest(legacyKey.toByteArray(StandardCharsets.UTF_8))
+                    .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
                 clients += TarvisImportPreviewClient(
                     rowId = UUID.randomUUID().toString(),
+                    sourceRecordSha256 = sourceRecordSha256,
                     label = record.strictString("label", "").filterNot { it.isISOControl() }.take(80),
                     accessStatus = status,
                     expiresAtUnix = expires.takeIf { it > 0L },
