@@ -185,6 +185,24 @@ class ThemeDefaultsTest {
     }
 
     @Test
+    fun themeMigrationMarksDefaultsAndNeverReappliesAfterUserChanges() {
+        val prefs = mutablePreferencesOf()
+        SettingsStore.initializeThemePreferenceDefaults(
+            prefs,
+            resolveThemePreferenceDefaults(isExistingInstall = false, supportsDynamicColor = true),
+        )
+        assertEquals(true, prefs[booleanPreferencesKey("theme_defaults_initialized")])
+
+        prefs[stringPreferencesKey("theme_palette")] = "forest"
+        SettingsStore.initializeThemePreferenceDefaults(
+            prefs,
+            resolveThemePreferenceDefaults(isExistingInstall = true, supportsDynamicColor = true),
+        )
+        assertEquals("forest", prefs[stringPreferencesKey("theme_palette")])
+        assertEquals("light", prefs[stringPreferencesKey("theme_mode")])
+    }
+
+    @Test
     fun themeMigrationFillsOnlyMissingValuesAndPreservesSavedUserChoice() {
         val prefs = mutablePreferencesOf(
             stringPreferencesKey("theme_mode") to "dark",
