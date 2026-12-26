@@ -619,6 +619,22 @@ internal fun WdttImportWizard(
                                         else -> "неизвестен"
                                     }
                                     Text("Статус: $statusLabel")
+                                    if (!user.importable) {
+                                        val reasons = buildList {
+                                            if (user.accessStatus != "active") add("статус не подтверждён как активный")
+                                            if (!user.activeKnown) add("нет подтверждённого статуса")
+                                            if (user.expiryNeedsReview) add("не указан срок действия")
+                                            if (user.sourceDeviceLimit !in 1..20) add("лимит устройств вне диапазона 1–20")
+                                            if (user.boundDevices > user.sourceDeviceLimit || user.boundDevices > 20 || user.deviceIds.size > 20) add("требуется проверка привязанных устройств")
+                                            if (user.quotaMode == "split") add("раздельная квота не поддерживается")
+                                            if (user.quotaHeld) add("исходная квота удерживается")
+                                        }
+                                        Text(
+                                            "Перенос заблокирован: " + reasons.joinToString("; "),
+                                            color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
                                     val expiryLabel = when {
                                         user.neverExpires -> "без ограничения срока"
                                         user.expiresAtEpochSeconds != null -> Instant.ofEpochSecond(user.expiresAtEpochSeconds).toString()
