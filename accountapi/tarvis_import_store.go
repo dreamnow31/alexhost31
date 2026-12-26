@@ -69,6 +69,7 @@ func validateTarvisImportStageRequest(request TarvisImportStageRequest) error {
 		return errors.New("TARVIS import must contain 1-500 clients")
 	}
 	var zeroSourceDigest [32]byte
+	seenSourceDigests := make(map[[32]byte]struct{}, len(request.Clients))
 	maxCounter := (int64(1) << 61) - 1
 	const maxQuota int64 = 1_000_000_000_000_000
 	maxExpiry := time.Unix(253_402_300_799, 0).UTC()
@@ -76,6 +77,10 @@ func validateTarvisImportStageRequest(request TarvisImportStageRequest) error {
 		if subtle.ConstantTimeCompare(client.SourceRecordSHA256[:], zeroSourceDigest[:]) == 1 {
 			return fmt.Errorf("invalid TARVIS source-record digest at client %d", i)
 		}
+		if _, exists := seenSourceDigests[client.SourceRecordSHA256]; exists {
+			return fmt.Errorf("duplicate TARVIS source-record digest at client %d", i)
+		}
+		seenSourceDigests[client.SourceRecordSHA256] = struct{}{}
 		if client.SourceStatus != "active" && client.SourceStatus != "expired" && client.SourceStatus != "disabled" {
 			return fmt.Errorf("invalid TARVIS source status at client %d", i)
 		}
