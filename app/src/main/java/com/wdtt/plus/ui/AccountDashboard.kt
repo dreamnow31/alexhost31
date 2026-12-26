@@ -857,6 +857,7 @@ fun AccountDashboard(
                                     billingHistory = null
                                     billingHistoryMessage = null
                                     password = ""
+                                    passwordVisible = false
                                     paymentIdempotencyKey = UUID.randomUUID().toString()
                                     immediatePurchaseKey = UUID.randomUUID().toString()
                                     prepaidPurchaseKey = UUID.randomUUID().toString()
