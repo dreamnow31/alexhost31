@@ -295,7 +295,6 @@ class TunnelAutomationPolicyTest {
         assertEquals(TunnelControlDecision.STOP, control(TunnelControlCommand.DISCONNECT, waiting = true))
         assertEquals(TunnelControlDecision.STOP, control(TunnelControlCommand.DISCONNECT, desired = 1))
     }
-}
 
     @Test fun `manual disconnect blocks every automatic restoration path but permits explicit connect`() {
         val state = TunnelAutomationState(
@@ -347,3 +346,4 @@ class TunnelAutomationPolicyTest {
             manualDisconnectSuppressed = false,
         ))
     }
+
