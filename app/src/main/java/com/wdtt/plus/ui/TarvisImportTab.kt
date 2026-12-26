@@ -157,9 +157,10 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
                     busy = true
                     error = ""
                     preview = null
+                    stagedOperation = null
                     scope.launch {
                         try {
-                            preview = withContext(Dispatchers.IO) {
+                            val parsedPreview = withContext(Dispatchers.IO) {
                                 val encryptedBytes = readBoundedDocument(context, uri)
                                 try {
                                     val encryptedDocument = decodeTarvisUtf8Strict(encryptedBytes)
@@ -173,6 +174,8 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
                                     secret.fill('\u0000')
                                 }
                             }
+                            preview = parsedPreview
+                            stagingIdempotencyKey = newTarvisIdempotencyKey()
                         } catch (failure: Exception) {
                             secret.fill('\u0000')
                             if (failure is CancellationException) throw failure
