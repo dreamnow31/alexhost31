@@ -128,7 +128,16 @@ class AccountDashboardSessionTest {
             "https://yoomoney.ru/quickpay/confirm#redirect",
             "https://yoomoney.ru.evil.example/quickpay/confirm",
             "https:///quickpay/confirm",
-            "https://yoomoney.ru/other/path"
+            "https://yoomoney.ru/other/path",
+            "https://yoomoney.ru./quickpay/confirm",
+            "https://yoomoney.ru@evil.example/quickpay/confirm",
+            "https://evil.example@yoomoney.ru/quickpay/confirm",
+            """https://yoomoney.ru\\@evil.example/quickpay/confirm""",
+            "https://yoomoney.ru/quickpay%2fconfirm",
+            "https://yoomoney.ru//quickpay/confirm",
+            "https://yoomoney.ru:8443/quickpay/confirm",
+            buildString { append("https://yoomoney.ru/quickpay/confirm"); append('\r'); append('\n'); append("Location: https://evil.example") },
+            "https://yoomoney.ru/quickpay/confirm#"
         ).forEach { assertFalse(isAllowedYooMoneyCheckoutUrl(it)) }
     }
 }
