@@ -203,6 +203,9 @@ fun AccountDashboard(
         val token = accessToken
         if (token == null) {
             isDashboardLoading = false
+            // A logout or expired session must never leave the password visible on the login form.
+            password = ""
+            passwordVisible = false
             return@LaunchedEffect
         }
         isDashboardLoading = true
