@@ -546,6 +546,34 @@ class WdttImportApiTest {
     }
 
     @Test
+    fun offlineIdentityKeyUsesAuthenticatedNoRedirectPostWithExactNamespace() {
+        val server = MockWebServer()
+        val namespace = "offline-" + "e".repeat(32)
+        val keyHex = "f".repeat(64)
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    JSONObject().put("source_namespace", namespace)
+                        .put("identity_key", keyHex).toString(),
+                ),
+            )
+            val api = WdttImportApi(baseUrlOverride = server.url("/").toString().trimEnd('/'))
+            val key = runBlocking { api.offlineIdentityKey("admin-token", namespace) }
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/api/v1/admin/import/wdtt/offline/identity-key", request.path)
+            assertEquals("Bearer admin-token", request.getHeader("Authorization"))
+            assertEquals(namespace, JSONObject(request.body.readUtf8()).getString("source_namespace"))
+            assertEquals(keyHex, key.encoded.joinToString("") {
+                (it.toInt() and 0xff).toString(16).padStart(2, '0')
+            })
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun offlineIdentityKeyRequiresMatchingNamespaceAndExactHexKey() {
         val namespace = "offline-" + "a".repeat(32)
         val keyHex = "0123456789abcdef".repeat(4)
