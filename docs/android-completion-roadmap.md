@@ -101,3 +101,11 @@ The following work is present in Draft branches and must be validated against ea
 ## Definition of done
 
 A stage is complete only when code is reviewed, relevant automated checks pass, failure/rollback behavior is covered, and any required device-level verification is documented. After each stage, immediately continue with the next task while unrelated checks remain in progress. Backend-dependent functionality remains disabled or clearly unavailable until the central API and regional adapter pass end-to-end conformance tests.
+
+
+### Latest offline encrypted-backup hardening (PR #261)
+- The current Android offline `.wdtt` decryptor validates the authenticated AES-GCM envelope, bounded PBKDF2 parameters, bounded decompression, backup-file SHA-256 digests, database counts, and sanitized preview fields before returning the database bytes.
+- Temporary UTF-8 HMAC fingerprint inputs and digest buffers are now wiped after each fingerprint is generated; the preview identity key remains session-scoped and is wiped by the preview builder.
+- The local decrypt action now creates its mutable password buffer only after the request gate accepts the operation, preventing a duplicate tap from leaving an unwiped password copy when a request is already active.
+- The wizard continues to expose preview only. Account creation, provisioning, and commit from this offline backup remain unimplemented until the authenticated import and regional-agent contract is verified.
+- Latest PR #261 head: `55cd52e30ca72552b9cd7eecfb2fd50b94b60eaf`. No workflow run or commit status was returned for this head at the last check; validation remains pending, not passed.
