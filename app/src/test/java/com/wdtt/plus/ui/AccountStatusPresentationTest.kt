@@ -28,6 +28,14 @@ class AccountStatusPresentationTest {
     }
 
     @Test
+    fun deviceRevocationPromptNamesTheTargetAndExplainsAccessImpact() {
+        val message = deviceRevocationConfirmationMessage("Мой телефон")
+        assertEquals(true, message.contains("«Мой телефон»"))
+        assertEquals(true, message.contains("потеряет доступ к аккаунту и VPN"))
+        assertEquals(true, message.contains("не удаляет сам аккаунт"))
+    }
+
+    @Test
     fun tariffPurchaseStatusesAreLocalizedAndUnknownValuesRemainVisible() {
         assertEquals("Ожидает активации", tariffPurchaseStatusLabel("pending_activation"))
         assertEquals("Активирован", tariffPurchaseStatusLabel("activated"))
