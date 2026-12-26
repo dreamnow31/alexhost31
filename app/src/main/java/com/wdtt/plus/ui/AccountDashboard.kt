@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -333,7 +334,7 @@ fun AccountDashboard(
                             TextButton(
                                 onClick = { passwordVisible = !passwordVisible },
                                 modifier = Modifier.semantics {
-                                    androidx.compose.ui.semantics.contentDescription =
+                                    contentDescription =
                                         accountPasswordToggleLabel(passwordVisible)
                                 },
                             ) {
