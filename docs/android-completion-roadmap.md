@@ -145,3 +145,5 @@ A stage is complete only when code is reviewed, relevant automated checks pass, 
 - Quick Settings tile branding (replacement PR #264): the previous tile-only branch inherited an outdated cabinet base and failed because the parent responsive-layout test helpers were absent. The replacement is rebased onto the current cabinet parent and changes only `ic_tile_logo.xml`; fresh Android/Account API CI is queued.
 
 - WDTT SSRF transport review follow-up: supplied TLS server-name overrides are now rejected unless they match the configured panel hostname, preventing caller-provided transport settings from weakening hostname verification. A dedicated regression test is included; Account API CI is rerunning.
+
+- WDTT public-IP validation now also rejects special-purpose IPv4/IPv6 ranges that can pass broad global-unicast checks, including NAT64, 6to4, IETF protocol assignments, deprecated relay space, and documentation ranges; regression cases are included.
