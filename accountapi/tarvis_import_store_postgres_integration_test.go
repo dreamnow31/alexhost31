@@ -27,7 +27,7 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     cfg, err := pgx.ParseConfig(dsn); if err != nil { t.Fatal(err) }
     cfg.RuntimeParams["search_path"] = schema + ",public"
     db := stdlib.OpenDB(*cfg); defer db.Close()
-    for _, migration := range []string{"001_account_core.sql", "002_regions_and_account_moves.sql", "005_account_region_entitlements.sql", "006_admin_roles_addons.sql", "007_tarvis_import_staging.sql", "008_tarvis_import_invariants.sql", "009_tarvis_import_directional_traffic.sql", "010_tarvis_import_metadata_bounds.sql", "011_tarvis_import_target_plan.sql"} {
+    for _, migration := range []string{"001_account_core.sql", "002_regions_and_account_moves.sql", "005_account_region_entitlements.sql", "006_admin_roles_addons.sql", "007_tarvis_import_staging.sql", "008_tarvis_import_invariants.sql", "009_tarvis_import_directional_traffic.sql", "010_tarvis_import_metadata_bounds.sql", "011_tarvis_import_target_plan.sql", "012_tarvis_import_labels_directional_speed.sql"} {
         raw, e := os.ReadFile(filepath.Join("..", "migrations", "postgres", migration)); if e != nil { t.Fatal(e) }
         var lines []string
         for _, line := range strings.Split(string(raw), "\n") { if !strings.HasPrefix(strings.TrimSpace(line), "--") { lines = append(lines, line) } }
