@@ -334,4 +334,38 @@ class WdttOfflineBackupPreviewBuilderTest {
     }
 
 
+    @Test
+    fun blocksImportWhenQuotaSemanticsCannotBePreserved() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "split-quota":{
+                  "label":"Split quota",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "limits":{"quota_mode":"split","download_quota_bytes":1000,"upload_quota_bytes":2000}
+                },
+                "held-quota":{
+                  "label":"Held quota",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "limits":{"quota_mode":"total","quota_bytes":3000,"quota_held":true}
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "b".repeat(32),
+            SecretKeySpec(ByteArray(32) { 12 }, "HmacSHA256"),
+        )
+        assertFalse(isWdttOfflinePreviewClientSelectable(preview.clients.first { it.label == "Split quota" }))
+        assertFalse(isWdttOfflinePreviewClientSelectable(preview.clients.first { it.label == "Held quota" }))
+    }
+
+
 }
