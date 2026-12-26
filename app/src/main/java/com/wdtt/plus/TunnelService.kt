@@ -1691,9 +1691,9 @@ class TunnelService : Service() {
         }
         connectionProfileIndex = normalized
         TunnelManager.activeTunnelProfile.value = normalized
-        // A temporary VPN1 fallback is the active tunnel, not the user's saved
-        // preference. Keep both the journal's lastProfile and DataStore selection.
-        if (!persist || preservePreferredProfile) return
+        // Persist the actual running tunnel separately from ACTIVE_PROFILE, which
+        // remains the user's preferred profile during a temporary VPN1 fallback.
+        if (!persist) return
         profileStateJob?.cancel()
         profileStateJob = TunnelManager.scope.launch {
             SettingsStore(applicationContext).saveActiveTunnelProfile(normalized)
