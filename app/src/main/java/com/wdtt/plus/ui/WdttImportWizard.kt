@@ -648,6 +648,7 @@ internal fun WdttImportWizard(
                                             if (user.boundDevices > user.sourceDeviceLimit || user.boundDevices > 20 || user.deviceIds.size > 20) add("требуется проверка привязанных устройств")
                                             if (user.quotaMode == "split") add("раздельная квота не поддерживается")
                                             if (!user.quotaMetadataConsistent) add("значения квоты противоречат друг другу")
+                                            if (!user.speedMetadataConsistent) add("значения ограничения скорости противоречат друг другу")
                                             if (user.quotaMode.isEmpty() && user.quotaBytes > 0L && user.quotaBytesForImport == 0L) add("неясный тип квоты")
                                             if (user.quotaHeld) add("исходная квота удерживается")
                                         }
