@@ -61,6 +61,7 @@ import android.os.Build
 import android.content.Intent
 import android.net.Uri
 import com.wdtt.plus.account.AccountApi
+import com.wdtt.plus.account.logoutAndClearLocalSession
 import com.wdtt.plus.account.AccountBillingHistoryItem
 import com.wdtt.plus.account.AccountApiException
 import com.wdtt.plus.account.AccountDevice
