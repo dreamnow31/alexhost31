@@ -80,7 +80,7 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 		SourceFormatVersion: input.SourceFormatVersion,
 		Clients: make([]TarvisImportStageClient, 0, len(input.Clients)),
 	}
-	for index, client := range input.Clients {
+	for _, client := range input.Clients {
 		digest, err := hex.DecodeString(client.SourceRecordSHA256)
 		if err != nil || len(digest) != sha256.Size {
 			writeError(w, http.StatusBadRequest, "invalid TARVIS source-record digest")
@@ -101,7 +101,6 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 			UploadQuotaBytes: client.UploadQuotaBytes,
 			SpeedLimitMbps: client.SpeedLimitMbps,
 		})
-		_ = index
 	}
 
 	// Compute the idempotency digest from normalized allowlisted fields on the
