@@ -27,8 +27,9 @@
 
 ## Account dashboard sizing
 
-- The account brand header switches to a stacked layout below 380dp available width.
+- At the default Android font scale, the account brand header switches to a stacked layout below 380dp available width.
 - Summary metrics use one column below 420dp and two equal columns at or above that width.
+- Both compact-layout thresholds scale with Android's font scale (never below the default threshold), so enlarged accessibility text gets more horizontal room and avoids cramped side-by-side summary cards.
 - Cards retain full-width content on narrow phones so long plan names and traffic values can wrap instead of being squeezed into half-width columns.
 
 ## Verification
