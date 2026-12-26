@@ -858,8 +858,9 @@ internal class AccountSessionStore(context: Context) {
                 encrypted = encryptedBytes
                 val cipher = Cipher.getInstance(TRANSFORMATION)
                 cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, ivBytes))
-                plaintext = cipher.doFinal(encryptedBytes)
-                val decoded = decodeAccountSessionUtf8Strict(plaintext)
+                val plaintextBytes = cipher.doFinal(encryptedBytes)
+                plaintext = plaintextBytes
+                val decoded = decodeAccountSessionUtf8Strict(plaintextBytes)
                 require(decoded.isNotBlank() && decoded.length <= 8_192 && decoded.none { it.isWhitespace() || it.isISOControl() }) {
                     "Повреждённая сохранённая сессия аккаунта."
                 }
