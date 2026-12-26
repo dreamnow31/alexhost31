@@ -2,6 +2,7 @@ package com.wdtt.plus.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,14 +45,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
 import com.wdtt.plus.R
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import android.provider.Settings
 import android.os.Build
 import android.content.Intent
@@ -129,6 +133,8 @@ fun AccountDashboard(
     var prepaidPurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    // Never persist the reveal state across activity/process recreation.
+    var passwordVisible by remember { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -158,6 +164,7 @@ fun AccountDashboard(
             selectedPlan = null
             selectedCancellation = null
             password = ""
+            passwordVisible = false
             paymentIdempotencyKey = UUID.randomUUID().toString()
             immediatePurchaseKey = UUID.randomUUID().toString()
             prepaidPurchaseKey = UUID.randomUUID().toString()
@@ -324,7 +331,19 @@ fun AccountDashboard(
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Пароль") },
                         singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        visualTransformation = accountPasswordVisualTransformation(passwordVisible),
+                        trailingIcon = {
+                            TextButton(
+                                onClick = { passwordVisible = !passwordVisible },
+                                modifier = Modifier.semantics {
+                                    contentDescription =
+                                        accountPasswordToggleLabel(passwordVisible)
+                                },
+                            ) {
+                                Text(if (passwordVisible) "Скрыть" else "Показать")
+                            }
+                        },
                     )
                     Button(
                         onClick = {
@@ -348,6 +367,7 @@ fun AccountDashboard(
                                         }
                                     }
                                     password = ""
+                                    passwordVisible = false
                                     username = ""
                                     // The accessToken change triggers the single canonical dashboard load below.
                                     accessToken = token
@@ -440,15 +460,19 @@ fun AccountDashboard(
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryTile(
-                    "Баланс",
-                    summary?.balanceRub?.let { "${DecimalFormat("#,##0.00").format(it)} ₽" } ?: "—",
-                    Icons.Filled.AccountBalanceWallet,
-                    Modifier.weight(1f),
-                )
-                SummaryTile("Тариф", summary?.planName ?: "—", Icons.Filled.Info, Modifier.weight(1f))
-            }
+            AccountSummaryPair(
+                first = { modifier ->
+                    SummaryTile(
+                        "Баланс",
+                        summary?.balanceRub?.let { "${DecimalFormat("#,##0.00").format(it)} ₽" } ?: "—",
+                        Icons.Filled.AccountBalanceWallet,
+                        modifier,
+                    )
+                },
+                second = { modifier ->
+                    SummaryTile("Тариф", summary?.planName ?: "—", Icons.Filled.Info, modifier)
+                },
+            )
             Card(
                         shape = MaterialTheme.shapes.large,
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
@@ -495,21 +519,29 @@ fun AccountDashboard(
                     Text("Зачисление произойдёт только после подтверждения платежа сервером YooMoney. Возврат из браузера не считается оплатой.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryTile("Подписка", summary?.subscriptionStatus ?: "—", Icons.Filled.Lock, Modifier.weight(1f))
-                SummaryTile("Осталось дней", summary?.remainingDays?.coerceAtLeast(0L)?.toString() ?: "—", Icons.Filled.Info, Modifier.weight(1f))
-            }
+            AccountSummaryPair(
+                first = { modifier ->
+                    SummaryTile("Подписка", summary?.subscriptionStatus ?: "—", Icons.Filled.Lock, modifier)
+                },
+                second = { modifier ->
+                    SummaryTile("Осталось дней", summary?.remainingDays?.coerceAtLeast(0L)?.toString() ?: "—", Icons.Filled.Info, modifier)
+                },
+            )
             val used = summary?.trafficUsedBytes
             val quota = summary?.trafficQuotaBytes
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryTile(
-                    "Трафик",
-                    if (used != null && quota != null) "${formatBytes(used)} / ${formatBytes(quota)}" else "—",
-                    Icons.Filled.Info,
-                    Modifier.weight(1f),
-                )
-                SummaryTile("Ping", summary?.pingMs?.let { "$it мс" } ?: "—", Icons.Filled.Refresh, Modifier.weight(1f))
-            }
+            AccountSummaryPair(
+                first = { modifier ->
+                    SummaryTile(
+                        "Трафик",
+                        if (used != null && quota != null) "${formatBytes(used)} / ${formatBytes(quota)}" else "—",
+                        Icons.Filled.Info,
+                        modifier,
+                    )
+                },
+                second = { modifier ->
+                    SummaryTile("Ping", summary?.pingMs?.let { "$it мс" } ?: "—", Icons.Filled.Refresh, modifier)
+                },
+            )
             SummaryTile(
                 "Устройства",
                 accountDeviceCountLabel(
@@ -840,6 +872,7 @@ fun AccountDashboard(
                                     billingHistory = null
                                     billingHistoryMessage = null
                                     password = ""
+                                    passwordVisible = false
                                     paymentIdempotencyKey = UUID.randomUUID().toString()
                                     immediatePurchaseKey = UUID.randomUUID().toString()
                                     prepaidPurchaseKey = UUID.randomUUID().toString()
@@ -1155,28 +1188,99 @@ internal fun accountDeviceCountLabel(
 @Composable
 private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_alexhost31_brand),
-                contentDescription = "AlexHost31",
-                modifier = Modifier.size(54.dp),
-                tint = androidx.compose.ui.graphics.Color.Unspecified,
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("AlexHost31", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Личный кабинет", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val compact = accountHeaderUsesCompactLayout(maxWidth.value, LocalDensity.current.fontScale)
+            if (compact) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_alexhost31_brand),
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            tint = androidx.compose.ui.graphics.Color.Unspecified,
+                        )
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text("AlexHost31", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("Личный кабинет", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Text(
+                        if (connected) "ВЫ ВОШЛИ" else "ГОСТЬ",
+                        modifier = Modifier.align(Alignment.End),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_alexhost31_brand),
+                        contentDescription = null,
+                        modifier = Modifier.size(54.dp),
+                        tint = androidx.compose.ui.graphics.Color.Unspecified,
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("AlexHost31", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Личный кабинет", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        if (connected) "ВЫ ВОШЛИ" else "ГОСТЬ",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
-            Text(
-                if (connected) "ВЫ ВОШЛИ" else "ГОСТЬ",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-            )
+        }
+    }
+}
+
+internal fun accountHeaderUsesCompactLayout(widthDp: Float, fontScale: Float = 1f): Boolean =
+    widthDp < (380f * fontScale.coerceAtLeast(1f)).toInt().toFloat()
+
+internal fun accountSummaryUsesSingleColumn(widthDp: Float, fontScale: Float = 1f): Boolean =
+    widthDp < (420f * fontScale.coerceAtLeast(1f)).toInt().toFloat()
+
+@Composable
+private fun AccountSummaryPair(
+    first: @Composable (Modifier) -> Unit,
+    second: @Composable (Modifier) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (accountSummaryUsesSingleColumn(maxWidth.value, LocalDensity.current.fontScale)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                first(Modifier.fillMaxWidth())
+                second(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                first(Modifier.weight(1f))
+                second(Modifier.weight(1f))
+            }
         }
     }
 }
@@ -1207,6 +1311,12 @@ private fun SummaryTile(
         }
     }
 }
+
+internal fun accountPasswordVisualTransformation(isVisible: Boolean): VisualTransformation =
+    if (isVisible) VisualTransformation.None else PasswordVisualTransformation()
+
+internal fun accountPasswordToggleLabel(isVisible: Boolean): String =
+    if (isVisible) "Скрыть пароль" else "Показать пароль"
 
 private fun formatBytes(bytes: Long): String {
     if (bytes < 0) return "—"
@@ -1308,10 +1418,3 @@ internal fun formatBillingHistoryAmount(item: AccountBillingHistoryItem): String
 
 internal fun deviceRevocationConfirmationMessage(displayName: String): String =
     "Устройство «$displayName» потеряет доступ к аккаунту и VPN. Это действие не удаляет сам аккаунт. Продолжить?"
-
-// Shared width policies used by the responsive account header and summary cards.
-internal fun accountHeaderUsesCompactLayout(widthDp: Float, fontScale: Float = 1f): Boolean =
-    widthDp < (380f * fontScale.coerceAtLeast(1f)).toInt().toFloat()
-
-internal fun accountSummaryUsesSingleColumn(widthDp: Float, fontScale: Float = 1f): Boolean =
-    widthDp < (420f * fontScale.coerceAtLeast(1f)).toInt().toFloat()
