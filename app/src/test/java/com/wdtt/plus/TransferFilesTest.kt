@@ -24,6 +24,13 @@ class TransferFilesTest {
     }
 
     @Test
+    fun acceptsTransferFileAtExactFiveMegabyteLimit() {
+        val exactLimit = ByteArray(5 * 1024 * 1024) { 'a'.code.toByte() }
+        val result = readBoundedTransferText(ByteArrayInputStream(exactLimit))
+        assertEquals(exactLimit.size, result.length)
+    }
+
+    @Test
     fun rejectsTransferFileLargerThanFiveMegabytes() {
         val oversized = ByteArray(5 * 1024 * 1024 + 1)
         assertThrows(IllegalArgumentException::class.java) {
