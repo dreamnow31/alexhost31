@@ -232,7 +232,7 @@ func TestPostgresTarvisImportStagingSchema(t *testing.T) {
 	_, err = db.Exec(`
 		INSERT INTO tarvis_import_clients(
 			operation_id,client_index,source_record_sha256,source_status,state
-		) VALUES($1::uuid,1,$2,'active','staged')
+		) VALUES($1::uuid,14,$2,'active','staged')
 	`, operationID, invalidDigest)
 	if err == nil {
 		t.Fatal("invalid source-record digest length was accepted")
