@@ -16,7 +16,7 @@
 
 ## Appearance defaults and compatibility
 
-- Fresh installs use light mode with the `bright` palette: warm ivory surfaces in light mode, rich warm charcoal surfaces in dark mode, vivid orange primary actions, teal secondary accents and violet tertiary accents. The personal cabinet uses lightly translucent cards with fine brand-color outlines; effects remain subtle so text stays readable. The Bright palette has coordinated light/dark schemes with WCAG AA contrast regression coverage.
+- Fresh installs use light mode with the `bright` palette: warm ivory surfaces in light mode, rich warm charcoal surfaces in dark mode, vivid orange primary actions, teal secondary accents and violet tertiary accents. The personal cabinet uses lightly translucent cards with fine brand-color outlines; effects remain subtle so text stays readable. The Bright palette has coordinated light/dark schemes with WCAG AA contrast regression coverage. Every palette's control-outline token is also checked against its surface at the WCAG non-text 3:1 contrast threshold in light and dark modes.
 - Android system dynamic color is off on fresh installs so Android 12+ does not replace the AlexHost31 brand palette; users can still enable it explicitly, and saved preferences are preserved.
 - The system, light and dark appearance controls remain available; The previous `indigo` appearance remains available as «Стандартная»; `bright`, `forest` and `espresso` remain selectable alternatives.
 - Theme mode, dynamic-color preference and palette continue to be stored in Android DataStore, so a user's selection survives process restarts and app updates.
