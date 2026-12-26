@@ -535,7 +535,7 @@ internal fun WdttImportWizard(
                             onClick = {
                                 filteredOfflineClients.map { it.sourceFingerprint }
                                     .filterNot { selectedOfflineFingerprints.contains(it) }
-                                    .forEach(selectedOfflineFingerprints::add)
+                                    .forEach { selectedOfflineFingerprints.add(it) }
                             },
                             enabled = filteredOfflineClients.isNotEmpty(),
                         ) { Text("Выбрать видимые") }
