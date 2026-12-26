@@ -66,7 +66,7 @@ class AdaptiveIconSafeZoneTest {
     }
 
     @Test
-    fun launcherVariantsReferenceTheSafeZoneBrandAndMonochromeAssets() {
+    fun launcherVariantsReferenceCurrentForegroundAndMonochromeAssets() {
         listOf("ic_launcher.xml", "ic_launcher_round.xml").forEach { resourceName ->
             val resource = sequenceOf(
                 File("src/main/res/mipmap-anydpi-v26/$resourceName"),
@@ -83,7 +83,7 @@ class AdaptiveIconSafeZoneTest {
 
             assertEquals(
                 "$resourceName foreground",
-                "@drawable/ic_alexhost31_brand",
+                "@drawable/ic_launcher_anime_foreground",
                 foreground.getAttribute("android:drawable"),
             )
             assertEquals(
