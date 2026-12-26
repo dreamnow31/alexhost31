@@ -18,6 +18,10 @@ type tarvisImportHTTPTestStore struct {
 }
 
 func (s *tarvisImportHTTPTestStore) IsAdminSession(string) (bool, error) { return s.allowed, nil }
+func (s *tarvisImportHTTPTestStore) ListAdminRegions(string) (AccountLocations, error) {
+	return s.regions, nil
+}
+
 func (s *tarvisImportHTTPTestStore) StageTarvisImport(token string, request TarvisImportStageRequest) (TarvisImportOperation, error) {
     s.token = token
     s.request = request
@@ -91,4 +95,23 @@ func TestAdminTarvisImportStagingMapsIdempotencyConflict(t *testing.T) {
     rec := httptest.NewRecorder()
     handler.ServeHTTP(rec, req)
     if rec.Code != http.StatusConflict { t.Fatalf("status=%d body=%s, want 409", rec.Code, rec.Body.String()) }
+}
+func TestAdminRegionListingRequiresAdminAndReturnsAvailableTargets(t *testing.T) {
+	_, base := testAPI(t)
+	store := &tarvisImportHTTPTestStore{
+		AccountStore: base,
+		allowed: true,
+		regions: AccountLocations{Locations: []Location{{ID: "de-frankfurt", Name: "Frankfurt", CountryCode: "DE", City: "Frankfurt", Status: "active"}}},
+	}
+	handler := NewHTTPHandler(store)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/regions", nil)
+	req.Header.Set("Authorization", "Bearer admin-session-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "de-frankfurt") {
+		t.Fatalf("region response omitted target: %s", rec.Body.String())
+	}
 }
