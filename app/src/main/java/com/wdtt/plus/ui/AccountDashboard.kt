@@ -1156,7 +1156,7 @@ internal fun accountSubscriptionStatusLabel(status: String): String = when (stat
 }
 
 internal fun deviceBillingStatusLabel(status: String): String = when (status.trim().lowercase()) {
-    "active" -> "Оплачено"
+    "active" -> "Активно"
     "included" -> "Включено в тариф"
     "past_due" -> "Ожидает оплаты"
     "cancelled", "canceled" -> "Отключено"
