@@ -605,9 +605,11 @@ data class ServerSetupCompletion(
 class SettingsStore(context: Context) {
     private val appContext = context.applicationContext
     internal val initialThemeDefaults: ThemePreferenceDefaults by lazy {
+        // This default can be read while the DataStore StateFlow is still null.
+        // Existing-install markers are handled from DataMigration.currentData before
+        // the first preferences emission; do not sample the not-yet-loaded flow here.
         resolveThemePreferenceDefaults(
-            isExistingInstall(appContext) ||
-                preferencesState.value?.let(::hasPreviousSettingsMigrationMarker) == true,
+            isExistingInstall(appContext),
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
         )
     }
