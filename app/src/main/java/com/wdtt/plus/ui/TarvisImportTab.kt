@@ -157,7 +157,6 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                     busy = true
                     error = ""
                     preview = null
-                    stageIdempotencyKey = ""
                     stagedOperation = null
                     operationStatus = null
                     scope.launch {
@@ -216,8 +215,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                 OutlinedButton(
                     onClick = {
                         selectedClientIds = allTarvisClientIds(result.clients)
-                        stageIdempotencyKey = ""
-                        stagedOperation = null
+                            stagedOperation = null
                         operationStatus = null
                     },
                     enabled = !busy && !stageBusy && stagedOperation == null && selectedClientIds.size != result.clients.size,
@@ -226,8 +224,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                 OutlinedButton(
                     onClick = {
                         selectedClientIds = emptySet()
-                        stageIdempotencyKey = ""
-                        stagedOperation = null
+                            stagedOperation = null
                         operationStatus = null
                     },
                     enabled = !busy && !stageBusy && stagedOperation == null && selectedClientIds.isNotEmpty(),
@@ -265,8 +262,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                             },
                             onClick = {
                                 selectedRegionId = region.id
-                                stageIdempotencyKey = ""
-                                stagedOperation = null
+                                            stagedOperation = null
                                 operationStatus = null
                                 regionMenuExpanded = false
                             },
@@ -351,8 +347,7 @@ fun TarvisImportTab(api: AdminConsoleApi) {
                         enabled = !busy && !stageBusy && stagedOperation == null,
                         onSelectedChange = { selected ->
                             selectedClientIds = updateTarvisClientSelection(selectedClientIds, client.rowId, selected)
-                            stageIdempotencyKey = ""
-                            stagedOperation = null
+                                    stagedOperation = null
                             operationStatus = null
                         },
                     )
