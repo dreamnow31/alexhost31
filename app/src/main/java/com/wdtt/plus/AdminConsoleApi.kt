@@ -320,8 +320,11 @@ class AdminConsoleApi(context: Context) {
         val response = request("POST", "/api/v1/auth/login", body = JSONObject()
             .put("username", username.trim())
             .put("password", password))
-        val token = response.optString("access_token")
-        require(token.isNotBlank()) { "Сервер не вернул токен входа." }
+        val token = response.opt("access_token") as? String
+            ?: throw IllegalArgumentException("Сервер вернул некорректный токен входа.")
+        require(token.length in 1..8_192 && token.isNotBlank() && token.none { it.isISOControl() }) {
+            "Сервер вернул некорректный токен входа."
+        }
         accessToken = token
         try {
             request("GET", "/api/v1/admin/me")
