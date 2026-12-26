@@ -15,6 +15,10 @@ class BillingHistoryDatePresentationTest {
             "25.12.2026 16:30",
             formatBillingHistoryDate("2026-12-25T15:30:00Z", ZoneId.of("Europe/Berlin")),
         )
+        assertEquals(
+            "25.12.2026 15:30",
+            formatBillingHistoryDate("2026-12-25T18:30:00+03:00", ZoneId.of("UTC")),
+        )
     }
 
     @Test
