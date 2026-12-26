@@ -205,6 +205,35 @@ class AppUpdateTest {
     }
 
     @Test
+    fun releasePageUrlsRequireExactCanonicalGitHubHostAndPath() {
+        val valid = "https://github.com/dreamnow31/alexhost31/releases/tag/v17"
+        assertTrue(isTrustedRelayedReleaseUrl(valid, "v17", RemoteVersionSource.Release))
+        assertTrue(
+            isTrustedRelayedReleaseUrl(
+                "https://github.com/dreamnow31/alexhost31/tree/v17",
+                "v17",
+                RemoteVersionSource.Tag,
+            ),
+        )
+
+        listOf(
+            "http://github.com/dreamnow31/alexhost31/releases/tag/v17",
+            "https://github.com.evil.example/dreamnow31/alexhost31/releases/tag/v17",
+            "https://user@github.com/dreamnow31/alexhost31/releases/tag/v17",
+            "https://github.com:444/dreamnow31/alexhost31/releases/tag/v17",
+            "$valid?download=1",
+            "$valid#fragment",
+            "https://github.com/other/project/releases/tag/v17",
+            "https://github.com/dreamnow31/alexhost31/releases/tag/v18",
+        ).forEach { candidate ->
+            assertFalse(
+                "Must reject untrusted release URL: $candidate",
+                isTrustedRelayedReleaseUrl(candidate, "v17", RemoteVersionSource.Release),
+            )
+        }
+    }
+
+    @Test
     fun relayedMetadataPreservesOfficialReleaseAndApkVerificationData() {
         val digest = "sha256:${"a".repeat(64)}"
         val parsed = parseRelayedUpdateMetadata(
