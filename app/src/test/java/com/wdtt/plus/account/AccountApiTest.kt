@@ -10,6 +10,31 @@ import org.junit.Test
 
 class AccountApiTest {
     @Test
+    fun acceptsOnlyHttpsCheckoutUrlsWithoutCredentialsOrUnexpectedPorts() {
+        assertEquals(true, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru/checkout/pay"))
+        assertEquals(true, AccountApi.isSafeCheckoutUrl("https://quickpay.yoomoney.ru/checkout"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("http://yoomoney.ru/checkout"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("intent://pay#Intent;scheme=https;end"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("javascript:alert(1)"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https:///missing-host"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://user:pass@yoomoney.ru/checkout"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru:8443/checkout"))
+    }
+
+    @Test
+    fun rejectsUnsafeCheckoutUrlInPaymentIntentResponse() {
+        val error = try {
+            AccountApi.parseAccountPaymentIntent(
+                JSONObject().put("checkout_url", "intent://malicious")
+            )
+            throw AssertionError("Expected AccountApiException")
+        } catch (expected: AccountApiException) {
+            expected
+        }
+        assertEquals("Сервер вернул небезопасную ссылку оплаты.", error.message)
+    }
+
+    @Test
     fun acceptsCanonicalPurchaseUuid() {
         assertEquals(true, AccountApi.isValidPurchaseId("33333333-3333-4333-8333-333333333333"))
         assertEquals(true, AccountApi.isValidPurchaseId("ABCDEF12-ABCD-ABCD-ABCD-ABCDEF123456"))
