@@ -51,6 +51,7 @@ internal data class WdttOfflinePreviewClient(
     val quotaBytesForImport: Long,
     val quotaMetadataConsistent: Boolean,
     val trafficUsedBytes: Long,
+    val trafficMetadataConsistent: Boolean,
     val trafficUsedKnown: Boolean,
     val trafficUsedLabel: String,
     val maxDownMbps: Double,
@@ -201,16 +202,27 @@ internal object WdttOfflineBackupPreviewBuilder {
                     !(quotaMode.isEmpty() && quotaBytes > 0L && totalBytes == 0L && totalGbBytes == 0L)
                 val trafficUsedField = exactLong(record, "traffic_used_bytes", 0L)
                 val trafficUsedLegacyField = exactLong(record, "traffic_used", 0L)
+                val hasTrafficUsedField = record.has("traffic_used_bytes") && !record.isNull("traffic_used_bytes")
+                val hasTrafficUsedLegacyField = record.has("traffic_used") && !record.isNull("traffic_used")
+                val hasLimitsUsedField = limits.has("used_bytes") && !limits.isNull("used_bytes")
+                val trafficCandidates = buildList {
+                    if (hasTrafficUsedField) add(trafficUsedField)
+                    if (hasTrafficUsedLegacyField) add(trafficUsedLegacyField)
+                    if (hasLimitsUsedField) add(usedBytes)
+                    if (record.has("down_bytes") && !record.isNull("down_bytes") &&
+                        record.has("up_bytes") && !record.isNull("up_bytes")
+                    ) add(Math.addExact(downBytes, upBytes))
+                }
+                val trafficMetadataConsistent = trafficCandidates.distinct().size <= 1
                 val trafficUsedBytes = when {
-                    trafficUsedField > 0L -> trafficUsedField
-                    trafficUsedLegacyField > 0L -> trafficUsedLegacyField
-                    limits.has("used_bytes") -> usedBytes
+                    hasTrafficUsedField -> trafficUsedField
+                    hasTrafficUsedLegacyField -> trafficUsedLegacyField
+                    hasLimitsUsedField -> usedBytes
                     else -> Math.addExact(downBytes, upBytes)
                 }
                 require(trafficUsedBytes in 0L..((1L shl 61) - 1))
-                val trafficUsedKnown = record.has("traffic_used_bytes") ||
-                    record.has("traffic_used") || limits.has("used_bytes") ||
-                    record.has("down_bytes") || record.has("up_bytes")
+                val trafficUsedKnown = hasTrafficUsedField || hasTrafficUsedLegacyField ||
+                    hasLimitsUsedField || record.has("down_bytes") || record.has("up_bytes")
                 val trafficUsedLabel = safeTrafficLabel(exactString(record, "traffic_used_fmt", ""))
                 val hasMaxDownMbps = record.has("max_down_mbps") && !record.isNull("max_down_mbps")
                 val hasMaxUpMbps = record.has("max_up_mbps") && !record.isNull("max_up_mbps")
@@ -291,6 +303,7 @@ internal object WdttOfflineBackupPreviewBuilder {
                     quotaBytesForImport = quotaBytesForImport,
                     quotaMetadataConsistent = quotaMetadataConsistent,
                     trafficUsedBytes = trafficUsedBytes,
+                    trafficMetadataConsistent = trafficMetadataConsistent,
                     trafficUsedKnown = trafficUsedKnown,
                     trafficUsedLabel = trafficUsedLabel,
                     maxDownMbps = maxDownMbps,
