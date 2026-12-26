@@ -165,12 +165,15 @@ func validateWDTTOfflineImportCommit(in WDTTOfflineImportCommitRequest) error {
 			!wdttFingerprintPattern.MatchString(record.Signature) ||
 			user.Username != "wdtt_"+user.SourceKey[:20] ||
 			!usernamePattern.MatchString(user.Username) ||
-			!user.Importable || !user.ActiveKnown || user.ExpiryNeedsReview ||
-			!user.RequiresPasswordReset ||
+			!user.Importable || user.Duplicate || !user.ActiveKnown || user.ExpiryNeedsReview ||
+			!user.RequiresPasswordReset || len(user.DisplayName) > 100 || len(user.TrafficUsedLabel) > 64 ||
 			user.SourceDeviceLimit < 1 || user.SourceDeviceLimit > wdttimport.WDTTMaxDevices ||
 			user.TargetDeviceLimit < 1 || user.TargetDeviceLimit > wdttimport.WDTTMaxDevices ||
 			user.TargetDeviceLimit > user.SourceDeviceLimit ||
 			user.BoundDevices < 0 || user.BoundDevices > user.TargetDeviceLimit ||
+			user.BoundDevices < len(user.DeviceIDs) ||
+			user.BillableDevices != max(user.BoundDevices-wdttimport.IncludedDevices, 0) ||
+			user.ExtraDeviceMonthlyKopecks != int64(user.BillableDevices)*wdttimport.ExtraDeviceMonthlyKopecks ||
 			user.QuotaBytes < 0 || user.QuotaBytes > 1_000_000_000_000_000 ||
 			user.TrafficUsedBytes < 0 || user.TrafficUsedBytes > (1<<61)-1 ||
 			len(user.DeviceIDs) > wdttimport.WDTTMaxDevices ||
