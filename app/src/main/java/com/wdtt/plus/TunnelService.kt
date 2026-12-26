@@ -1544,7 +1544,10 @@ class TunnelService : Service() {
             try {
                 TunnelManager.stopAndWait(effectiveReason)
                 if (
-                    shouldStartPrimaryFallback &&
+                    shouldRunPrimaryVpnFallback(
+                        fallbackEligible = shouldStartPrimaryFallback,
+                        manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext),
+                    ) &&
                     activeInstance === this@TunnelService &&
                     requestedStopReason == effectiveReason &&
                     pendingStartJob?.isActive != true
@@ -1554,6 +1557,7 @@ class TunnelService : Service() {
                     }
                     if (
                         primaryParams?.mode == TUNNEL_MODE_VPN &&
+                        !TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext) &&
                         activeInstance === this@TunnelService &&
                         requestedStopReason == effectiveReason &&
                         pendingStartJob?.isActive != true &&
