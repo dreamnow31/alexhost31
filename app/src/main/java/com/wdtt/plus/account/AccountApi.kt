@@ -2,6 +2,7 @@ package com.wdtt.plus.account
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.wdtt.plus.BuildConfig
@@ -11,7 +12,12 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -192,7 +198,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
         subscriptionId: String,
         enabled: Boolean,
     ) = withContext(Dispatchers.IO) {
-        require(subscriptionId.matches(Regex("[0-9a-fA-F-]{36}"))) { "Некорректный идентификатор подписки." }
+        require(subscriptionId.matches(Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))) { "Некорректный идентификатор подписки." }
         val payload = JSONObject().put("enabled", enabled)
         execute(
             Request.Builder().url("$baseUrl/api/v1/account/subscriptions/$subscriptionId/auto-renew")
@@ -313,7 +319,7 @@ internal class AccountApi(baseUrlOverride: String? = null) {
     }
 
     suspend fun revokeDevice(accessToken: String, deviceId: String) = withContext(Dispatchers.IO) {
-        require(deviceId.matches(Regex("[0-9a-fA-F-]{36}"))) { "Некорректный идентификатор устройства." }
+        require(deviceId.matches(Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))) { "Некорректный идентификатор устройства." }
         execute(
             Request.Builder().url("$baseUrl/api/v1/account/devices/$deviceId")
                 .header("Authorization", "Bearer $accessToken").delete().build()
@@ -525,6 +531,16 @@ internal class AccountApiException(
     val errorCode: String? = null,
 ) : IOException(message)
 
+internal fun decodeAccountSessionUtf8Strict(bytes: ByteArray): String = try {
+    StandardCharsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes))
+        .toString()
+} catch (_: CharacterCodingException) {
+    throw IllegalArgumentException("Сохранённая сессия содержит некорректный UTF-8.")
+}
+
 internal class AccountSessionStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences("alexhost31_account_session", Context.MODE_PRIVATE)
@@ -532,14 +548,14 @@ internal class AccountSessionStore(context: Context) {
     fun readAccessToken(): String? = readEncrypted(TOKEN_KEY)
 
     fun writeAccessToken(token: String) {
-        require(token.isNotBlank())
+        require(token.length in 1..8_192 && token.isNotBlank() && token.none { it.isWhitespace() || it.isISOControl() })
         writeEncrypted(TOKEN_KEY, token)
     }
 
     fun readDeviceId(): String? = readEncrypted(DEVICE_ID_KEY)
 
     fun writeDeviceId(deviceId: String) {
-        require(deviceId.matches(Regex("[0-9a-fA-F-]{36}")))
+        require(deviceId.matches(Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")))
         writeEncrypted(DEVICE_ID_KEY, deviceId)
     }
 
@@ -555,31 +571,100 @@ internal class AccountSessionStore(context: Context) {
         }
     }
 
-    private fun readEncrypted(key: String): String? = runCatching {
+    private fun readEncrypted(key: String): String? = try {
         val encoded = preferences.getString(key, null) ?: return null
         val bytes = Base64.decode(encoded, Base64.NO_WRAP)
-        require(bytes.size > IV_LENGTH)
-        val iv = bytes.copyOfRange(0, IV_LENGTH)
-        val encrypted = bytes.copyOfRange(IV_LENGTH, bytes.size)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
-        cipher.doFinal(encrypted).toString(Charsets.UTF_8).takeIf { it.isNotBlank() }
-    }.getOrElse {
-        clear()
+        try {
+            require(bytes.size > IV_LENGTH)
+            val iv = bytes.copyOfRange(0, IV_LENGTH)
+            try {
+                val encrypted = bytes.copyOfRange(IV_LENGTH, bytes.size)
+                try {
+                    val cipher = Cipher.getInstance(TRANSFORMATION)
+                    cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
+                    val plaintext = cipher.doFinal(encrypted)
+                    try {
+                        val decoded = decodeAccountSessionUtf8Strict(plaintext)
+                        require(decoded.isNotBlank() && decoded.length <= 8_192 && decoded.none { it.isWhitespace() || it.isISOControl() }) {
+                            "Повреждённая сохранённая сессия аккаунта."
+                        }
+                        if (key == DEVICE_ID_KEY) {
+                            require(decoded.matches(Regex("^[0-9a-fA-F-]{36}$"))) {
+                                "Повреждённый идентификатор устройства."
+                            }
+                        }
+                        decoded
+                    } finally {
+                        plaintext.fill(0)
+                    }
+                } finally {
+                    encrypted.fill(0)
+                }
+            } finally {
+                iv.fill(0)
+            }
+        } finally {
+            bytes.fill(0)
+        }
+    } catch (error: Exception) {
+        resetAfterReadFailure(error)
         null
     }
 
+    internal fun resetAfterReadFailure(error: Throwable) {
+        var cause: Throwable? = error
+        val visited = mutableSetOf<Throwable>()
+        var invalidatedKey = false
+        while (cause != null && visited.add(cause)) {
+            if (cause is KeyPermanentlyInvalidatedException || cause is UnrecoverableKeyException) {
+                invalidatedKey = true
+                break
+            }
+            cause = cause.cause
+        }
+
+        try {
+            if (invalidatedKey) {
+                KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }.deleteEntry(KEY_ALIAS)
+            }
+        } finally {
+            // Remove the token and device binding even if key deletion fails.
+            clear()
+        }
+    }
+
     private fun writeEncrypted(key: String, value: String) {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        check(
-            preferences.edit().putString(
-                key,
-                Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
-            ).commit()
-        ) {
-            "Не удалось надёжно сохранить сессию аккаунта."
+        val plaintext = value.toByteArray(Charsets.UTF_8)
+        try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+            val encrypted = cipher.doFinal(plaintext)
+            try {
+                val iv = cipher.iv
+                try {
+                    val combined = ByteArray(iv.size + encrypted.size)
+                    try {
+                        iv.copyInto(combined)
+                        encrypted.copyInto(combined, destinationOffset = iv.size)
+                        check(
+                            preferences.edit().putString(
+                                key,
+                                Base64.encodeToString(combined, Base64.NO_WRAP)
+                            ).commit()
+                        ) {
+                            "Не удалось надёжно сохранить сессию аккаунта."
+                        }
+                    } finally {
+                        combined.fill(0)
+                    }
+                } finally {
+                    iv.fill(0)
+                }
+            } finally {
+                encrypted.fill(0)
+            }
+        } finally {
+            plaintext.fill(0)
         }
     }
 

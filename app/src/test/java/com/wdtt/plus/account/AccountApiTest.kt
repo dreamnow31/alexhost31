@@ -10,6 +10,14 @@ import org.junit.Test
 
 class AccountApiTest {
     @Test
+    fun accountSessionDecoderRejectsMalformedUtf8() {
+        assertEquals("session-token", decodeAccountSessionUtf8Strict("session-token".toByteArray(Charsets.UTF_8)))
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            decodeAccountSessionUtf8Strict(byteArrayOf(0xC3.toByte(), 0x28))
+        }
+    }
+
+    @Test
     fun acceptsCanonicalPurchaseUuid() {
         assertEquals(true, AccountApi.isValidPurchaseId("33333333-3333-4333-8333-333333333333"))
         assertEquals(true, AccountApi.isValidPurchaseId("ABCDEF12-ABCD-ABCD-ABCD-ABCDEF123456"))
