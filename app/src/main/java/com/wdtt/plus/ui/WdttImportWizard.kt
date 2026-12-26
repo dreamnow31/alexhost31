@@ -415,6 +415,11 @@ internal fun WdttImportWizard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    "Для подписанного предпросмотра войдите в Account API ниже. Старая WDTT-панель не используется.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Button(
                     enabled = !loading && !commitOutcomeUnknown,
                     onClick = { offlineFilePicker.launch(arrayOf("*/*")) },
@@ -431,7 +436,7 @@ internal fun WdttImportWizard(
                         enabled = !loading,
                     )
                     Button(
-                        enabled = !loading,
+                        enabled = !loading && adminToken != null && !commitOutcomeUnknown,
                         onClick = {
                             val selectedUri = offlineUri ?: return@Button
                             runRequest {
