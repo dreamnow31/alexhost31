@@ -44,6 +44,8 @@ class AccountApiTest {
             readBoundedAccountApiResponse(ByteArrayInputStream(expected.toByteArray(Charsets.UTF_8))),
         )
         assertEquals("", readBoundedAccountApiResponse(ByteArrayInputStream(ByteArray(0))))
+        val exactLimit = ByteArray(4 * 1024 * 1024) { 'a'.code.toByte() }
+        assertEquals(exactLimit.size, readBoundedAccountApiResponse(ByteArrayInputStream(exactLimit)).length)
         org.junit.Assert.assertThrows(IOException::class.java) {
             readBoundedAccountApiResponse(ByteArrayInputStream(ByteArray(4 * 1024 * 1024 + 1)))
         }
