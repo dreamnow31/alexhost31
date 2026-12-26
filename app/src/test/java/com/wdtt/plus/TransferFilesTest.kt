@@ -1,0 +1,33 @@
+package com.wdtt.plus
+
+import java.io.ByteArrayInputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class TransferFilesTest {
+    @Test
+    fun readsWellFormedUtf8WithoutChangingContent() {
+        val content = """{"format":"wdtt-plus-transfer","name":"Тариф"}"""
+        val result = TransferFiles.readBoundedTransferText(
+            ByteArrayInputStream(content.toByteArray(Charsets.UTF_8))
+        )
+        assertEquals(content, result)
+    }
+
+    @Test
+    fun rejectsMalformedUtf8InsteadOfReplacingInvalidBytes() {
+        val invalid = byteArrayOf(0xC3.toByte(), 0x28)
+        assertThrows(IllegalArgumentException::class.java) {
+            TransferFiles.readBoundedTransferText(ByteArrayInputStream(invalid))
+        }
+    }
+
+    @Test
+    fun rejectsTransferFileLargerThanFiveMegabytes() {
+        val oversized = ByteArray(5 * 1024 * 1024 + 1)
+        assertThrows(IllegalArgumentException::class.java) {
+            TransferFiles.readBoundedTransferText(ByteArrayInputStream(oversized))
+        }
+    }
+}
