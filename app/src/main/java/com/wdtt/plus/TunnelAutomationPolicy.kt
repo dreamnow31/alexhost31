@@ -210,7 +210,7 @@ internal fun fallbackProfileAfterUnexpectedStop(
     activeProfile: Int?,
     wasRunning: Boolean = true,
 ): Int? {
-    val restoreFailure = reason == TunnelStopReason.RestoreFailed
+    val restoreFailure = reason == TunnelStopReason.RestoreFailed || reason == TunnelStopReason.AccessExpired
     if ((!wasRunning && !restoreFailure) ||
         activeProfile == null ||
         activeProfile !in 1 until VPN_PROFILE_COUNT
@@ -220,7 +220,8 @@ internal fun fallbackProfileAfterUnexpectedStop(
         TunnelStopReason.WakeRecoveryFailed,
         TunnelStopReason.CriticalError,
         TunnelStopReason.VpnInterfaceLost,
-        TunnelStopReason.RestoreFailed -> 0
+        TunnelStopReason.RestoreFailed,
+        TunnelStopReason.AccessExpired -> 0
         TunnelStopReason.User,
         TunnelStopReason.Shortcut,
         TunnelStopReason.ProxyCapturedByVpn,
@@ -229,7 +230,6 @@ internal fun fallbackProfileAfterUnexpectedStop(
         TunnelStopReason.VpnSlotUnavailable,
         TunnelStopReason.CaptchaCancelled,
         TunnelStopReason.TrustedWifi,
-        TunnelStopReason.AccessExpired,
         TunnelStopReason.ServiceDestroyed -> null
     }
 }
