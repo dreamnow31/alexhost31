@@ -5,6 +5,7 @@ on:
     branches:
       - "feature/**"
       - "fix/**"
+      - "test/**"
   pull_request:
     branches:
       - main
@@ -14,7 +15,7 @@ permissions:
 
 concurrency:
   # Preserve each commit's account API validation while newer work continues.
-  group: account-api-${{ github.ref }}-${{ github.sha }}
+  group: account-api-${{ github.ref }}-${{ github.sha }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
