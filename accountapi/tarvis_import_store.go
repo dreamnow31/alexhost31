@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 )
 
 var (
@@ -19,12 +20,15 @@ var (
 type TarvisImportStageClient struct {
 	TargetPlanID         string
 	DurationDays         int
+	SourceLabel          string
 	SourceRecordSHA256   [32]byte
 	SourceStatus         string
 	SourceExpiresAt      *time.Time
 	TrafficBytes         int64
 	DownloadTrafficBytes int64
 	UploadTrafficBytes   int64
+	DownloadSpeedKbps    int64
+	UploadSpeedKbps      int64
 	QuotaMode            string
 	QuotaBytes           *int64
 	DownloadQuotaBytes   *int64
@@ -94,6 +98,13 @@ func validateTarvisImportStageRequest(request TarvisImportStageRequest) error {
 		}
 		if client.DurationDays < 1 || client.DurationDays > 3650 {
 			return fmt.Errorf("invalid TARVIS subscription duration at client %d", i)
+		}
+		if len(client.SourceLabel) > 80 || strings.IndexFunc(client.SourceLabel, unicode.IsControl) >= 0 {
+			return fmt.Errorf("invalid TARVIS source label at client %d", i)
+		}
+		if client.DownloadSpeedKbps < 0 || client.DownloadSpeedKbps > 10_000_000 ||
+			client.UploadSpeedKbps < 0 || client.UploadSpeedKbps > 10_000_000 {
+			return fmt.Errorf("invalid TARVIS directional speed at client %d", i)
 		}
 		if client.SourceStatus != "active" && client.SourceStatus != "expired" && client.SourceStatus != "disabled" {
 			return fmt.Errorf("invalid TARVIS source status at client %d", i)
@@ -237,16 +248,17 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 		}
 		_, err = tx.Exec(`
 			INSERT INTO tarvis_import_clients(
-				operation_id, client_index, target_plan_id, duration_days,
+				operation_id, client_index, target_plan_id, duration_days, source_label,
 				source_record_sha256, source_status, source_expires_at,
 				source_traffic_bytes, source_download_traffic_bytes, source_upload_traffic_bytes,
+				source_download_speed_kbps, source_upload_speed_kbps,
 				source_quota_mode, source_quota_bytes, source_download_quota_bytes,
 				source_upload_quota_bytes, source_speed_limit_mbps, state
-			) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'staged')
-		`, operationID, index, client.TargetPlanID, client.DurationDays, client.SourceRecordSHA256[:],
-			client.SourceStatus, client.SourceExpiresAt, client.TrafficBytes,
-			client.DownloadTrafficBytes, client.UploadTrafficBytes, quotaMode,
-			client.QuotaBytes, client.DownloadQuotaBytes, client.UploadQuotaBytes, client.SpeedLimitMbps)
+			) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'staged')
+		`, operationID, index, client.TargetPlanID, client.DurationDays, client.SourceLabel,
+			client.SourceRecordSHA256[:], client.SourceStatus, client.SourceExpiresAt, client.TrafficBytes,
+			client.DownloadTrafficBytes, client.UploadTrafficBytes, client.DownloadSpeedKbps, client.UploadSpeedKbps,
+			quotaMode, client.QuotaBytes, client.DownloadQuotaBytes, client.UploadQuotaBytes, client.SpeedLimitMbps)
 		if err != nil {
 			return TarvisImportOperation{}, fmt.Errorf("stage TARVIS client %d: %w", index, err)
 		}
