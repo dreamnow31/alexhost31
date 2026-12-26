@@ -54,6 +54,24 @@ class ThemeDefaultsTest {
     }
 
     @Test
+    fun allSelectablePalettesMeetNonTextContrastForControlOutlines() {
+        listOf("anime-aero", "bright", "indigo", "forest", "espresso").forEach { palette ->
+            listOf(false, true).forEach { isDark ->
+                val scheme = getAppColorScheme(palette, isDark)
+                val foregroundLuminance = relativeLuminance(scheme.outline)
+                val backgroundLuminance = relativeLuminance(scheme.surface)
+                val lighter = maxOf(foregroundLuminance, backgroundLuminance)
+                val darker = minOf(foregroundLuminance, backgroundLuminance)
+                val ratio = (lighter + 0.05) / (darker + 0.05)
+                org.junit.Assert.assertTrue(
+                    "$palette outline contrast in dark=$isDark is $ratio; expected at least 3:1",
+                    ratio >= 3.0,
+                )
+            }
+        }
+    }
+
+    @Test
     fun allSelectablePalettesMeetWcagAaTextAndActionContrast() {
         listOf("anime-aero", "bright", "indigo", "forest", "espresso").forEach { palette ->
             listOf(false, true).forEach { isDark ->
