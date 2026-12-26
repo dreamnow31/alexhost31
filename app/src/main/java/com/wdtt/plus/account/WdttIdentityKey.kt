@@ -10,9 +10,12 @@ import javax.crypto.SecretKey
 internal object WdttIdentityKey {
     private const val ALIAS = "alexhost31.wdtt.offline.identity.v1"
 
+    @Synchronized
     fun getOrCreate(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        runCatching { store.getKey(ALIAS, null) as? SecretKey }
+            .getOrNull()?.let { return it }
+        runCatching { store.deleteEntry(ALIAS) }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(
