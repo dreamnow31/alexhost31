@@ -35,6 +35,29 @@ class AccountBillingHistoryPresentationTest {
         assertTrue(formatBillingHistoryAmount(foreign).endsWith(" USD"))
     }
 
+    @Test
+    fun billingDatesNormalizeInstantsAndOffsetsToTheRequestedZone() {
+        val utc = java.time.ZoneOffset.UTC
+        assertEquals(
+            "26.12.2026 12:30",
+            formatBillingHistoryDate("2026-12-26T12:30:00Z", utc),
+        )
+        assertEquals(
+            "26.12.2026 12:30",
+            formatBillingHistoryDate("2026-12-26T14:30:00+02:00", utc),
+        )
+    }
+
+    @Test
+    fun billingDatesKeepDateOnlyAndReadableFallbackValues() {
+        assertEquals(
+            "26.12.2026",
+            formatBillingHistoryDate("2026-12-26", java.time.ZoneOffset.UTC),
+        )
+        assertEquals("Дата не указана", formatBillingHistoryDate("  "))
+        assertEquals("not-a-date", formatBillingHistoryDate("not-a-date"))
+    }
+
     private fun billingItem(amountKopecks: Long, currency: String) = AccountBillingHistoryItem(
         id = "test-entry",
         kind = "payment",
