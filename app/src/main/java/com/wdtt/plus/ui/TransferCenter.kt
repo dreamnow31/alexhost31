@@ -418,14 +418,15 @@ fun TransferCenterDialog(
                 scope.launch {
                     val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
                     val fileName = "TARVIS-QR-${title.safeQrFileName()}-$stamp.png"
-                    runCatching {
+                    try {
                         withContext(Dispatchers.IO) {
                             TransferFiles.saveQrToGallery(context, fileName, bitmap)
                         }
-                    }.onSuccess {
                         Toast.makeText(context, "QR-код сохранён в галерею.", Toast.LENGTH_SHORT).show()
-                    }.onFailure {
-                        Toast.makeText(context, it.message ?: "Не удалось сохранить QR-код.", Toast.LENGTH_LONG).show()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        Toast.makeText(context, failure.message ?: "Не удалось сохранить QR-код.", Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -476,9 +477,9 @@ fun AdminImportDialog(
                     busy = true
                     error = null
                     scope.launch {
-                        if (decrypted == null) {
-                            runCatching {
-                                withContext(Dispatchers.Default) {
+                        try {
+                            if (decrypted == null) {
+                                val result = withContext(Dispatchers.Default) {
                                     val chars = password.toCharArray()
                                     try {
                                         WdttTransferCodec.decryptAdminSettings(encryptedDocument, chars)
@@ -486,15 +487,21 @@ fun AdminImportDialog(
                                         chars.fill('\u0000')
                                     }
                                 }
-                            }.onSuccess {
-                                decrypted = it
+                                decrypted = result
                                 password = ""
-                            }.onFailure { error = it.message ?: "Не удалось расшифровать настройки." }
-                            busy = false
-                        } else {
-                            runCatching { settingsStore.importAdminSettings(decrypted!!) }
-                                .onSuccess { onFinished("Настройки администратора импортированы. Активирован режим администратора.") }
-                                .onFailure { error = it.message ?: "Не удалось импортировать настройки." }
+                            } else {
+                                settingsStore.importAdminSettings(decrypted!!)
+                                onFinished("Настройки администратора импортированы. Активирован режим администратора.")
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            error = failure.message ?: if (decrypted == null) {
+                                "Не удалось расшифровать настройки."
+                            } else {
+                                "Не удалось импортировать настройки."
+                            }
+                        } finally {
                             busy = false
                         }
                     }
