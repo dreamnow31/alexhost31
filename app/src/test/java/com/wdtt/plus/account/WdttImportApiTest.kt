@@ -186,6 +186,27 @@ class WdttImportApiTest {
     }
 
     @Test
+    fun boundedResponseReaderHandlesStreamsThatOccasionallyReportZeroBytesRead() {
+        val expected = """{"status":"ok"}"""
+        val delegate = ByteArrayInputStream(expected.toByteArray(Charsets.UTF_8))
+        val unusualStream = object : java.io.InputStream() {
+            private var reportZero = true
+
+            override fun read(): Int = delegate.read()
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (reportZero) {
+                    reportZero = false
+                    return 0
+                }
+                return delegate.read(buffer, offset, length)
+            }
+        }
+
+        assertEquals(expected, readBoundedWdttImportResponse(unusualStream))
+    }
+
+    @Test
     fun parsesPreviewAndBoundsUntrustedFields() {
         val key = "a".repeat(64)
         val preview = WdttImportApi.parsePreview(JSONObject()
