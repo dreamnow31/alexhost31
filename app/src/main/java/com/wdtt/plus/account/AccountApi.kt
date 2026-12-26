@@ -2,6 +2,7 @@ package com.wdtt.plus.account
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.wdtt.plus.BuildConfig
@@ -12,6 +13,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -591,14 +593,36 @@ internal class AccountSessionStore(context: Context) {
                 .toString()
             require(value.isNotBlank() && isValid(value))
             return value
-        } catch (_: Exception) {
-            clear()
+        } catch (error: Exception) {
+            resetAfterReadFailure(error)
             return null
         } finally {
             stored?.fill(0)
             iv?.fill(0)
             encrypted?.fill(0)
             plaintext?.fill(0)
+        }
+    }
+
+    internal fun resetAfterReadFailure(error: Throwable) {
+        var cause: Throwable? = error
+        val visited = mutableSetOf<Throwable>()
+        var invalidatedKey = false
+        while (cause != null && visited.add(cause)) {
+            if (cause is KeyPermanentlyInvalidatedException || cause is UnrecoverableKeyException) {
+                invalidatedKey = true
+                break
+            }
+            cause = cause.cause
+        }
+
+        try {
+            if (invalidatedKey) {
+                KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }.deleteEntry(KEY_ALIAS)
+            }
+        } finally {
+            // Remove the token and device binding even if key deletion fails.
+            clear()
         }
     }
 
