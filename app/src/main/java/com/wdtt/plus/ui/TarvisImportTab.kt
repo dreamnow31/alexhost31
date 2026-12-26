@@ -119,7 +119,6 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
         selectedUri = uri
         preview = null
         stagedOperation = null
-        stagingIdempotencyKey = newTarvisIdempotencyKey()
         error = ""
         password = ""
     }
@@ -176,7 +175,6 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
                                 }
                             }
                             preview = parsedPreview
-                            stagingIdempotencyKey = newTarvisIdempotencyKey()
                         } catch (failure: Exception) {
                             secret.fill('\u0000')
                             if (failure is CancellationException) throw failure
@@ -225,7 +223,7 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
                             regions.forEach { region ->
                                 DropdownMenuItem(
                                     text = { Text("${region.name} · ${region.countryCode}") },
-                                    onClick = { selectedRegionId = region.id; stagingIdempotencyKey = newTarvisIdempotencyKey(); stagedOperation = null; showRegionMenu = false },
+                                    onClick = { selectedRegionId = region.id; stagedOperation = null; showRegionMenu = false },
                                 )
                             }
                         }
@@ -242,14 +240,14 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
                             activePlans.forEach { plan ->
                                 DropdownMenuItem(
                                     text = { Text(plan.name) },
-                                    onClick = { selectedPlanId = plan.id; stagingIdempotencyKey = newTarvisIdempotencyKey(); stagedOperation = null; showPlanMenu = false },
+                                    onClick = { selectedPlanId = plan.id; stagedOperation = null; showPlanMenu = false },
                                 )
                             }
                         }
                     }
                     OutlinedTextField(
                         value = durationDaysText,
-                        onValueChange = { durationDaysText = it.filter(Char::isDigit).take(4); stagingIdempotencyKey = newTarvisIdempotencyKey(); stagedOperation = null },
+                        onValueChange = { durationDaysText = it.filter(Char::isDigit).take(4); stagedOperation = null },
                         label = { Text("Срок подписки, дней (1–3650)") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
@@ -267,7 +265,15 @@ fun TarvisImportTab(api: AdminConsoleApi, plans: List<AdminConsolePlan>) {
                             stagedOperation = null
                             scope.launch {
                                 try {
-                                    stagedOperation = api.stageTarvisImport(regionId, planId, days, stagingIdempotencyKey, resultPreview)
+                                    val requestFingerprint = tarvisImportRequestFingerprint(
+                                        targetRegionId = regionId,
+                                        targetPlanId = planId,
+                                        durationDays = days,
+                                        preview = resultPreview,
+                                    )
+                                    val requestKey = getOrCreateTarvisStagingIdempotencyKey(context, requestFingerprint)
+                                    stagingIdempotencyKey = requestKey
+                                    stagedOperation = api.stageTarvisImport(regionId, planId, days, requestKey, resultPreview)
                                 } catch (failure: Exception) {
                                     if (failure is CancellationException) throw failure
                                     error = failure.message ?: "Не удалось поставить импорт в очередь."
@@ -397,5 +403,60 @@ internal fun formatImportExpiry(unixSeconds: Long?): String =
         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it * 1_000L))
     } ?: "не указано"
 
+
+
+private const val TARVIS_STAGING_PREFERENCES = "tarvis_import_staging"
+private const val TARVIS_STAGING_KEY_PREFIX = "key_"
+private const val TARVIS_STAGING_USED_PREFIX = "used_"
+private const val TARVIS_STAGING_KEY_CACHE_LIMIT = 32
+
+/**
+ * Persist the idempotency key before the network request. Re-selecting and
+ * decrypting the same backup after process death recreates the same request
+ * fingerprint and therefore reuses the same server idempotency key.
+ */
+internal fun getOrCreateTarvisStagingIdempotencyKey(context: Context, requestFingerprint: String): String {
+    require(requestFingerprint.matches(Regex("^[0-9a-f]{64}$")))
+    val preferences = context.applicationContext.getSharedPreferences(
+        TARVIS_STAGING_PREFERENCES,
+        Context.MODE_PRIVATE,
+    )
+    val keyName = TARVIS_STAGING_KEY_PREFIX + requestFingerprint
+    val usedName = TARVIS_STAGING_USED_PREFIX + requestFingerprint
+    val existing = preferences.getString(keyName, null)
+    if (existing != null && existing.matches(Regex("^tarvis-[0-9a-fA-F-]{36}$"))) {
+        check(preferences.edit().putLong(usedName, System.currentTimeMillis()).commit()) {
+            "Не удалось сохранить состояние безопасного повтора импорта."
+        }
+        return existing
+    }
+
+    val created = newTarvisIdempotencyKey()
+    check(preferences.edit()
+        .putString(keyName, created)
+        .putLong(usedName, System.currentTimeMillis())
+        .commit()) {
+        "Не удалось сохранить состояние безопасного повтора импорта."
+    }
+
+    val cachedFingerprints = preferences.all.keys
+        .filter { it.startsWith(TARVIS_STAGING_KEY_PREFIX) }
+        .map { it.removePrefix(TARVIS_STAGING_KEY_PREFIX) }
+    if (cachedFingerprints.size > TARVIS_STAGING_KEY_CACHE_LIMIT) {
+        val stale = cachedFingerprints
+            .filter { it != requestFingerprint }
+            .sortedBy { preferences.getLong(TARVIS_STAGING_USED_PREFIX + it, 0L) }
+            .take(cachedFingerprints.size - TARVIS_STAGING_KEY_CACHE_LIMIT)
+        if (stale.isNotEmpty()) {
+            val edit = preferences.edit()
+            stale.forEach {
+                edit.remove(TARVIS_STAGING_KEY_PREFIX + it)
+                edit.remove(TARVIS_STAGING_USED_PREFIX + it)
+            }
+            check(edit.commit()) { "Не удалось обновить хранилище повторов импорта." }
+        }
+    }
+    return created
+}
 
 private fun newTarvisIdempotencyKey(): String = "tarvis-${UUID.randomUUID()}"
