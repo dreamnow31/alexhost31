@@ -24,6 +24,7 @@ class AccountApiTest {
         assertEquals(false, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru/quickpay/confirm#fragment"))
         assertEquals(false, AccountApi.isSafeCheckoutUrl("https://user:pass@yoomoney.ru/quickpay/confirm"))
         assertEquals(false, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru:8443/quickpay/confirm"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru:/quickpay/confirm"))
     }
 
     @Test
