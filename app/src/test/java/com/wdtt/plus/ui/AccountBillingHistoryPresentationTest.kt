@@ -11,6 +11,9 @@ class AccountBillingHistoryPresentationTest {
         assertEquals("Пополнение баланса", billingHistoryKindLabel("top_up"))
         assertEquals("Возврат средств", billingHistoryKindLabel("refund"))
         assertEquals("Покупка тарифа", billingHistoryKindLabel("tariff_purchase"))
+        assertEquals("Пополнение баланса", billingHistoryKindLabel("  TOP_UP  "))
+        assertEquals("Тип операции неизвестен", billingHistoryKindLabel("  "))
+        assertEquals("Пользовательская операция", billingHistoryKindLabel(" custom_operation "))
     }
 
     @Test
@@ -19,6 +22,8 @@ class AccountBillingHistoryPresentationTest {
         assertEquals("В обработке", billingHistoryStatusLabel("processing"))
         assertEquals("Возвращено", billingHistoryStatusLabel("refunded"))
         assertEquals("Статус неизвестен", billingHistoryStatusLabel(""))
+        assertEquals("Успешно", billingHistoryStatusLabel("  COMPLETED  "))
+        assertEquals("Статус неизвестен", billingHistoryStatusLabel("   "))
     }
 
     @Test
