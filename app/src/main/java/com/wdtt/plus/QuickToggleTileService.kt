@@ -81,7 +81,13 @@ class QuickToggleTileService : TileService() {
             val running = TunnelManager.running.value
             val trustedWifiWaiting = TrustedWifiManager.state.value.waiting
             if (running || trustedWifiWaiting) {
-                updateManualDisconnectForQuickToggle(this, connecting = false)
+                if (!updateManualDisconnectForQuickToggle(this, connecting = false)) {
+                    Toast.makeText(
+                        this,
+                        "Не удалось сохранить запрет автоподключения. Проверьте настройки AlexHost31.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
                 startService(Intent(this, TunnelService::class.java).apply { action = "STOP" })
                 return
             }
@@ -96,7 +102,13 @@ class QuickToggleTileService : TileService() {
                 when (action) {
                 TunnelToggleAction.STOP -> {
                     // Состояние плитки изменится после фактической остановки службы.
-                    updateManualDisconnectForQuickToggle(this@QuickToggleTileService, connecting = false)
+                    if (!updateManualDisconnectForQuickToggle(this@QuickToggleTileService, connecting = false)) {
+                        Toast.makeText(
+                            this@QuickToggleTileService,
+                            "Не удалось сохранить запрет автоподключения. Проверьте настройки AlexHost31.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
                     startService(
                         Intent(this@QuickToggleTileService, TunnelService::class.java)
                             .setAction("STOP")
