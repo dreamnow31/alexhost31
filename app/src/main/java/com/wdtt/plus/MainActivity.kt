@@ -289,12 +289,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settingsStore = remember { this@MainActivity.settingsStore }
-            val themeMode by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = "system")
+            val themeMode by settingsStore.themeMode.collectAsStateWithLifecycle(initialValue = settingsStore.initialThemeDefaults.mode)
             val savedDynamicColor by settingsStore.dynamicColorUiSetting.collectAsStateWithLifecycle()
             val dynamicColorSetting = com.wdtt.plus.ui.rememberImmediateSetting(settingsStore,
-                savedDynamicColor ?: SavedUiSetting(false, 0L))
+                savedDynamicColor ?: SavedUiSetting(settingsStore.initialThemeDefaults.dynamicColor, 0L))
             val isDynamicColor = dynamicColorSetting.value
-            val themePalette by settingsStore.themePalette.collectAsStateWithLifecycle(initialValue = "indigo")
+            val themePalette by settingsStore.themePalette.collectAsStateWithLifecycle(initialValue = settingsStore.initialThemeDefaults.palette)
             val activeFingerprint by settingsStore.selectedFingerprint.collectAsStateWithLifecycle(initialValue = "firefox")
             val activeClientIds by settingsStore.activeClientIds.collectAsStateWithLifecycle(initialValue = "6287487,8202606")
             val scope = rememberCoroutineScope()
@@ -1551,7 +1551,7 @@ private fun MainScreen(
     onThemeChange: (String) -> Unit = {},
     isDynamicColor: Boolean = false,
     onDynamicColorChange: (Boolean) -> Unit = {},
-    currentPalette: String = "indigo",
+    currentPalette: String = DEFAULT_THEME_PALETTE,
     onPaletteChange: (String) -> Unit = {},
     activeFingerprint: String = "firefox",
     onFingerprintChange: (String) -> Unit = {},

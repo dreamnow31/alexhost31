@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Monochrome shield-and-lock mark, safely inset for notification and tile masks. -->
+    <group
+        android:scaleX="0.66"
+        android:scaleY="0.66"
+        android:pivotX="54"
+        android:pivotY="54">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M54,8 L91,22 L91,51 C91,75 76,93 54,101 C32,93 17,75 17,51 L17,22 Z M54,34 C45,34 38,41 38,50 L38,56 L34,56 L34,73 L74,73 L74,56 L70,56 L70,50 C70,41 63,34 54,34 Z M46,50 C46,45.6 49.6,42 54,42 C58.4,42 62,45.6 62,50 L62,56 L46,56 Z" />
+    </group>
+</vector>

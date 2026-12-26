@@ -556,7 +556,7 @@ class TunnelService : Service() {
     private var foregroundNotificationAttached = false
     private var sleepWakeResultText: String? = null
     private var sleepWakeResultVisibleUntilMs = 0L
-    private var notificationProfileTitle: String = "TARVIS"
+    private var notificationProfileTitle: String = "AlexHost31"
     @Volatile private var connectionProfileIndex: Int? = null
     private var profileStateJob: Job? = null
     @Volatile private var requestedStopReason: TunnelStopReason? = null
@@ -731,7 +731,7 @@ class TunnelService : Service() {
                     releaseBackgroundConnectionLocks()
                     Log.w(
                         "TunnelService",
-                        "Android остановил интерфейс TARVIS; уступаем VPN-слот без автоматического восстановления."
+                        "Android остановил интерфейс AlexHost31; уступаем VPN-слот без автоматического восстановления."
                     )
                     stopTunnel(TunnelManager.vpnSlotYieldStopReason)
                 }
@@ -782,7 +782,7 @@ class TunnelService : Service() {
                 }
                 Log.w(
                     "TunnelService",
-                    "Android передал VPN-слот другому приложению; немедленно завершаем TARVIS."
+                    "Android передал VPN-слот другому приложению; немедленно завершаем AlexHost31."
                 )
                 stopTunnel(TunnelStopReason.VpnSlotTransferred)
                 return START_NOT_STICKY
@@ -1518,7 +1518,7 @@ class TunnelService : Service() {
                 ?: settingsStore.activeProfile.first().coerceIn(0, 2)
             settingsStore.profileNames.collect { profileNames ->
                 val profileLabel = vpnProfileDisplayName(profile, profileNames)
-                notificationProfileTitle = "TARVIS · $profileLabel"
+                notificationProfileTitle = tunnelNotificationTitle(profileLabel)
                 if (trustedWifiWaiting) {
                     updateTrustedWifiNotification()
                 } else if (TunnelManager.running.value && !isTunnelPaused) {
@@ -2490,7 +2490,7 @@ class TunnelService : Service() {
                 delay(300L)
                 TunnelManager.reportConnectionIssue(
                     "Доверенная сеть не применена",
-                    "Для TARVIS включён системный режим «Всегда включённый VPN». Отключите его в настройках Android, если хотите использовать сети без VPN.",
+                    "Для AlexHost31 включён системный режим «Всегда включённый VPN». Отключите его в настройках Android, если хотите использовать сети без VPN.",
                     isError = false
                 )
             }
@@ -2767,7 +2767,7 @@ class TunnelService : Service() {
             }
             val params = lastStartParams ?: buildTunnelParamsFromSettings(applicationContext)
             if (params == null) {
-                val status = "Не удалось прочитать профиль VPN. Откройте TARVIS."
+                val status = "Не удалось прочитать профиль VPN. Откройте AlexHost31."
                 releaseTrustedWifiTransitionWakeLock()
                 TunnelManager.noteTrustedWifiEvent(
                     "resume_profile",
@@ -2796,7 +2796,7 @@ class TunnelService : Service() {
                 params.profileIndex,
             )
             if (refreshedParams == null) {
-                val status = "Не удалось прочитать обновлённый профиль VPN. Откройте TARVIS."
+                val status = "Не удалось прочитать обновлённый профиль VPN. Откройте AlexHost31."
                 releaseTrustedWifiTransitionWakeLock()
                 TunnelManager.noteTrustedWifiEvent(
                     "resume_profile_refresh",
@@ -3327,7 +3327,7 @@ class TunnelService : Service() {
                     }
                     return@launch
                 }
-                // Сетевое событие могло прийти во время рукопожатия TARVIS.
+                // Сетевое событие могло прийти во время рукопожатия AlexHost31.
                 // Дожидаемся PROXY_READY, чтобы не потерять новый LAN-адрес.
                 delay(1_000L)
             }
@@ -3684,7 +3684,7 @@ class TunnelService : Service() {
                 ) {
                     Log.w(
                         "TunnelService",
-                        "Внешняя остановка VPN подтверждена; TARVIS не будет повторно занимать VPN-слот."
+                        "Внешняя остановка VPN подтверждена; AlexHost31 не будет повторно занимать VPN-слот."
                     )
                     stopTunnel(TunnelManager.vpnSlotYieldStopReason)
                     break
@@ -3816,7 +3816,7 @@ class TunnelService : Service() {
                                 TunnelManager.markStoppedAfterFailedRecovery()
                                 val issue = TunnelManager.connectionIssue.value
                                 showTunnelAlertNotification(
-                                    issue?.title ?: "TARVIS остановил соединение",
+                                    issue?.title ?: "AlexHost31 остановил соединение",
                                     issue?.action
                                         ?: "Связь не восстановилась автоматически. Проверьте сеть и включите соединение снова."
                                 )
@@ -3888,8 +3888,8 @@ class TunnelService : Service() {
         proxyVpnCaptureObservations = 0
         TunnelManager.noteProxyCapturedByVpn()
         showTunnelAlertNotification(
-            "Прокси TARVIS остановлен",
-            "Исключите TARVIS из маршрутизации внешнего VPN, чтобы убрать цикл и вернуть интернет.",
+            "Прокси AlexHost31 остановлен",
+            "Исключите AlexHost31 из маршрутизации внешнего VPN, чтобы убрать цикл и вернуть интернет.",
         )
         stopTunnel(TunnelStopReason.ProxyCapturedByVpn)
     }
@@ -3955,7 +3955,7 @@ class TunnelService : Service() {
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setSmallIcon(R.drawable.ic_notification_icon)
+            .setSmallIcon(R.drawable.ic_stat_connected)
             .setContentIntent(openIntent)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
@@ -3969,7 +3969,7 @@ class TunnelService : Service() {
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             TUNNEL_NOTIFICATION_CHANNEL_ID,
-            "TARVIS Туннель",
+            "AlexHost31 — VPN-туннель",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
             description = "Уведомление о работе туннеля"
@@ -3982,7 +3982,7 @@ class TunnelService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         val alertChannel = NotificationChannel(
             TUNNEL_ALERT_CHANNEL_ID,
-            "TARVIS проблемы туннеля",
+            "AlexHost31 — состояние VPN",
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = "Уведомления, когда VPN не смог восстановить соединение"
@@ -4001,7 +4001,7 @@ class TunnelService : Service() {
         extraActions: List<TunnelNotificationAction> = emptyList(),
         deadlineWallMs: Long? = null,
         title: String = notificationProfileTitle,
-        smallIcon: Int = R.drawable.ic_notification_icon,
+        smallIcon: Int = R.drawable.ic_stat_connected,
     ): Notification {
         val openIntent = PendingIntent.getActivity(
             this, 0,
@@ -4089,7 +4089,7 @@ class TunnelService : Service() {
     private fun updateNotification(
         text: String,
         title: String = notificationProfileTitle,
-        smallIcon: Int = R.drawable.ic_notification_icon,
+        smallIcon: Int = R.drawable.ic_stat_connected,
     ) {
         if (!foregroundNotificationAttached || intentionalStopCompleted || activeInstance !== this) return
         if (sleepTimerNotificationActive) return
@@ -4197,3 +4197,6 @@ class TunnelService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 }
+
+internal fun tunnelNotificationTitle(profileLabel: String): String =
+    "AlexHost31 · $profileLabel"

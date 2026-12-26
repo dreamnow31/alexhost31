@@ -1,5 +1,6 @@
 package com.wdtt.plus.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,8 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -25,6 +28,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -44,9 +48,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.wdtt.plus.R
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import android.provider.Settings
 import android.os.Build
 import android.content.Intent
@@ -63,7 +73,10 @@ import com.wdtt.plus.account.AccountSummary
 import com.wdtt.plus.account.AccountTariffs
 import com.wdtt.plus.account.AccountSubscription
 import com.wdtt.plus.account.TariffPurchase
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DecimalFormat
 import java.util.Locale
 import java.util.UUID
@@ -99,7 +112,9 @@ fun AccountDashboard(
     val context = LocalContext.current
     val api = remember { AccountApi() }
     val sessionStore = remember { AccountSessionStore(context) }
-    var accessToken by remember { mutableStateOf(sessionStore.readAccessToken()) }
+    var accessToken by remember { mutableStateOf<String?>(null) }
+    var isSessionLoading by remember { mutableStateOf(true) }
+    var isDashboardLoading by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<AccountSummary?>(null) }
     var tariffs by remember { mutableStateOf<AccountTariffs?>(null) }
     var plans by remember { mutableStateOf<List<AccountPlan>>(emptyList()) }
@@ -118,15 +133,19 @@ fun AccountDashboard(
     var prepaidPurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    fun handleAccountError(error: Throwable, fallback: String) {
+    suspend fun handleAccountError(error: Throwable, fallback: String) {
         errorMessage = error.message ?: fallback
         if (error is AccountApiException && error.httpStatusCode == 401) {
-            sessionStore.clear()
+            withContext(Dispatchers.IO) { sessionStore.clear() }
             accessToken = null
+            isDashboardLoading = false
+            password = ""
+            passwordVisible = false
             summary = null
             tariffs = null
             plans = emptyList()
@@ -144,6 +163,7 @@ fun AccountDashboard(
             locations = api.locations(token).locations
             locationMessage = null
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             if (error is AccountApiException && error.httpStatusCode == 401) {
                 handleAccountError(error, "Сессия аккаунта завершилась.")
             } else {
@@ -158,6 +178,7 @@ fun AccountDashboard(
             billingHistory = api.billingHistory(token).items
             billingHistoryMessage = null
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             if (error is AccountApiException && error.httpStatusCode == 401) {
                 handleAccountError(error, "Сессия аккаунта завершилась.")
             } else {
@@ -167,44 +188,83 @@ fun AccountDashboard(
         }
     }
 
-    LaunchedEffect(accessToken) {
-        val token = accessToken ?: return@LaunchedEffect
-        if (sessionStore.readDeviceId() == null) {
-            val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
-                ?.takeIf { it.length >= 16 }
-            if (deviceKey != null) {
-                runCatching { api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" }) }
-                    .onSuccess { sessionStore.writeDeviceId(it.id) }
-            }
+    LaunchedEffect(sessionStore) {
+        try {
+            accessToken = withContext(Dispatchers.IO) { sessionStore.readAccessToken() }
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            accessToken = null
+            errorMessage = "Не удалось прочитать сохранённую сессию. Войдите в аккаунт повторно."
+        } finally {
+            isSessionLoading = false
         }
-        runCatching { Triple(api.summary(token), api.tariffs(token), api.catalog()) to api.devices(token) }
-            .onSuccess { (accountData, accountDevices) ->
-                val (accountSummary, accountTariffs, planCatalog) = accountData
-                summary = accountSummary; tariffs = accountTariffs; plans = planCatalog
-                devices = accountDevices.devices; devicePolicy = accountDevices; errorMessage = null
-                refreshLocations(token)
+    }
+
+    LaunchedEffect(accessToken) {
+        val token = accessToken
+        passwordVisible = accountPasswordVisibleForSession(token, passwordVisible)
+        if (token == null) {
+            isDashboardLoading = false
+            // A logout or expired session must never leave the password visible on the login form.
+            password = ""
+            return@LaunchedEffect
+        }
+        isDashboardLoading = true
+        try {
+            if (withContext(Dispatchers.IO) { sessionStore.readDeviceId() } == null) {
+                val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                    ?.takeIf { it.length >= 16 }
+                if (deviceKey != null) {
+                    val registered = try {
+                        api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" })
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        null
+                    }
+                    if (registered != null) {
+                        withContext(Dispatchers.IO) { sessionStore.writeDeviceId(registered.id) }
+                    }
+                }
+            }
+            val accountData = Triple(api.summary(token), api.tariffs(token), api.catalog())
+            val accountDevices = api.devices(token)
+            val (accountSummary, accountTariffs, planCatalog) = accountData
+            summary = accountSummary; tariffs = accountTariffs; plans = planCatalog
+            devices = accountDevices.devices; devicePolicy = accountDevices; errorMessage = null
+            refreshLocations(token)
+            if (shouldContinueAccountRefresh(accessToken, token)) {
                 refreshBillingHistory(token)
             }
-            .onFailure { error -> handleAccountError(error, "Не удалось загрузить данные кабинета.") }
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            handleAccountError(error, "Не удалось загрузить данные кабинета.")
+        } finally {
+            // An older request must not hide a newer account session's loading state.
+            if (shouldFinishAccountDashboardLoad(accessToken, token)) isDashboardLoading = false
+        }
     }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Личный кабинет", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("AlexHost31", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-            Text(
-                if (accessToken == null) "Войдите, чтобы увидеть баланс, подписку и устройства."
-                else "Аккаунт подключён. Данные загружаются с сервера.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        AccountBrandHeader(
+            subtitle = if (accessToken == null) "Безопасный доступ к вашему аккаунту"
+                else "Управление подпиской и VPN",
+            connected = accessToken != null,
+        )
 
-        if (accessToken == null) {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        if (isSessionLoading) {
+            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (accessToken == null) {
+            Card(
+                        shape = MaterialTheme.shapes.large,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f)),
+                    ) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.Lock, contentDescription = null)
@@ -224,7 +284,19 @@ fun AccountDashboard(
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Пароль") },
                         singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (passwordVisible) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        trailingIcon = {
+                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Icon(
+                                    imageVector = if (passwordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (passwordVisible) "Скрыть пароль" else "Показать пароль",
+                                )
+                            }
+                        },
                     )
                     Button(
                         onClick = {
@@ -233,17 +305,26 @@ fun AccountDashboard(
                                 errorMessage = null
                                 try {
                                     val token = api.login(username, password)
-                                    sessionStore.writeAccessToken(token)
+                                    withContext(Dispatchers.IO) { sessionStore.writeAccessToken(token) }
                                     val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
                                         ?.takeIf { it.length >= 16 }
                                     if (deviceKey != null) {
-                                        runCatching { api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" }) }
-                                            .onSuccess { sessionStore.writeDeviceId(it.id) }
+                                        val registered = try {
+                                            api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" })
+                                        } catch (error: Exception) {
+                                            if (error is CancellationException) throw error
+                                            null
+                                        }
+                                        if (registered != null) {
+                                            withContext(Dispatchers.IO) { sessionStore.writeDeviceId(registered.id) }
+                                        }
                                     }
                                     password = ""
+                                    passwordVisible = false
                                     // The accessToken change triggers the single canonical dashboard load below.
                                     accessToken = token
                                 } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                     handleAccountError(error, "Не удалось войти в аккаунт.")
                                 } finally {
                                     isBusy = false
@@ -287,7 +368,10 @@ fun AccountDashboard(
                                 refreshLocations(accessToken!!)
                                 refreshBillingHistory(accessToken!!)
                             }
-                            catch (error: Exception) { handleAccountError(error, "Ошибка обновления.") }
+                            catch (error: Exception) {
+                                if (error is CancellationException) throw error
+                                handleAccountError(error, "Ошибка обновления.")
+                            }
                             finally { isBusy = false }
                         }
                     },
@@ -296,8 +380,35 @@ fun AccountDashboard(
                     Text("Обновить")
                 }
             }
-            SummaryTile("Баланс", summary?.balanceRub?.let { "${DecimalFormat("#,##0.00").format(it)} ₽" } ?: "—", Icons.Filled.AccountBalanceWallet)
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            if (isDashboardLoading) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text(
+                        "Загружаем данные личного кабинета…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            SummaryPair(
+                first = {
+                    SummaryTile(
+                        "Баланс",
+                        summary?.balanceRub?.let { "${DecimalFormat("#,##0.00").format(it)} ₽" } ?: "—",
+                        Icons.Filled.AccountBalanceWallet,
+                    )
+                },
+                second = { SummaryTile("Тариф", summary?.planName ?: "—", Icons.Filled.Info) },
+            )
+            Card(
+                        shape = MaterialTheme.shapes.large,
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    ) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Пополнение баланса", fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
@@ -328,6 +439,7 @@ fun AccountDashboard(
                                     .build()
                                 context.startActivity(Intent(Intent.ACTION_VIEW, checkout))
                             } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                 handleAccountError(error, "Не удалось создать платёж.")
                             } finally { isBusy = false }
                         }
@@ -335,26 +447,38 @@ fun AccountDashboard(
                     Text("Зачисление произойдёт только после подтверждения платежа сервером YooMoney. Возврат из браузера не считается оплатой.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            SummaryTile("Тариф", summary?.planName ?: "—", Icons.Filled.Info)
-            SummaryTile("Подписка", summary?.subscriptionStatus ?: "—", Icons.Filled.Info)
-            SummaryTile("Осталось дней", summary?.remainingDays?.toString() ?: "—", Icons.Filled.Info)
+            SummaryPair(
+                first = { SummaryTile("Подписка", summary?.subscriptionStatus ?: "—", Icons.Filled.Lock) },
+                second = { SummaryTile("Осталось дней", summary?.remainingDays?.toString() ?: "—", Icons.Filled.Info) },
+            )
             val used = summary?.trafficUsedBytes
             val quota = summary?.trafficQuotaBytes
-            SummaryTile("Трафик", if (used != null && quota != null) "${formatBytes(used)} / ${formatBytes(quota)}" else "—", Icons.Filled.Info)
-            SummaryTile("Ping", summary?.pingMs?.let { "$it мс" } ?: "—", Icons.Filled.Info)
+            SummaryPair(
+                first = {
+                    SummaryTile(
+                        "Трафик",
+                        if (used != null && quota != null) "${formatBytes(used)} / ${formatBytes(quota)}" else "—",
+                        Icons.Filled.Info,
+                    )
+                },
+                second = { SummaryTile("Ping", summary?.pingMs?.let { "$it мс" } ?: "—", Icons.Filled.Refresh) },
+            )
             SummaryTile(
                 "Устройства",
                 "${summary?.deviceCount ?: devices.size} / ${devicePolicy?.maxDevices ?: 50}",
                 Icons.Filled.Devices,
             )
 
-            HorizontalDivider()
-            Text("Мои устройства", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            AccountSectionHeading("Мои устройства", "Управление устройствами и доступом к VPN")
             if (devices.isEmpty()) {
                 Text("Список устройств пуст или пока недоступен.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 devices.forEach { device ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    ) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(device.displayName, fontWeight = FontWeight.SemiBold)
@@ -368,7 +492,6 @@ fun AccountDashboard(
                     }
                 }
             }
-            HorizontalDivider()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -406,7 +529,11 @@ fun AccountDashboard(
                 )
                 else -> {
                     locations.orEmpty().forEach { location ->
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Card(
+                        shape = MaterialTheme.shapes.large,
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    ) {
                             Column(
                                 Modifier.fillMaxWidth().padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -426,7 +553,14 @@ fun AccountDashboard(
                                 }
                                 Text(
                                     "$statusLabel · " + (location.loadPercent?.let { "Нагрузка: $it%" } ?: "Нагрузка неизвестна"),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = when (location.status) {
+                                        "available" -> MaterialTheme.colorScheme.primary
+                                        "busy" -> MaterialTheme.colorScheme.tertiary
+                                        "offline" -> MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                 )
                             }
                         }
@@ -438,8 +572,7 @@ fun AccountDashboard(
                     )
                 }
             }
-            HorizontalDivider()
-            Text("Активные тарифы", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            AccountSectionHeading("Активные тарифы", "Текущие подписки и автопродление")
             val activeTariffs = tariffs?.subscriptions.orEmpty()
             if (activeTariffs.isEmpty()) {
                 Text("Активные подписки не найдены.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -456,6 +589,7 @@ fun AccountDashboard(
                                     api.setSubscriptionAutoRenew(token, subscription.id, enabled)
                                     tariffs = api.tariffs(token)
                                 } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                     handleAccountError(error, "Не удалось изменить автопродление.")
                                 } finally { isBusy = false }
                             }
@@ -464,8 +598,7 @@ fun AccountDashboard(
                 }
             }
 
-            HorizontalDivider()
-            Text("Ожидают активации", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            AccountSectionHeading("Ожидают активации", "Предоплаченные тарифы")
             val pendingPurchases = tariffs?.pendingActivation.orEmpty()
             if (pendingPurchases.isEmpty()) {
                 Text("Предоплаченных тарифов в очереди нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -484,6 +617,7 @@ fun AccountDashboard(
                                     tariffs = api.tariffs(token)
                                     summary = api.summary(token)
                                 } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                     handleAccountError(error, "Не удалось активировать тариф.")
                                 } finally { isBusy = false }
                             }
@@ -492,13 +626,16 @@ fun AccountDashboard(
                     )
                 }
             }
-            HorizontalDivider()
-            Text("Каталог тарифов", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            AccountSectionHeading("Каталог тарифов", "Выберите подходящий план обслуживания")
             if (plans.isEmpty()) {
                 Text("Публичные тарифы пока не опубликованы.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 plans.forEach { plan ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    ) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(plan.name, fontWeight = FontWeight.SemiBold)
                             Text(if (plan.priceOnRequest) "Цена по запросу" else "${DecimalFormat("#,##0.00").format(plan.monthlyPriceKopecks / 100.0)} ₽ / месяц · ${plan.includedDevices} устройств включено", style = MaterialTheme.typography.bodySmall)
@@ -512,14 +649,17 @@ fun AccountDashboard(
                 }
             }
 
-            HorizontalDivider()
-            Text("История покупок", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            AccountSectionHeading("История покупок", "Все приобретённые тарифы")
             val purchaseHistory = tariffs?.purchaseHistory.orEmpty()
             if (purchaseHistory.isEmpty()) {
                 Text("Покупок пока нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 purchaseHistory.forEach { purchase ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    ) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(purchase.planName, fontWeight = FontWeight.SemiBold)
                             Text("Покупка: ${purchase.purchasedAt}", style = MaterialTheme.typography.bodySmall)
@@ -529,8 +669,7 @@ fun AccountDashboard(
                 }
             }
 
-            HorizontalDivider()
-            Text("История платежей и операций", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            AccountSectionHeading("Платежи и операции", "Пополнения, списания и возвраты средств")
             when {
                 billingHistoryMessage != null -> Text(
                     billingHistoryMessage!!,
@@ -548,7 +687,11 @@ fun AccountDashboard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 else -> billingHistory.orEmpty().forEach { item ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    ) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 item.description.ifBlank { billingHistoryKindLabel(item.kind) },
@@ -581,7 +724,7 @@ fun AccountDashboard(
                     scope.launch {
                         isBusy = true
                         runCatching { if (token != null) api.logout(token) }
-                        sessionStore.clear()
+                        withContext(Dispatchers.IO) { sessionStore.clear() }
                         accessToken = null
                         summary = null
                         tariffs = null
@@ -619,6 +762,7 @@ fun AccountDashboard(
                                 immediatePurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
                             } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                 handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
                             } finally { isBusy = false }
                         }
@@ -635,6 +779,7 @@ fun AccountDashboard(
                                 prepaidPurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
                             } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                 handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
                             } finally { isBusy = false }
                         }
@@ -681,9 +826,11 @@ fun AccountDashboard(
                                         refreshBillingHistory(token)
                                         errorMessage = null
                                     } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                         handleAccountError(error, "Покупка отменена, возврат подтверждён. Не удалось обновить баланс и историю — обновите кабинет.")
                                     }
                                 } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                     handleAccountError(error, "Не удалось получить подтверждение отмены. Возможно, сервер уже выполнил возврат. Повторите запрос: повторная отмена безопасна и не создаст второй возврат.")
                                 } finally { isBusy = false }
                             }
@@ -717,7 +864,10 @@ fun AccountDashboard(
                                 errorMessage = null
                                 try {
                                     api.revokeDevice(token, device.id)
-                                    if (sessionStore.readDeviceId() == device.id) sessionStore.clearDeviceId()
+                                    val currentDeviceId = withContext(Dispatchers.IO) { sessionStore.readDeviceId() }
+                                    if (currentDeviceId == device.id) {
+                                        withContext(Dispatchers.IO) { sessionStore.clearDeviceId() }
+                                    }
                                     selectedDeviceToRevoke = null
                                     try {
                                         val accountDevices = api.devices(token)
@@ -726,12 +876,14 @@ fun AccountDashboard(
                                         summary = api.summary(token)
                                         errorMessage = null
                                     } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                         handleAccountError(
                                             error,
                                             "Устройство отключено, но список не обновился. Нажмите «Обновить»."
                                         )
                                     }
                                 } catch (error: Exception) {
+            if (error is CancellationException) throw error
                                     handleAccountError(error, "Не удалось подтвердить отключение устройства.")
                                 } finally {
                                     isBusy = false
@@ -767,12 +919,36 @@ fun AccountDashboard(
 
 
 @Composable
+private fun AccountSectionHeading(title: String, subtitle: String) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun SubscriptionCard(
     subscription: AccountSubscription,
     enabled: Boolean,
     onAutoRenewChange: (Boolean) -> Unit,
 ) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    Card(
+                        shape = MaterialTheme.shapes.large,
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(subscription.planName, fontWeight = FontWeight.SemiBold)
             Text("Статус: ${subscription.status}", style = MaterialTheme.typography.bodySmall)
@@ -780,7 +956,12 @@ private fun SubscriptionCard(
             Text("Цена: ${DecimalFormat("#,##0.00").format(subscription.priceKopecks / 100.0)} ₽", style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Автопродление", modifier = Modifier.weight(1f))
-                Switch(checked = subscription.autoRenew, onCheckedChange = onAutoRenewChange, enabled = enabled)
+                Switch(
+                    checked = subscription.autoRenew,
+                    onCheckedChange = onAutoRenewChange,
+                    enabled = enabled,
+                    modifier = Modifier.semantics { contentDescription = "Автопродление подписки" },
+                )
             }
         }
     }
@@ -793,7 +974,11 @@ private fun PendingTariffCard(
     onActivate: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    Card(
+                        shape = MaterialTheme.shapes.large,
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(purchase.planName, fontWeight = FontWeight.SemiBold)
             Text("Куплен: ${purchase.purchasedAt}", style = MaterialTheme.typography.bodySmall)
@@ -808,18 +993,123 @@ private fun PendingTariffCard(
     }
 }
 
+internal fun accountHeaderUsesCompactLayout(widthDp: Float, fontScale: Float = 1f): Boolean =
+    widthDp < (380f * fontScale.coerceAtLeast(1f)).toInt().toFloat()
+
+internal fun accountSummaryUsesSingleColumn(widthDp: Float, fontScale: Float = 1f): Boolean =
+    widthDp < (420f * fontScale.coerceAtLeast(1f)).toInt().toFloat()
+
+internal fun accountPasswordVisibleForSession(accessToken: String?, currentlyVisible: Boolean): Boolean =
+    !accessToken.isNullOrBlank() && currentlyVisible
+
 @Composable
-private fun SummaryTile(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
+    Card(
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.34f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f)),
+    ) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val statusLabel = if (connected) "ВЫ ВОШЛИ" else "ГОСТЬ"
+            if (accountHeaderUsesCompactLayout(maxWidth.value, LocalDensity.current.fontScale)) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_alexhost31_anime_brand),
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("AlexHost31", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("Личный кабинет", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Text(
+                        statusLabel,
+                        modifier = Modifier.align(Alignment.End),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_alexhost31_anime_brand),
+                        contentDescription = null,
+                        modifier = Modifier.size(54.dp),
+                        )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("AlexHost31", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Личный кабинет", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(
+                        statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryPair(
+    first: @Composable () -> Unit,
+    second: @Composable () -> Unit,
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (accountSummaryUsesSingleColumn(maxWidth.value, LocalDensity.current.fontScale)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                first()
+                second()
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { first() }
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { second() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryTile(
+    title: String,
+    value: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f)),
+    ) {
         Row(
-            Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -868,3 +1158,10 @@ internal fun formatBillingHistoryAmount(item: AccountBillingHistoryItem): String
 
 internal fun deviceRevocationConfirmationMessage(displayName: String): String =
     "Устройство «$displayName» потеряет доступ к аккаунту и VPN. Это действие не удаляет сам аккаунт. Продолжить?"
+
+
+internal fun shouldContinueAccountRefresh(currentToken: String?, requestedToken: String): Boolean =
+    currentToken == requestedToken
+
+internal fun shouldFinishAccountDashboardLoad(currentToken: String?, requestedToken: String): Boolean =
+    currentToken == null || currentToken == requestedToken

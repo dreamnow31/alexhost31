@@ -108,6 +108,9 @@ validate_versions() {
     APP_VERSION="$(read_single_assignment "$REPOSITORY_ROOT/app/build.gradle.kts" appVersionName)"
     [[ "$APP_VERSION" =~ ^[0-9]+$ ]] ||
         die "версия Android-приложения должна быть целым числом"
+    APP_APK_BASE_NAME="$(read_single_assignment "$REPOSITORY_ROOT/app/build.gradle.kts" releaseApkBaseName)"
+    [[ "$APP_APK_BASE_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] ||
+        die "имя Android APK содержит недопустимые символы"
     [[ "$APP_VERSION" == "$WDTT_SERVER_VERSION" ]] ||
         die "версии приложения ($APP_VERSION) и сервера ($WDTT_SERVER_VERSION) расходятся"
     BUNDLE_NAME="TARVIS-server-v${WDTT_SERVER_VERSION}-installer-${INSTALLER_VERSION}-linux-amd64"
@@ -163,10 +166,10 @@ verify_source_and_local_files() {
 
 expected_release_files() {
     printf '%s\n' \
-        "TARVIS-v${APP_VERSION}-arm64-v8a-release.apk" \
-        "TARVIS-v${APP_VERSION}-armeabi-v7a-release.apk" \
-        "TARVIS-v${APP_VERSION}-universal-release.apk" \
-        "TARVIS-v${APP_VERSION}-x86_64-release.apk" \
+        "${APP_APK_BASE_NAME}-v${APP_VERSION}-arm64-v8a-release.apk" \
+        "${APP_APK_BASE_NAME}-v${APP_VERSION}-armeabi-v7a-release.apk" \
+        "${APP_APK_BASE_NAME}-v${APP_VERSION}-universal-release.apk" \
+        "${APP_APK_BASE_NAME}-v${APP_VERSION}-x86_64-release.apk" \
         "$ARCHIVE_NAME" \
         "$ARCHIVE_SUM_NAME" |
         LC_ALL=C sort
@@ -245,7 +248,7 @@ verify_apks() {
     local release_dir="$1" abi apk extracted_server
     for abi in arm64-v8a armeabi-v7a x86_64 universal; do
         extracted_server="$TEMP_ROOT/apk-server-$abi"
-        apk="$release_dir/TARVIS-v${APP_VERSION}-${abi}-release.apk"
+        apk="$release_dir/${APP_APK_BASE_NAME}-v${APP_VERSION}-${abi}-release.apk"
         require_regular_file "$apk"
         unzip -p "$apk" assets/server >"$extracted_server" ||
             die "в APK $abi отсутствует assets/server"
@@ -324,7 +327,7 @@ create_archive() {
 copy_release_apks() {
     local release_stage="$1" abi source target
     for abi in arm64-v8a armeabi-v7a x86_64 universal; do
-        source="$APK_DIR/TARVIS-v${APP_VERSION}-${abi}-release.apk"
+        source="$APK_DIR/${APP_APK_BASE_NAME}-v${APP_VERSION}-${abi}-release.apk"
         target="$release_stage/$(basename "$source")"
         require_regular_file "$source"
         install -m 0644 "$source" "$target"
