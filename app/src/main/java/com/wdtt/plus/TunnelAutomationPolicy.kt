@@ -14,6 +14,25 @@ internal fun resolveBootRestoreMode(value: Int?, legacyEnabled: Boolean): BootRe
 internal fun normalizePeriodicRestartMinutes(minutes: Int): Int =
     minutes.coerceIn(0, MAX_PERIODIC_RESTART_MINUTES)
 
+/** A persisted manual disconnect always wins over automatic boot/service restoration. */
+internal fun shouldRestoreTunnelAfterBoot(
+    state: TunnelAutomationState,
+    mode: BootRestoreMode,
+    currentBootCount: Int,
+    manualDisconnectSuppressed: Boolean,
+): Boolean = !manualDisconnectSuppressed && state.canRestoreAfterBoot(mode, currentBootCount)
+
+internal fun shouldRestoreTunnelService(
+    state: TunnelAutomationState,
+    currentBootCount: Int,
+    manualDisconnectSuppressed: Boolean,
+): Boolean = !manualDisconnectSuppressed && state.canRestoreService(currentBootCount)
+
+internal fun shouldAllowPreferredVpnAutoStart(
+    manualDisconnectSuppressed: Boolean,
+    preferredAutoStart: Boolean,
+): Boolean = !manualDisconnectSuppressed || !preferredAutoStart
+
 internal data class PeriodicRestartSetting(val enabled: Boolean = false, val minutes: Int = 0) {
     val effectiveMinutes: Int get() = if (enabled) normalizePeriodicRestartMinutes(minutes) else 0
 }
