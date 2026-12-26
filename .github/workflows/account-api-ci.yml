@@ -41,7 +41,7 @@ jobs:
         run: go build -o /tmp/alexhost31-admin-bootstrap ./cmd/admin-bootstrap
 
   android-build:
-    name: Build Android debug APK (verification only)
+    name: Build Android debug APK (verification and test artifact)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -60,6 +60,27 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew :app:assembleDebug --no-daemon
+      - name: Verify and locate generated APKs
+        id: android-apks
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find app/build -type f -path '*/outputs/apk/*/*.apk' -print | sort)
+          if [ "${#apks[@]}" -eq 0 ]; then
+            echo "Gradle completed but no APK was found under app/build."
+            find app/build/outputs -maxdepth 6 -type f -print 2>/dev/null || true
+            exit 1
+          fi
+          printf 'Found Android APK(s):\n'
+          printf ' - %s\n' "${apks[@]}"
+          printf 'apk_count=%s\n' "${#apks[@]}" >> "$GITHUB_OUTPUT"
+      - name: Upload Android debug APK for testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: alexhost31-android-debug-apk
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 7
 
   windows-build:
     name: Build Windows client and run .NET tests
