@@ -1143,4 +1143,3 @@ internal fun formatBillingHistoryDate(value: String, zoneId: java.time.ZoneId = 
 
     return normalized
 }
-\n
