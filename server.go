@@ -317,6 +317,9 @@ type BindHistoryEntry struct {
 	Note        string                     `json:"note,omitempty"`
 }
 
+const defaultMaxDevices = 3000
+const maxAllowedDevices = 3000
+
 type Database struct {
 	ExtraFields    map[string]json.RawMessage `json:"-"` // Preserve compatible fields written by another server/client version.
 	MainPassword   string                     `json:"main_password"`
@@ -324,6 +327,7 @@ type Database struct {
 	BotToken       string                     `json:"bot_token"`
 	DNS            string                     `json:"dns,omitempty"`
 	MaxPasswords   int                        `json:"max_passwords,omitempty"`
+	MaxDevices     int                        `json:"max_devices,omitempty"`
 	DefaultPorts   string                     `json:"default_ports,omitempty"`
 	PublicIP       string                     `json:"public_ip,omitempty"`
 	AdminProfile   AdminProfileEntry          `json:"admin_profile,omitempty"`
@@ -332,6 +336,57 @@ type Database struct {
 	AdminTraffic   []TrafficBucket            `json:"admin_traffic,omitempty"`
 	Passwords      map[string]*PasswordEntry  `json:"passwords"`
 	Devices        map[string]*ClientDevice   `json:"devices"`
+}
+
+// deviceLimitReached is called while dbMutex is held. Existing devices can
+// reconnect at capacity; only a genuinely new device consumes a global slot.
+func registeredDeviceIDs(loaded *Database) map[string]struct{} {
+	ids := make(map[string]struct{})
+	if loaded == nil {
+		return ids
+	}
+	for deviceID := range loaded.Devices {
+		if deviceID = strings.TrimSpace(deviceID); deviceID != "" {
+			ids[deviceID] = struct{}{}
+		}
+	}
+	for _, entry := range loaded.Passwords {
+		if entry == nil {
+			continue
+		}
+		if deviceID := strings.TrimSpace(entry.DeviceID); deviceID != "" {
+			ids[deviceID] = struct{}{}
+		}
+	}
+	for deviceID := range adminDeviceIDSet(loaded) {
+		ids[deviceID] = struct{}{}
+	}
+	return ids
+}
+
+func registeredDeviceCount(loaded *Database) int {
+	return len(registeredDeviceIDs(loaded))
+}
+
+func normalizeRequiredDeviceID(deviceID string) (string, bool) {
+	deviceID = strings.TrimSpace(deviceID)
+	return deviceID, deviceID != ""
+}
+
+func deviceLimitReached(loaded *Database, deviceID string) bool {
+	deviceID = strings.TrimSpace(deviceID)
+	if loaded == nil || deviceID == "" {
+		return false
+	}
+	registered := registeredDeviceIDs(loaded)
+	if _, exists := registered[deviceID]; exists {
+		return false
+	}
+	limit := loaded.MaxDevices
+	if limit < 1 || limit > maxAllowedDevices {
+		limit = defaultMaxDevices
+	}
+	return len(registered) >= limit
 }
 
 type deviceInfoPayload struct {
@@ -714,6 +769,11 @@ func initDB(dir, mainPass, adminID, botToken, dnsValue string) error {
 		}
 	}
 	db.MaxPasswords = maxGeneratedPasswords
+	if db.MaxDevices < 1 {
+		db.MaxDevices = defaultMaxDevices
+	} else if db.MaxDevices > maxAllowedDevices {
+		db.MaxDevices = maxAllowedDevices
+	}
 	if strings.TrimSpace(db.DefaultPorts) == "" {
 		db.DefaultPorts = "56000,56001,9000"
 	}
@@ -1846,7 +1906,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 	if strings.HasPrefix(firstStr, "GETCONF:") {
 		parts := strings.Split(strings.TrimSpace(strings.TrimPrefix(firstStr, "GETCONF:")), "|")
 		clientPort := "9000"
-		deviceID := "unknown"
+		deviceID := ""
 		password := ""
 		deviceInfo := deviceInfoPayload{}
 		transportSession := ""
@@ -1855,7 +1915,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 			clientPort = parts[0]
 		}
 		if len(parts) > 1 {
-			deviceID = parts[1]
+			deviceID = strings.TrimSpace(parts[1])
 		}
 		if len(parts) > 2 {
 			password = parts[2]
@@ -1865,6 +1925,12 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 		}
 		if len(parts) > 4 {
 			transportSession = strings.TrimSpace(parts[4])
+		}
+		var hasDeviceID bool
+		deviceID, hasDeviceID = normalizeRequiredDeviceID(deviceID)
+		if !hasDeviceID {
+			_, _ = clientConn.Write([]byte("DENIED:device_id_required"))
+			return
 		}
 		if len(parts) > 5 {
 			ref, valid := pathprobe.ParseWorker(parts[5])
@@ -1920,6 +1986,11 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
 				deviceLogRef(entry.DeviceID),
 				deviceLogRef(deviceID),
 			)
+			dbMutex.Unlock()
+		} else if valid && deviceLimitReached(db, deviceID) {
+			clientConn.Write([]byte("DENIED:device_limit"))
+			log.Printf("[WG] Отказ: общий лимит устройств %d достигнут; новое устройство %s",
+				db.MaxDevices, deviceLogRef(deviceID))
 			dbMutex.Unlock()
 		} else if valid {
 			newlyBound := false

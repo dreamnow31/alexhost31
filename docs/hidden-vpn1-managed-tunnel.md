@@ -1,36 +1,36 @@
-# Hidden VPN1 and four user-visible VPN profiles
+# VPN1 free profile and administrator-managed policy
 
 ## Goal
 
-Add a managed, always-on service tunnel called VPN1 to Android and Windows clients. VPN1 is not shown as a selectable profile and is controlled only by an administrator. The existing user-selectable profiles become VPN2, VPN3, VPN4 and VPN5.
+Keep the existing VPN1 profile at internal index 0 in Android and Windows clients. Display it to users as **VPN1 — Бесплатно**. Users may connect to it but cannot edit its name, connection parameters or reset it; administrators retain full access. VPN2 and VPN3 remain the existing user-editable profiles at indices 1 and 2. The current profile count remains three.
 
-This document defines the contract and rollout sequence. It does not enable VPN1, provision credentials, change a running server, or alter a released client.
+This document defines the current profile contract and the future central managed-tunnel integration. It does not enable a new managed policy, provision credentials, change a running server, or alter a released client.
 
 ## Profile model
 
-- VPN1: reserved internal profile index 0; hidden from all end-user profile lists, selectors, import/export screens, widgets, deep-link targets and profile-count summaries.
-- VPN2-VPN5: four user-visible profiles mapped to internal indices 1-4.
-- Existing installations must migrate their old visible VPN1-VPN3 data to VPN2-VPN4 without overwriting credentials or changing the active connection. The new VPN5 slot starts empty.
-- Existing profile references in backup/export formats must be versioned and migrated explicitly. Do not silently reinterpret an old profile index as the hidden service profile.
-- Profile count and visibility must be separate concepts. Never use one global count as a proxy for the number of visible profiles.
+- VPN1: reserved internal profile index 0; visible in the profile selector with a separate **Бесплатно** label. Its internal identifier and index must never be renamed or reinterpreted.
+- VPN2 and VPN3: existing user-visible profiles mapped to internal indices 1 and 2.
+- Existing installations keep their profile data and active selection unchanged. No profile-index migration or expansion to five profiles is part of this task.
+- User mode is read-only for VPN1: no parameter edits, rename or reset. Administrator mode retains full VPN1 editing and reset access.
+- Keep profile identity separate from display labels; **Бесплатно** is presentation metadata, not a profile ID or credential.
 
 ## VPN1 policy controlled by the administrator
 
-The central account API is authoritative. The policy contains:
+The central account API is authoritative for any future remotely managed VPN1 policy. The policy contains:
 
-- enabled (default false);
+- enabled (default false for the future remote policy);
 - one or two credential references, stored server-side only;
 - bandwidth limit in Mbps, minimum 0.1 Mbps, with a server-defined safe maximum;
 - monotonically increasing policy version;
 - updated_at and updated_by audit metadata.
 
-The admin UI can enable/disable VPN1, add/rotate up to two credentials and change the bandwidth limit. A credential is write-only after creation: API responses return a masked identifier/status, never the secret. Secrets must be encrypted at rest using a deployment-managed key and must never appear in logs, client diagnostics, exports or analytics.
+The admin UI can eventually enable/disable a remote policy, add/rotate up to two credentials and change the bandwidth limit. A credential is write-only after creation: API responses return a masked identifier/status, never the secret. Secrets must be encrypted at rest using a deployment-managed key and must never appear in logs, client diagnostics, exports or analytics.
 
 The admin API must validate that the configured speed is finite and within the supported range. The data plane must enforce the limit server-side; a client-side rate setting is not sufficient. If two credentials are configured, define an explicit active/standby policy and health-check behavior; do not start two competing VPN tunnels on the same device.
 
 ## Client control contract
 
-Clients authenticate using the existing account session and poll or receive versioned policy updates from the central API.
+Clients authenticate using the existing account session and poll or receive versioned policy updates for the future remotely managed service.
 
 Suggested account endpoint:
 - GET /api/v1/account/managed-tunnel
@@ -38,28 +38,27 @@ Suggested account endpoint:
 
 The connection payload is device/account-bound, short-lived, and encrypted for the client. It must not expose the admin's original reusable key. Prefer a per-account/per-device credential derived or provisioned by the regional agent, with revocation support.
 
-A disabled policy response contains no connection payload. Clients must stop VPN1 and erase the in-memory decrypted configuration. Persist only the minimum protected material required for restart, using Android Keystore / Windows DPAPI or equivalent OS-protected storage.
+A disabled remote policy response contains no connection payload. Clients must stop a remotely managed VPN1 session and erase the in-memory decrypted configuration. Persist only the minimum protected material required for restart, using Android Keystore / Windows DPAPI or equivalent OS-protected storage.
 
-Clients must fail closed for VPN1: if policy is expired or cannot be refreshed beyond the documented grace period, stop the managed tunnel rather than continuing indefinitely with stale credentials. Ordinary user VPN profiles remain usable subject to their own policy.
+Clients must fail closed for a future remote policy: if it is expired or cannot be refreshed beyond the documented grace period, stop that managed session rather than continuing indefinitely with stale credentials. This does not change the existing local VPN1 profile's current startup/fallback contract.
 
 ## Runtime arbitration
 
 Only one full-device VPN may own the OS VPN slot at a time.
 
-- On app/service startup, fetch current managed policy.
-- If VPN1 is enabled and no user-selected VPN2-VPN5 is active, start VPN1 automatically.
-- If the user starts VPN2-VPN5, stop VPN1 first, wait for the OS tunnel slot to be released, then start the selected user tunnel.
-- When the user tunnel stops or fails permanently, re-fetch policy and restore VPN1 if still enabled.
-- If the administrator disables VPN1, stop it promptly and do not restart it.
+- On the first app launch with no prior profile selection, VPN1 is the default and connects automatically.
+- After the user selects VPN2 or VPN3, persist that profile as preferred and restore it on the next fresh app/process launch.
+- If the selected non-VPN1 profile fails unexpectedly, return to VPN1 using the existing fallback policy.
+- An explicit user stop remains stopped for the current process and must not trigger an automatic fallback/reconnect.
 - Serialize all start/stop transitions. Handle process death, device reboot, network changes, permission revocation and rapid user taps without two tunnels racing for the OS slot.
 - Android must respect VpnService consent and foreground-service/background-start restrictions. If consent is absent, show the required system consent flow; do not bypass OS controls.
 - Windows must use the existing tunnel service lifecycle and wait for interface/route teardown before starting the other tunnel.
 
 ## Server-side enforcement and regional agents
 
-The regional agent must provision, inspect, activate, rotate and deactivate managed-tunnel credentials idempotently. Each operation carries account ID, device ID, policy version and operation ID. Repeated operations must be safe.
+The regional agent must provision, inspect, activate, rotate and deactivate future managed-tunnel credentials idempotently. Each operation carries account ID, device ID, policy version and operation ID. Repeated operations must be safe.
 
-The bandwidth ceiling must be applied at the regional data plane (per managed account/device) and verified by integration tests. If the underlying transport cannot enforce a per-client rate, VPN1 must remain disabled rather than claiming that the limit is active.
+The bandwidth ceiling must be applied at the regional data plane (per managed account/device) and verified by integration tests. If the underlying transport cannot enforce a per-client rate, the future managed policy must remain disabled rather than claiming that the limit is active.
 
 The central service must use a durable outbox for region operations. Never call a region agent while holding an account database transaction. Retries must survive a region outage; stale policy versions must not reactivate an older credential after a disable/rotation.
 
@@ -75,20 +74,20 @@ The central service must use a durable outbox for region operations. Never call 
 
 ## Migration and compatibility
 
-- Do not change VPN_PROFILE_COUNT from 3 to 5 until profile-index migration, hidden-profile filtering, import/export versioning and Windows parity are implemented together.
-- Existing users' three visible profiles must become VPN2-VPN4. VPN5 is a new empty slot. VPN1 is a newly reserved managed slot and must never inherit a user's existing profile.
-- Older clients that do not understand managed VPN1 must continue to work with their existing visible profiles; the server must not issue managed-tunnel credentials to unsupported client versions.
-- Roll out backend policy disabled by default. Enable only after Android and Windows clients support the protocol and regional enforcement has passed staging tests.
+- Keep VPN_PROFILE_COUNT at 3 for this scope. Do not reindex VPN1 or migrate existing VPN2/VPN3 data.
+- The first-launch default remains VPN1. VPN2 and VPN3 remain available as user-editable profiles.
+- Preserve Android and Windows parity. Do not change profile identifiers, saved credentials or active connections as part of the display/access-control change.
+- Keep any future central managed-tunnel policy disabled until its account API and regional enforcement are verified in staging.
 
 ## Acceptance tests
 
-1. New install shows exactly four user-visible profiles: VPN2-VPN5; VPN1 is absent from every user-facing surface.
-2. Upgrade preserves all old VPN1-VPN3 connection data as VPN2-VPN4; VPN5 is empty.
-3. With policy disabled, no hidden connection is created.
-4. With policy enabled, startup creates VPN1 automatically when no user tunnel is active.
-5. Starting any of VPN2-VPN5 stops VPN1 before acquiring the OS VPN slot.
-6. Stopping/failing the user tunnel restores VPN1 only after a fresh enabled policy check.
-7. Admin disable stops VPN1 and survives app restart, reboot and temporary network loss.
+1. New install shows VPN1, VPN2 and VPN3; VPN1 is labelled **Бесплатно**.
+2. Upgrade preserves all three existing profile identifiers, settings and active selection.
+3. User mode can connect to VPN1 but cannot edit, rename or reset it; administrator mode retains full access.
+4. On first launch with no prior selection, VPN1 connects automatically.
+5. After selecting VPN2 or VPN3, a fresh process restores that selected profile.
+6. Unexpected failure of a selected secondary profile returns to VPN1; explicit manual disconnect does not trigger a reconnect during the current process.
+7. Future remote policy disable stops the remotely managed session and survives app restart, reboot and temporary network loss.
 8. Speed values below 0.1 Mbps, non-finite values and values above the configured maximum are rejected.
 9. Server-side throughput enforcement is tested; client-side display alone is not accepted.
 10. Secret values never appear in API logs, app logs, crash reports, backups or admin read responses.
@@ -97,8 +96,7 @@ The central service must use a durable outbox for region operations. Never call 
 
 ## Safety and rollout boundary
 
-This is a design/contract slice only. No migration is run, no key is created, no VPN account is provisioned, no production service is restarted, and no APK/Windows installer or release is published by this change.
-
+This document does not enable a future managed-tunnel policy, run migrations, provision keys, restart production services, or publish APK/Windows installers or releases.
 
 ## Automatic VPN1 credential retrieval and rotation
 

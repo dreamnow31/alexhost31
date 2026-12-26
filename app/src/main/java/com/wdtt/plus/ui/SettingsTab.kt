@@ -159,6 +159,7 @@ import com.wdtt.plus.RemoteUiActionLauncher
 import com.wdtt.plus.R
 import com.wdtt.plus.RT_MASQUE_CONFIG_FILE_NAME
 import com.wdtt.plus.SettingsStore
+import com.wdtt.plus.canEditVpnProfile
 import com.wdtt.plus.TunnelManager
 import com.wdtt.plus.TunnelService
 import com.wdtt.plus.TunnelStopCoordinator
@@ -518,6 +519,38 @@ fun SettingsTabContent(
     val savedCaptchaMode = profileSnapshot.captchaMode
     val savedCaptchaMethod = profileSnapshot.captchaSolveMethod
     val activeProfile = profileSnapshot.profileIndex
+    val remoteManagedProfile = profileSnapshot.remoteManaged
+    val interfaceRole = if (remoteManagedProfile) "user" else profileSnapshot.interfaceRole
+    if (!canEditVpnProfile(activeProfile, interfaceRole)) {
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "VPN1",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            ) {
+                Text(
+                    "Бесплатно",
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                "Параметры VPN1 защищены и доступны только администратору. Вы можете пользоваться бесплатным профилем, но не изменять его настройки.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
     val teamsMode = profileSnapshot.vkTeamsEnabled
     val profileNames = profileSnapshot.profileNames
     val wdttLinkMode = profileSnapshot.linkMode
@@ -555,8 +588,6 @@ fun SettingsTabContent(
     val savedRtTurnSni = profileSnapshot.rtTurnSni
     val remoteActionKey = profileSnapshot.remoteActionKey
     val remoteActionUrl = profileSnapshot.remoteActionUrl
-    val remoteManagedProfile = profileSnapshot.remoteManaged
-    val interfaceRole = if (remoteManagedProfile) "user" else profileSnapshot.interfaceRole
     val cachedRemoteAction = profileSnapshot.cachedRemoteAction
     val remoteCardDismissed = profileSnapshot.remoteCardDismissed
     val profileMaxWorkers = profileSnapshot.profileMaxWorkers
@@ -1124,7 +1155,7 @@ fun SettingsTabContent(
                 remoteManaged = false
             )
             if (result == null) {
-                Toast.makeText(context, "Ссылка TARVIS не распознана.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "VPN1 доступен только для подключения. Выберите другой профиль, чтобы импортировать ссылку TARVIS.", Toast.LENGTH_LONG).show()
             } else {
                 userConnectionMethod = "link"
                 userLinkInput = ""

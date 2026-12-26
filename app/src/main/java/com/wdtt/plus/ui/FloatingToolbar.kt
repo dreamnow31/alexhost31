@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wdtt.plus.SettingsStore
+import com.wdtt.plus.canEditVpnProfile
 import com.wdtt.plus.ScreenOffMode
 import com.wdtt.plus.SleepBatteryMode
 import com.wdtt.plus.TunnelManager
@@ -340,14 +341,17 @@ fun FloatingToolbar(
                                             isExpanded = false
                                         },
                                         onLongClick = {
-                                            renamingProfile = profile
-                                            profileNameInput = profileLabel
+                                            if (canEditVpnProfile(profile, interfaceRole)) {
+                                                renamingProfile = profile
+                                                profileNameInput = profileLabel
+                                            }
                                         }
                                     )
                             ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
                                         text = profileLabel,
@@ -357,6 +361,15 @@ fun FloatingToolbar(
                                         fontSize = 12.sp,
                                         textAlign = TextAlign.Center
                                     )
+                                    if (profile == 0) {
+                                        Text(
+                                            "Бесплатно",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.tertiary,
+                                            fontSize = 9.sp,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -772,7 +785,7 @@ fun FloatingToolbar(
         }
     }
 
-    renamingProfile?.let { profile ->
+    renamingProfile?.takeIf { canEditVpnProfile(it, interfaceRole) }?.let { profile ->
         ProfileMenuDialog(
             profileNameInput = profileNameInput,
             onProfileNameInputChange = { profileNameInput = sanitizeVpnProfileNameInput(it) },
@@ -788,7 +801,7 @@ fun FloatingToolbar(
         )
     }
 
-    resettingProfile?.let { profile ->
+    resettingProfile?.takeIf { canEditVpnProfile(it, interfaceRole) }?.let { profile ->
         val profileLabel = vpnProfileDisplayName(profile, profileNames)
         val potentiallyConnectedProfile = profile == (connectedProfile ?: activeProfile)
         val resetsConnectedProfile = potentiallyConnectedProfile &&

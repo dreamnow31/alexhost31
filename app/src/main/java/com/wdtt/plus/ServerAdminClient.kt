@@ -73,6 +73,8 @@ data class ServerAdminState(
     val settingsRevision: String = "",
     val clientLimitsVersion: Int = 0,
     val clientPresenceVersion: Int = 0,
+    val maxDevices: Int = 3000,
+    val registeredDeviceCount: Int = deviceCount + ownerDeviceCount + orphanDeviceCount,
 ) {
     val linkHost: String
         get() = publicHost.ifBlank { "" }
@@ -453,12 +455,14 @@ object ServerAdminClient {
         target: ServerAdminTarget,
         dns: String,
         limit: Int,
+        maxDevices: Int,
         defaultPorts: String,
         publicHost: String,
         expectedRevision: String = "",
     ): ServerAdminActionResult = runArgsAction(target, listOf(
         "update-settings", "--dns", dns,
         "--limit", limit.coerceIn(1, 500).toString(),
+        "--device-limit", maxDevices.coerceIn(1, 3000).toString(),
         "--ports", defaultPorts,
         "--public-ip", publicHost.ifBlank { "auto" }
     ) + if (expectedRevision.isBlank()) emptyList() else {
@@ -880,6 +884,22 @@ object ServerAdminClient {
             }
         }
         val defaultPorts = server.optString("default_ports", "56000,56001,9000")
+        val calculatedRegisteredDeviceCount = buildSet {
+            clients.map { it.deviceId.trim() }.filter { it.isNotEmpty() }.forEach(::add)
+            val ownerIds = server.optJSONObject("admin_profile")?.optJSONArray("device_ids")
+            if (ownerIds != null) {
+                for (index in 0 until ownerIds.length()) {
+                    ownerIds.optString(index).trim().takeIf { it.isNotEmpty() }?.let(::add)
+                }
+            }
+            val orphanIds = server.optJSONArray("orphan_devices")
+            if (orphanIds != null) {
+                for (index in 0 until orphanIds.length()) {
+                    orphanIds.optJSONObject(index)?.optString("device_id")?.trim()
+                        ?.takeIf { it.isNotEmpty() }?.let(::add)
+                }
+            }
+        }.size
         return ServerAdminState(
             publicHost = server.optString("public_ip", ""),
             effectivePublicHost = server.optString("effective_public_ip", ""),
@@ -911,6 +931,11 @@ object ServerAdminClient {
             settingsRevision = server.optString("settings_revision", ""),
             clientLimitsVersion = server.optInt("client_limits_version", 0),
             clientPresenceVersion = server.optInt("client_presence_version", 0),
+            maxDevices = server.optInt("max_devices", 3000).takeIf { it in 1..3000 } ?: 3000,
+            registeredDeviceCount = server.optInt(
+                "registered_device_count",
+                calculatedRegisteredDeviceCount
+            ).coerceAtLeast(0),
         )
     }
 

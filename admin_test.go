@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -647,5 +649,189 @@ func TestAdminCreateRejectsPasswordConflicts(t *testing.T) {
 	loaded.MaxPasswords = len(loaded.Passwords)
 	if _, err := adminCreatePassword(configDir, loaded, []string{"--client-password", "23456789ABCDEFGH"}); err == nil {
 		t.Fatal("client limit was ignored")
+	}
+}
+
+
+func TestGlobalDeviceLimitCountsLegacyAdminDevicesMissingFromDeviceMap(t *testing.T) {
+	loaded := &Database{
+		MaxDevices: 2,
+		AdminProfile: AdminProfileEntry{
+			DeviceIDs: []string{"client-device-a", "legacy-owner-device"},
+		},
+		Passwords: map[string]*PasswordEntry{
+			"legacy-client-password": {DeviceID: "legacy-client-device"},
+		},
+		Devices: map[string]*ClientDevice{
+			"client-device-a": {DeviceID: "client-device-a"},
+			"client-device-b": {DeviceID: "client-device-b"},
+		},
+	}
+	if got := registeredDeviceCount(loaded); got != 4 {
+		t.Fatalf("legacy owner/client devices were omitted from registered count: got %d want 4", got)
+	}
+	if info := buildAdminServerInfo(t.TempDir(), loaded); info.RegisteredDeviceCount != 4 {
+		t.Fatalf("admin response omitted legacy devices: got %d want 4", info.RegisteredDeviceCount)
+	}
+	if deviceLimitReached(loaded, "legacy-owner-device") {
+		t.Fatal("a known legacy owner device must reconnect even when its device record is missing")
+	}
+	if deviceLimitReached(loaded, " legacy-owner-device ") {
+		t.Fatal("device ID whitespace must not turn a known device into a new registration")
+	}
+	if deviceLimitReached(loaded, "legacy-client-device") {
+		t.Fatal("a client-bound legacy device must reconnect even when its device record is missing")
+	}
+	if !deviceLimitReached(loaded, "new-client-device") {
+		t.Fatal("legacy owner devices must consume a global device slot")
+	}
+}
+
+func TestGlobalDeviceLimitCountsAllAccountsAndAllowsKnownDeviceReconnect(t *testing.T) {
+	loaded := &Database{
+		MaxDevices: 2,
+		Devices: map[string]*ClientDevice{
+			"shared-account-a": {DeviceID: "shared-account-a"},
+			"shared-account-b": {DeviceID: "shared-account-b"},
+		},
+		Passwords: map[string]*PasswordEntry{
+			"account-a": {DeviceID: "shared-account-a"},
+			"account-b": {DeviceID: "shared-account-b"},
+		},
+	}
+	if deviceLimitReached(loaded, "shared-account-a") {
+		t.Fatal("an already registered device must reconnect at capacity")
+	}
+	if !deviceLimitReached(loaded, "new-account-c") {
+		t.Fatal("a new account must not bypass the global device limit")
+	}
+	loaded.MaxDevices = 3
+	if deviceLimitReached(loaded, "new-account-c") {
+		t.Fatal("a new device should be admitted below the global limit")
+	}
+	loaded.Devices["orphan-device"] = &ClientDevice{DeviceID: "orphan-device"}
+	if !deviceLimitReached(loaded, "fourth-device") {
+		t.Fatal("orphaned registered device records must still consume capacity until cleaned up")
+	}
+}
+
+func TestAdminUpdateSettingsValidatesAndPersistsGlobalDeviceLimit(t *testing.T) {
+	loaded := &Database{
+		DNS:          "1.1.1.1",
+		MaxPasswords: 50,
+		MaxDevices:   120,
+		DefaultPorts: "56000,56001,9000",
+		Passwords:    make(map[string]*PasswordEntry),
+		Devices:      make(map[string]*ClientDevice),
+	}
+	dir := t.TempDir()
+	previousRevision := adminSettingsRevision(loaded)
+	args := []string{
+		"--dns", "1.1.1.1",
+		"--limit", "50",
+		"--device-limit", "3000",
+		"--ports", "56000,56001,9000",
+		"--public-ip", "auto",
+	}
+	response, err := adminUpdateSettings(dir, loaded, args)
+	if err != nil {
+		t.Fatalf("adminUpdateSettings rejected a valid global device cap: %v", err)
+	}
+	if loaded.MaxDevices != 3000 || response.Server == nil || response.Server.MaxDevices != 3000 {
+		t.Fatalf("global device cap was not returned and persisted: db=%d response=%#v", loaded.MaxDevices, response.Server)
+	}
+	if adminSettingsRevision(loaded) == previousRevision {
+		t.Fatal("settings revision did not change after updating the global device cap")
+	}
+
+	beforeInvalid := loaded.MaxDevices
+	args[5] = "3001"
+	if _, err := adminUpdateSettings(dir, loaded, args); err == nil {
+		t.Fatal("global device cap above 3000 was accepted")
+	}
+	if loaded.MaxDevices != beforeInvalid {
+		t.Fatal("invalid global device cap changed the stored value")
+	}
+}
+
+func TestAdminUpdateSettingsWithoutDeviceFlagPreservesExistingGlobalCap(t *testing.T) {
+	loaded := &Database{
+		DNS:          "1.1.1.1",
+		MaxPasswords: 50,
+		MaxDevices:   777,
+		DefaultPorts: "56000,56001,9000",
+		Passwords:    make(map[string]*PasswordEntry),
+		Devices:      make(map[string]*ClientDevice),
+	}
+	_, err := adminUpdateSettings(t.TempDir(), loaded, []string{
+		"--dns", "1.1.1.1",
+		"--limit", "50",
+		"--ports", "56000,56001,9000",
+		"--public-ip", "auto",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.MaxDevices != 777 {
+		t.Fatalf("legacy settings update reset global device cap to %d", loaded.MaxDevices)
+	}
+}
+
+func TestAdminSetDeviceLimitRejectsOutOfRangeValues(t *testing.T) {
+	loaded := &Database{
+		MaxDevices: 100,
+		DefaultPorts: "56000,56001,9000",
+		Passwords: make(map[string]*PasswordEntry),
+		Devices: make(map[string]*ClientDevice),
+	}
+	for _, value := range []string{"0", "3001", "-1"} {
+		if _, err := adminSetDeviceLimit(t.TempDir(), loaded, []string{"--value", value}); err == nil {
+			t.Fatalf("invalid device limit %s was accepted", value)
+		}
+	}
+	if loaded.MaxDevices != 100 {
+		t.Fatal("invalid device limit modified database state")
+	}
+	response, err := adminSetDeviceLimit(t.TempDir(), loaded, []string{"--value", "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.MaxDevices != 1 || response.Server == nil || response.Server.MaxDevices != 1 {
+		t.Fatalf("valid device limit was not applied: %#v", response)
+	}
+}
+
+
+func TestAdminSetDeviceLimitRestoresMemoryWhenPersistenceFails(t *testing.T) {
+	loaded := &Database{
+		MaxDevices:   120,
+		DefaultPorts: "56000,56001,9000",
+		Passwords:    make(map[string]*PasswordEntry),
+		Devices:      make(map[string]*ClientDevice),
+	}
+	configDir := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(configDir, []byte("block directory creation"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := adminSetDeviceLimit(configDir, loaded, []string{"--value", "3000"}); err == nil {
+		t.Fatal("device limit update unexpectedly succeeded when persistence was unavailable")
+	}
+	if loaded.MaxDevices != 120 {
+		t.Fatalf("failed persistence left an uncommitted in-memory device limit: got %d want 120", loaded.MaxDevices)
+	}
+}
+
+func TestNormalizeRequiredDeviceIDRejectsMissingIdentifiers(t *testing.T) {
+	for _, raw := range []string{"", " ", "\t\n"} {
+		if got, ok := normalizeRequiredDeviceID(raw); ok || got != "" {
+			t.Fatalf("blank device identifier accepted: %q -> %q", raw, got)
+		}
+	}
+	for _, raw := range []string{"device-a", " device-b "} {
+		got, ok := normalizeRequiredDeviceID(raw)
+		if !ok || got == "" || strings.TrimSpace(got) != got {
+			t.Fatalf("valid device identifier was not normalized: %q -> %q", raw, got)
+		}
 	}
 }

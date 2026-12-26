@@ -14,7 +14,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: account-api-${{ github.ref }}-${{ github.sha }}
+  # Give every commit and trigger its own slot; GitHub replaces an older pending run
+  # when multiple commits share a branch-only concurrency group.
+  group: account-api-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -41,9 +43,9 @@ jobs:
         run: go build -o /tmp/alexhost31-admin-bootstrap ./cmd/admin-bootstrap
 
   android-build:
-    name: Build Android debug APK (verification only)
+    name: Run Android unit tests and build debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -56,10 +58,41 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Assemble Android debug variant
+      - name: Run Android unit tests and assemble debug variant
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
+
+  android-emulator:
+    name: Android selected-profile and access-policy instrumentation tests
+    needs: android-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Android icon tooling
+        run: python -m pip install --disable-pip-version-check Pillow
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run instrumentation tests on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-boot-timeout: 1800
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -no-snapshot-load -no-snapshot-save -memory 4096 -cores 2
+          script: chmod +x ./gradlew && ./gradlew --no-daemon :app:connectedDebugAndroidTest
 
   windows-build:
     name: Build Windows client and run .NET tests
@@ -114,6 +147,12 @@ jobs:
                       assert image.size == (size, size), (path, image.size)
           with Image.open(root / "drawable/ic_launcher_foreground.png") as image:
               assert image.size == (432, 432)
+          with Image.open(root / "drawable/ic_alexhost31_anime_brand.jpg") as image:
+              assert image.size == (192, 192)
+          foreground = (root / "drawable/ic_launcher_anime_foreground.xml").read_text()
+          assert "22dp" in foreground and "@drawable/ic_alexhost31_anime_brand" in foreground
+          launcher = (root / "mipmap-anydpi-v26/ic_launcher.xml").read_text()
+          assert "@drawable/ic_launcher_anime_foreground" in launcher
           print("Android launcher assets verified.")
           PY
 

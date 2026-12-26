@@ -30,7 +30,7 @@ internal fun mergeDeployInstallSettings(
     val database = currentJson?.let(::JSONObject) ?: JSONObject()
         .put("main_password", mainPassword)
         .put("passwords", JSONObject()).put("devices", JSONObject())
-        .put("admin_id", "").put("bot_token", "").put("max_passwords", 50)
+        .put("admin_id", "").put("bot_token", "").put("max_passwords", 50).put("max_devices", 3000)
     if (currentJson != null) {
         validatePasswordsDbForPreserving(database, mainPassword)
         require(mainPassword.isBlank() || database.optString("main_password").isBlank() || database.optString("main_password") == mainPassword) {
@@ -49,6 +49,7 @@ internal fun mergeDeployInstallSettings(
         database.put("dns", normalizedDeployDns(dns.ifBlank { "1.1.1.1" }))
     }
     database.put("default_ports", selectedPorts)
+    if (!database.has("max_devices")) database.put("max_devices", 3000)
     validatePasswordsDbStructure(database)
     return database.toString(2)
 }

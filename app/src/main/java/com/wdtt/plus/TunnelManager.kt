@@ -2789,10 +2789,12 @@ object TunnelManager {
 
                         val accessExpired = isExpiredAccessAuthFailure(lineTrim)
                         trafficStatus.value = null
+                        val deviceLimitReached = lineTrim.contains("DENIED:device_limit", ignoreCase = true)
                         val reason = when {
                             lineTrim.contains("неверный пароль") -> "Неверный пароль подключения"
                             accessExpired -> "Срок действия пароля истёк"
                             lineTrim.contains("другому устройству") -> "Пароль привязан к другому устройству"
+                            deviceLimitReached -> "Достигнут общий лимит устройств"
                             else -> "Ошибка авторизации"
                         }
                         val action = when {
@@ -2805,6 +2807,8 @@ object TunnelManager {
                                     "Этот пароль уже закреплён за другим устройством. " +
                                         "Запросите отвязку или новый профиль у поставщика."
                                     )
+                            deviceLimitReached ->
+                                "На сервере достигнут общий лимит зарегистрированных устройств. Обратитесь к администратору."
                             else ->
                                 "Проверьте пароль, ВК-хеш и состояние сервера, затем попробуйте подключиться снова."
                         }

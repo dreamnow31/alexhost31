@@ -12482,7 +12482,7 @@ internal fun validatePasswordsDbStructure(db: JSONObject) {
     val passwords = db.optJSONObject("passwords") ?: throw IllegalArgumentException("passwords должен быть объектом")
     val devices = db.optJSONObject("devices") ?: throw IllegalArgumentException("devices должен быть объектом")
     require(passwords.length() <= 500) { "в бэкапе больше 500 паролей" }
-    require(devices.length() <= 500) { "в бэкапе больше 500 устройств" }
+    require(devices.length() <= 3000) { "в бэкапе больше 3000 устройств" }
     val dns = db.optString("dns", "")
     require(dns.isBlank() || dns.length <= 256) { "dns слишком длинный" }
     val publicHost = db.optString("public_ip", "")
@@ -12493,6 +12493,8 @@ internal fun validatePasswordsDbStructure(db: JSONObject) {
     require(defaultPorts.isBlank() || defaultPorts.isValidPortsSpec()) { "default_ports должен быть в формате DTLS,WG,TUN" }
     val maxPasswords = db.optInt("max_passwords", 50)
     require(maxPasswords in 0..500) { "max_passwords должен быть 0..500" }
+    val maxDevices = db.optInt("max_devices", 3000)
+    require(maxDevices in 1..3000) { "max_devices должен быть 1..3000" }
     require(db.optLong("admin_down_bytes", 0) >= 0) { "admin_down_bytes должен быть >= 0" }
     require(db.optLong("admin_up_bytes", 0) >= 0) { "admin_up_bytes должен быть >= 0" }
     val adminTraffic = db.optJSONArray("admin_traffic")
@@ -14634,6 +14636,9 @@ internal fun validateImportedServerState(
         )
         require(source.optInt("max_passwords", 50) == after.optInt("max_passwords", 50)) {
             "после импорта изменился лимит клиентов"
+        }
+        require(source.optInt("max_devices", 3000) == after.optInt("max_devices", 3000)) {
+            "после импорта изменился общий лимит устройств"
         }
 
         val expectedProfile = source.optJSONObject("admin_profile")?.let { JSONObject(it.toString()) }

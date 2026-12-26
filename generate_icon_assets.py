@@ -22,6 +22,7 @@ if bounds is None:
     raise SystemExit("Исходный логотип полностью прозрачен.")
 source = source.crop(bounds)
 resources = ROOT / "app/src/main/res"
+source.convert("RGB").save(resources / "drawable/ic_alexhost31_anime_brand.jpg", quality=95, optimize=True)
 
 
 def fit(size, fraction):
@@ -45,6 +46,21 @@ for density, size in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhd
 
 # Знак целиком внутри безопасного круга 66dp, с запасом на сглаживание.
 fit(432, 64 / 108).save(resources / "drawable/ic_launcher_foreground.png")
+foreground = ET.Element("inset", {
+    "xmlns:android": "http://schemas.android.com/apk/res/android",
+    "android:insetLeft": "22dp", "android:insetTop": "22dp",
+    "android:insetRight": "22dp", "android:insetBottom": "22dp",
+})
+ET.SubElement(foreground, "bitmap", {
+    "android:src": "@drawable/ic_alexhost31_anime_brand",
+    "android:gravity": "fill",
+})
+ET.indent(foreground, space="    ")
+ET.ElementTree(foreground).write(
+    resources / "drawable/ic_launcher_anime_foreground.xml",
+    encoding="utf-8",
+    xml_declaration=True,
+)
 fit(512, .90).save(ROOT / "app/src/main/ic_launcher-playstore.png")
 
 # Native monochrome paths stay crisp at notification/tile sizes and accept tinting.
@@ -84,4 +100,4 @@ with Image.open(args.tv_banner_source) as banner:
     for density, size in {"mdpi": (160, 90), "hdpi": (240, 135), "xhdpi": (320, 180), "xxhdpi": (480, 270), "xxxhdpi": (640, 360)}.items():
         opaque_banner.resize(size, Image.Resampling.LANCZOS).save(resources / f"drawable-{density}/tv_banner.png")
 
-print("Обновлены launcher, адаптивный и монохромный значки, уведомление, плитка и баннеры Android TV.")
+print("Обновлены аниме launcher, mask-safe foreground, монохромные значки, уведомление, плитка и баннеры Android TV.")
