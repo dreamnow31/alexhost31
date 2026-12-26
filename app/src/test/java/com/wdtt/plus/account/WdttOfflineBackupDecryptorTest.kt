@@ -87,6 +87,22 @@ class WdttOfflineBackupDecryptorTest {
     }
 
     @Test
+    fun rejectsOutOfRangePbkdf2IterationsAndWipesPassword() {
+        listOf(99_999, 1_000_001).forEach { iterations ->
+            val envelope = JSONObject(
+                encryptedFixture("correct horse".toCharArray()).toString(Charsets.UTF_8)
+            ).put("iterations", iterations)
+            val password = "correct horse".toCharArray()
+            try {
+                WdttOfflineBackupDecryptor.decrypt(envelope.toString().toByteArray(), password)
+                fail("PBKDF2 iteration count outside the supported range must be rejected")
+            } catch (_: IllegalArgumentException) {
+                assertTrue(password.all { it == '\\u0000' })
+            }
+        }
+    }
+
+    @Test
     fun rejectsOversizedDocumentsBeforeDerivingKey() {
         val oversized = ByteArray(WdttOfflineBackupDecryptor.MAX_DOCUMENT_BYTES + 1)
         assertFalse(WdttOfflineBackupDecryptor.isEncryptedServerBackup(oversized))
