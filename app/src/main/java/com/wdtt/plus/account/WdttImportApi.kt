@@ -18,6 +18,7 @@ import java.nio.charset.CodingErrorAction
 import java.util.Locale
 import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit
+import javax.crypto.SecretKey
 
 internal data class WdttImportPlan(
     val id: String,
@@ -263,6 +264,103 @@ internal class WdttImportApi(
         parsePlans(response)
     }
 
+    suspend fun offlineIdentityKey(
+        adminAccessToken: String,
+        sourceNamespace: String,
+    ): WdttOfflineIdentityKey = withContext(Dispatchers.IO) {
+        require(adminAccessToken.isNotBlank())
+        require(sourceNamespace.matches(Regex("offline-[0-9a-f]{32}"))) {
+            "Invalid offline WDTT source namespace."
+        }
+        val payload = JSONObject().put("source_namespace", sourceNamespace)
+        parseOfflineIdentityKey(
+            execute(
+                Request.Builder().url("$baseUrl/api/v1/admin/import/wdtt/offline/identity-key")
+                    .header("Authorization", "Bearer $adminAccessToken")
+                    .post(payload.toString().toRequestBody(jsonMediaType)).build()
+            ),
+            sourceNamespace,
+        )
+    }
+
+    suspend fun offlineCommit(
+        adminAccessToken: String,
+        sourceNamespace: String,
+        planId: String,
+        idempotencyKey: String,
+        identityKey: SecretKey,
+        records: List<WdttOfflineImportRecord>,
+    ): WdttImportCommitResult = withContext(Dispatchers.IO) {
+        require(adminAccessToken.isNotBlank())
+        require(sourceNamespace.matches(Regex("offline-[0-9a-f]{32}")))
+        require(planId.matches(Regex("[a-z0-9][a-z0-9_-]{1,63}")))
+        require(idempotencyKey.matches(Regex("[A-Za-z0-9._:-]{16,128}")))
+        require(records.isNotEmpty() && records.size <= 20)
+        require(records.map { it.sourceKey }.distinct().size == records.size)
+        records.forEach { record ->
+            require(record.sourceKey.matches(Regex("[0-9a-f]{64}")))
+            require(record.username == "wdtt_${record.sourceKey.take(20)}")
+            require(record.importable && !record.duplicate && record.active && record.activeKnown && !record.expiryNeedsReview)
+            require(record.requiresPasswordReset)
+            require(record.displayName.toByteArray(Charsets.UTF_8).size <= 100)
+            require(record.trafficUsedLabel.toByteArray(Charsets.UTF_8).size <= 64)
+            require(record.sourceDeviceLimit in 1..20)
+            require(record.targetDeviceLimit in 1..record.sourceDeviceLimit)
+            require(record.boundDevices in record.deviceIds.size..record.targetDeviceLimit)
+            require(record.billableDevices == maxOf(record.boundDevices - 5, 0))
+            require(record.extraDeviceMonthlyKopecks == record.billableDevices * 2_000L)
+            require(record.quotaBytes in 0..1_000_000_000_000_000L)
+            require(record.trafficUsedBytes in 0..((1L shl 61) - 1))
+            require(record.maxDownMbps.isFinite() && record.maxDownMbps in 0.0..10_000.0)
+            require(record.maxUpMbps.isFinite() && record.maxUpMbps in 0.0..10_000.0)
+            require(record.deviceIds.size <= 20 && record.deviceIds.distinct().size == record.deviceIds.size)
+            require(record.deviceIds.all {
+                it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= 128
+            })
+        }
+        val recordArray = JSONArray()
+        records.forEach { record ->
+            val user = JSONObject()
+                .put("source_key", record.sourceKey)
+                .put("username", record.username)
+                .put("display_name", record.displayName)
+                .put("active", record.active)
+                .put("active_known", record.activeKnown)
+                .put("expiry_needs_review", record.expiryNeedsReview)
+                .put("bound_devices", record.boundDevices)
+                .put("billable_devices", record.billableDevices)
+                .put("extra_device_monthly_kopecks", record.extraDeviceMonthlyKopecks)
+                .put("source_device_limit", record.sourceDeviceLimit)
+                .put("target_device_limit", record.targetDeviceLimit)
+                .put("quota_bytes", record.quotaBytes)
+                .put("traffic_used_bytes", record.trafficUsedBytes)
+                .put("traffic_used_known", record.trafficUsedKnown)
+                .put("traffic_used_label", record.trafficUsedLabel)
+                .put("max_down_mbps", record.maxDownMbps)
+                .put("max_up_mbps", record.maxUpMbps)
+                .put("requires_password_reset", record.requiresPasswordReset)
+                .put("duplicate", record.duplicate)
+                .put("importable", record.importable)
+                .put("device_ids", JSONArray(record.deviceIds))
+                .put("expires_at", record.expiresAt?.toString() ?: JSONObject.NULL)
+            recordArray.put(
+                JSONObject()
+                    .put("user", user)
+                    .put("signature", WdttOfflineImportSigner.sign(identityKey, sourceNamespace, record)),
+            )
+        }
+        val payload = JSONObject()
+            .put("source_namespace", sourceNamespace)
+            .put("plan_id", planId)
+            .put("idempotency_key", idempotencyKey)
+            .put("records", recordArray)
+        parseCommitResult(execute(
+            Request.Builder().url("$baseUrl/api/v1/admin/import/wdtt/offline/commit")
+                .header("Authorization", "Bearer $adminAccessToken")
+                .post(payload.toString().toRequestBody(jsonMediaType)).build()
+        ))
+    }
+
     suspend fun preview(
         adminAccessToken: String,
         panelUrl: String,
@@ -373,6 +471,35 @@ internal class WdttImportApi(
     }
 
     companion object {
+
+        internal fun parseOfflineIdentityKey(
+            json: JSONObject,
+            expectedSourceNamespace: String,
+        ): WdttOfflineIdentityKey {
+            require(expectedSourceNamespace.matches(Regex("offline-[0-9a-f]{32}"))) {
+                "Invalid offline WDTT source namespace."
+            }
+            val sourceNamespace = json.opt("source_namespace") as? String
+                ?: throw IOException("WDTT import API returned an invalid offline source namespace.")
+            val identityKeyHex = json.opt("identity_key") as? String
+                ?: throw IOException("WDTT import API returned an invalid offline identity key.")
+            if (sourceNamespace != expectedSourceNamespace ||
+                !identityKeyHex.matches(Regex("[0-9a-f]{64}"))
+            ) {
+                throw IOException("WDTT import API returned an invalid offline identity key.")
+            }
+            val keyBytes = ByteArray(32)
+            try {
+                for (index in keyBytes.indices) {
+                    val offset = index * 2
+                    keyBytes[index] = identityKeyHex.substring(offset, offset + 2).toInt(16).toByte()
+                }
+                return WdttOfflineIdentityKey(keyBytes)
+            } finally {
+                keyBytes.fill(0)
+            }
+        }
+
         internal fun parseAdminAccessToken(json: JSONObject): String {
             val token = json.opt("access_token") as? String
                 ?: throw AccountApiException("Сервер не вернул корректный токен администратора.")

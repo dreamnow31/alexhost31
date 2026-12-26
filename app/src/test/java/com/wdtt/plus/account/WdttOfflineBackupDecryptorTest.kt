@@ -33,6 +33,59 @@ class WdttOfflineBackupDecryptorTest {
     }
 
     @Test
+    fun encryptedBackupReturnsOnlyValidatedSourceNamespaceMetadata() {
+        val document = encryptedFixture("correct horse".toCharArray())
+        val password = "correct horse".toCharArray()
+        val decoded = WdttOfflineBackupDecryptor.decodeSelectedDocumentWithMetadata(
+            document,
+            "backup.wdtt",
+            password,
+        )
+        try {
+            assertEquals("legacy.example", decoded.sourceHost)
+            assertEquals(3, decoded.backupVersion)
+            assertTrue(password.all { it == '\u0000' })
+            assertTrue(decoded.database.toString(Charsets.UTF_8).contains("\"passwords\":{}"))
+        } finally {
+            decoded.database.fill(0)
+        }
+    }
+
+    @Test
+    fun ignoresUntrustedSourceHostInPlainJsonExport() {
+        val document = """{"main_password":"x","passwords":{},"devices":{},"source_host":"https://attacker.example/path"}"""
+            .toByteArray()
+        val decoded = WdttOfflineBackupDecryptor.decodeSelectedDocumentWithMetadata(
+            document,
+            "backup.json",
+            charArrayOf(),
+        )
+        try {
+            assertEquals(null, decoded.sourceHost)
+            assertEquals(null, decoded.backupVersion)
+        } finally {
+            decoded.database.fill(0)
+        }
+    }
+
+    @Test
+    fun ignoresValidButUntrustedSourceHostInPlainJsonExport() {
+        val document = """{"main_password":"x","passwords":{},"devices":{},"source_host":"legacy.example"}"""
+            .toByteArray()
+        val decoded = WdttOfflineBackupDecryptor.decodeSelectedDocumentWithMetadata(
+            document,
+            "backup.json",
+            charArrayOf(),
+        )
+        try {
+            assertEquals(null, decoded.sourceHost)
+            assertEquals(null, decoded.backupVersion)
+        } finally {
+            decoded.database.fill(0)
+        }
+    }
+
+    @Test
     fun acceptsSupportedPlainJsonExportWithoutBackupPassword() {
         val document = """{"main_password":"legacy-secret","passwords":{},"devices":{}}""".toByteArray()
         val decoded = WdttOfflineBackupDecryptor.decodeSelectedDocument(

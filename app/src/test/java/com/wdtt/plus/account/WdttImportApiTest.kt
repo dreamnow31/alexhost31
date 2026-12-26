@@ -544,4 +544,228 @@ class WdttImportApiTest {
             parseWdttImportUserOverrides("""[{"source_fingerprint":"${"a".repeat(64)}","username":"alex","plan_id":"","expires_at":"","target_device_limit":1.5,"quota_bytes":0}]""")
         }
     }
+
+    @Test
+    fun offlineCommitRejectsUnsafeRecordsBeforeMakingNetworkRequest() {
+        val key = javax.crypto.spec.SecretKeySpec(ByteArray(32) { 5 }, "HmacSHA256")
+        val namespace = "offline-" + "a".repeat(32)
+        val valid = WdttOfflineImportRecord(
+            sourceKey = "b".repeat(64),
+            username = "wdtt_bbbbbbbbbbbbbbbbbbbb",
+            displayName = "Family",
+            active = true,
+            activeKnown = true,
+            expiryNeedsReview = false,
+            boundDevices = 1,
+            billableDevices = 0,
+            extraDeviceMonthlyKopecks = 0,
+            sourceDeviceLimit = 5,
+            targetDeviceLimit = 5,
+            quotaBytes = 0,
+            trafficUsedBytes = 0,
+            trafficUsedKnown = false,
+            trafficUsedLabel = "",
+            maxDownMbps = 0.0,
+            maxUpMbps = 0.0,
+            requiresPasswordReset = true,
+            duplicate = false,
+            importable = true,
+            expiresAt = null,
+            deviceIds = emptyList(),
+        )
+        val api = WdttImportApi(baseUrlOverride = "not-a-valid-url")
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.offlineCommit(
+                    "admin-token", namespace, "standard", "idempotency-key-123456", key,
+                    listOf(valid.copy(username = "not-bound-to-fingerprint")),
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.offlineCommit(
+                    "admin-token", namespace, "standard", "idempotency-key-123456", key,
+                    listOf(valid.copy(activeKnown = false)),
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.offlineCommit(
+                    "admin-token", namespace, "standard", "idempotency-key-123456", key,
+                    listOf(valid.copy(active = false)),
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.offlineCommit(
+                    "admin-token", namespace, "standard", "idempotency-key-123456", key,
+                    listOf(valid.copy(maxDownMbps = Double.POSITIVE_INFINITY)),
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.offlineCommit(
+                    "admin-token", namespace, "standard", "idempotency-key-123456", key,
+                    listOf(valid.copy(duplicate = true)),
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.offlineCommit(
+                    "admin-token", namespace, "standard", "idempotency-key-123456", key,
+                    listOf(valid.copy(billableDevices = 1)),
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.offlineCommit(
+                    "admin-token", namespace, "standard", "idempotency-key-123456", key,
+                    listOf(valid.copy(boundDevices = 0, deviceIds = listOf("device-1"))),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun offlineCommitPostsSignedRecordsToTransactionalEndpoint() {
+        val server = MockWebServer()
+        val namespace = "offline-" + "a".repeat(32)
+        val key = javax.crypto.spec.SecretKeySpec(ByteArray(32) { (it + 3).toByte() }, "HmacSHA256")
+        val record = WdttOfflineImportRecord(
+            sourceKey = "b".repeat(64),
+            username = "wdtt_bbbbbbbbbbbbbbbbbbbb",
+            displayName = "Family",
+            active = true,
+            activeKnown = true,
+            expiryNeedsReview = false,
+            boundDevices = 1,
+            billableDevices = 0,
+            extraDeviceMonthlyKopecks = 0,
+            sourceDeviceLimit = 5,
+            targetDeviceLimit = 5,
+            quotaBytes = 0,
+            trafficUsedBytes = 0,
+            trafficUsedKnown = false,
+            trafficUsedLabel = "",
+            maxDownMbps = 0.0,
+            maxUpMbps = 0.0,
+            requiresPasswordReset = true,
+            duplicate = false,
+            importable = true,
+            expiresAt = null,
+            deviceIds = listOf("device-1"),
+        )
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse().setResponseCode(201).setBody(
+                    JSONObject().put("batch_id", "offline-batch").put("imported", 1)
+                        .put("accounts", JSONArray().put(JSONObject()
+                            .put("username", record.username)
+                            .put("setup_token", "s".repeat(48))
+                            .put("source_fingerprint", record.sourceKey)
+                            .put("setup_token_expires_at", "2027-01-01T00:00:00Z")
+                            .put("requires_device_reenrollment", true))).toString(),
+                ),
+            )
+            val api = WdttImportApi(baseUrlOverride = server.url("/").toString().trimEnd('/'))
+            val result = runBlocking {
+                api.offlineCommit("admin-token", namespace, "standard", "idempotency-key-123456", key, listOf(record))
+            }
+            assertEquals("offline-batch", result.batchId)
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/api/v1/admin/import/wdtt/offline/commit", request.path)
+            assertEquals("Bearer admin-token", request.getHeader("Authorization"))
+            val body = JSONObject(request.body.readUtf8())
+            assertEquals(namespace, body.getString("source_namespace"))
+            assertEquals("standard", body.getString("plan_id"))
+            val submitted = body.getJSONArray("records").getJSONObject(0)
+            assertEquals(record.sourceKey, submitted.getJSONObject("user").getString("source_key"))
+            assertEquals(
+                WdttOfflineImportSigner.sign(key, namespace, record),
+                submitted.getString("signature"),
+            )
+            assertEquals("device-1", submitted.getJSONObject("user").getJSONArray("device_ids").getString(0))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun offlineIdentityKeyUsesAuthenticatedNoRedirectPostWithExactNamespace() {
+        val server = MockWebServer()
+        val namespace = "offline-" + "e".repeat(32)
+        val keyHex = "f".repeat(64)
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    JSONObject().put("source_namespace", namespace)
+                        .put("identity_key", keyHex).toString(),
+                ),
+            )
+            val api = WdttImportApi(baseUrlOverride = server.url("/").toString().trimEnd('/'))
+            val key = runBlocking { api.offlineIdentityKey("admin-token", namespace) }
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/api/v1/admin/import/wdtt/offline/identity-key", request.path)
+            assertEquals("Bearer admin-token", request.getHeader("Authorization"))
+            assertEquals(namespace, JSONObject(request.body.readUtf8()).getString("source_namespace"))
+            assertEquals(keyHex, key.encoded.joinToString("") {
+                (it.toInt() and 0xff).toString(16).padStart(2, '0')
+            })
+            key.destroy()
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun offlineIdentityKeyRequiresMatchingNamespaceAndExactHexKey() {
+        val namespace = "offline-" + "a".repeat(32)
+        val keyHex = "0123456789abcdef".repeat(4)
+        val key = WdttImportApi.parseOfflineIdentityKey(
+            JSONObject().put("source_namespace", namespace).put("identity_key", keyHex),
+            namespace,
+        )
+        assertEquals("HmacSHA256", key.algorithm)
+        assertEquals(32, key.encoded.size)
+        assertEquals(keyHex, key.encoded.joinToString("") {
+            (it.toInt() and 0xff).toString(16).padStart(2, '0')
+        })
+        key.destroy()
+    }
+
+    @Test
+    fun offlineIdentityKeyRejectsNamespaceMismatchMalformedHexAndCoercion() {
+        val namespace = "offline-" + "b".repeat(32)
+        val validKey = "c".repeat(64)
+        val invalidResponses = listOf(
+            JSONObject().put("source_namespace", "offline-" + "d".repeat(32))
+                .put("identity_key", validKey),
+            JSONObject().put("source_namespace", namespace).put("identity_key", "g".repeat(64)),
+            JSONObject().put("source_namespace", namespace).put("identity_key", "c".repeat(63)),
+            JSONObject().put("source_namespace", namespace).put("identity_key", 123),
+            JSONObject().put("source_namespace", 123).put("identity_key", validKey),
+            JSONObject().put("identity_key", validKey),
+        )
+        invalidResponses.forEach { response ->
+            assertThrows(IOException::class.java) {
+                WdttImportApi.parseOfflineIdentityKey(response, namespace)
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            WdttImportApi.parseOfflineIdentityKey(
+                JSONObject().put("source_namespace", namespace).put("identity_key", validKey),
+                "offline-invalid",
+            )
+        }
+    }
 }

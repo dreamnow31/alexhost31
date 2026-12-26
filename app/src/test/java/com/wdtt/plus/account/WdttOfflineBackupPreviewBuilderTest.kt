@@ -73,9 +73,10 @@ class WdttOfflineBackupPreviewBuilderTest {
         )
 
         assertEquals(3, preview.totalClients)
-        assertEquals(1, preview.activeClients)
+        assertEquals(0, preview.activeClients)
         assertEquals(1, preview.expiredClients)
         assertEquals(1, preview.disabledClients)
+        assertEquals(1, preview.reviewClients)
         assertEquals(1, preview.boundDevices)
         assertEquals(1, preview.deviceRecords)
         assertEquals("Family device", preview.clients.first { it.label == "Family device" }.label)
@@ -88,6 +89,29 @@ class WdttOfflineBackupPreviewBuilderTest {
         assertFalse(rendered.contains("legacy-admin-secret"))
         assertFalse(rendered.contains("must-not-be-copied"))
         assertFalse(rendered.contains("192.0.2.1"))
+    }
+
+    @Test
+    fun sourceFingerprintMatchesServerWdttImportHmacContract() {
+        val namespace = "offline-" + "a".repeat(32)
+        val rawPasswordKey = "legacy-password-key"
+        val identityKeyBytes = ByteArray(32) { (it + 1).toByte() }
+        val identityKey = SecretKeySpec(identityKeyBytes, "HmacSHA256")
+        val database = """
+            {"main_password":"x","passwords":{"$rawPasswordKey":{"label":"Account","is_deactivated":false,"expires_at":null}},"devices":{}}
+        """.trimIndent().toByteArray()
+
+        val preview = WdttOfflineBackupPreviewBuilder.build(database, namespace, identityKey)
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(identityKey)
+        mac.update(namespace.toByteArray(Charsets.UTF_8))
+        mac.update(0)
+        val expected = mac.doFinal(rawPasswordKey.toByteArray(Charsets.UTF_8))
+            .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+
+        assertEquals(expected, preview.clients.single().sourceFingerprint)
+        assertEquals(64, preview.clients.single().sourceFingerprint.length)
+        identityKeyBytes.fill(0)
     }
 
     @Test
@@ -158,8 +182,9 @@ class WdttOfflineBackupPreviewBuilderTest {
             {
               "main_password":"x",
               "passwords":{
-                "client-a":{"label":"Alpha phone","device_id":"device-a"},
-                "client-b":{"label":"Beta tablet","is_deactivated":true}
+                "client-a":{"label":"Alpha phone","device_id":"device-a","is_deactivated":false,"expires_at":null,"max_devices":5,"devices_bound":1},
+                "client-b":{"label":"Beta tablet","is_deactivated":true,"expires_at":null},
+                "client-c":{"label":"Unknown status"}
               },
               "devices":{"device-a":{"name":"Pixel","model":"Android"}}
             }
@@ -171,7 +196,14 @@ class WdttOfflineBackupPreviewBuilderTest {
             asOfEpochSeconds = 1_798_000_000L,
         )
 
-        assertEquals(2, filterWdttOfflinePreviewClients(preview.clients, "", "all").size)
+        assertEquals(3, filterWdttOfflinePreviewClients(preview.clients, "", "all").size)
+        assertEquals(1, preview.reviewClients)
+        assertEquals("unknown", preview.clients.single { it.label == "Unknown status" }.accessStatus)
+        assertEquals(listOf("Alpha phone"), preview.clients.filter(::isWdttOfflinePreviewClientSelectable).map { it.label })
+        assertEquals(
+            listOf("Unknown status"),
+            filterWdttOfflinePreviewClients(preview.clients, "", "unknown").map { it.label },
+        )
         assertEquals(
             listOf("Alpha phone"),
             filterWdttOfflinePreviewClients(preview.clients, "pixel", "all").map { it.label },
@@ -186,4 +218,423 @@ class WdttOfflineBackupPreviewBuilderTest {
             filterWdttOfflinePreviewClients(preview.clients, "", "disabled").map { it.label },
         )
     }
+    @Test
+    fun expiredTimestampIsConclusiveEvenWhenActivationFlagIsMissing() {
+        val database = """
+            {"main_password":"x","passwords":{"client-secret":{"label":"Expired","expires_at":1760000000}},"devices":{}}
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "legacy-source",
+            SecretKeySpec(ByteArray(32) { 6 }, "HmacSHA256"),
+            asOfEpochSeconds = 1_798_000_000L,
+        )
+        assertEquals("expired", preview.clients.single().accessStatus)
+        assertEquals(1, preview.expiredClients)
+        assertEquals(0, preview.reviewClients)
+    }
+
+    @Test
+    fun truncatesDisplayMetadataByUtf8BytesWithoutSplittingSurrogatePairs() {
+        val longLabel = "К".repeat(120) + "😀"
+        val database = """
+            {"main_password":"x","passwords":{"client-secret":{"label":"$longLabel","is_deactivated":false,"expires_at":null}},"devices":{}}
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "legacy-source",
+            SecretKeySpec(ByteArray(32) { 8 }, "HmacSHA256"),
+        )
+        val label = preview.clients.single().label
+        assertTrue(label.toByteArray(Charsets.UTF_8).size <= 100)
+        assertFalse(label.any { Character.isSurrogate(it) })
+    }
+
+    @Test
+    fun rejectsOversizedRawDeviceIdentifiersBeforeFingerprinting() {
+        val database = """
+            {"main_password":"x","passwords":{"client-secret":{"device_id":"ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}},"devices":{}}
+        """.trimIndent().toByteArray()
+        try {
+            WdttOfflineBackupPreviewBuilder.build(
+                database,
+                "legacy-source",
+                SecretKeySpec(ByteArray(32) { 9 }, "HmacSHA256"),
+            )
+            throw AssertionError("oversized device identifier must be rejected")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
+    @Test
+    fun rejectsOversizedRawSourceKeysBeforeFingerprinting() {
+        val sourceKey = "s".repeat(257)
+        val database = """
+            {"main_password":"x","passwords":{"$sourceKey":{"label":"Account"}},"devices":{}}
+        """.trimIndent().toByteArray()
+        try {
+            WdttOfflineBackupPreviewBuilder.build(
+                database,
+                "legacy-source",
+                SecretKeySpec(ByteArray(32) { 10 }, "HmacSHA256"),
+            )
+            throw AssertionError("oversized source key must be rejected")
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
+    @Test
+    fun mapsAllowlistedOfflineCommitFieldsWithoutImportingSecrets() {
+        val database = """
+            {
+              "main_password":"admin-secret",
+              "passwords":{
+                "raw-client-key":{
+                  "label":"Imported account",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "devices_bound":2,
+                  "device_ids":["device-a","device-b"],
+                  "total_bytes":4096,
+                  "traffic_used_bytes":1234,
+                  "traffic_used_fmt":"1.2 KB",
+                  "max_down_mbps":12.5,
+                  "max_up_mbps":4.25,
+                  "password":"must-not-be-used",
+                  "wireguard_private_key":"must-not-be-used"
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "a".repeat(32),
+            SecretKeySpec(ByteArray(32) { 11 }, "HmacSHA256"),
+            asOfEpochSeconds = 1_798_000_000L,
+        )
+        val client = preview.clients.single()
+        assertTrue(isWdttOfflinePreviewClientSelectable(client))
+        assertTrue(client.activeKnown)
+        assertFalse(client.expiryNeedsReview)
+        assertTrue(client.neverExpires)
+        assertEquals(2, client.boundDevices)
+        assertEquals(listOf("device-a", "device-b"), client.deviceIds)
+        assertEquals(5, client.sourceDeviceLimit)
+        assertEquals(4096L, client.quotaBytesForImport)
+        assertEquals(1234L, client.trafficUsedBytes)
+        assertTrue(client.trafficUsedKnown)
+        assertEquals("1.2 KB", client.trafficUsedLabel)
+        assertEquals(12.5, client.maxDownMbps, 0.0)
+        assertEquals(4.25, client.maxUpMbps, 0.0)
+        assertFalse(client.toString().contains("raw-client-key"))
+        assertFalse(client.toString().contains("admin-secret"))
+        assertFalse(client.toString().contains("must-not-be-used"))
+    }
+
+
+    @Test
+    fun blocksImportWhenQuotaSemanticsCannotBePreserved() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "split-quota":{
+                  "label":"Split quota",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "limits":{"quota_mode":"split","download_quota_bytes":1000,"upload_quota_bytes":2000}
+                },
+                "held-quota":{
+                  "label":"Held quota",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "limits":{"quota_mode":"total","quota_bytes":3000,"quota_held":true}
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "b".repeat(32),
+            SecretKeySpec(ByteArray(32) { 12 }, "HmacSHA256"),
+        )
+        assertFalse(isWdttOfflinePreviewClientSelectable(preview.clients.first { it.label == "Split quota" }))
+        assertFalse(isWdttOfflinePreviewClientSelectable(preview.clients.first { it.label == "Held quota" }))
+    }
+
+
+    @Test
+    fun keepsUnsupportedDeviceLimitsVisibleButNotImportable() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "too-many-devices":{
+                  "label":"Legacy large limit",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":25,
+                  "devices_bound":21
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "c".repeat(32),
+            SecretKeySpec(ByteArray(32) { 13 }, "HmacSHA256"),
+        )
+        val client = preview.clients.single()
+        assertEquals(25, client.sourceDeviceLimit)
+        assertEquals(21, client.boundDevices)
+        assertFalse(isWdttOfflinePreviewClientSelectable(client))
+    }
+
+
+    @Test
+    fun mapsNestedQuotaOnlyWhenTheSourceDeclaresTotalQuotaMode() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "total-quota":{
+                  "label":"Total quota",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "limits":{"quota_mode":"total","quota_bytes":5000}
+                },
+                "ambiguous-quota":{
+                  "label":"Ambiguous quota",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "limits":{"quota_bytes":6000}
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "d".repeat(32),
+            SecretKeySpec(ByteArray(32) { 14 }, "HmacSHA256"),
+        )
+        val total = preview.clients.first { it.label == "Total quota" }
+        val ambiguous = preview.clients.first { it.label == "Ambiguous quota" }
+        assertEquals(5000L, total.quotaBytesForImport)
+        assertTrue(isWdttOfflinePreviewClientSelectable(total))
+        assertEquals(0L, ambiguous.quotaBytesForImport)
+        assertFalse(isWdttOfflinePreviewClientSelectable(ambiguous))
+    }
+
+
+    @Test
+    fun keepsOversizedDeviceIdListsVisibleButNotImportable() {
+        val ids = (1..21).joinToString(",") { "\"device-$it\"" }
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "many-devices":{
+                  "label":"Many devices",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":25,
+                  "device_ids":[$ids]
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "e".repeat(32),
+            SecretKeySpec(ByteArray(32) { 15 }, "HmacSHA256"),
+        )
+        val client = preview.clients.single()
+        assertEquals(21, client.deviceIds.size)
+        assertEquals(21, client.boundDevices)
+        assertFalse(isWdttOfflinePreviewClientSelectable(client))
+    }
+
+
+    @Test
+    fun blocksImportWhenQuotaRepresentationsConflict() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "conflicting-quota":{
+                  "label":"Conflicting quota",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "total_bytes":5000,
+                  "total_gb":0.000006,
+                  "limits":{"quota_mode":"total","quota_bytes":5000}
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "f".repeat(32),
+            SecretKeySpec(ByteArray(32) { 16 }, "HmacSHA256"),
+        )
+        val client = preview.clients.single()
+        assertFalse(client.quotaMetadataConsistent)
+        assertFalse(isWdttOfflinePreviewClientSelectable(client))
+    }
+
+
+    @Test
+    fun mapsNestedKilobitSpeedLimitsAndRejectsConflicts() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "nested-speed":{
+                  "label":"Nested speed",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "limits":{"download_kbps":12500,"upload_kbps":4250}
+                },
+                "conflicting-speed":{
+                  "label":"Conflicting speed",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "max_down_mbps":12.5,
+                  "limits":{"download_kbps":10000}
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "a".repeat(32),
+            SecretKeySpec(ByteArray(32) { 17 }, "HmacSHA256"),
+        )
+        val nested = preview.clients.first { it.label == "Nested speed" }
+        val conflict = preview.clients.first { it.label == "Conflicting speed" }
+        assertEquals(12.5, nested.maxDownMbps, 0.0)
+        assertEquals(4.25, nested.maxUpMbps, 0.0)
+        assertTrue(nested.speedMetadataConsistent)
+        assertTrue(isWdttOfflinePreviewClientSelectable(nested))
+        assertFalse(conflict.speedMetadataConsistent)
+        assertFalse(isWdttOfflinePreviewClientSelectable(conflict))
+    }
+
+
+    @Test
+    fun rejectsConflictingOfflineTrafficCounters() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "consistent-traffic":{
+                  "label":"Consistent traffic",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "down_bytes":100,
+                  "up_bytes":50,
+                  "traffic_used_bytes":150
+                },
+                "conflicting-traffic":{
+                  "label":"Conflicting traffic",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "traffic_used_bytes":100,
+                  "traffic_used":200
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "b".repeat(32),
+            SecretKeySpec(ByteArray(32) { 18 }, "HmacSHA256"),
+        )
+        val consistent = preview.clients.first { it.label == "Consistent traffic" }
+        val conflicting = preview.clients.first { it.label == "Conflicting traffic" }
+        assertEquals(150L, consistent.trafficUsedBytes)
+        assertTrue(consistent.trafficMetadataConsistent)
+        assertTrue(isWdttOfflinePreviewClientSelectable(consistent))
+        assertFalse(conflicting.trafficMetadataConsistent)
+        assertFalse(isWdttOfflinePreviewClientSelectable(conflicting))
+    }
+
+
+    @Test
+    fun treatsPartialDirectionalTrafficCountersAsUnknown() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "partial-traffic":{
+                  "label":"Partial traffic",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "down_bytes":100
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "d".repeat(32),
+            SecretKeySpec(ByteArray(32) { 20 }, "HmacSHA256"),
+        )
+        val client = preview.clients.single()
+        assertFalse(client.trafficUsedKnown)
+        assertEquals(0L, client.trafficUsedBytes)
+        assertTrue(isWdttOfflinePreviewClientSelectable(client))
+    }
+
+    @Test
+    fun treatsExplicitNullTrafficCountersAsUnknown() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "unknown-traffic":{
+                  "label":"Unknown traffic",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "down_bytes":null,
+                  "up_bytes":null,
+                  "traffic_used_bytes":null
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "c".repeat(32),
+            SecretKeySpec(ByteArray(32) { 19 }, "HmacSHA256"),
+        )
+        val client = preview.clients.single()
+        assertFalse(client.trafficUsedKnown)
+        assertEquals(0L, client.trafficUsedBytes)
+        assertTrue(isWdttOfflinePreviewClientSelectable(client))
+    }
+
+
 }
