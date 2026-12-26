@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"regexp"
 	"math"
+	"sort"
+	"strconv"
 	"strings"
 
 	"wg-turn-client/wdttimport"
@@ -75,16 +77,57 @@ func deriveWDTTOfflineIdentityKey(master []byte, namespace string) []byte {
 	return mac.Sum(nil)
 }
 
-func signWDTTOfflineImportRecord(key []byte, namespace, fingerprint, username string) string {
+func signWDTTOfflineImportRecord(key []byte, namespace string, user wdttimport.PreviewUser) string {
 	mac := hmac.New(sha256.New, key)
-	_, _ = mac.Write([]byte(namespace))
-	_, _ = mac.Write([]byte{0})
-	_, _ = mac.Write([]byte(fingerprint))
-	_, _ = mac.Write([]byte{0})
-	_, _ = mac.Write([]byte(username))
+	payload := wdttOfflineRecordSignaturePayload(namespace, user)
+	defer clear(payload)
+	_, _ = mac.Write(payload)
 	sum := mac.Sum(nil)
 	defer clear(sum)
 	return hex.EncodeToString(sum)
+}
+
+func wdttOfflineRecordSignaturePayload(namespace string, user wdttimport.PreviewUser) []byte {
+	fields := []string{
+		namespace,
+		user.SourceKey,
+		user.Username,
+		user.DisplayName,
+		strconv.FormatBool(user.Active),
+		strconv.FormatBool(user.ActiveKnown),
+		strconv.FormatBool(user.ExpiryNeedsReview),
+		strconv.Itoa(user.BoundDevices),
+		strconv.Itoa(user.BillableDevices),
+		strconv.FormatInt(user.ExtraDeviceMonthlyKopecks, 10),
+		strconv.Itoa(user.SourceDeviceLimit),
+		strconv.Itoa(user.TargetDeviceLimit),
+		strconv.FormatInt(user.QuotaBytes, 10),
+		strconv.FormatInt(user.TrafficUsedBytes, 10),
+		strconv.FormatBool(user.TrafficUsedKnown),
+		user.TrafficUsedLabel,
+		strconv.FormatUint(math.Float64bits(user.MaxDownMbps), 16),
+		strconv.FormatUint(math.Float64bits(user.MaxUpMbps), 16),
+		strconv.FormatBool(user.RequiresPasswordReset),
+		strconv.FormatBool(user.Duplicate),
+		strconv.FormatBool(user.Importable),
+	}
+	if user.ExpiresAt == nil {
+		fields = append(fields, "")
+	} else {
+		fields = append(fields, strconv.FormatInt(user.ExpiresAt.UTC().Unix(), 10))
+	}
+	deviceIDs := append([]string(nil), user.DeviceIDs...)
+	sort.Strings(deviceIDs)
+	fields = append(fields, strconv.Itoa(len(deviceIDs)))
+	fields = append(fields, deviceIDs...)
+	var payload []byte
+	for _, field := range fields {
+		encoded := []byte(field)
+		payload = strconv.AppendInt(payload, int64(len(encoded)), 10)
+		payload = append(payload, ':')
+		payload = append(payload, encoded...)
+	}
+	return payload
 }
 
 func verifyWDTTOfflineImportRecord(key []byte, namespace string, record WDTTOfflineImportRecord) bool {
@@ -94,9 +137,7 @@ func verifyWDTTOfflineImportRecord(key []byte, namespace string, record WDTTOffl
 		record.User.Username != "wdtt_"+record.User.SourceKey[:20] {
 		return false
 	}
-	expected, err := hex.DecodeString(signWDTTOfflineImportRecord(
-		key, namespace, record.User.SourceKey, record.User.Username,
-	))
+	expected, err := hex.DecodeString(signWDTTOfflineImportRecord(key, namespace, record.User))
 	if err != nil {
 		return false
 	}
