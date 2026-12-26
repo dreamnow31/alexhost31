@@ -129,6 +129,7 @@ internal object WdttOfflineBackupPreviewBuilder {
 
                 val quotaMode = exactString(limits, "quota_mode", "")
                 require(quotaMode.isEmpty() || quotaMode == "total" || quotaMode == "split")
+                val quotaHeld = exactBoolean(limits, "quota_held", false)
                 val quotaBytes = exactLong(limits, "quota_bytes", 0L)
                 val downloadQuota = exactLong(limits, "download_quota_bytes", 0L)
                 val uploadQuota = exactLong(limits, "upload_quota_bytes", 0L)
@@ -175,7 +176,7 @@ internal object WdttOfflineBackupPreviewBuilder {
                 val sourceDeviceLimitValue = exactLong(record, "max_devices", 0L)
                 require(sourceDeviceLimitValue in 0L..20L)
                 val sourceDeviceLimit = sourceDeviceLimitValue.toInt()
-                val totalBytes = exactLong(record, "total_bytes", 0L)
+                val totalBytes = exactLong(record, "total_bytes", quotaBytes)
                 val totalGb = exactDouble(record, "total_gb", 0.0)
                 require(totalBytes in 0L..MAX_QUOTA_BYTES && totalGb in 0.0..1_000_000.0)
                 val quotaBytesForImport = when {
@@ -190,11 +191,13 @@ internal object WdttOfflineBackupPreviewBuilder {
                 val trafficUsedBytes = when {
                     record.has("traffic_used_bytes") -> exactLong(record, "traffic_used_bytes", 0L)
                     record.has("traffic_used") -> exactLong(record, "traffic_used", 0L)
+                    limits.has("used_bytes") -> usedBytes
                     else -> Math.addExact(downBytes, upBytes)
                 }
                 require(trafficUsedBytes in 0L..((1L shl 61) - 1))
                 val trafficUsedKnown = record.has("traffic_used_bytes") ||
-                    record.has("traffic_used") || record.has("down_bytes") || record.has("up_bytes")
+                    record.has("traffic_used") || limits.has("used_bytes") ||
+                    record.has("down_bytes") || record.has("up_bytes")
                 val trafficUsedLabel = safeTrafficLabel(exactString(record, "traffic_used_fmt", ""))
                 val maxDownMbps = exactDouble(record, "max_down_mbps", 0.0)
                 val maxUpMbps = exactDouble(record, "max_up_mbps", 0.0)
@@ -223,7 +226,9 @@ internal object WdttOfflineBackupPreviewBuilder {
                 val importable = status == "active" &&
                     sourceDeviceLimit in 1..20 &&
                     boundDevices <= sourceDeviceLimit &&
-                    boundDevices <= 20
+                    boundDevices <= 20 &&
+                    quotaMode != "split" &&
+                    !quotaHeld
                 when (status) {
                     "active" -> active++
                     "expired" -> expired++
@@ -252,7 +257,7 @@ internal object WdttOfflineBackupPreviewBuilder {
                     uploadUsedBytes = uploadUsed,
                     downloadKbps = downloadKbps,
                     uploadKbps = uploadKbps,
-                    quotaHeld = exactBoolean(limits, "quota_held", false),
+                    quotaHeld = quotaHeld,
                     trafficDays = trafficArray.length(),
                     activeKnown = statusKnown,
                     expiryNeedsReview = !expiryKnown,
