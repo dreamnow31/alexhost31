@@ -346,4 +346,4 @@ class TunnelAutomationPolicyTest {
             manualDisconnectSuppressed = false,
         ))
     }
-
+}
