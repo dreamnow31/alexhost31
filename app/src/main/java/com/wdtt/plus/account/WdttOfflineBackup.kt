@@ -3,13 +3,11 @@ package com.wdtt.plus.account
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import java.time.OffsetDateTime
 import java.util.Base64
-import java.util.Locale
 import java.util.zip.GZIPInputStream
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -20,6 +18,10 @@ import javax.crypto.spec.SecretKeySpec
 internal const val MAX_WDTT_BACKUP_DOCUMENT_BYTES = 24_000_000
 private const val MAX_WDTT_BACKUP_PLAINTEXT_BYTES = 16_000_000
 private const val MAX_WDTT_DATABASE_BYTES = 5_000_000
+
+private class WipingOutputStream : ByteArrayOutputStream() {
+    fun wipe() { buf.fill(0); reset() }
+}
 
 /**
  * Decrypts a TARVIS server-backup wrapper locally and returns only its verified
@@ -121,7 +123,7 @@ internal object WdttOfflineBackup {
             val lines = wg.toString(Charsets.UTF_8).trim().split(Regex("\\s+"))
             require(lines.size == 4 && lines.all { line ->
                 val decoded = runCatching { Base64.getDecoder().decode(line) }.getOrNull()
-                val valid = decoded?.size == 32 && Base64.getEncoder().encodeToString(decoded) == line
+                val valid = decoded != null && decoded.size == 32 && Base64.getEncoder().encodeToString(decoded) == line
                 decoded?.fill(0)
                 valid
             })
@@ -213,7 +215,7 @@ internal object WdttOfflineBackup {
     }
 
     private fun readGzipBounded(compressed: ByteArray, maxBytes: Int): ByteArray {
-        val output = ByteArrayOutputStream()
+        val output = WipingOutputStream()
         val buffer = ByteArray(8192)
         try {
             GZIPInputStream(ByteArrayInputStream(compressed)).use { input ->
@@ -231,8 +233,7 @@ internal object WdttOfflineBackup {
             return output.toByteArray()
         } finally {
             buffer.fill(0)
-            output.toByteArray().fill(0)
-            output.reset()
+            output.wipe()
         }
     }
 
@@ -247,12 +248,14 @@ internal object WdttOfflineBackup {
         val host = value.trim().removeSuffix(".")
         if (host.isEmpty() || host.length > 253 || host.any { it.isWhitespace() || it in "/\\\\\u0000" }) return false
         if (host.matches(Regex("[0-9.]+"))) {
-            return host.split('.').size == 4 && host.split('.').all { it.toIntOrNull() in 0..255 }
+            val octets = host.split('.').map { it.toIntOrNull() ?: return false }
+            return octets.size == 4 && octets.all { it in 0..255 }
         }
         return host.split('.').all { label ->
             label.length in 1..63 &&
-                label.first().isLetterOrDigit() && label.last().isLetterOrDigit() &&
-                label.all { it.isLetterOrDigit() || it == '-' }
+                label.first().let { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' } &&
+                label.last().let { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' } &&
+                label.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' }
         }
     }
 }
