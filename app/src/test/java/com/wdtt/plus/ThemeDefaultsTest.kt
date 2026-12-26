@@ -166,7 +166,7 @@ class ThemeDefaultsTest {
     }
 
     @Test
-    fun themeMigrationUsesMidnightDefaultsForFreshInstallWithoutPreferences() {
+    fun themeMigrationUsesBrightDefaultsForFreshInstallWithoutPreferences() {
         val prefs = mutablePreferencesOf()
         SettingsStore.initializeThemePreferenceDefaults(
             prefs,
@@ -174,7 +174,7 @@ class ThemeDefaultsTest {
         )
         val values = prefs.asMap().entries.associate { it.key.name to it.value }
         assertEquals("dark", values["theme_mode"])
-        assertEquals("anime-aero", values["theme_palette"])
+        assertEquals("bright", values["theme_palette"])
         assertEquals(false, values["is_dynamic_color"])
     }
     @Test
