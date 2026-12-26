@@ -73,7 +73,6 @@ import com.wdtt.plus.account.filterWdttOfflinePreviewClients
 import com.wdtt.plus.account.isWdttOfflinePreviewClientSelectable
 import com.wdtt.plus.account.WdttOfflineBackupPreviewBuilder
 import com.wdtt.plus.account.WdttOfflineImportRecord
-import com.wdtt.plus.account.WdttOfflineImportSigner
 import com.wdtt.plus.account.WdttIdentityKey
 import com.wdtt.plus.account.stableWdttOfflineSourceId
 import com.wdtt.plus.account.WdttOfflinePreview
@@ -567,14 +566,14 @@ internal fun WdttImportWizard(
                                     .filterNot { selectedOfflineFingerprints.contains(it) }
                                     .forEach { selectedOfflineFingerprints.add(it) }
                             },
-                            enabled = filteredOfflineClients.any(::isWdttOfflinePreviewClientSelectable),
+                            enabled = !offlineCommitUnknown && filteredOfflineClients.any(::isWdttOfflinePreviewClientSelectable),
                         ) { Text("Выбрать видимые") }
                         TextButton(
                             onClick = {
                                 val visible = filteredOfflineClients.map { it.sourceFingerprint }.toSet()
                                 selectedOfflineFingerprints.removeAll { it in visible }
                             },
-                            enabled = filteredOfflineClients.any { selectedOfflineFingerprints.contains(it.sourceFingerprint) },
+                            enabled = !offlineCommitUnknown && filteredOfflineClients.any { selectedOfflineFingerprints.contains(it.sourceFingerprint) },
                         ) { Text("Снять выбор") }
                     }
                     if (filteredOfflineClients.isEmpty()) {
@@ -594,7 +593,7 @@ internal fun WdttImportWizard(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Checkbox(
                                             checked = selectedOfflineFingerprints.contains(user.sourceFingerprint),
-                                            enabled = isWdttOfflinePreviewClientSelectable(user),
+                                            enabled = !offlineCommitUnknown && isWdttOfflinePreviewClientSelectable(user),
                                             onCheckedChange = { checked ->
                                                 if (checked) {
                                                     if (!selectedOfflineFingerprints.contains(user.sourceFingerprint)) {
@@ -749,6 +748,10 @@ internal fun WdttImportWizard(
                                                         deviceIds = user.deviceIds,
                                                     )
                                                 }
+                                                committedSourceNamespace = namespace
+                                                recoverySourceKeys = chosen.map { it.sourceFingerprint }
+                                                recoveryPendingKeys = recoverySourceKeys
+                                                commitOutcomeUnknown = true
                                                 offlineCommitUnknown = true
                                                 val result = api.offlineCommit(
                                                     adminAccessToken = token,
@@ -760,19 +763,18 @@ internal fun WdttImportWizard(
                                                 )
                                                 committed = result.accounts
                                                 committedSourceNamespace = namespace
-                                                recoverySourceKeys = chosen.map { it.sourceFingerprint }
-                                                recoveryPendingKeys = recoverySourceKeys
                                                 recoveryAccounts = emptyList()
                                                 recoveryCompletedWithTokens = false
                                                 recoveryNotFoundCount = 0
                                                 recoveryAlreadyActiveCount = 0
                                                 offlineCommitUnknown = false
+                                                commitOutcomeUnknown = false
                                                 offlinePreview = null
                                                 selectedOfflineFingerprints.clear()
                                                 status = "Импортировано аккаунтов: " + result.imported + ". Сохраните одноразовые токены для соответствующих пользователей."
                                             } catch (failure: Exception) {
                                                 val code = (failure as? AccountApiException)?.httpStatusCode
-                                                if (code != null && code in 400..499 && code != 408 && code != 429) {
+                                                if (code != null && code in 400..499 && code != 408 && code != 409 && code != 429) {
                                                     offlineCommitUnknown = false
                                                 } else {
                                                     offlineCommitUnknown = true
@@ -793,6 +795,16 @@ internal fun WdttImportWizard(
                         )
                     }
                 }
+            }
+        }
+
+        if (commitOutcomeUnknown && recoveryPendingKeys.isNotEmpty() && adminToken != null) {
+            Button(
+                enabled = !loading,
+                onClick = { recoverPendingTokens() },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Проверить результат импорта и восстановить токены (" + recoveryPendingKeys.size + ")")
             }
         }
 
