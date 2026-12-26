@@ -14,7 +14,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: account-api-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  # Give every commit and trigger its own slot; GitHub replaces an older pending run
+  # when multiple commits share a branch-only concurrency group.
+  group: account-api-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
