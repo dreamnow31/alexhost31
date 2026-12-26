@@ -115,3 +115,18 @@ func TestAdminRegionListingRequiresAdminAndReturnsAvailableTargets(t *testing.T)
 		t.Fatalf("region response omitted target: %s", rec.Body.String())
 	}
 }
+
+func TestAdminTarvisImportStagingRejectsDuplicateSourceRecordDigests(t *testing.T) {
+	_, base := testAPI(t)
+	store := &tarvisImportHTTPTestStore{AccountStore: base, allowed: true}
+	handler := NewHTTPHandler(store)
+	body := `{"target_region_id":"de","idempotency_key":"tarvis-http-duplicate-01","source_format_version":4,"clients":[{"target_plan_id":"tarvis-basic","duration_days":30,"source_label":"one","source_record_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","source_status":"active"},{"target_plan_id":"tarvis-basic","duration_days":30,"source_label":"two","source_record_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","source_status":"active"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer admin-session-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s, want 400", rec.Code, rec.Body.String())
+	}
+}
+
