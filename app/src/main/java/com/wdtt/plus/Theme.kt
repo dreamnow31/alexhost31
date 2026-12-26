@@ -192,14 +192,14 @@ private val BrightDarkColorScheme = darkColorScheme(
 
 /** AlexHost31 Anime Aero: midnight surfaces with restrained neon-blue accents. */
 private val AnimeAeroDarkColorScheme = darkColorScheme(
-    primary = Color(0xFF75C8FF),
-    onPrimary = Color(0xFF002B45),
-    primaryContainer = Color(0xFF064B73),
-    onPrimaryContainer = Color(0xFFD1EFFF),
-    secondary = Color(0xFF9ABEFF),
-    onSecondary = Color(0xFF142B4D),
-    secondaryContainer = Color(0xFF293F66),
-    onSecondaryContainer = Color(0xFFDCE6FF),
+    primary = Color(0xFF1685FF),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF0B3F78),
+    onPrimaryContainer = Color(0xFFD9EBFF),
+    secondary = Color(0xFF69B5FF),
+    onSecondary = Color(0xFF082B50),
+    secondaryContainer = Color(0xFF173B63),
+    onSecondaryContainer = Color(0xFFDCEBFF),
     tertiary = Color(0xFF9BE7F5),
     onTertiary = Color(0xFF003640),
     tertiaryContainer = Color(0xFF07515D),
@@ -218,8 +218,8 @@ private val AnimeAeroDarkColorScheme = darkColorScheme(
     onErrorContainer = Color(0xFFFFDAD6),
     inverseSurface = Color(0xFFE7F2FF),
     inverseOnSurface = Color(0xFF1B2737),
-    inversePrimary = Color(0xFF17618D),
-    surfaceTint = Color(0xFF75C8FF),
+    inversePrimary = Color(0xFF176FC4),
+    surfaceTint = Color(0xFF1685FF),
 )
 
 private val AnimeAeroLightColorScheme = lightColorScheme(
