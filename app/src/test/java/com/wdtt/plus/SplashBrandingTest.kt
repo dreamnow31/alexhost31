@@ -36,7 +36,7 @@ class SplashBrandingTest {
 
 
     @Test
-    fun standardAndRoundLauncherIconsUseTheInsetAnimeForeground() {
+    fun standardAndRoundLauncherIconsUseTheAlexHost31AdaptiveForeground() {
         listOf("ic_launcher.xml", "ic_launcher_round.xml").forEach { resourceName ->
             val launcher = parseResource("mipmap-anydpi-v26/$resourceName")
             val background = launcher.getElementsByTagName("background").item(0) as Element
@@ -49,7 +49,7 @@ class SplashBrandingTest {
             )
             assertEquals(
                 "$resourceName foreground",
-                "@drawable/ic_launcher_anime_foreground",
+                "@drawable/ic_alexhost31_adaptive",
                 foreground.getAttribute("android:drawable"),
             )
             assertEquals(
@@ -59,50 +59,35 @@ class SplashBrandingTest {
             )
         }
 
-        val animeForeground = parseResource("drawable/ic_launcher_anime_foreground.xml")
-            .documentElement
-        listOf("android:insetLeft", "android:insetTop", "android:insetRight", "android:insetBottom")
-            .forEach { attribute ->
-                assertEquals(
-                    "$attribute keeps the artwork in the adaptive safe area",
-                    "22dp",
-                    animeForeground.getAttribute(attribute),
-                )
-            }
-        val bitmap = animeForeground.getElementsByTagName("bitmap").item(0) as Element
-        assertEquals("@drawable/ic_alexhost31_anime_brand", bitmap.getAttribute("android:src"))
-        assertEquals("fill", bitmap.getAttribute("android:gravity"))
+        val foreground = parseResource("drawable/ic_alexhost31_adaptive.xml").documentElement
+        assertEquals("vector", foreground.tagName)
     }
 
 
     @Test
-    fun legacyLauncherFallbackUsesInsetAlexHost31AnimeArtwork() {
+    fun legacyLauncherFallbackUsesDedicated48DpAlexHost31Vector() {
         listOf("ic_launcher.xml", "ic_launcher_round.xml").forEach { resourceName ->
             val fallback = parseResource("mipmap-anydpi/$resourceName").documentElement
+            assertEquals("inset", fallback.tagName)
+            assertEquals(
+                "$resourceName drawable",
+                "@drawable/ic_alexhost31_legacy",
+                fallback.getAttribute("android:drawable"),
+            )
             listOf(
                 "android:insetLeft",
                 "android:insetTop",
                 "android:insetRight",
                 "android:insetBottom",
             ).forEach { attribute ->
-                assertEquals(
-                    "$resourceName $attribute",
-                    "22dp",
-                    fallback.getAttribute(attribute),
-                )
+                assertEquals("$resourceName $attribute", "0dp", fallback.getAttribute(attribute))
             }
-            val bitmap = fallback.getElementsByTagName("bitmap").item(0) as Element
-            assertEquals(
-                "$resourceName bitmap source",
-                "@drawable/ic_alexhost31_anime_brand",
-                bitmap.getAttribute("android:src"),
-            )
-            assertEquals(
-                "$resourceName bitmap gravity",
-                "fill",
-                bitmap.getAttribute("android:gravity"),
-            )
         }
+
+        val legacy = parseResource("drawable/ic_alexhost31_legacy.xml").documentElement
+        assertEquals("vector", legacy.tagName)
+        assertEquals("48dp", legacy.getAttribute("android:width"))
+        assertEquals("48dp", legacy.getAttribute("android:height"))
     }
 
     @Test
