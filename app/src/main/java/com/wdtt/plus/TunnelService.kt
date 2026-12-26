@@ -1441,6 +1441,9 @@ class TunnelService : Service() {
             if (reason.isUserInitiated) requestedStopReason = reason
             return
         }
+        // Capture the active profile/mode before stop cleanup clears both values.
+        val stoppedProfileIndex = connectionProfileIndex ?: TunnelManager.activeTunnelProfile.value
+        val stoppedTunnelMode = lastStartParams?.mode ?: TunnelManager.activeMode.value
         clearSleepWakeResult()
         sleepPausedByPolicy = false
         cancelSleepExecution()
@@ -1457,8 +1460,6 @@ class TunnelService : Service() {
         invalidatePendingStart()
         val effectiveReason = requestedStopReason ?: reason
         requestedStopReason = effectiveReason
-        val stoppedProfileIndex = connectionProfileIndex ?: TunnelManager.activeTunnelProfile.value
-        val stoppedTunnelMode = lastStartParams?.mode ?: TunnelManager.activeMode.value
         val shouldStartPrimaryFallback = shouldFallbackToPrimaryVpnProfile(
             reason = effectiveReason,
             tunnelMode = stoppedTunnelMode,
