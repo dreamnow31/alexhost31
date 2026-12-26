@@ -64,16 +64,11 @@ func NewClient(baseURL, username, password string, supplied *http.Client) (*Clie
   transport.DialContext=func(ctx context.Context,network,address string)(net.Conn,error) {
    host,port,splitErr:=net.SplitHostPort(address)
    if splitErr!=nil { return nil,errors.New("invalid WDTT destination") }
-   ips,lookupErr:=net.DefaultResolver.LookupIPAddr(ctx,host)
-   if lookupErr!=nil || len(ips)==0 { return nil,errors.New("WDTT destination could not be resolved") }
-   for _,candidate:=range ips {
-    if !isPublicWDTTIP(candidate.IP) {
-     return nil,errors.New("WDTT destination must resolve only to public IP addresses")
-    }
-   }
+   ips,resolveErr:=resolvePublicWDTTAddresses(ctx,host,net.DefaultResolver.LookupIPAddr)
+   if resolveErr!=nil { return nil,resolveErr }
    dialer:=&net.Dialer{Timeout:8*time.Second,KeepAlive:30*time.Second}
    for _,candidate:=range ips {
-    conn,dialErr:=dialer.DialContext(ctx,network,net.JoinHostPort(candidate.IP.String(),port))
+    conn,dialErr:=dialer.DialContext(ctx,network,net.JoinHostPort(candidate.String(),port))
     if dialErr==nil { return conn,nil }
    }
    return nil,errors.New("could not connect to WDTT destination")
@@ -94,6 +89,26 @@ func NewClient(baseURL, username, password string, supplied *http.Client) (*Clie
  return &Client{baseURL:u,username:username,password:password,http:hc},nil
 }
 
+
+
+func resolvePublicWDTTAddresses(
+ ctx context.Context,
+ host string,
+ lookup func(context.Context,string)([]net.IPAddr,error),
+) ([]net.IP,error) {
+ ips,err:=lookup(ctx,host)
+ if err!=nil || len(ips)==0 {
+  return nil,errors.New("WDTT destination could not be resolved")
+ }
+ validated:=make([]net.IP,0,len(ips))
+ for _,candidate:=range ips {
+  if !isPublicWDTTIP(candidate.IP) {
+   return nil,errors.New("WDTT destination must resolve only to public IP addresses")
+  }
+  validated=append(validated,append(net.IP(nil),candidate.IP...))
+ }
+ return validated,nil
+}
 
 func isPublicWDTTIP(ip net.IP) bool {
  addr,ok:=netip.AddrFromSlice(ip)
