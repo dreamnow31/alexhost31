@@ -69,12 +69,19 @@ internal class TunnelAutomationJournal(private val persistence: TunnelAutomation
     fun snapshot(): TunnelAutomationState = persistence.read()
 
     @Synchronized
-    fun start(profile: Int, bootCount: Int, elapsedMs: Long): TunnelAutomationState {
+    fun start(
+        profile: Int,
+        bootCount: Int,
+        elapsedMs: Long,
+        preferredProfile: Int? = null,
+    ): TunnelAutomationState {
         require(profile in 0 until VPN_PROFILE_COUNT)
+        val preferred = preferredProfile ?: profile
+        require(preferred in 0 until VPN_PROFILE_COUNT)
         val old = persistence.read()
         return old.copy(profile = profile, generation = old.generation + 1L,
             bootCount = bootCount, restartElapsedMs = elapsedMs, confirmed = false,
-            lastProfile = profile, bootRestorePending = false).also(persistence::write)
+            lastProfile = preferred, bootRestorePending = false).also(persistence::write)
     }
 
     /** Start a temporary fallback without replacing the user's preferred profile. */
