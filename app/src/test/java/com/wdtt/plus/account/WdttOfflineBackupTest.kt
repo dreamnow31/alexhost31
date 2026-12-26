@@ -20,8 +20,10 @@ class WdttOfflineBackupTest {
     @Test
     fun decryptsOnlyVerifiedDatabaseFromValidServerBackup() {
         val database = """{"passwords":{"client-a":{"device_id":"","bind_history":[]}}}""".toByteArray()
-        val decoded = WdttOfflineBackup.decryptServerBackup(encryptedFixture(database), "test-backup-password".toCharArray())
+        val password = "test-backup-password".toCharArray()
+        val decoded = WdttOfflineBackup.decryptServerBackup(encryptedFixture(database), password)
         try {
+            assertTrue(password.all { it == '\\u0000' })
             assertArrayEquals(database, decoded)
             assertFalse(decoded.toString(Charsets.UTF_8).contains("wireguard"))
         } finally {
@@ -33,9 +35,11 @@ class WdttOfflineBackupTest {
     @Test
     fun wrongPasswordAndAuthenticatedCiphertextTamperingFailClosed() {
         val fixture = encryptedFixture("""{"passwords":{}}""".toByteArray())
+        val wrongPassword = "wrong-password".toCharArray()
         assertThrows(IllegalArgumentException::class.java) {
-            WdttOfflineBackup.decryptServerBackup(fixture, "wrong-password".toCharArray())
+            WdttOfflineBackup.decryptServerBackup(fixture, wrongPassword)
         }
+        assertTrue(wrongPassword.all { it == '\\u0000' })
         val tampered = fixture.copyOf()
         val envelope = JSONObject(tampered.toString(Charsets.UTF_8))
         val encrypted = Base64.getDecoder().decode(envelope.getString("data"))
