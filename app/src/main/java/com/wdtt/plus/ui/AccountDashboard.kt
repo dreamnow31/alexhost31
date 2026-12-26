@@ -113,6 +113,7 @@ fun AccountDashboard(
     val sessionStore = remember { AccountSessionStore(context) }
     var accessToken by remember { mutableStateOf<String?>(null) }
     var isSessionLoading by remember { mutableStateOf(true) }
+    var isDashboardLoading by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<AccountSummary?>(null) }
     var tariffs by remember { mutableStateOf<AccountTariffs?>(null) }
     var plans by remember { mutableStateOf<List<AccountPlan>>(emptyList()) }
@@ -141,6 +142,7 @@ fun AccountDashboard(
         if (error is AccountApiException && error.httpStatusCode == 401) {
             withContext(Dispatchers.IO) { sessionStore.clear() }
             accessToken = null
+            isDashboardLoading = false
             password = ""
             passwordVisible = false
             summary = null
@@ -198,33 +200,43 @@ fun AccountDashboard(
     }
 
     LaunchedEffect(accessToken) {
-        val token = accessToken ?: return@LaunchedEffect
-        if (withContext(Dispatchers.IO) { sessionStore.readDeviceId() } == null) {
-            val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
-                ?.takeIf { it.length >= 16 }
-            if (deviceKey != null) {
-                val registered = try {
-                    api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" })
-                } catch (error: Exception) {
-                    if (error is CancellationException) throw error
-                    null
-                }
-                if (registered != null) {
-                    withContext(Dispatchers.IO) { sessionStore.writeDeviceId(registered.id) }
+        val token = accessToken
+        if (token == null) {
+            isDashboardLoading = false
+            return@LaunchedEffect
+        }
+        isDashboardLoading = true
+        try {
+            if (withContext(Dispatchers.IO) { sessionStore.readDeviceId() } == null) {
+                val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                    ?.takeIf { it.length >= 16 }
+                if (deviceKey != null) {
+                    val registered = try {
+                        api.registerDevice(token, deviceKey, Build.MODEL.ifBlank { "Android" })
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        null
+                    }
+                    if (registered != null) {
+                        withContext(Dispatchers.IO) { sessionStore.writeDeviceId(registered.id) }
+                    }
                 }
             }
-        }
-        try {
             val accountData = Triple(api.summary(token), api.tariffs(token), api.catalog())
             val accountDevices = api.devices(token)
             val (accountSummary, accountTariffs, planCatalog) = accountData
             summary = accountSummary; tariffs = accountTariffs; plans = planCatalog
             devices = accountDevices.devices; devicePolicy = accountDevices; errorMessage = null
             refreshLocations(token)
-            refreshBillingHistory(token)
+            if (shouldContinueAccountRefresh(accessToken, token)) {
+                refreshBillingHistory(token)
+            }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             handleAccountError(error, "Не удалось загрузить данные кабинета.")
+        } finally {
+            // An older request must not hide a newer account session's loading state.
+            if (shouldFinishAccountDashboardLoad(accessToken, token)) isDashboardLoading = false
         }
     }
 
@@ -362,6 +374,20 @@ fun AccountDashboard(
                 ) {
                     Icon(Icons.Filled.Refresh, contentDescription = "Обновить")
                     Text("Обновить")
+                }
+            }
+            if (isDashboardLoading) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text(
+                        "Загружаем данные личного кабинета…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             SummaryPair(
@@ -1123,3 +1149,10 @@ internal fun formatBillingHistoryAmount(item: AccountBillingHistoryItem): String
 
 internal fun deviceRevocationConfirmationMessage(displayName: String): String =
     "Устройство «$displayName» потеряет доступ к аккаунту и VPN. Это действие не удаляет сам аккаунт. Продолжить?"
+
+
+internal fun shouldContinueAccountRefresh(currentToken: String?, requestedToken: String): Boolean =
+    currentToken == requestedToken
+
+internal fun shouldFinishAccountDashboardLoad(currentToken: String?, requestedToken: String): Boolean =
+    currentToken == null || currentToken == requestedToken
