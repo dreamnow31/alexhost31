@@ -134,6 +134,10 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request.RequestSHA256 = sha256.Sum256(canonical)
+	if err := validateTarvisImportStageRequest(request); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid TARVIS import metadata")
+		return
+	}
 
 	operation, err := store.StageTarvisImport(token, request)
 	if err != nil {
@@ -146,9 +150,6 @@ func (a *API) adminStageTarvisImport(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, "target tariff is unavailable")
 		case errors.Is(err, ErrInvalidAccountSession):
 			writeError(w, http.StatusUnauthorized, "administrator session expired or revoked")
-		case strings.Contains(strings.ToLower(err.Error()), "invalid"),
-			strings.Contains(strings.ToLower(err.Error()), "unsupported"):
-			writeError(w, http.StatusBadRequest, "invalid TARVIS import metadata")
 		default:
 			writeError(w, http.StatusInternalServerError, "could not stage TARVIS import")
 		}
