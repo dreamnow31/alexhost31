@@ -6,8 +6,10 @@ import (
  "errors"
  "fmt"
  "io"
+ "net"
  "net/http"
  "net/http/cookiejar"
+ "net/netip"
  "net/url"
  "strings"
  "time"
@@ -54,10 +56,25 @@ func NewClient(baseURL, username, password string, supplied *http.Client) (*Clie
  var hc *http.Client
  if supplied==nil {
   jar,_:=cookiejar.New(nil)
-  hc=&http.Client{Jar:jar,Timeout:12*time.Second}
+  hc=&http.Client{Jar:jar,Timeout:12*time.Second,Transport:newSecureWDTTTransport(http.DefaultTransport.(*http.Transport))}
  } else {
   copyClient:=*supplied
   if copyClient.Timeout==0 { copyClient.Timeout=12*time.Second }
+  baseTransport:=http.DefaultTransport.(*http.Transport)
+  if supplied.Transport!=nil {
+   customTransport,ok:=supplied.Transport.(*http.Transport)
+   if !ok { return nil,errors.New("custom WDTT transport must use the standard HTTP transport") }
+   baseTransport=customTransport
+  }
+  if baseTransport.TLSClientConfig!=nil {
+   if baseTransport.TLSClientConfig.InsecureSkipVerify {
+    return nil,errors.New("WDTT transport cannot disable TLS certificate verification")
+   }
+   if serverName:=baseTransport.TLSClientConfig.ServerName; serverName!="" && !strings.EqualFold(serverName,u.Hostname()) {
+    return nil,errors.New("WDTT transport TLS server name must match the panel host")
+   }
+  }
+  copyClient.Transport=newSecureWDTTTransport(baseTransport)
   hc=&copyClient
   if hc.Jar==nil { jar,_:=cookiejar.New(nil); hc.Jar=jar }
  }
@@ -68,6 +85,81 @@ func NewClient(baseURL, username, password string, supplied *http.Client) (*Clie
   return nil
  }
  return &Client{baseURL:u,username:username,password:password,http:hc},nil
+}
+
+
+
+func newSecureWDTTTransport(base *http.Transport) *http.Transport {
+ transport:=base.Clone()
+ transport.Proxy=nil
+ transport.DialTLS=nil
+ transport.DialTLSContext=nil
+ transport.DialContext=func(ctx context.Context,network,address string)(net.Conn,error) {
+  host,port,splitErr:=net.SplitHostPort(address)
+  if splitErr!=nil { return nil,errors.New("invalid WDTT destination") }
+  ips,resolveErr:=resolvePublicWDTTAddresses(ctx,host,net.DefaultResolver.LookupIPAddr)
+  if resolveErr!=nil { return nil,resolveErr }
+  dialer:=&net.Dialer{Timeout:8*time.Second,KeepAlive:30*time.Second}
+  for _,candidate:=range ips {
+   conn,dialErr:=dialer.DialContext(ctx,network,net.JoinHostPort(candidate.String(),port))
+   if dialErr==nil { return conn,nil }
+  }
+  return nil,errors.New("could not connect to WDTT destination")
+ }
+ return transport
+}
+
+func resolvePublicWDTTAddresses(
+ ctx context.Context,
+ host string,
+ lookup func(context.Context,string)([]net.IPAddr,error),
+) ([]net.IP,error) {
+ ips,err:=lookup(ctx,host)
+ if err!=nil || len(ips)==0 {
+  return nil,errors.New("WDTT destination could not be resolved")
+ }
+ validated:=make([]net.IP,0,len(ips))
+ for _,candidate:=range ips {
+  if !isPublicWDTTIP(candidate.IP) {
+   return nil,errors.New("WDTT destination must resolve only to public IP addresses")
+  }
+  validated=append(validated,append(net.IP(nil),candidate.IP...))
+ }
+ return validated,nil
+}
+
+func isPublicWDTTIP(ip net.IP) bool {
+ addr,ok:=netip.AddrFromSlice(ip)
+ if !ok { return false }
+ addr=addr.Unmap()
+ if !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.IsLoopback() ||
+  addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsUnspecified() ||
+  addr.IsMulticast() {
+  return false
+ }
+ // Shared, documentation, translation, relay, discard-only, benchmarking, and
+ // protocol-assignment ranges are not valid public panel destinations either.
+ blocked:=[]netip.Prefix{
+  netip.MustParsePrefix("100.64.0.0/10"),
+  netip.MustParsePrefix("192.0.0.0/24"),
+  netip.MustParsePrefix("192.0.2.0/24"),
+  netip.MustParsePrefix("192.88.99.0/24"),
+  netip.MustParsePrefix("198.18.0.0/15"),
+  netip.MustParsePrefix("198.51.100.0/24"),
+  netip.MustParsePrefix("203.0.113.0/24"),
+  netip.MustParsePrefix("240.0.0.0/4"),
+  netip.MustParsePrefix("64:ff9b::/96"),
+  netip.MustParsePrefix("64:ff9b:1::/48"),
+  netip.MustParsePrefix("100::/64"),
+  netip.MustParsePrefix("2001::/23"),
+  netip.MustParsePrefix("2001:db8::/32"),
+  netip.MustParsePrefix("2002::/16"),
+  netip.MustParsePrefix("3fff::/20"),
+ }
+ for _,prefix:=range blocked {
+  if prefix.Contains(addr) { return false }
+ }
+ return true
 }
 
 // FetchUsers performs read-only login and reads GET /panel/api/users.
