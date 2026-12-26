@@ -127,6 +127,7 @@ fun AccountDashboard(
     var billingHistoryMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var topUpAmount by rememberSaveable { mutableStateOf("500") }
     var paymentIdempotencyKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    var paymentIdempotencyAmount by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedPlan by remember { mutableStateOf<AccountPlan?>(null) }
     var selectedCancellation by remember { mutableStateOf<TariffPurchase?>(null) }
     var immediatePurchaseKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
@@ -166,6 +167,7 @@ fun AccountDashboard(
             password = ""
             passwordVisible = false
             paymentIdempotencyKey = UUID.randomUUID().toString()
+            paymentIdempotencyAmount = null
             immediatePurchaseKey = UUID.randomUUID().toString()
             prepaidPurchaseKey = UUID.randomUUID().toString()
         }
@@ -493,10 +495,32 @@ fun AccountDashboard(
                         if (token != null) scope.launch {
                             isBusy = true
                             errorMessage = null
+                            var requestedAmount: Long? = null
+                            var requestKey: String? = null
+                            var intentCreated = false
                             try {
                                 val amount = (topUpAmount.replace(",", ".").toBigDecimal() * java.math.BigDecimal(100)).longValueExact()
-                                val intent = api.createYooMoneyPayment(token, amount, paymentIdempotencyKey)
+                                requestedAmount = amount
+                                val keyForAmount = paymentIdempotencyKeyForAmount(
+                                    currentKey = paymentIdempotencyKey,
+                                    previousAmountKopecks = paymentIdempotencyAmount,
+                                    requestedAmountKopecks = amount,
+                                )
+                                requestKey = keyForAmount
+                                // Persist the key-to-amount binding before network I/O. If Android
+                                // kills the process while the request is in flight, a retry of the
+                                // same amount reuses the same idempotency key; a changed amount
+                                // rotates it instead of reusing a key for a different request.
+                                paymentIdempotencyKey = keyForAmount
+                                paymentIdempotencyAmount = amount
+                                val intent = api.createYooMoneyPayment(token, amount, keyForAmount)
                                 if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                intentCreated = true
+                                // A successful intent consumes this key. The next deliberate top-up
+                                // starts fresh, while a failed request keeps the same key and amount
+                                // so an ambiguous network retry cannot create a duplicate payment.
+                                paymentIdempotencyKey = rotatePaymentIdempotencyKey(keyForAmount)
+                                paymentIdempotencyAmount = null
                                 val paymentUri = Uri.parse(intent.checkoutUrl)
                                 require(isAllowedYooMoneyCheckoutUrl(intent.checkoutUrl)) { "Сервер вернул недопустимый адрес оплаты." }
                                 val paymentType = intent.paymentTypes.firstOrNull() ?: "AC"
@@ -511,6 +535,10 @@ fun AccountDashboard(
                             } catch (error: Exception) {
                                 if (error is CancellationException) throw error
                                 if (shouldContinueAccountRefresh(accessToken, token)) {
+                                    if (!intentCreated && requestedAmount != null && requestKey != null) {
+                                        paymentIdempotencyKey = requestKey
+                                        paymentIdempotencyAmount = requestedAmount
+                                    }
                                     handleAccountError(error, "Не удалось создать платёж.", token)
                                 }
                             } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
@@ -874,6 +902,7 @@ fun AccountDashboard(
                                     password = ""
                                     passwordVisible = false
                                     paymentIdempotencyKey = UUID.randomUUID().toString()
+                                    paymentIdempotencyAmount = null
                                     immediatePurchaseKey = UUID.randomUUID().toString()
                                     prepaidPurchaseKey = UUID.randomUUID().toString()
                                     errorMessage = if (serverConfirmed) null else
@@ -1379,6 +1408,26 @@ internal fun isAllowedYooMoneyCheckoutUrl(value: String): Boolean {
         (uri.port == -1 || uri.port == 443) &&
         uri.userInfo == null && uri.fragment == null &&
         uri.path == "/quickpay/confirm"
+}
+
+internal fun paymentIdempotencyKeyForAmount(
+    currentKey: String,
+    previousAmountKopecks: Long?,
+    requestedAmountKopecks: Long,
+    nextKey: String = UUID.randomUUID().toString(),
+): String {
+    require(requestedAmountKopecks > 0) { "Сумма платежа должна быть положительной." }
+    return if (previousAmountKopecks == null || previousAmountKopecks == requestedAmountKopecks) {
+        currentKey
+    } else {
+        rotatePaymentIdempotencyKey(currentKey, nextKey)
+    }
+}
+
+internal fun rotatePaymentIdempotencyKey(currentKey: String, nextKey: String = UUID.randomUUID().toString()): String {
+    require(currentKey.length in 8..128) { "Некорректный текущий ключ платежа." }
+    require(nextKey.length in 8..128 && nextKey != currentKey) { "Новый ключ платежа должен быть новым значением длиной 8–128 символов." }
+    return nextKey
 }
 
 internal fun billingHistoryKindLabel(kind: String): String = when (kind) {
