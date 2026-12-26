@@ -135,6 +135,7 @@ func TestValidateWDTTOfflineImportCommit(t *testing.T) {
 		{"invalid source namespace", func(v *WDTTOfflineImportCommitRequest) { v.SourceNamespace = "https://legacy.example" }},
 		{"missing password reset requirement", func(v *WDTTOfflineImportCommitRequest) { v.Records[0].User.RequiresPasswordReset = false }},
 		{"inactive status unknown", func(v *WDTTOfflineImportCommitRequest) { v.Records[0].User.ActiveKnown = false }},
+		{"inactive account", func(v *WDTTOfflineImportCommitRequest) { v.Records[0].User.Active = false }},
 		{"expiry needs review", func(v *WDTTOfflineImportCommitRequest) { v.Records[0].User.ExpiryNeedsReview = true }},
 		{"duplicate fingerprint", func(v *WDTTOfflineImportCommitRequest) { v.Records = append(v.Records, v.Records[0]) }},
 		{"device limit exceeds source", func(v *WDTTOfflineImportCommitRequest) { v.Records[0].User.TargetDeviceLimit = v.Records[0].User.SourceDeviceLimit + 1 }},
