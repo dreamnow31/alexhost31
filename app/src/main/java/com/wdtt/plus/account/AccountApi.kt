@@ -2,6 +2,7 @@ package com.wdtt.plus.account
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.wdtt.plus.BuildConfig
@@ -14,8 +15,11 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -782,6 +786,16 @@ internal class AccountApiException(
     val errorCode: String? = null,
 ) : IOException(message)
 
+internal fun decodeAccountSessionUtf8Strict(bytes: ByteArray): String = try {
+    StandardCharsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes))
+        .toString()
+} catch (_: CharacterCodingException) {
+    throw IllegalArgumentException("Сохранённая сессия содержит некорректный UTF-8.")
+}
+
 internal class AccountSessionStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences("alexhost31_account_session", Context.MODE_PRIVATE)
@@ -790,7 +804,7 @@ internal class AccountSessionStore(context: Context) {
     fun readAccessToken(): String? = synchronized(SESSION_LOCK) { readEncrypted(TOKEN_KEY) }
 
     fun writeAccessToken(token: String) = synchronized(SESSION_LOCK) {
-        require(token.isNotBlank())
+        require(token.length in 1..8_192 && token.isNotBlank() && token.none { it.isISOControl() })
         writeEncrypted(TOKEN_KEY, token)
     }
 
@@ -845,16 +859,47 @@ internal class AccountSessionStore(context: Context) {
                 val cipher = Cipher.getInstance(TRANSFORMATION)
                 cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, ivBytes))
                 plaintext = cipher.doFinal(encryptedBytes)
-                plaintext.toString(Charsets.UTF_8).takeIf { it.isNotBlank() }
+                val decoded = decodeAccountSessionUtf8Strict(plaintext)
+                require(decoded.isNotBlank() && decoded.length <= 8_192 && decoded.none { it.isISOControl() }) {
+                    "Повреждённая сохранённая сессия аккаунта."
+                }
+                if (key == DEVICE_ID_KEY) {
+                    require(decoded.matches(Regex("^[0-9a-fA-F-]{36}$"))) {
+                        "Повреждённый идентификатор устройства."
+                    }
+                }
+                decoded
             } finally {
                 bytes.fill(0)
                 iv?.fill(0)
                 encrypted?.fill(0)
                 plaintext?.fill(0)
             }
-        } catch (_: Exception) {
-            clear()
+        } catch (error: Exception) {
+            resetAfterReadFailure(error)
             null
+        }
+    }
+
+    internal fun resetAfterReadFailure(error: Throwable) {
+        var cause: Throwable? = error
+        val visited = mutableSetOf<Throwable>()
+        var invalidatedKey = false
+        while (cause != null && visited.add(cause)) {
+            if (cause is KeyPermanentlyInvalidatedException || cause is UnrecoverableKeyException) {
+                invalidatedKey = true
+                break
+            }
+            cause = cause.cause
+        }
+
+        try {
+            if (invalidatedKey) {
+                KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }.deleteEntry(KEY_ALIAS)
+            }
+        } finally {
+            // Clear both token and device binding even if alias deletion fails.
+            clearLocked()
         }
     }
 
