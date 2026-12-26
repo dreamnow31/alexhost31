@@ -27,8 +27,7 @@ jobs:
       - name: Validate Android release bundle naming contract
         run: |
           bash -n server-installer/release_bundle.sh
-          grep -Fq 'releaseApkBaseName' server-installer/release_bundle.sh
-          ! grep -Fq 'TARVIS-v${APP_VERSION}' server-installer/release_bundle.sh
+          grep -Fq 'TARVIS-v${APP_VERSION}-${abi}-release.apk' server-installer/release_bundle.sh
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26.12"
