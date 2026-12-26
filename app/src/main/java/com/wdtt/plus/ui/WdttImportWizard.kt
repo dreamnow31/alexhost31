@@ -441,6 +441,7 @@ internal fun WdttImportWizard(
                                 offlineBackupPassword = ""
                                 var document: ByteArray? = null
                                 var database: ByteArray? = null
+                                var sourceHost: String? = null
                                 var displayName = ""
                                 try {
                                     document = withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -468,16 +469,18 @@ internal fun WdttImportWizard(
                                         }
                                     }
                                     database = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                        WdttOfflineBackupDecryptor.decodeSelectedDocument(
+                                        val decoded = WdttOfflineBackupDecryptor.decodeSelectedDocumentWithMetadata(
                                             document!!,
                                             displayName,
                                             passwordChars,
                                         )
+                                        sourceHost = decoded.sourceHost
+                                        decoded.database
                                     }
                                     val identityKey = withContext(kotlinx.coroutines.Dispatchers.IO) {
                                         WdttIdentityKey.getOrCreate()
                                     }
-                                    val sourceId = stableWdttOfflineSourceId(document!!)
+                                    val sourceId = stableWdttOfflineSourceId(document!!, sourceHost)
                                     offlinePreview = WdttOfflineBackupPreviewBuilder.build(
                                         database!!,
                                         sourceId,
