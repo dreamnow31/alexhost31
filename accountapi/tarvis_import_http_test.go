@@ -39,7 +39,8 @@ func TestAdminTarvisImportStagingRequiresAdminAndUsesServerDigest(t *testing.T) 
     handler.ServeHTTP(rec, req)
     if rec.Code != http.StatusCreated { t.Fatalf("stage status=%d body=%s", rec.Code, rec.Body.String()) }
     if store.token != "admin-session-token" { t.Fatalf("store received token %q", store.token) }
-    if store.request.TargetRegionID != "de-frankfurt" || store.request.SourceFormatVersion != 4 || len(store.request.Clients) != 1 { t.Fatalf("unexpected staged request: %+v", store.request) }
+    if store.request.TargetRegionID != "de-frankfurt" || store.request.SourceFormatVersion != 4 || len(store.request.Clients) != 1 ||
+		store.request.Clients[0].TargetPlanID != "tarvis-basic" || store.request.Clients[0].DurationDays != 30 { t.Fatalf("unexpected staged request: %+v", store.request) }
     if store.request.Clients[0].DownloadQuotaBytes == nil || *store.request.Clients[0].DownloadQuotaBytes != 4096 { t.Fatalf("split quota lost: %+v", store.request.Clients[0]) }
     if store.request.RequestSHA256 == ([32]byte{}) { t.Fatal("server did not compute a request digest") }
     var response TarvisImportOperation
