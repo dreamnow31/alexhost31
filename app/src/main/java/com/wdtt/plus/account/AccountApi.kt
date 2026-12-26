@@ -530,12 +530,18 @@ internal class AccountSessionStore(context: Context) {
         .getSharedPreferences("alexhost31_account_session", Context.MODE_PRIVATE)
 
     fun readAccessToken(): String? = readEncrypted(TOKEN_KEY) {
-        it.length in 1..MAX_TOKEN_LENGTH && it.none { character -> Character.isISOControl(character) }
+        it.isNotBlank() && it.none { character -> Character.isISOControl(character) }
     }
 
     fun writeAccessToken(token: String) {
-        require(token.isNotBlank() && token.length <= MAX_TOKEN_LENGTH)
-        require(token.none(Char::isISOControl))
+        require(token.isNotBlank())
+        require(token.none { character -> Character.isISOControl(character) })
+        val tokenBytes = token.toByteArray(Charsets.UTF_8)
+        try {
+            require(tokenBytes.size in 1..MAX_TOKEN_BYTES)
+        } finally {
+            tokenBytes.fill(0)
+        }
         writeEncrypted(TOKEN_KEY, token)
     }
 
@@ -565,6 +571,7 @@ internal class AccountSessionStore(context: Context) {
         var encrypted: ByteArray? = null
         var plaintext: ByteArray? = null
         try {
+            require(encoded.length <= MAX_ENCODED_SESSION_BYTES)
             stored = Base64.decode(encoded, Base64.NO_WRAP)
             require(stored.size > IV_LENGTH)
             iv = stored.copyOfRange(0, IV_LENGTH)
@@ -572,6 +579,7 @@ internal class AccountSessionStore(context: Context) {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
             plaintext = cipher.doFinal(encrypted)
+            if (key == TOKEN_KEY) require(plaintext.size in 1..MAX_TOKEN_BYTES)
             val value = Charsets.UTF_8.newDecoder()
                 .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
                 .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
@@ -643,7 +651,8 @@ internal class AccountSessionStore(context: Context) {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_LENGTH = 12
         const val TAG_BITS = 128
-        const val MAX_TOKEN_LENGTH = 8_192
+        const val MAX_TOKEN_BYTES = 8_192
+        const val MAX_ENCODED_SESSION_BYTES = 16_384
         val DEVICE_ID_PATTERN = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     }
 }
