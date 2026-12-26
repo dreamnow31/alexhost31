@@ -757,10 +757,27 @@ internal fun WdttImportWizard(
                                         val quotaLabel = if (user.quotaBytesForImport == 0L) "без ограничения" else user.quotaBytesForImport.toString() + " байт"
                                         val expiryLabel = user.expiresAtEpochSeconds?.let { Instant.ofEpochSecond(it).toString() } ?: "без ограничения срока"
                                         val monthlyExtra = maxOf(user.boundDevices - 5, 0) * 20L
+                                        val trafficLabel = when {
+                                            !user.trafficUsedKnown -> "неизвестен"
+                                            user.trafficUsedLabel.isNotBlank() -> user.trafficUsedLabel
+                                            else -> user.trafficUsedBytes.toString() + " байт"
+                                        }
+                                        val downSpeedLabel = if (user.maxDownMbps == 0.0) {
+                                            "без ограничения"
+                                        } else {
+                                            user.maxDownMbps.toString() + " Мбит/с"
+                                        }
+                                        val upSpeedLabel = if (user.maxUpMbps == 0.0) {
+                                            "без ограничения"
+                                        } else {
+                                            user.maxUpMbps.toString() + " Мбит/с"
+                                        }
                                         Text(
                                             (user.label.ifBlank { "Запись без имени" }) +
                                                 " · устройства " + user.boundDevices + "/" + user.sourceDeviceLimit +
                                                 " · квота " + quotaLabel +
+                                                " · использовано " + trafficLabel +
+                                                " · скорость ↓ " + downSpeedLabel + " / ↑ " + upSpeedLabel +
                                                 " · окончание " + expiryLabel +
                                                 " · доп. устройства " + monthlyExtra + " ₽/мес.",
                                             style = MaterialTheme.typography.bodySmall,
