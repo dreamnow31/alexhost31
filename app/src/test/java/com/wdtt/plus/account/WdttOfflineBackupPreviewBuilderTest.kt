@@ -2,12 +2,14 @@ package com.wdtt.plus.account
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import javax.crypto.spec.SecretKeySpec
 
 class WdttOfflineBackupPreviewBuilderTest {
     @Test
-    fun createsSanitizedPreviewAndWipesIdentityKey() {
+    fun createsSanitizedPreviewWithoutExposingIdentityKey() {
         val database = """
             {
               "main_password":"legacy-admin-secret",
@@ -42,12 +44,32 @@ class WdttOfflineBackupPreviewBuilderTest {
               "wireguard_private_key":"must-not-be-copied"
             }
         """.trimIndent().toByteArray()
-        val key = ByteArray(32) { (it + 1).toByte() }
+        val key = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "HmacSHA256")
         val preview = WdttOfflineBackupPreviewBuilder.build(
             database = database,
             sourceId = "legacy-source",
             identityKey = key,
             asOfEpochSeconds = 1_798_000_000L,
+        )
+        val repeated = WdttOfflineBackupPreviewBuilder.build(
+            database = database,
+            sourceId = "legacy-source",
+            identityKey = key,
+            asOfEpochSeconds = 1_798_000_000L,
+        )
+        val differentSource = WdttOfflineBackupPreviewBuilder.build(
+            database = database,
+            sourceId = "other-source",
+            identityKey = key,
+            asOfEpochSeconds = 1_798_000_000L,
+        )
+        assertEquals(
+            preview.clients.first { it.label == "Family device" }.sourceFingerprint,
+            repeated.clients.first { it.label == "Family device" }.sourceFingerprint,
+        )
+        assertNotEquals(
+            preview.clients.first { it.label == "Family device" }.sourceFingerprint,
+            differentSource.clients.first { it.label == "Family device" }.sourceFingerprint,
         )
 
         assertEquals(3, preview.totalClients)
@@ -61,7 +83,6 @@ class WdttOfflineBackupPreviewBuilderTest {
         assertEquals(64, preview.clients.first { it.label == "Family device" }.deviceFingerprint?.length)
         assertEquals("Pixel", preview.clients.first { it.label == "Family device" }.deviceName)
         assertEquals(1, preview.clients.first { it.label == "Family device" }.trafficDays)
-        assertTrue(key.all { it == 0.toByte() })
         val rendered = preview.clients.joinToString { it.toString() }
         assertFalse(rendered.contains("legacy-secret-client-password"))
         assertFalse(rendered.contains("legacy-admin-secret"))
@@ -70,21 +91,20 @@ class WdttOfflineBackupPreviewBuilderTest {
     }
 
     @Test
-    fun rejectsMalformedUtf8AndWipesIdentityKey() {
+    fun rejectsMalformedUtf8WithKeystoreIdentityKey() {
         val validJson = """{"main_password":"x","passwords":{},"devices":{}}""".toByteArray()
         val malformed = byteArrayOf(0xC3.toByte(), 0x28) + validJson
-        val key = ByteArray(32) { 4 }
+        val key = SecretKeySpec(ByteArray(32) { 4 }, "HmacSHA256")
         try {
             WdttOfflineBackupPreviewBuilder.build(malformed, "legacy-source", key)
             throw AssertionError("malformed UTF-8 must be rejected")
         } catch (_: Exception) {
-            assertTrue(key.all { it == 0.toByte() })
         }
     }
 
     @Test
     fun rejectsMissingRequiredDatabaseObjectsAndWipesKey() {
-        val key = ByteArray(32) { 7 }
+        val key = SecretKeySpec(ByteArray(32) { 7 }, "HmacSHA256")
         try {
             WdttOfflineBackupPreviewBuilder.build(
                 """{"passwords":{},"devices":{}}""".toByteArray(),
@@ -93,7 +113,6 @@ class WdttOfflineBackupPreviewBuilderTest {
             )
             throw AssertionError("main_password must be required")
         } catch (_: IllegalArgumentException) {
-            assertTrue(key.all { it == 0.toByte() })
         }
     }
 
@@ -102,12 +121,11 @@ class WdttOfflineBackupPreviewBuilderTest {
         val database = """
             {"main_password":"x","passwords":{"client-secret":{"down_bytes":18446744073709551716}},"devices":{}}
         """.trimIndent().toByteArray()
-        val key = ByteArray(32) { 3 }
+        val key = SecretKeySpec(ByteArray(32) { 3 }, "HmacSHA256")
         try {
             WdttOfflineBackupPreviewBuilder.build(database, "legacy-source", key)
             throw AssertionError("overflowing integer must be rejected")
         } catch (_: IllegalArgumentException) {
-            assertTrue(key.all { it == 0.toByte() })
         }
     }
 
@@ -116,23 +134,21 @@ class WdttOfflineBackupPreviewBuilderTest {
         val malformedTraffic = """
             {"main_password":"x","passwords":{"client-secret":{"traffic":[{"date":"not-a-date"}]}},"devices":{}}
         """.trimIndent().toByteArray()
-        val key1 = ByteArray(32) { 1 }
+        val key1 = SecretKeySpec(ByteArray(32) { 1 }, "HmacSHA256")
         try {
             WdttOfflineBackupPreviewBuilder.build(malformedTraffic, "legacy-source", key1)
             throw AssertionError("invalid traffic date must fail")
         } catch (_: Exception) {
-            assertTrue(key1.all { it == 0.toByte() })
         }
 
         val inconsistentUsage = """
             {"main_password":"x","passwords":{"client-secret":{"limits":{"used_bytes":10,"download_used_bytes":8,"upload_used_bytes":5}}},"devices":{}}
         """.trimIndent().toByteArray()
-        val key2 = ByteArray(32) { 2 }
+        val key2 = SecretKeySpec(ByteArray(32) { 2 }, "HmacSHA256")
         try {
             WdttOfflineBackupPreviewBuilder.build(inconsistentUsage, "legacy-source", key2)
             throw AssertionError("inconsistent usage counters must fail")
         } catch (_: Exception) {
-            assertTrue(key2.all { it == 0.toByte() })
         }
     }
 
@@ -151,7 +167,7 @@ class WdttOfflineBackupPreviewBuilderTest {
         val preview = WdttOfflineBackupPreviewBuilder.build(
             database,
             "legacy-source",
-            ByteArray(32) { 9 },
+            SecretKeySpec(ByteArray(32) { 9 }, "HmacSHA256"),
             asOfEpochSeconds = 1_798_000_000L,
         )
 

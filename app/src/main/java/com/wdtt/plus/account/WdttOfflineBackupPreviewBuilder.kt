@@ -2,9 +2,8 @@ package com.wdtt.plus.account
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.MessageDigest
 import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
+import javax.crypto.SecretKey
 import java.time.Instant
 import java.time.LocalDate
 
@@ -57,13 +56,12 @@ internal object WdttOfflineBackupPreviewBuilder {
     fun build(
         database: ByteArray,
         sourceId: String,
-        identityKey: ByteArray,
+        identityKey: SecretKey,
         asOfEpochSeconds: Long = Instant.now().epochSecond,
     ): WdttOfflinePreview {
-        try {
-            require(database.isNotEmpty() && database.size <= 5_000_000)
+        require(database.isNotEmpty() && database.size <= 5_000_000)
             require(sourceId.matches(Regex("[a-z0-9][a-z0-9._-]{1,63}")))
-            require(identityKey.size >= 32)
+            require(identityKey.algorithm.equals("HmacSHA256", ignoreCase = true))
             require(asOfEpochSeconds >= 0L && asOfEpochSeconds <= MAX_UNIX_SECONDS)
 
             val root = JSONObject(decodeWdttJsonUtf8(database))
@@ -192,19 +190,15 @@ internal object WdttOfflineBackupPreviewBuilder {
                 )
             }
 
-            return WdttOfflinePreview(
-                totalClients = result.size,
-                activeClients = active,
-                expiredClients = expired,
-                disabledClients = disabled,
-                boundDevices = boundDeviceFingerprints.size,
-                deviceRecords = devices.length(),
-                clients = result,
-            )
-        } finally {
-            // This key is scoped to one preview session and must never be persisted.
-            identityKey.fill(0)
-        }
+        return WdttOfflinePreview(
+            totalClients = result.size,
+            activeClients = active,
+            expiredClients = expired,
+            disabledClients = disabled,
+            boundDevices = boundDeviceFingerprints.size,
+            deviceRecords = devices.length(),
+            clients = result,
+        )
     }
 
     private fun exactString(obj: JSONObject, key: String, default: String): String {
@@ -230,14 +224,14 @@ internal object WdttOfflineBackupPreviewBuilder {
         }
     }
 
-    private fun keyedFingerprint(key: ByteArray, sourceId: String, kind: String, value: String): String {
+    private fun keyedFingerprint(key: SecretKey, sourceId: String, kind: String, value: String): String {
         val sourceBytes = sourceId.toByteArray(Charsets.UTF_8)
         val kindBytes = kind.toByteArray(Charsets.UTF_8)
         val valueBytes = value.toByteArray(Charsets.UTF_8)
         var digest: ByteArray? = null
         val mac = Mac.getInstance("HmacSHA256")
         try {
-            mac.init(SecretKeySpec(key, "HmacSHA256"))
+            mac.init(key)
             mac.update(sourceBytes)
             mac.update(0)
             mac.update(kindBytes)

@@ -71,6 +71,8 @@ import com.wdtt.plus.account.WdttOfflineBackupDecryptor
 import com.wdtt.plus.account.readBoundedWdttOfflineDocument
 import com.wdtt.plus.account.filterWdttOfflinePreviewClients
 import com.wdtt.plus.account.WdttOfflineBackupPreviewBuilder
+import com.wdtt.plus.account.WdttIdentityKey
+import com.wdtt.plus.account.stableWdttOfflineSourceId
 import com.wdtt.plus.account.WdttOfflinePreview
 import com.wdtt.plus.account.encodeWdttImportUserOverrides
 import com.wdtt.plus.account.parseWdttImportUserOverrides
@@ -405,7 +407,7 @@ internal fun WdttImportWizard(
 
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Локальный импорт зашифрованного .wdtt", style = MaterialTheme.typography.titleMedium)
+                Text("Локальный импорт резервной копии TARVIS", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Файл открывается на устройстве. Пароль не отправляется на сервер. Сейчас доступен безопасный предпросмотр; создание аккаунтов из этого локального файла ещё не подключено.",
                     style = MaterialTheme.typography.bodySmall,
@@ -414,12 +416,12 @@ internal fun WdttImportWizard(
                 Button(
                     enabled = !loading && !commitOutcomeUnknown,
                     onClick = { offlineFilePicker.launch(arrayOf("*/*")) },
-                ) { Text(if (offlineUri == null) "Выбрать файл .wdtt" else "Выбрать другой файл") }
+                ) { Text(if (offlineUri == null) "Выбрать файл .wdtt или .json" else "Выбрать другой файл") }
                 if (offlineUri != null) {
                     OutlinedTextField(
                         value = offlineBackupPassword,
                         onValueChange = { offlineBackupPassword = it },
-                        label = { Text("Пароль резервной копии") },
+                        label = { Text("Пароль .wdtt (для JSON не нужен)") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
@@ -427,7 +429,7 @@ internal fun WdttImportWizard(
                         enabled = !loading,
                     )
                     Button(
-                        enabled = !loading && offlineBackupPassword.isNotEmpty(),
+                        enabled = !loading,
                         onClick = {
                             val selectedUri = offlineUri ?: return@Button
                             runRequest {
@@ -437,10 +439,10 @@ internal fun WdttImportWizard(
                                 offlineBackupPassword = ""
                                 var document: ByteArray? = null
                                 var database: ByteArray? = null
-                                var offlineIdentityKey: ByteArray? = null
+                                var displayName = ""
                                 try {
                                     document = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        val displayName = context.contentResolver.query(
+                                        displayName = context.contentResolver.query(
                                             selectedUri,
                                             arrayOf(OpenableColumns.DISPLAY_NAME),
                                             null,
@@ -463,18 +465,21 @@ internal fun WdttImportWizard(
                                             }
                                         }
                                     }
-                                    require(WdttOfflineBackupDecryptor.isEncryptedServerBackup(document!!)) {
-                                        "Выбранный файл не является зашифрованной резервной копией TARVIS."
-                                    }
                                     database = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                        WdttOfflineBackupDecryptor.decrypt(document!!, passwordChars)
+                                        WdttOfflineBackupDecryptor.decodeSelectedDocument(
+                                            document!!,
+                                            displayName,
+                                            passwordChars,
+                                        )
                                     }
-                                    offlineIdentityKey = ByteArray(32).also(java.security.SecureRandom()::nextBytes)
-                                    val sourceId = "offline-" + UUID.randomUUID().toString().replace("-", "")
+                                    val identityKey = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        WdttIdentityKey.getOrCreate()
+                                    }
+                                    val sourceId = stableWdttOfflineSourceId(document!!)
                                     offlinePreview = WdttOfflineBackupPreviewBuilder.build(
                                         database!!,
                                         sourceId,
-                                        offlineIdentityKey!!,
+                                        identityKey,
                                     )
                                     offlineSearch = ""
                                     offlineStatusFilter = "all"
@@ -483,7 +488,6 @@ internal fun WdttImportWizard(
                                     passwordChars.fill('\u0000')
                                     document?.fill(0)
                                     database?.fill(0)
-                                    offlineIdentityKey?.fill(0)
                                 }
                             }
                         },

@@ -1,0 +1,29 @@
+package com.wdtt.plus.account
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Test
+
+class WdttOfflineSourceIdentityTest {
+    @Test
+    fun identicalEncryptedDocumentsProduceTheSameSourceNamespace() {
+        val document = ByteArray(4096) { (it % 251).toByte() }
+        assertEquals(stableWdttOfflineSourceId(document), stableWdttOfflineSourceId(document.copyOf()))
+    }
+
+    @Test
+    fun changedEncryptedDocumentProducesANewSourceNamespace() {
+        val first = ByteArray(128) { it.toByte() }
+        val second = first.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+        assertNotEquals(stableWdttOfflineSourceId(first), stableWdttOfflineSourceId(second))
+    }
+
+    @Test
+    fun sourceNamespaceDoesNotExposeRawDocumentContent() {
+        val document = "legacy-client-secret".toByteArray()
+        val sourceId = stableWdttOfflineSourceId(document)
+        assertEquals(40, sourceId.length)
+        assertEquals("offline-", sourceId.take(8))
+        assertEquals(-1, sourceId.indexOf("legacy-client-secret"))
+    }
+}

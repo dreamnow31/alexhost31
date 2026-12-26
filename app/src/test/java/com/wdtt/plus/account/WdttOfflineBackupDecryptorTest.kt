@@ -1,6 +1,7 @@
 package com.wdtt.plus.account
 
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,6 +29,57 @@ class WdttOfflineBackupDecryptorTest {
             assertTrue(password.all { it == '\u0000' })
         } finally {
             database.fill(0)
+        }
+    }
+
+    @Test
+    fun acceptsSupportedPlainJsonExportWithoutBackupPassword() {
+        val document = """{"main_password":"legacy-secret","passwords":{},"devices":{}}""".toByteArray()
+        val decoded = WdttOfflineBackupDecryptor.decodeSelectedDocument(
+            document,
+            "passwords.json",
+            CharArray(0),
+        )
+        try {
+            assertArrayEquals(document, decoded)
+            assertFalse(document === decoded)
+        } finally {
+            decoded.fill(0)
+            document.fill(0)
+        }
+    }
+
+    @Test
+    fun rejectsPlaintextJsonWithWdttExtensionAndOversizedJson() {
+        val plaintext = """{"main_password":"x","passwords":{},"devices":{}}""".toByteArray()
+        try {
+            WdttOfflineBackupDecryptor.decodeSelectedDocument(plaintext, "backup.wdtt", CharArray(0))
+            fail("unencrypted content must not be accepted as a .wdtt backup")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+        val oversized = ByteArray(WdttOfflineBackupDecryptor.MAX_DATABASE_BYTES + 1)
+        try {
+            WdttOfflineBackupDecryptor.decodeSelectedDocument(oversized, "backup.json", CharArray(0))
+            fail("oversized plaintext JSON must be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        } finally {
+            plaintext.fill(0)
+            oversized.fill(0)
+        }
+    }
+
+    @Test
+    fun rejectsMalformedJsonExportWithoutRevealingSourceContents() {
+        val malformed = byteArrayOf(0xC3.toByte(), 0x28)
+        try {
+            WdttOfflineBackupDecryptor.decodeSelectedDocument(malformed, "backup.json", CharArray(0))
+            fail("malformed UTF-8 JSON must be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        } finally {
+            malformed.fill(0)
         }
     }
 
