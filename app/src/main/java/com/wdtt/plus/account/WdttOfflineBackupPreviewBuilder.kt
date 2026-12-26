@@ -163,8 +163,8 @@ internal object WdttOfflineBackupPreviewBuilder {
                 val neverExpires = expiryKnown && (record.isNull("expires_at") || expiresAt == 0L)
                 val status = when {
                     statusKnown && isDeactivated -> "disabled"
+                    expiryKnown && expiresAt > 0L && asOfEpochSeconds >= expiresAt -> "expired"
                     !statusKnown || !expiryKnown -> "unknown"
-                    expiresAt > 0L && asOfEpochSeconds >= expiresAt -> "expired"
                     else -> "active"
                 }
                 when (status) {
