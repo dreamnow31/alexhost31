@@ -6,7 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithLabel
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
@@ -31,11 +33,11 @@ class AccountLoginKeyboardNavigationTest {
         }
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithLabel("Логин или электронная почта").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Логин или электронная почта").fetchSemanticsNodes().isNotEmpty()
         }
 
-        val username = composeRule.onNodeWithLabel("Логин или электронная почта")
-        val password = composeRule.onNodeWithLabel("Пароль")
+        val username = composeRule.onNodeWithText("Логин или электронная почта")
+        val password = composeRule.onNodeWithText("Пароль")
 
         username.performClick()
         username.performImeAction()
