@@ -32,6 +32,19 @@ class LauncherDensityAssetTest {
                 0,
                 round.getRGB(0, 0) ushr 24,
             )
+
+            listOf(
+                0 to 0,
+                (expectedSize - 1) to 0,
+                0 to (expectedSize - 1),
+                (expectedSize - 1) to (expectedSize - 1),
+            ).forEach { (x, y) ->
+                assertEquals(
+                    "$density round icon corner ($x,$y) must remain transparent",
+                    0,
+                    round.getRGB(x, y) ushr 24,
+                )
+            }
         }
     }
 

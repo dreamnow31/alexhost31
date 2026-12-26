@@ -1123,8 +1123,16 @@ class SettingsStore(context: Context) {
         private fun isExistingInstall(context: Context): Boolean =
             runCatching {
                 val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-                packageInfo.lastUpdateTime > packageInfo.firstInstallTime
+                packageInfoIndicatesExistingInstall(
+                    firstInstallTime = packageInfo.firstInstallTime,
+                    lastUpdateTime = packageInfo.lastUpdateTime,
+                )
             }.getOrDefault(true)
+
+        internal fun packageInfoIndicatesExistingInstall(
+            firstInstallTime: Long,
+            lastUpdateTime: Long,
+        ): Boolean = lastUpdateTime > firstInstallTime
 
         internal fun teamsEnabledInPreferences(prefs: Preferences, profile: Int): Boolean =
             prefs[getProfileKey(VK_TEAMS_ENABLED, profile)] ?: true

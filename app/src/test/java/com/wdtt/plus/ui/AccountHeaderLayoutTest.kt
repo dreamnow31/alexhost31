@@ -11,6 +11,9 @@ class AccountHeaderLayoutTest {
         assertTrue(accountHeaderUsesCompactLayout(379f))
         assertFalse(accountHeaderUsesCompactLayout(380f))
         assertFalse(accountHeaderUsesCompactLayout(420f))
+        assertTrue(accountHeaderUsesCompactLayout(500f, 1.5f))
+        assertFalse(accountHeaderUsesCompactLayout(570f, 1.5f))
+        assertFalse(accountHeaderUsesCompactLayout(380f, 0.85f))
     }
 
     @Test
@@ -19,5 +22,9 @@ class AccountHeaderLayoutTest {
         assertTrue(accountSummaryUsesSingleColumn(419f))
         assertFalse(accountSummaryUsesSingleColumn(420f))
         assertFalse(accountSummaryUsesSingleColumn(600f))
+        assertTrue(accountSummaryUsesSingleColumn(600f, 1.5f))
+        assertFalse(accountSummaryUsesSingleColumn(630f, 1.5f))
+        assertTrue(accountSummaryUsesSingleColumn(500f, 1.2f))
+        assertFalse(accountSummaryUsesSingleColumn(504f, 1.2f))
     }
 }

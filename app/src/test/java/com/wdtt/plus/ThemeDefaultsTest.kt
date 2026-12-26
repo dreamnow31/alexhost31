@@ -15,6 +15,26 @@ import org.junit.Test
 
 class ThemeDefaultsTest {
     @Test
+    fun unknownPaletteNamesFallBackToTheStandardColorSchemeInBothModes() {
+        listOf(false, true).forEach { isDark ->
+            assertEquals(
+                getAppColorScheme("indigo", isDark).primary,
+                getAppColorScheme("custom-palette", isDark).primary,
+            )
+            assertEquals(
+                getAppColorScheme("indigo", isDark).surface,
+                getAppColorScheme("custom-palette", isDark).surface,
+            )
+        }
+    }
+
+    @Test
+    fun packageInstallTimestampDetectionDistinguishesFreshAndUpdatedInstalls() {
+        org.junit.Assert.assertFalse(SettingsStore.packageInfoIndicatesExistingInstall(1_000L, 1_000L))
+        org.junit.Assert.assertTrue(SettingsStore.packageInfoIndicatesExistingInstall(1_000L, 2_000L))
+    }
+
+    @Test
     fun freshInstallUsesLightBrightAlexHost31ThemeByDefault() {
         assertEquals("light", DEFAULT_THEME_MODE)
     }
@@ -50,6 +70,24 @@ class ThemeDefaultsTest {
                 getAppColorScheme("anime-aero", isDark = false).primary,
                 getAppColorScheme(palette, isDark = false).primary,
             )
+        }
+    }
+
+    @Test
+    fun allSelectablePalettesMeetNonTextContrastForControlOutlines() {
+        listOf("anime-aero", "bright", "indigo", "forest", "espresso").forEach { palette ->
+            listOf(false, true).forEach { isDark ->
+                val scheme = getAppColorScheme(palette, isDark)
+                val foregroundLuminance = relativeLuminance(scheme.outline)
+                val backgroundLuminance = relativeLuminance(scheme.surface)
+                val lighter = maxOf(foregroundLuminance, backgroundLuminance)
+                val darker = minOf(foregroundLuminance, backgroundLuminance)
+                val ratio = (lighter + 0.05) / (darker + 0.05)
+                org.junit.Assert.assertTrue(
+                    "$palette outline contrast in dark=$isDark is $ratio; expected at least 3:1",
+                    ratio >= 3.0,
+                )
+            }
         }
     }
 
