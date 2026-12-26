@@ -2,6 +2,7 @@ package com.wdtt.plus.account
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import javax.crypto.spec.SecretKeySpec
@@ -49,6 +50,26 @@ class WdttOfflineBackupPreviewBuilderTest {
             sourceId = "legacy-source",
             identityKey = key,
             asOfEpochSeconds = 1_798_000_000L,
+        )
+        val repeated = WdttOfflineBackupPreviewBuilder.build(
+            database = database,
+            sourceId = "legacy-source",
+            identityKey = key,
+            asOfEpochSeconds = 1_798_000_000L,
+        )
+        val differentSource = WdttOfflineBackupPreviewBuilder.build(
+            database = database,
+            sourceId = "other-source",
+            identityKey = key,
+            asOfEpochSeconds = 1_798_000_000L,
+        )
+        assertEquals(
+            preview.clients.first { it.label == "Family device" }.sourceFingerprint,
+            repeated.clients.first { it.label == "Family device" }.sourceFingerprint,
+        )
+        assertNotEquals(
+            preview.clients.first { it.label == "Family device" }.sourceFingerprint,
+            differentSource.clients.first { it.label == "Family device" }.sourceFingerprint,
         )
 
         assertEquals(3, preview.totalClients)
