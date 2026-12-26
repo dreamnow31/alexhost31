@@ -169,5 +169,13 @@ class WdttOfflineBackupPreviewBuilderTest {
             listOf("Beta tablet"),
             filterWdttOfflinePreviewClients(preview.clients, "", "disabled").map { it.label },
         )
+        assertEquals(
+            2,
+            filterWdttOfflinePreviewClients(preview.clients, "  ", "unknown").size,
+        )
+        assertEquals(
+            listOf("Alpha phone"),
+            filterWdttOfflinePreviewClients(preview.clients, "  ALPHA  ", " ACTIVE ").map { it.label },
+        )
     }
 }
