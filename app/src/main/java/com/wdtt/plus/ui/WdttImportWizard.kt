@@ -35,6 +35,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
@@ -503,20 +504,28 @@ internal fun WdttImportWizard(
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        TextButton(onClick = { offlineStatusFilter = "all" }) {
-                            Text(if (offlineStatusFilter == "all") "• Все" else "Все")
-                        }
-                        TextButton(onClick = { offlineStatusFilter = "active" }) {
-                            Text(if (offlineStatusFilter == "active") "• Активные" else "Активные")
-                        }
-                        TextButton(onClick = { offlineStatusFilter = "expired" }) {
-                            Text(if (offlineStatusFilter == "expired") "• Истекшие" else "Истекшие")
-                        }
-                        TextButton(onClick = { offlineStatusFilter = "disabled" }) {
-                            Text(if (offlineStatusFilter == "disabled") "• Отключённые" else "Отключённые")
-                        }
+                        FilterChip(
+                            selected = offlineStatusFilter == "all",
+                            onClick = { offlineStatusFilter = "all" },
+                            label = { Text("Все") },
+                        )
+                        FilterChip(
+                            selected = offlineStatusFilter == "active",
+                            onClick = { offlineStatusFilter = "active" },
+                            label = { Text("Активные") },
+                        )
+                        FilterChip(
+                            selected = offlineStatusFilter == "expired",
+                            onClick = { offlineStatusFilter = "expired" },
+                            label = { Text("Истекшие") },
+                        )
+                        FilterChip(
+                            selected = offlineStatusFilter == "disabled",
+                            onClick = { offlineStatusFilter = "disabled" },
+                            label = { Text("Отключённые") },
+                        )
                     }
                     Text(
                         "Показано: ${filteredOfflineClients.size} из ${local.totalClients}",
@@ -529,6 +538,14 @@ internal fun WdttImportWizard(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (offlineSearch.isNotBlank() || offlineStatusFilter != "all") {
+                            TextButton(onClick = {
+                                offlineSearch = ""
+                                offlineStatusFilter = "all"
+                            }) {
+                                Text("Сбросить фильтры")
+                            }
+                        }
                     }
                     LazyColumn(
                         modifier = Modifier.heightIn(max = 260.dp),
