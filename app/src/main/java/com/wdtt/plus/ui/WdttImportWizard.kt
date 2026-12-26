@@ -72,6 +72,8 @@ import com.wdtt.plus.account.readBoundedWdttOfflineDocument
 import com.wdtt.plus.account.filterWdttOfflinePreviewClients
 import com.wdtt.plus.account.isWdttOfflinePreviewClientSelectable
 import com.wdtt.plus.account.WdttOfflineBackupPreviewBuilder
+import com.wdtt.plus.account.WdttOfflineImportRecord
+import com.wdtt.plus.account.WdttOfflineImportSigner
 import com.wdtt.plus.account.WdttIdentityKey
 import com.wdtt.plus.account.stableWdttOfflineSourceId
 import com.wdtt.plus.account.WdttOfflinePreview
@@ -178,6 +180,10 @@ internal fun WdttImportWizard(
     var offlineBackupPassword by remember { mutableStateOf("") }
     var offlinePreview by remember { mutableStateOf<WdttOfflinePreview?>(null) }
     val selectedOfflineFingerprints = remember { mutableStateListOf<String>() }
+    var offlineSourceNamespace by remember { mutableStateOf<String?>(null) }
+    var offlineCommitIdempotencyKey by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
+    var offlineCommitUnknown by rememberSaveable { mutableStateOf(false) }
+    var offlineReviewOpen by remember { mutableStateOf(false) }
     var offlineSearch by rememberSaveable { mutableStateOf("") }
     var offlineStatusFilter by rememberSaveable { mutableStateOf("all") }
     val filteredOfflineClients = remember(offlinePreview, offlineSearch, offlineStatusFilter) {
@@ -193,6 +199,9 @@ internal fun WdttImportWizard(
         onResult = { uri ->
             offlineUri = uri
             offlinePreview = null
+            offlineSourceNamespace = null
+            offlineCommitUnknown = false
+            offlineCommitIdempotencyKey = UUID.randomUUID().toString()
             selectedOfflineFingerprints.clear()
             offlineSearch = ""
             offlineStatusFilter = "all"
@@ -493,6 +502,9 @@ internal fun WdttImportWizard(
                                             sourceId,
                                             identityKey,
                                         )
+                                        offlineSourceNamespace = sourceId
+                                        offlineCommitIdempotencyKey = UUID.randomUUID().toString()
+                                        offlineCommitUnknown = false
                                     } finally {
                                         (identityKey as? com.wdtt.plus.account.WdttOfflineIdentityKey)?.destroy()
                                     }
@@ -649,6 +661,136 @@ internal fun WdttImportWizard(
                                 }
                             }
                         }
+                    }
+                    val offlineChosen = local.clients.filter {
+                        it.sourceFingerprint in selectedOfflineFingerprints
+                    }
+                    val offlinePlan = selectedPlan
+                    val offlineCanCommit = adminToken != null &&
+                        offlineSourceNamespace != null &&
+                        offlinePlan != null &&
+                        offlineChosen.isNotEmpty() &&
+                        offlineChosen.size <= 20 &&
+                        offlineChosen.all { user ->
+                            isWdttOfflinePreviewClientSelectable(user) &&
+                                user.sourceDeviceLimit in 1..offlinePlan.maxDevices &&
+                                user.boundDevices <= user.sourceDeviceLimit
+                        }
+                    if (adminToken == null) {
+                        Text(
+                            "Для переноса войдите как администратор, затем повторно расшифруйте файл: предпросмотр до входа не используется для импорта.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            "Тариф: " + (offlinePlan?.name ?: "не выбран") + ". Учитываются только подтверждённые активные записи; устройства потребуется зарегистрировать заново.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Button(
+                            enabled = !loading && (offlineCanCommit || offlineCommitUnknown),
+                            onClick = { offlineReviewOpen = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(if (offlineCommitUnknown) "Повторить безопасно тот же запрос" else "Проверить перенос (" + selectedOfflineFingerprints.size + ")")
+                        }
+                    }
+                    if (offlineReviewOpen) {
+                        AlertDialog(
+                            onDismissRequest = { if (!loading) offlineReviewOpen = false },
+                            title = { Text("Подтверждение офлайн-переноса") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Будет создано аккаунтов: " + offlineChosen.size + ".")
+                                    Text("Тариф: " + (offlinePlan?.name ?: "не выбран") + ".")
+                                    Text("Старые пароли, VPN-ключи и сетевые адреса не переносятся. Для новых аккаунтов будут созданы одноразовые токены установки пароля.")
+                                    Text("Устройства и VPN-конфигурации нужно зарегистрировать заново.")
+                                    if (offlineCommitUnknown) {
+                                        Text("Предыдущий ответ сервера не получен. Повтор будет отправлен с тем же ключом идемпотентности.")
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    enabled = !loading && (offlineCanCommit || offlineCommitUnknown),
+                                    onClick = {
+                                        val token = adminToken ?: return@TextButton
+                                        val namespace = offlineSourceNamespace ?: return@TextButton
+                                        val plan = offlinePlan ?: return@TextButton
+                                        val chosen = offlineChosen.toList()
+                                        offlineReviewOpen = false
+                                        runRequest {
+                                            val identityKey = api.offlineIdentityKey(token, namespace)
+                                            try {
+                                                val records = chosen.map { user ->
+                                                    val billable = maxOf(user.boundDevices - 5, 0)
+                                                    WdttOfflineImportRecord(
+                                                        sourceKey = user.sourceFingerprint,
+                                                        username = "wdtt_" + user.sourceFingerprint.take(20),
+                                                        displayName = user.label,
+                                                        active = true,
+                                                        activeKnown = user.activeKnown,
+                                                        expiryNeedsReview = user.expiryNeedsReview,
+                                                        boundDevices = user.boundDevices,
+                                                        billableDevices = billable,
+                                                        extraDeviceMonthlyKopecks = billable * 2_000L,
+                                                        sourceDeviceLimit = user.sourceDeviceLimit,
+                                                        targetDeviceLimit = user.sourceDeviceLimit,
+                                                        quotaBytes = user.quotaBytesForImport,
+                                                        trafficUsedBytes = user.trafficUsedBytes,
+                                                        trafficUsedKnown = user.trafficUsedKnown,
+                                                        trafficUsedLabel = user.trafficUsedLabel,
+                                                        maxDownMbps = user.maxDownMbps,
+                                                        maxUpMbps = user.maxUpMbps,
+                                                        requiresPasswordReset = true,
+                                                        duplicate = false,
+                                                        importable = user.importable,
+                                                        expiresAt = user.expiresAtEpochSeconds?.let(Instant::ofEpochSecond),
+                                                        deviceIds = user.deviceIds,
+                                                    )
+                                                }
+                                                offlineCommitUnknown = true
+                                                val result = api.offlineCommit(
+                                                    adminAccessToken = token,
+                                                    sourceNamespace = namespace,
+                                                    planId = plan.id,
+                                                    idempotencyKey = offlineCommitIdempotencyKey,
+                                                    identityKey = identityKey,
+                                                    records = records,
+                                                )
+                                                committed = result.accounts
+                                                committedSourceNamespace = namespace
+                                                recoverySourceKeys = chosen.map { it.sourceFingerprint }
+                                                recoveryPendingKeys = recoverySourceKeys
+                                                recoveryAccounts = emptyList()
+                                                recoveryCompletedWithTokens = false
+                                                recoveryNotFoundCount = 0
+                                                recoveryAlreadyActiveCount = 0
+                                                offlineCommitUnknown = false
+                                                offlinePreview = null
+                                                selectedOfflineFingerprints.clear()
+                                                status = "Импортировано аккаунтов: " + result.imported + ". Сохраните одноразовые токены для соответствующих пользователей."
+                                            } catch (failure: Exception) {
+                                                val code = (failure as? AccountApiException)?.httpStatusCode
+                                                if (code != null && code in 400..499 && code != 408 && code != 429) {
+                                                    offlineCommitUnknown = false
+                                                } else {
+                                                    offlineCommitUnknown = true
+                                                }
+                                                throw failure
+                                            } finally {
+                                                (identityKey as? com.wdtt.plus.account.WdttOfflineIdentityKey)?.destroy()
+                                            }
+                                        }
+                                    },
+                                ) { Text("Подтвердить и перенести") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { offlineReviewOpen = false }, enabled = !loading) {
+                                    Text("Отмена")
+                                }
+                            },
+                        )
                     }
                 }
             }
