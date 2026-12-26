@@ -49,6 +49,19 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     quota := int64(1000000); speed := 25
     req.Clients = []TarvisImportStageClient{{TargetPlanID:"tarvis-basic", DurationDays:30, SourceRecordSHA256:source, SourceStatus:"active", TrafficBytes:1234, QuotaBytes:&quota, SpeedLimitMbps:&speed}}
     store := &PostgresStore{db:db}
+    var stagedPlan string
+    var stagedDuration int
+    if err = db.QueryRow(`SELECT target_plan_id, duration_days FROM tarvis_import_clients WHERE operation_id=(SELECT operation_id FROM tarvis_import_operations WHERE idempotency_key=$1) AND client_index=0`, req.IdempotencyKey).Scan(&stagedPlan, &stagedDuration); err != nil {
+        // The operation has not been staged yet; the initial read must remain empty.
+        if !errors.Is(err, sql.ErrNoRows) { t.Fatal(err) }
+    }
+    unavailablePlanRequest := req
+    unavailablePlanRequest.IdempotencyKey = "tarvis-disabled-plan-0001"
+    unavailablePlanRequest.Clients = append([]TarvisImportStageClient(nil), req.Clients...)
+    unavailablePlanRequest.Clients[0].TargetPlanID = "tarvis-disabled"
+    if _, planErr := store.StageTarvisImport(token, unavailablePlanRequest); !errors.Is(planErr, ErrTarvisImportPlanUnavailable) {
+        t.Fatalf("disabled target plan error=%v, want ErrTarvisImportPlanUnavailable", planErr)
+    }
 
     // Directional counters and split quotas must survive staging without flattening.
     splitRequest := req
@@ -66,6 +79,12 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     splitRequest.Clients = []TarvisImportStageClient{splitClient}
     splitOperation, splitErr := store.StageTarvisImport(token, splitRequest)
     if splitErr != nil { t.Fatalf("stage split quota client: %v", splitErr) }
+    if err = db.QueryRow(`SELECT target_plan_id, duration_days FROM tarvis_import_clients WHERE operation_id=$1::uuid AND client_index=0`, splitOperation.OperationID).Scan(&stagedPlan, &stagedDuration); err != nil {
+        t.Fatal(err)
+    }
+    if stagedPlan != "tarvis-basic" || stagedDuration != 30 {
+        t.Fatalf("target tariff selection lost: plan=%q duration=%d", stagedPlan, stagedDuration)
+    }
     var downTraffic, upTraffic int64
     var quotaMode string
     var downQuota sql.NullInt64
