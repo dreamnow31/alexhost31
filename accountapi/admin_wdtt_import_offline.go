@@ -176,7 +176,12 @@ func validateWDTTOfflineImportCommit(in WDTTOfflineImportCommitRequest) error {
 			len(user.DeviceIDs) > wdttimport.WDTTMaxDevices ||
 			math.IsNaN(user.MaxDownMbps) || math.IsInf(user.MaxDownMbps, 0) ||
 			math.IsNaN(user.MaxUpMbps) || math.IsInf(user.MaxUpMbps, 0) ||
-			user.MaxDownMbps < 0 || user.MaxUpMbps < 0 {
+			user.MaxDownMbps < 0 || user.MaxUpMbps < 0 ||
+			user.MaxDownMbps > 10_000 || user.MaxUpMbps > 10_000 {
+
+			return ErrWDTTImportSelectionInvalid
+		}
+		if user.ExpiresAt != nil && (user.ExpiresAt.Unix() < 0 || user.ExpiresAt.Unix() > 253_402_300_799) {
 			return ErrWDTTImportSelectionInvalid
 		}
 		deviceIDs := make(map[string]bool, len(user.DeviceIDs))
