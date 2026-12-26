@@ -47,7 +47,7 @@ class VpnProfileAccessInstrumentedTest {
             store.saveInterfaceRole("admin")
             store.saveProfileName(0, previousNames[0])
             store.saveProfileName(1, previousNames[1])
-            store.saveInterfaceRole(previousRole)
+            store.saveInterfaceRole(previousRole.takeIf { it == "user" || it == "admin" } ?: "admin")
         }
     }
 
@@ -88,6 +88,9 @@ class VpnProfileAccessInstrumentedTest {
             assertEquals(before, store.tunnelProfileSnapshot(0))
 
             store.saveInterfaceRole("admin")
+            assertEquals("admin", store.interfaceRole.first())
+            store.saveActiveProfile(0)
+            assertEquals(0, store.activeProfile.first())
             store.saveManualTunnelConnection(
                 peer = "admin-write.example",
                 password = "admin-password",
@@ -107,7 +110,7 @@ class VpnProfileAccessInstrumentedTest {
                 serverWgPort = before.serverWgPort,
                 listenPort = before.listenPort,
             )
-            store.saveInterfaceRole(previousRole)
+            store.saveInterfaceRole(previousRole.takeIf { it == "user" || it == "admin" } ?: "admin")
             store.saveActiveProfile(previousActiveProfile)
         }
     }
@@ -137,7 +140,7 @@ class VpnProfileAccessInstrumentedTest {
             store.saveInterfaceRole("admin")
             store.saveWdttLink(before.link)
             store.saveWdttLinkMode(before.linkMode)
-            store.saveInterfaceRole(previousRole)
+            store.saveInterfaceRole(previousRole.takeIf { it == "user" || it == "admin" } ?: "admin")
             store.saveActiveProfile(previousActiveProfile)
         }
     }
@@ -171,7 +174,7 @@ class VpnProfileAccessInstrumentedTest {
             store.saveWbvCaptchaSolveMethod(previousWbvSolveMethod)
             store.saveTeamsEnabled(previousTeamsEnabled, 0)
             store.importVpnRoutingSettings(routingBefore, 0)
-            store.saveInterfaceRole(previousRole)
+            store.saveInterfaceRole(previousRole.takeIf { it == "user" || it == "admin" } ?: "admin")
             store.saveActiveProfile(previousActiveProfile)
         }
     }
@@ -201,7 +204,7 @@ class VpnProfileAccessInstrumentedTest {
             assertEquals(before, store.tunnelProfileSnapshot(0))
         } finally {
             store.saveInterfaceRole("admin")
-            store.saveInterfaceRole(previousRole)
+            store.saveInterfaceRole(previousRole.takeIf { it == "user" || it == "admin" } ?: "admin")
             store.saveActiveProfile(previousActiveProfile)
         }
     }
@@ -221,16 +224,20 @@ class VpnProfileAccessInstrumentedTest {
             store.saveInterfaceRole("admin")
             store.saveWdttLink(link)
             store.saveWdttLinkMode(true)
+            assertEquals("admin", store.interfaceRole.first())
+            assertEquals(0, store.activeProfile.first())
+            assertTrue(store.tunnelProfileSnapshot(0).linkMode)
             val before = store.tunnelProfileSnapshot(0)
 
             store.saveInterfaceRole("user")
+            assertEquals("user", store.interfaceRole.first())
             assertEquals(null, store.materializeActiveLinkProfile())
             assertEquals(before, store.tunnelProfileSnapshot(0))
         } finally {
             store.saveInterfaceRole("admin")
             store.saveWdttLink(original.link)
             store.saveWdttLinkMode(original.linkMode)
-            store.saveInterfaceRole(previousRole)
+            store.saveInterfaceRole(previousRole.takeIf { it == "user" || it == "admin" } ?: "admin")
             store.saveActiveProfile(previousActiveProfile)
         }
     }
