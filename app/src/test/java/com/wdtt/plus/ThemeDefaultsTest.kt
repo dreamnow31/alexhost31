@@ -117,14 +117,22 @@ class ThemeDefaultsTest {
     }
 
     @Test
-    fun freshInstallUsesMidnightAnimeAeroWithoutSystemDynamicColors() {
+    fun freshInstallUsesBrightPaletteWithoutSystemDynamicColors() {
         val defaults = resolveThemePreferenceDefaults(
             isExistingInstall = false,
             supportsDynamicColor = true,
         )
         assertEquals("dark", defaults.mode)
-        assertEquals("anime-aero", defaults.palette)
+        assertEquals("bright", defaults.palette)
         assertEquals(false, defaults.dynamicColor)
+    }
+
+    @Test
+    fun brightPaletteUsesItsBrandAccentsInBothAppearanceModes() {
+        assertEquals(Color(0xFFBF4A00), getAppColorScheme("bright", isDark = false).primary)
+        assertEquals(Color(0xFFFFB77D), getAppColorScheme("bright", isDark = true).primary)
+        assertEquals(Color(0xFF00796B), getAppColorScheme("bright", isDark = false).secondary)
+        assertEquals(Color(0xFF80CBC4), getAppColorScheme("bright", isDark = true).secondary)
     }
 
     @Test
