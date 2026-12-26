@@ -155,7 +155,6 @@ internal fun WdttImportWizard(
             adminPassword = ""
             adminToken = null
             panelPassword = ""
-            offlineBackupPassword = ""
             recoveryPassword = ""
             committed = emptyList()
             recoveryAccounts = emptyList()
@@ -170,6 +169,9 @@ internal fun WdttImportWizard(
     var offlineUri by remember { mutableStateOf<Uri?>(null) }
     var offlineBackupPassword by remember { mutableStateOf("") }
     var offlinePreview by remember { mutableStateOf<WdttOfflinePreview?>(null) }
+    DisposableEffect(Unit) {
+        onDispose { offlineBackupPassword = "" }
+    }
     val offlineFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
         onResult = { uri ->
