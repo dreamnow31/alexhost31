@@ -266,7 +266,7 @@ internal fun parseRelayedUpdateMetadata(payload: String): AppReleaseInfo? {
     )
 }
 
-private fun isTrustedRelayedReleaseUrl(
+internal fun isTrustedRelayedReleaseUrl(
     value: String,
     versionTag: String,
     source: RemoteVersionSource,
