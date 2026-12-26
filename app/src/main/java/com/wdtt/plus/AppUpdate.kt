@@ -741,7 +741,10 @@ private fun fetchReleaseFromLatestWebRedirect(budget: UpdateCheckBudget): AppRel
         if (!location.isNullOrBlank()) {
             val releaseUrl = URL(URL(GITHUB_LATEST_RELEASE_WEB_URL), location).toString()
             val versionTag = extractTagFromReleaseUrl(releaseUrl)
-            if (!versionTag.isNullOrBlank()) {
+            if (
+                !versionTag.isNullOrBlank() &&
+                isTrustedRelayedReleaseUrl(releaseUrl, versionTag, RemoteVersionSource.Release)
+            ) {
                 return AppReleaseInfo(versionTag, releaseUrl, RemoteVersionSource.Release)
             }
         }
@@ -850,7 +853,10 @@ private fun noteGitHubApiCooldown(conn: HttpURLConnection, responseCode: Int, re
 private fun JSONObject.toAppReleaseInfo(): AppReleaseInfo? {
     val versionTag = normalizeVersionTag(optString("tag_name"))
     val releaseUrl = optString("html_url").trim()
-    if (versionTag.isBlank() || releaseUrl.isBlank()) return null
+    if (
+        versionTag.isBlank() ||
+        !isTrustedRelayedReleaseUrl(releaseUrl, versionTag, RemoteVersionSource.Release)
+    ) return null
     return AppReleaseInfo(
         versionTag = versionTag,
         releaseUrl = releaseUrl,
