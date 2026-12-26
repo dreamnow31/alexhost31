@@ -18,23 +18,17 @@ class LauncherAdaptiveIconTest {
             assertEquals(
                 "@drawable/ic_launcher_background",
                 root.getElementsByTagName("background").item(0).attributes
-                    .getNamedItem("http://schemas.android.com/apk/res/android:drawable")?.nodeValue
-                    ?: root.getElementsByTagName("background").item(0).attributes
-                        .getNamedItem("android:drawable")?.nodeValue,
+                    .getNamedItem("android:drawable")?.nodeValue,
             )
             assertEquals(
                 "@drawable/ic_launcher_anime_foreground",
                 root.getElementsByTagName("foreground").item(0).attributes
-                    .getNamedItem("http://schemas.android.com/apk/res/android:drawable")?.nodeValue
-                    ?: root.getElementsByTagName("foreground").item(0).attributes
-                        .getNamedItem("android:drawable")?.nodeValue,
+                    .getNamedItem("android:drawable")?.nodeValue,
             )
             assertEquals(
                 "@drawable/ic_launcher_monochrome",
                 root.getElementsByTagName("monochrome").item(0).attributes
-                    .getNamedItem("http://schemas.android.com/apk/res/android:drawable")?.nodeValue
-                    ?: root.getElementsByTagName("monochrome").item(0).attributes
-                        .getNamedItem("android:drawable")?.nodeValue,
+                    .getNamedItem("android:drawable")?.nodeValue,
             )
         }
     }
