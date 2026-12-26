@@ -689,8 +689,8 @@ class WdttImportApiTest {
             assertEquals(keyHex, key.encoded.joinToString("") {
                 (it.toInt() and 0xff).toString(16).padStart(2, '0')
             })
+            key.destroy()
         } finally {
-            runCatching { key.destroy() }
             server.shutdown()
         }
     }
