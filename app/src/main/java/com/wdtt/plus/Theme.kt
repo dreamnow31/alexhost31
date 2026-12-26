@@ -193,7 +193,7 @@ private val BrightDarkColorScheme = darkColorScheme(
 /** AlexHost31 Anime Aero: midnight surfaces with restrained neon-blue accents. */
 private val AnimeAeroDarkColorScheme = darkColorScheme(
     primary = Color(0xFF1685FF),
-    onPrimary = Color(0xFFFFFFFF),
+    onPrimary = Color(0xFF001E31),
     primaryContainer = Color(0xFF0B3F78),
     onPrimaryContainer = Color(0xFFD9EBFF),
     secondary = Color(0xFF69B5FF),
