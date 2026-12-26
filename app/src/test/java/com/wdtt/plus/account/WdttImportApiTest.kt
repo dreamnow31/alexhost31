@@ -546,6 +546,61 @@ class WdttImportApiTest {
     }
 
     @Test
+    fun offlineCommitRejectsUnsafeRecordsBeforeMakingNetworkRequest() {
+        val key = javax.crypto.spec.SecretKeySpec(ByteArray(32) { 5 }, "HmacSHA256")
+        val namespace = "offline-" + "a".repeat(32)
+        val valid = WdttOfflineImportRecord(
+            sourceKey = "b".repeat(64),
+            username = "wdtt_bbbbbbbbbbbbbbbbbbbb",
+            displayName = "Family",
+            active = true,
+            activeKnown = true,
+            expiryNeedsReview = false,
+            boundDevices = 1,
+            billableDevices = 0,
+            extraDeviceMonthlyKopecks = 0,
+            sourceDeviceLimit = 5,
+            targetDeviceLimit = 5,
+            quotaBytes = 0,
+            trafficUsedBytes = 0,
+            trafficUsedKnown = false,
+            trafficUsedLabel = "",
+            maxDownMbps = 0.0,
+            maxUpMbps = 0.0,
+            requiresPasswordReset = true,
+            duplicate = false,
+            importable = true,
+            expiresAt = null,
+            deviceIds = emptyList(),
+        )
+        val api = WdttImportApi(baseUrlOverride = "not-a-valid-url")
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.offlineCommit(
+                    "admin-token", namespace, "standard", "idempotency-key-123456", key,
+                    listOf(valid.copy(username = "not-bound-to-fingerprint")),
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.offlineCommit(
+                    "admin-token", namespace, "standard", "idempotency-key-123456", key,
+                    listOf(valid.copy(activeKnown = false)),
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                api.offlineCommit(
+                    "admin-token", namespace, "standard", "idempotency-key-123456", key,
+                    listOf(valid.copy(maxDownMbps = Double.POSITIVE_INFINITY)),
+                )
+            }
+        }
+    }
+
+    @Test
     fun offlineCommitPostsSignedRecordsToTransactionalEndpoint() {
         val server = MockWebServer()
         val namespace = "offline-" + "a".repeat(32)
