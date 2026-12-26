@@ -368,4 +368,33 @@ class WdttOfflineBackupPreviewBuilderTest {
     }
 
 
+    @Test
+    fun keepsUnsupportedDeviceLimitsVisibleButNotImportable() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "too-many-devices":{
+                  "label":"Legacy large limit",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":25,
+                  "devices_bound":21
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "c".repeat(32),
+            SecretKeySpec(ByteArray(32) { 13 }, "HmacSHA256"),
+        )
+        val client = preview.clients.single()
+        assertEquals(25, client.sourceDeviceLimit)
+        assertEquals(21, client.boundDevices)
+        assertFalse(isWdttOfflinePreviewClientSelectable(client))
+    }
+
+
 }
