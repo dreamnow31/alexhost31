@@ -136,7 +136,7 @@ class AccountDashboardSessionTest {
             "https://yoomoney.ru/quickpay%2fconfirm",
             "https://yoomoney.ru//quickpay/confirm",
             "https://yoomoney.ru:8443/quickpay/confirm",
-            "https://yoomoney.ru/quickpay/confirm\\r\\nLocation: https://evil.example",
+            buildString { append("https://yoomoney.ru/quickpay/confirm"); append('\r'); append('\n'); append("Location: https://evil.example") },
             "https://yoomoney.ru/quickpay/confirm#"
         ).forEach { assertFalse(isAllowedYooMoneyCheckoutUrl(it)) }
     }
