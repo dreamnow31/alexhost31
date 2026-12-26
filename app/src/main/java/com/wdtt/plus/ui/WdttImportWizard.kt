@@ -505,9 +505,6 @@ internal fun WdttImportWizard(
                                             sourceId,
                                             identityKey,
                                         )
-                                        offlineSourceNamespace = sourceId
-                                        offlineCommitIdempotencyKey = UUID.randomUUID().toString()
-                                        offlineCommitUnknown = false
                                     } finally {
                                         (identityKey as? com.wdtt.plus.account.WdttOfflineIdentityKey)?.destroy()
                                     }
