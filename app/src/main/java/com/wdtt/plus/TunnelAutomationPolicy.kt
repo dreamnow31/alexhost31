@@ -77,6 +77,29 @@ internal class TunnelAutomationJournal(private val persistence: TunnelAutomation
             lastProfile = profile, bootRestorePending = false).also(persistence::write)
     }
 
+    /** Start a temporary fallback while retaining the user's preferred profile for reboot restore. */
+    @Synchronized
+    fun startFallback(
+        profile: Int,
+        bootCount: Int,
+        elapsedMs: Long,
+        preferredProfile: Int? = null,
+    ): TunnelAutomationState {
+        require(profile in 0 until VPN_PROFILE_COUNT)
+        val old = persistence.read()
+        val preferred = preferredProfile ?: old.lastProfile ?: old.profile ?: profile
+        require(preferred in 0 until VPN_PROFILE_COUNT)
+        return old.copy(
+            profile = profile,
+            generation = old.generation + 1L,
+            bootCount = bootCount,
+            restartElapsedMs = elapsedMs,
+            confirmed = false,
+            lastProfile = preferred,
+            bootRestorePending = false,
+        ).also(persistence::write)
+    }
+
     @Synchronized
     fun remember(profile: Int, bootCount: Int, elapsedMs: Long) {
         val old = persistence.read()
@@ -95,7 +118,8 @@ internal class TunnelAutomationJournal(private val persistence: TunnelAutomation
         fallbackProfile: Int = 0): TunnelAutomationState? {
         val old = persistence.read()
         if (old.generation != generation || !old.canRestoreAfterBoot(mode, bootCount)) return null
-        val profile = old.profile ?: old.lastProfile ?: fallbackProfile
+        // A temporary VPN1 fallback must not replace the saved preferred secondary profile.
+        val profile = old.lastProfile ?: old.profile ?: fallbackProfile
         require(profile in 0 until VPN_PROFILE_COUNT)
         return old.copy(profile = profile, lastProfile = profile,
             generation = old.generation + 1L, bootCount = bootCount,
