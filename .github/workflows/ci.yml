@@ -20,7 +20,8 @@ concurrency:
 jobs:
   go-tests:
     name: Go tests
-    runs-on: ubuntu-latest
+    # Only the trusted project branch uses the persistent VPS runner; PRs and other branches stay hosted.
+    runs-on: ${{ github.event_name == 'push' && github.repository == 'dreamnow31/alexhost31' && github.ref == 'refs/heads/fix/alexhost31-connect-preferred-profile-on-launch' && fromJSON('["self-hosted","linux","x64","alexhost31-trusted"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: Validate Android release bundle naming contract
