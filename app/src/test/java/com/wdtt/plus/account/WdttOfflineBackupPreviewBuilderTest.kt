@@ -465,4 +465,34 @@ class WdttOfflineBackupPreviewBuilderTest {
     }
 
 
+    @Test
+    fun blocksImportWhenQuotaRepresentationsConflict() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "conflicting-quota":{
+                  "label":"Conflicting quota",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "total_bytes":5000,
+                  "total_gb":0.000006,
+                  "limits":{"quota_mode":"total","quota_bytes":5000}
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "f".repeat(32),
+            SecretKeySpec(ByteArray(32) { 16 }, "HmacSHA256"),
+        )
+        val client = preview.clients.single()
+        assertFalse(client.quotaMetadataConsistent)
+        assertFalse(isWdttOfflinePreviewClientSelectable(client))
+    }
+
+
 }
