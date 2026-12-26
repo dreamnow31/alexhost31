@@ -28,6 +28,28 @@ class TunnelPrimaryFallbackPolicyTest {
     }
 
     @Test
+    fun manualDisconnectSuppressesBootAndStickyServiceRestoration() {
+        val state = TunnelAutomationState(
+            profile = 2,
+            generation = 7L,
+            bootCount = 10,
+            confirmed = true,
+            lastProfile = 2,
+        )
+        assertTrue(shouldRestoreTunnelAfterBoot(state, BootRestoreMode.PREVIOUS, 11, false))
+        assertFalse(shouldRestoreTunnelAfterBoot(state, BootRestoreMode.PREVIOUS, 11, true))
+        assertTrue(shouldRestoreTunnelService(state, 10, false))
+        assertFalse(shouldRestoreTunnelService(state, 10, true))
+    }
+
+    @Test
+    fun manualDisconnectBlocksPreferredAutoStartButNotExplicitReconnect() {
+        assertFalse(shouldAllowPreferredVpnAutoStart(manualDisconnectSuppressed = true, preferredAutoStart = true))
+        assertTrue(shouldAllowPreferredVpnAutoStart(manualDisconnectSuppressed = false, preferredAutoStart = true))
+        assertTrue(shouldAllowPreferredVpnAutoStart(manualDisconnectSuppressed = true, preferredAutoStart = false))
+    }
+
+    @Test
     fun explicitDisconnectReasonsAreTheOnlyReasonsThatPersistManualSuppression() {
         assertTrue(TunnelStopReason.User.isUserInitiated)
         assertTrue(TunnelStopReason.Shortcut.isUserInitiated)
