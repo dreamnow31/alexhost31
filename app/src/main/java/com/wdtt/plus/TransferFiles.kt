@@ -33,7 +33,7 @@ import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 
 object TransferFiles {
-    private const val MAX_TRANSFER_BYTES = 5 * 1024 * 1024
+    internal const val MAX_TRANSFER_BYTES = 5 * 1024 * 1024
     const val MAX_QR_TEXT_BYTES = 2_600
 
     fun createQrBitmap(context: Context, text: String, size: Int = 900): Bitmap {
@@ -248,7 +248,7 @@ internal fun readBoundedTransferText(input: InputStream): String {
             if (count < 0) break
             if (count == 0) continue
             total += count
-            require(total <= MAX_TRANSFER_BYTES) { "Файл передачи слишком большой." }
+            require(total <= TransferFiles.MAX_TRANSFER_BYTES) { "Файл передачи слишком большой." }
             output.write(buffer, 0, count)
         }
         val bytes = output.toByteArray()
