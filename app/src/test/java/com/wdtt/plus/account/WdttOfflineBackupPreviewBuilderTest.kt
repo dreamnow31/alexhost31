@@ -137,6 +137,24 @@ class WdttOfflineBackupPreviewBuilderTest {
     }
 
     @Test
+    fun searchesRussianLabelsWithoutCaseSensitivity() {
+        val database = """
+            {"main_password":"x","passwords":{"client-a":{"label":"Семейный телефон"}},"devices":{}}
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "legacy-source",
+            ByteArray(32) { 5 },
+            asOfEpochSeconds = 1_798_000_000L,
+        )
+
+        assertEquals(
+            listOf("Семейный телефон"),
+            filterWdttOfflinePreviewClients(preview.clients, "СЕМЕЙНЫЙ", "all").map { it.label },
+        )
+    }
+
+    @Test
     fun filtersSanitizedPreviewByNameDeviceAndStatus() {
         val database = """
             {
