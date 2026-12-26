@@ -246,7 +246,15 @@ internal fun readBoundedTransferText(input: InputStream): String {
         while (true) {
             val count = input.read(buffer)
             if (count < 0) break
-            if (count == 0) continue
+            if (count == 0) {
+                // Be defensive with unusual ContentResolver streams that report no progress.
+                val singleByte = input.read()
+                if (singleByte < 0) break
+                total++
+                require(total <= TransferFiles.MAX_TRANSFER_BYTES) { "Файл передачи слишком большой." }
+                output.write(singleByte)
+                continue
+            }
             total += count
             require(total <= TransferFiles.MAX_TRANSFER_BYTES) { "Файл передачи слишком большой." }
             output.write(buffer, 0, count)
