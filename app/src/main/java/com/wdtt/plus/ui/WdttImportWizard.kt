@@ -78,6 +78,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.util.UUID
+import java.time.Instant
 import java.util.Locale
 import java.util.Calendar
 import java.util.TimeZone
@@ -488,9 +489,52 @@ internal fun WdttImportWizard(
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(10.dp)) {
                                     Text(user.label.ifBlank { "Запись без имени" }, style = MaterialTheme.typography.titleSmall)
-                                    Text("Статус: ${user.accessStatus} · устройств: ${if (user.hasBoundDevice) 1 else 0}")
-                                    if (user.deviceFound) Text("Устройство: ${listOf(user.deviceName, user.deviceModel).filter { it.isNotBlank() }.joinToString(" · ")}")
-                                    Text("Квота: ${user.quotaBytes} байт · использовано: ${user.usedBytes} байт")
+                                    val statusLabel = when (user.accessStatus) {
+                                        "active" -> "активен"
+                                        "expired" -> "истёк"
+                                        "disabled" -> "отключён"
+                                        else -> "неизвестен"
+                                    }
+                                    Text("Статус: $statusLabel")
+                                    val expiryLabel = when {
+                                        user.neverExpires -> "без ограничения срока"
+                                        user.expiresAtEpochSeconds != null -> Instant.ofEpochSecond(user.expiresAtEpochSeconds).toString()
+                                        else -> "не указан"
+                                    }
+                                    Text("Окончание: $expiryLabel")
+                                    if (user.hasBoundDevice) {
+                                        if (user.deviceFound) {
+                                            val deviceLabel = listOf(user.deviceName, user.deviceModel)
+                                                .filter { it.isNotBlank() }
+                                                .joinToString(" · ")
+                                                .ifBlank { "запись устройства найдена" }
+                                            Text("Устройство: $deviceLabel")
+                                        } else {
+                                            Text(
+                                                "Есть привязка, но запись устройства отсутствует в резервной копии.",
+                                                color = MaterialTheme.colorScheme.error,
+                                            )
+                                        }
+                                    } else {
+                                        Text("Привязанных устройств: нет")
+                                    }
+                                    if (user.quotaMode == "split") {
+                                        Text(
+                                            "Квота ↓ ${user.downloadQuotaBytes} байт / ↑ ${user.uploadQuotaBytes} байт; " +
+                                                "использовано ↓ ${user.downloadUsedBytes} / ↑ ${user.uploadUsedBytes} байт",
+                                        )
+                                    } else {
+                                        val quotaLabel = if (user.quotaBytes == 0L) "без ограничения" else "${user.quotaBytes} байт"
+                                        Text("Квота: $quotaLabel · использовано: ${user.usedBytes} байт")
+                                    }
+                                    Text("Трафик: ↓ ${user.downBytes} байт / ↑ ${user.upBytes} байт")
+                                    val downSpeed = if (user.downloadKbps == 0L) "без ограничения" else "${user.downloadKbps} Кбит/с"
+                                    val upSpeed = if (user.uploadKbps == 0L) "без ограничения" else "${user.uploadKbps} Кбит/с"
+                                    Text("Скорость: ↓ $downSpeed / ↑ $upSpeed")
+                                    if (user.trafficDays > 0) Text("Дней истории трафика: ${user.trafficDays}")
+                                    if (user.quotaHeld) {
+                                        Text("В исходной базе установлен признак удержания квоты.", color = MaterialTheme.colorScheme.error)
+                                    }
                                 }
                             }
                         }
