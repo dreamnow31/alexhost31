@@ -578,4 +578,35 @@ class WdttOfflineBackupPreviewBuilderTest {
     }
 
 
+    @Test
+    fun treatsExplicitNullTrafficCountersAsUnknown() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "unknown-traffic":{
+                  "label":"Unknown traffic",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "down_bytes":null,
+                  "up_bytes":null,
+                  "traffic_used_bytes":null
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "c".repeat(32),
+            SecretKeySpec(ByteArray(32) { 19 }, "HmacSHA256"),
+        )
+        val client = preview.clients.single()
+        assertFalse(client.trafficUsedKnown)
+        assertEquals(0L, client.trafficUsedBytes)
+        assertTrue(isWdttOfflinePreviewClientSelectable(client))
+    }
+
+
 }
