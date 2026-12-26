@@ -717,6 +717,8 @@ fun AccountDashboard(
                                     billingHistory = null
                                     billingHistoryMessage = null
                                     password = ""
+                                    username = ""
+                                    passwordVisible = false
                                     errorMessage = if (serverConfirmed) null else
                                         "Локальная сессия удалена, но сервер не подтвердил выход. При следующем запросе потребуется повторный вход."
                                 },
