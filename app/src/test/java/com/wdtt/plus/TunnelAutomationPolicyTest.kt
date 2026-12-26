@@ -396,6 +396,26 @@ class TunnelAutomationPolicyTest {
         assertEquals(2, restored?.profile)
     }
 
+    @Test fun `auto-start journal records the active fallback and retains the selected preference`() {
+        val journal = TunnelAutomationJournal(MemoryPersistence())
+        val started = journal.start(
+            profile = 0,
+            bootCount = 10,
+            elapsedMs = 100L,
+            preferredProfile = 2,
+        )
+        assertEquals(0, started.profile)
+        assertEquals(2, started.lastProfile)
+
+        val restored = journal.acceptBoot(
+            started.generation,
+            BootRestoreMode.PREVIOUS,
+            11,
+            200L,
+        )
+        assertEquals(2, restored?.profile)
+    }
+
     @Test fun `unexpected failure of a secondary profile falls back to VPN1`() {
         val failures = listOf(
             TunnelStopReason.NetworkRecoveryFailed,
