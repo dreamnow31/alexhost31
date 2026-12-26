@@ -41,6 +41,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -130,10 +133,14 @@ fun AccountDashboard(
     var isBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    suspend fun handleAccountError(error: Throwable, fallback: String) {
-        errorMessage = error.message ?: fallback
-        if (error is AccountApiException && error.httpStatusCode == 401) {
-            withContext(Dispatchers.IO) { sessionStore.clear() }
+    suspend fun handleAccountError(error: Throwable, fallback: String, requestToken: String?) {
+        if (error is AccountApiException && error.httpStatusCode == 401 && requestToken != null) {
+            // The durable token comparison and clear are one atomic operation.
+            // A stale response must not clear credentials or overwrite newer UI state.
+            val tokenWasCleared =
+                withContext(Dispatchers.IO) { sessionStore.clearIfAccessTokenMatches(requestToken) } &&
+                    accessToken == requestToken
+            if (!tokenWasCleared) return
             accessToken = null
             isDashboardLoading = false
             summary = null
@@ -155,16 +162,21 @@ fun AccountDashboard(
             immediatePurchaseKey = UUID.randomUUID().toString()
             prepaidPurchaseKey = UUID.randomUUID().toString()
         }
+        errorMessage = error.message ?: fallback
     }
 
     suspend fun refreshLocations(token: String) {
         try {
-            locations = api.locations(token).locations
-            locationMessage = null
+            val result = api.locations(token)
+            if (shouldContinueAccountRefresh(accessToken, token)) {
+                locations = result.locations
+                locationMessage = null
+            }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
+            if (!shouldContinueAccountRefresh(accessToken, token)) return
             if (error is AccountApiException && error.httpStatusCode == 401) {
-                handleAccountError(error, "Сессия аккаунта завершилась.")
+                handleAccountError(error, "Сессия аккаунта завершилась.", token)
             } else {
                 locations = emptyList()
                 locationMessage = "Список локаций пока недоступен. Существующее подключение не изменено."
@@ -174,12 +186,16 @@ fun AccountDashboard(
 
     suspend fun refreshBillingHistory(token: String) {
         try {
-            billingHistory = api.billingHistory(token).items
-            billingHistoryMessage = null
+            val result = api.billingHistory(token)
+            if (shouldContinueAccountRefresh(accessToken, token)) {
+                billingHistory = result.items
+                billingHistoryMessage = null
+            }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
+            if (!shouldContinueAccountRefresh(accessToken, token)) return
             if (error is AccountApiException && error.httpStatusCode == 401) {
-                handleAccountError(error, "Сессия аккаунта завершилась.")
+                handleAccountError(error, "Сессия аккаунта завершилась.", token)
             } else {
                 billingHistory = emptyList()
                 billingHistoryMessage = "Единая история операций пока недоступна на сервере."
@@ -207,7 +223,9 @@ fun AccountDashboard(
         }
         isDashboardLoading = true
         try {
-            if (withContext(Dispatchers.IO) { sessionStore.readDeviceId() } == null) {
+            val currentDeviceId = withContext(Dispatchers.IO) { sessionStore.readDeviceId() }
+            if (!shouldContinueAccountRefresh(accessToken, token)) return@LaunchedEffect
+            if (currentDeviceId == null) {
                 val deviceKey = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
                     ?.takeIf { it.length >= 16 }
                 if (deviceKey != null) {
@@ -217,23 +235,36 @@ fun AccountDashboard(
                         if (error is CancellationException) throw error
                         null
                     }
+                    if (!shouldContinueAccountRefresh(accessToken, token)) return@LaunchedEffect
                     if (registered != null) {
                         withContext(Dispatchers.IO) { sessionStore.writeDeviceId(registered.id) }
+                        if (!shouldContinueAccountRefresh(accessToken, token)) return@LaunchedEffect
                     }
                 }
             }
-            val accountData = Triple(api.summary(token), api.tariffs(token), api.catalog())
+            val accountSummary = api.summary(token)
+            if (!shouldContinueAccountRefresh(accessToken, token)) return@LaunchedEffect
+            val accountTariffs = api.tariffs(token)
+            if (!shouldContinueAccountRefresh(accessToken, token)) return@LaunchedEffect
+            val planCatalog = api.catalog()
+            if (!shouldContinueAccountRefresh(accessToken, token)) return@LaunchedEffect
             val accountDevices = api.devices(token)
-            val (accountSummary, accountTariffs, planCatalog) = accountData
-            summary = accountSummary; tariffs = accountTariffs; plans = planCatalog
-            devices = accountDevices.devices; devicePolicy = accountDevices; errorMessage = null
+            if (!shouldContinueAccountRefresh(accessToken, token)) return@LaunchedEffect
+            summary = accountSummary
+            tariffs = accountTariffs
+            plans = planCatalog
+            devices = accountDevices.devices
+            devicePolicy = accountDevices
+            errorMessage = null
             refreshLocations(token)
             if (shouldContinueAccountRefresh(accessToken, token)) {
                 refreshBillingHistory(token)
             }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            handleAccountError(error, "Не удалось загрузить данные кабинета.")
+            if (shouldContinueAccountRefresh(accessToken, token)) {
+                handleAccountError(error, "Не удалось загрузить данные кабинета.", token)
+            }
         } finally {
             // Do not let an older request hide the loading state of a newer session.
             if (shouldFinishAccountDashboardLoad(accessToken, token)) isDashboardLoading = false
@@ -252,6 +283,7 @@ fun AccountDashboard(
 
         if (errorMessage != null) {
             Card(
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
             ) {
                 Text(
@@ -320,7 +352,7 @@ fun AccountDashboard(
                                     accessToken = token
                                 } catch (error: Exception) {
             if (error is CancellationException) throw error
-                                    handleAccountError(error, "Не удалось войти в аккаунт.")
+                                    handleAccountError(error, "Не удалось войти в аккаунт.", null)
                                 } finally {
                                     isBusy = false
                                 }
@@ -348,29 +380,44 @@ fun AccountDashboard(
                 Text("Сводка аккаунта", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 Spacer(Modifier.weight(1f))
                 OutlinedButton(
-                    enabled = !isBusy,
+                    enabled = !isBusy && !isDashboardLoading,
                     onClick = {
                         scope.launch {
                             isBusy = true
                             errorMessage = null
+                            val token = accessToken
+                            if (token == null) {
+                                isBusy = false
+                                return@launch
+                            }
                             try {
-                                val token = accessToken ?: return@launch
-                                summary = api.summary(token)
-                                tariffs = api.tariffs(token)
-                                plans = api.catalog()
+                                val accountSummary = api.summary(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                val accountTariffs = api.tariffs(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                val planCatalog = api.catalog()
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                 val accountDevices = api.devices(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                summary = accountSummary
+                                tariffs = accountTariffs
+                                plans = planCatalog
                                 devices = accountDevices.devices
                                 devicePolicy = accountDevices
                                 refreshLocations(token)
                                 if (shouldContinueAccountRefresh(accessToken, token)) {
                                     refreshBillingHistory(token)
                                 }
-                            }
-                            catch (error: Exception) {
+                            } catch (error: Exception) {
                                 if (error is CancellationException) throw error
-                                handleAccountError(error, "Ошибка обновления.")
+                                if (shouldContinueAccountRefresh(accessToken, token)) {
+                                    handleAccountError(error, "Ошибка обновления.", token)
+                                }
+                            } finally {
+                                // Release this request's gate for its own session, or after that
+                                // session expires, without unlocking a newer account's request.
+                                if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false
                             }
-                            finally { isBusy = false }
                         }
                     },
                 ) {
@@ -424,8 +471,9 @@ fun AccountDashboard(
                             try {
                                 val amount = (topUpAmount.replace(",", ".").toBigDecimal() * java.math.BigDecimal(100)).longValueExact()
                                 val intent = api.createYooMoneyPayment(token, amount, paymentIdempotencyKey)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                 val paymentUri = Uri.parse(intent.checkoutUrl)
-                                require(paymentUri.scheme == "https" && paymentUri.host == "yoomoney.ru") { "Сервер вернул недопустимый адрес оплаты." }
+                                require(isAllowedYooMoneyCheckoutUrl(intent.checkoutUrl)) { "Сервер вернул недопустимый адрес оплаты." }
                                 val paymentType = intent.paymentTypes.firstOrNull() ?: "AC"
                                 val checkout = paymentUri.buildUpon()
                                     .appendQueryParameter("receiver", intent.receiver)
@@ -436,9 +484,11 @@ fun AccountDashboard(
                                     .build()
                                 context.startActivity(Intent(Intent.ACTION_VIEW, checkout))
                             } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                handleAccountError(error, "Не удалось создать платёж.")
-                            } finally { isBusy = false }
+                                if (error is CancellationException) throw error
+                                if (shouldContinueAccountRefresh(accessToken, token)) {
+                                    handleAccountError(error, "Не удалось создать платёж.", token)
+                                }
+                            } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                         }
                     }, modifier = Modifier.fillMaxWidth()) { Text("Перейти к оплате") }
                     Text("Зачисление произойдёт только после подтверждения платежа сервером YooMoney. Возврат из браузера не считается оплатой.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -446,7 +496,7 @@ fun AccountDashboard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SummaryTile("Подписка", summary?.subscriptionStatus ?: "—", Icons.Filled.Lock, Modifier.weight(1f))
-                SummaryTile("Осталось дней", summary?.remainingDays?.toString() ?: "—", Icons.Filled.Info, Modifier.weight(1f))
+                SummaryTile("Осталось дней", summary?.remainingDays?.coerceAtLeast(0L)?.toString() ?: "—", Icons.Filled.Info, Modifier.weight(1f))
             }
             val used = summary?.trafficUsedBytes
             val quota = summary?.trafficQuotaBytes
@@ -461,7 +511,11 @@ fun AccountDashboard(
             }
             SummaryTile(
                 "Устройства",
-                "${summary?.deviceCount ?: devices.size} / ${devicePolicy?.maxDevices ?: 50}",
+                accountDeviceCountLabel(
+                    summaryDeviceCount = summary?.deviceCount,
+                    loadedDeviceCount = devices.size.takeIf { devices.isNotEmpty() || !isDashboardLoading },
+                    maxDevices = devicePolicy?.maxDevices,
+                ),
                 Icons.Filled.Devices,
             )
 
@@ -500,13 +554,16 @@ fun AccountDashboard(
                 Text("Локации VPN", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 Spacer(Modifier.weight(1f))
                 OutlinedButton(
-                    enabled = !isBusy,
+                    enabled = !isBusy && !isDashboardLoading,
                     onClick = {
                         val token = accessToken
                         if (token != null) scope.launch {
                             isBusy = true
-                            refreshLocations(token)
-                            isBusy = false
+                            try {
+                                refreshLocations(token)
+                            } finally {
+                                if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false
+                            }
                         }
                     },
                 ) { Text("Обновить") }
@@ -591,11 +648,16 @@ fun AccountDashboard(
                                 isBusy = true
                                 try {
                                     api.setSubscriptionAutoRenew(token, subscription.id, enabled)
-                                    tariffs = api.tariffs(token)
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                    val updatedTariffs = api.tariffs(token)
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                    tariffs = updatedTariffs
                                 } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                    handleAccountError(error, "Не удалось изменить автопродление.")
-                                } finally { isBusy = false }
+                                    if (error is CancellationException) throw error
+                                    if (shouldContinueAccountRefresh(accessToken, token)) {
+                                        handleAccountError(error, "Не удалось изменить автопродление.", token)
+                                    }
+                                } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                             }
                         },
                     )
@@ -622,12 +684,19 @@ fun AccountDashboard(
                                 errorMessage = null
                                 try {
                                     api.activateTariffPurchase(token, purchase.id)
-                                    tariffs = api.tariffs(token)
-                                    summary = api.summary(token)
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                    val updatedTariffs = api.tariffs(token)
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                    val updatedSummary = api.summary(token)
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                    tariffs = updatedTariffs
+                                    summary = updatedSummary
                                 } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                    handleAccountError(error, "Не удалось активировать тариф.")
-                                } finally { isBusy = false }
+                                    if (error is CancellationException) throw error
+                                    if (shouldContinueAccountRefresh(accessToken, token)) {
+                                        handleAccountError(error, "Не удалось активировать тариф.", token)
+                                    }
+                                } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                             }
                         },
                         onCancel = { selectedCancellation = purchase },
@@ -727,9 +796,11 @@ fun AccountDashboard(
             }
 
             Text(
-                "В тариф включено ${devicePolicy?.includedDevices ?: 5} устройств. " +
-                    "Дополнительное устройство — ${DecimalFormat("#,##0.00").format((devicePolicy?.extraDeviceMonthlyKopecks ?: 2000L) / 100.0)} ₽/мес. " +
-                    "Максимум — ${devicePolicy?.maxDevices ?: 50} устройств.",
+                devicePolicy?.let { policy ->
+                    "В тариф включено ${policy.includedDevices} устройств. " +
+                        "Дополнительное устройство — ${DecimalFormat("#,##0.00").format(policy.extraDeviceMonthlyKopecks / 100.0)} ₽/мес. " +
+                        "Максимум — ${policy.maxDevices} устройств."
+                } ?: if (isDashboardLoading) "Загружаем лимиты устройств…" else "Лимиты устройств пока недоступны.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -740,40 +811,50 @@ fun AccountDashboard(
                     scope.launch {
                         isBusy = true
                         try {
-                            val serverConfirmed = performAccountLogout(
+                            performAccountLogout(
                                 token = token,
                                 logout = { api.logout(it) },
                                 clearSession = {
-                                    withContext(Dispatchers.IO) { sessionStore.clear() }
+                                    // Compare and clear under the session store lock. The
+                                    // earlier UI check alone cannot protect a login that races
+                                    // between that check and this durable write.
+                                    withContext(Dispatchers.IO) {
+                                        sessionStore.clearIfAccessTokenMatches(token)
+                                    }
                                 },
-                            )
-                            accessToken = null
-                            isDashboardLoading = false
-                            summary = null
-                            tariffs = null
-                            selectedDeviceToRevoke = null
-                            selectedPlan = null
-                            selectedCancellation = null
-                            plans = emptyList()
-                            devices = emptyList()
-                            devicePolicy = null
-                            locations = null
-                            locationMessage = null
-                            billingHistory = null
-                            billingHistoryMessage = null
-                            password = ""
-                            // Rotate request keys at the account boundary so a later
-                            // login cannot reuse a payment or purchase idempotency key.
-                            paymentIdempotencyKey = UUID.randomUUID().toString()
-                            immediatePurchaseKey = UUID.randomUUID().toString()
-                            prepaidPurchaseKey = UUID.randomUUID().toString()
-                            errorMessage = if (serverConfirmed) null else
-                                "Локальная сессия удалена, но сервер не подтвердил выход. При следующем запросе потребуется повторный вход."
+                                isCurrentSession = { shouldContinueAccountRefresh(accessToken, token.orEmpty()) },
+                                onLocalSessionCleared = { serverConfirmed ->
+                                    accessToken = null
+                                    isDashboardLoading = false
+                                    summary = null
+                                    tariffs = null
+                                    selectedDeviceToRevoke = null
+                                    selectedPlan = null
+                                    selectedCancellation = null
+                                    plans = emptyList()
+                                    devices = emptyList()
+                                    devicePolicy = null
+                                    locations = null
+                                    locationMessage = null
+                                    billingHistory = null
+                                    billingHistoryMessage = null
+                                    password = ""
+                                    paymentIdempotencyKey = UUID.randomUUID().toString()
+                                    immediatePurchaseKey = UUID.randomUUID().toString()
+                                    prepaidPurchaseKey = UUID.randomUUID().toString()
+                                    errorMessage = if (serverConfirmed) null else
+                                        "Локальная сессия удалена, но сервер не подтвердил выход. При следующем запросе потребуется повторный вход."
+                                },
+                            ) ?: return@launch
                         } catch (error: Exception) {
                             if (error is CancellationException) throw error
-                            errorMessage = "Не удалось безопасно очистить сохранённую сессию. Повторите выход."
+                            if (shouldContinueAccountRefresh(accessToken, token.orEmpty())) {
+                                errorMessage = "Не удалось безопасно очистить сохранённую сессию. Повторите выход."
+                            }
                         } finally {
-                            isBusy = false
+                            if (shouldFinishAccountDashboardLoad(accessToken, token.orEmpty())) {
+                                isBusy = false
+                            }
                         }
                     }
                 },
@@ -794,15 +875,24 @@ fun AccountDashboard(
                             isBusy = true
                             try {
                                 api.purchaseTariff(token, plan.id, immediatePurchaseKey, true)
-                                summary = api.summary(token); tariffs = api.tariffs(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                val updatedSummary = api.summary(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                val updatedTariffs = api.tariffs(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                summary = updatedSummary
+                                tariffs = updatedTariffs
                                 refreshBillingHistory(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                 errorMessage = null
                                 immediatePurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
                             } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
-                            } finally { isBusy = false }
+                                if (error is CancellationException) throw error
+                                if (shouldContinueAccountRefresh(accessToken, token)) {
+                                    handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.", token)
+                                }
+                            } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                         }
                     }) { Text("Сразу") }
                     Button(enabled = !isBusy, onClick = {
@@ -811,15 +901,24 @@ fun AccountDashboard(
                             isBusy = true
                             try {
                                 api.purchaseTariff(token, plan.id, prepaidPurchaseKey, false)
-                                summary = api.summary(token); tariffs = api.tariffs(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                val updatedSummary = api.summary(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                val updatedTariffs = api.tariffs(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                summary = updatedSummary
+                                tariffs = updatedTariffs
                                 refreshBillingHistory(token)
+                                if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                 errorMessage = null
                                 prepaidPurchaseKey = UUID.randomUUID().toString()
                                 selectedPlan = null
                             } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.")
-                            } finally { isBusy = false }
+                                if (error is CancellationException) throw error
+                                if (shouldContinueAccountRefresh(accessToken, token)) {
+                                    handleAccountError(error, "Не удалось купить тариф. Повторите попытку — запрос будет отправлен с тем же ключом.", token)
+                                }
+                            } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                         }
                     }) { Text("Впрок") }
                 }
@@ -847,6 +946,7 @@ fun AccountDashboard(
                                 errorMessage = null
                                 try {
                                     val cancelled = api.cancelTariffPurchase(token, purchase.id)
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                     // The server has confirmed the refund. Reflect that immediately so a
                                     // later dashboard refresh failure cannot make the user retry a refund.
                                     tariffs = AccountApi.withCancelledPurchase(
@@ -859,18 +959,27 @@ fun AccountDashboard(
                                     )
                                     selectedCancellation = null
                                     try {
-                                        tariffs = api.tariffs(token)
-                                        summary = api.summary(token)
+                                        val updatedTariffs = api.tariffs(token)
+                                        if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                        val updatedSummary = api.summary(token)
+                                        if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                        tariffs = updatedTariffs
+                                        summary = updatedSummary
                                         refreshBillingHistory(token)
+                                        if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                         errorMessage = null
                                     } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                        handleAccountError(error, "Покупка отменена, возврат подтверждён. Не удалось обновить баланс и историю — обновите кабинет.")
+                                        if (error is CancellationException) throw error
+                                        if (shouldContinueAccountRefresh(accessToken, token)) {
+                                            handleAccountError(error, "Покупка отменена, возврат подтверждён. Не удалось обновить баланс и историю — обновите кабинет.", token)
+                                        }
                                     }
                                 } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                    handleAccountError(error, "Не удалось получить подтверждение отмены. Возможно, сервер уже выполнил возврат. Повторите запрос: повторная отмена безопасна и не создаст второй возврат.")
-                                } finally { isBusy = false }
+                                    if (error is CancellationException) throw error
+                                    if (shouldContinueAccountRefresh(accessToken, token)) {
+                                        handleAccountError(error, "Не удалось получить подтверждение отмены. Возможно, сервер уже выполнил возврат. Повторите запрос: повторная отмена безопасна и не создаст второй возврат.", token)
+                                    }
+                                } finally { if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false }
                             }
                         },
                     ) { Text("Отменить и вернуть деньги") }
@@ -902,29 +1011,40 @@ fun AccountDashboard(
                                 errorMessage = null
                                 try {
                                     api.revokeDevice(token, device.id)
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                     val currentDeviceId = withContext(Dispatchers.IO) { sessionStore.readDeviceId() }
+                                    if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                     if (currentDeviceId == device.id) {
                                         withContext(Dispatchers.IO) { sessionStore.clearDeviceId() }
+                                        if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                     }
                                     selectedDeviceToRevoke = null
                                     try {
                                         val accountDevices = api.devices(token)
+                                        if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
+                                        val updatedSummary = api.summary(token)
+                                        if (!shouldContinueAccountRefresh(accessToken, token)) return@launch
                                         devices = accountDevices.devices
                                         devicePolicy = accountDevices
-                                        summary = api.summary(token)
+                                        summary = updatedSummary
                                         errorMessage = null
                                     } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                        handleAccountError(
-                                            error,
-                                            "Устройство отключено, но список не обновился. Нажмите «Обновить»."
-                                        )
+                                        if (error is CancellationException) throw error
+                                        if (shouldContinueAccountRefresh(accessToken, token)) {
+                                            handleAccountError(
+                                                error,
+                                                "Устройство отключено, но список не обновился. Нажмите «Обновить».",
+                                                token
+                                            )
+                                        }
                                     }
                                 } catch (error: Exception) {
-            if (error is CancellationException) throw error
-                                    handleAccountError(error, "Не удалось подтвердить отключение устройства.")
+                                    if (error is CancellationException) throw error
+                                    if (shouldContinueAccountRefresh(accessToken, token)) {
+                                        handleAccountError(error, "Не удалось подтвердить отключение устройства.", token)
+                                    }
                                 } finally {
-                                    isBusy = false
+                                    if (shouldFinishAccountDashboardLoad(accessToken, token)) isBusy = false
                                 }
                             }
                         },
@@ -1022,6 +1142,15 @@ private fun PendingTariffCard(
     }
 }
 
+internal fun accountDeviceCountLabel(
+    summaryDeviceCount: Int?,
+    loadedDeviceCount: Int?,
+    maxDevices: Int?,
+): String {
+    val current = summaryDeviceCount ?: loadedDeviceCount
+    return "${current?.toString() ?: "—"} / ${maxDevices?.toString() ?: "—"}"
+}
+
 @Composable
 private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
@@ -1094,8 +1223,10 @@ internal fun shouldFinishAccountDashboardLoad(activeToken: String?, requestToken
 internal suspend fun performAccountLogout(
     token: String?,
     logout: suspend (String) -> Unit,
-    clearSession: suspend () -> Unit,
-): Boolean {
+    clearSession: suspend () -> Boolean,
+    isCurrentSession: () -> Boolean = { true },
+    onLocalSessionCleared: (serverConfirmed: Boolean) -> Unit = {},
+): Boolean? {
     var serverConfirmed = token == null
     var cancellation: CancellationException? = null
     if (token != null) {
@@ -1109,10 +1240,34 @@ internal suspend fun performAccountLogout(
         }
     }
 
+    // A logout response from an old account must never revoke a newer login.
+    if (!isCurrentSession()) {
+        cancellation?.let { throw it }
+        return null
+    }
     // Local revocation must finish even if the screen coroutine is cancelled.
-    withContext(NonCancellable) { clearSession() }
+    // The durable compare-and-clear is the final authority: the in-memory check
+    // above can become stale before this operation obtains the session lock.
+    val sessionWasCleared = withContext(NonCancellable) {
+        clearSession().also { cleared ->
+            if (cleared) onLocalSessionCleared(serverConfirmed)
+        }
+    }
+    if (!sessionWasCleared) {
+        cancellation?.let { throw it }
+        return null
+    }
     cancellation?.let { throw it }
     return serverConfirmed
+}
+
+internal fun isAllowedYooMoneyCheckoutUrl(value: String): Boolean {
+    val uri = runCatching { java.net.URI(value) }.getOrNull() ?: return false
+    return uri.scheme?.equals("https", ignoreCase = true) == true &&
+        uri.host?.equals("yoomoney.ru", ignoreCase = true) == true &&
+        (uri.port == -1 || uri.port == 443) &&
+        uri.userInfo == null && uri.fragment == null &&
+        uri.path == "/quickpay/confirm"
 }
 
 internal fun billingHistoryKindLabel(kind: String): String = when (kind) {
