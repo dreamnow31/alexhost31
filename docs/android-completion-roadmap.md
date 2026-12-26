@@ -120,3 +120,5 @@ A stage is complete only when code is reviewed, relevant automated checks pass, 
 - PR #237's API 35 emulator job failed before tests because the emulator never registered with ADB (device emulator-5554 not found, then boot timeout). Android unit tests/debug build, Go tests, and Windows tests/x64 build passed on that run. A workflow concurrency-key typo was corrected and fresh CI is running; emulator validation remains open.
 
 - PR #261 follow-up also clears the local encrypted-backup password state when the import wizard is dismissed; decrypted file/database byte arrays remain wiped in the decrypt/preview finally path.
+
+- PR #261 adds regression tests for PBKDF2 iteration counts below 100,000 and above 1,000,000, asserting rejection and password-buffer wiping.
