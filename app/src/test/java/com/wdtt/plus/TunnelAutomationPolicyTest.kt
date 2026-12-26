@@ -312,7 +312,7 @@ class TunnelAutomationPolicyTest {
         assertEquals(2, restored?.lastProfile)
     }
 
-    @Test fun `launch fallback can preserve a selected profile when its configuration is unavailable`() {
+    @Test fun `launch fallback can preserve the selected profile when its configuration is unavailable`() {
         val journal = TunnelAutomationJournal(MemoryPersistence())
         journal.start(1, 10, 100L)
         journal.confirm(1)
@@ -383,6 +383,24 @@ class TunnelAutomationPolicyTest {
                 TunnelStopReason.NetworkRecoveryFailed,
                 2,
                 wasRunning = true,
+            ),
+        )
+    }
+
+    @Test fun `restore failure of a saved secondary profile falls back even before tunnel becomes active`() {
+        assertEquals(
+            0,
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.RestoreFailed,
+                activeProfile = 2,
+                wasRunning = false,
+            ),
+        )
+        assertNull(
+            fallbackProfileAfterUnexpectedStop(
+                TunnelStopReason.RestoreFailed,
+                activeProfile = 0,
+                wasRunning = false,
             ),
         )
     }
