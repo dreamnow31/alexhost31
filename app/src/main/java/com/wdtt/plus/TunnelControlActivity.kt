@@ -90,8 +90,13 @@ class TunnelControlActivity : ComponentActivity() {
     private fun execute(command: TunnelControlCommand) {
         lifecycleScope.launch {
             try {
-                if (command == TunnelControlCommand.CONNECT &&
-                    !TunnelAutomationRuntime.journal(applicationContext).snapshot().canAcceptControlStart(startGeneration)
+                if (command == TunnelControlCommand.CONNECT && (
+                    !TunnelAutomationRuntime.journal(applicationContext).snapshot().canAcceptControlStart(startGeneration) ||
+                        shouldAbortPreferredVpnAutoStart(
+                            isPreferredAutoStart = intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false),
+                            manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext),
+                        )
+                    )
                 ) {
                     finish()
                     return@launch
@@ -125,7 +130,12 @@ class TunnelControlActivity : ComponentActivity() {
                             this@TunnelControlActivity,
                             requestedProfile,
                         )
-                        if (!TunnelAutomationRuntime.journal(applicationContext).snapshot().canAcceptControlStart(startGeneration)) {
+                        if (!TunnelAutomationRuntime.journal(applicationContext).snapshot().canAcceptControlStart(startGeneration) ||
+                            shouldAbortPreferredVpnAutoStart(
+                                isPreferredAutoStart = intent.getBooleanExtra(EXTRA_PREFERRED_AUTO_START, false),
+                                manualDisconnectSuppressed = TunnelAutomationRuntime.isManualDisconnectSuppressed(applicationContext),
+                            )
+                        ) {
                             finish()
                             return@launch
                         }
