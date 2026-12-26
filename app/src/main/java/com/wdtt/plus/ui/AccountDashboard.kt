@@ -695,29 +695,31 @@ fun AccountDashboard(
                     scope.launch {
                         isBusy = true
                         try {
-                            val serverConfirmed = performAccountLogout(
+                            performAccountLogout(
                                 token = token,
                                 logout = { api.logout(it) },
                                 clearSession = {
                                     withContext(Dispatchers.IO) { sessionStore.clear() }
                                 },
+                                onLocalSessionCleared = { serverConfirmed ->
+                                    accessToken = null
+                                    summary = null
+                                    tariffs = null
+                                    selectedDeviceToRevoke = null
+                                    selectedPlan = null
+                                    selectedCancellation = null
+                                    plans = emptyList()
+                                    devices = emptyList()
+                                    devicePolicy = null
+                                    locations = null
+                                    locationMessage = null
+                                    billingHistory = null
+                                    billingHistoryMessage = null
+                                    password = ""
+                                    errorMessage = if (serverConfirmed) null else
+                                        "Локальная сессия удалена, но сервер не подтвердил выход. При следующем запросе потребуется повторный вход."
+                                },
                             )
-                            accessToken = null
-                            summary = null
-                            tariffs = null
-                            selectedDeviceToRevoke = null
-                            selectedPlan = null
-                            selectedCancellation = null
-                            plans = emptyList()
-                            devices = emptyList()
-                            devicePolicy = null
-                            locations = null
-                            locationMessage = null
-                            billingHistory = null
-                            billingHistoryMessage = null
-                            password = ""
-                            errorMessage = if (serverConfirmed) null else
-                                "Локальная сессия удалена, но сервер не подтвердил выход. При следующем запросе потребуется повторный вход."
                         } catch (error: Exception) {
                             if (error is CancellationException) throw error
                             errorMessage = "Не удалось безопасно очистить сохранённую сессию. Повторите выход."
@@ -1107,6 +1109,7 @@ internal suspend fun performAccountLogout(
     token: String?,
     logout: suspend (String) -> Unit,
     clearSession: suspend () -> Unit,
+    onLocalSessionCleared: (serverConfirmed: Boolean) -> Unit = {},
 ): Boolean {
     var serverConfirmed = token == null
     var cancellation: CancellationException? = null
@@ -1121,8 +1124,11 @@ internal suspend fun performAccountLogout(
         }
     }
 
-    // Local revocation must finish even if the screen coroutine is cancelled.
-    withContext(NonCancellable) { clearSession() }
+    // Local revocation and in-memory UI cleanup must finish even if the screen coroutine is cancelled.
+    withContext(NonCancellable) {
+        clearSession()
+        onLocalSessionCleared(serverConfirmed)
+    }
     cancellation?.let { throw it }
     return serverConfirmed
 }
