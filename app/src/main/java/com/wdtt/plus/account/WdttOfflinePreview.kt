@@ -212,7 +212,7 @@ internal object WdttOfflinePreview {
     }
 
     private fun exactLong(json: JSONObject, key: String, default: Long): Long {
-        if (!json.has(key)) return default
+        if (!json.has(key) || json.isNull(key)) return default
         val value = json.opt(key) as? Number ?: error("Invalid numeric field $key")
         require(value !is Double && value !is Float)
         return value.toLong().also { require(value.toString() == it.toString()) }
@@ -222,7 +222,7 @@ internal object WdttOfflinePreview {
         exactLong(json, key, default).also { require(it in min..max) }
 
     private fun exactBoolean(json: JSONObject, key: String, default: Boolean): Boolean {
-        if (!json.has(key)) return default
+        if (!json.has(key) || json.isNull(key)) return default
         return json.opt(key) as? Boolean ?: error("Invalid boolean field $key")
     }
 
