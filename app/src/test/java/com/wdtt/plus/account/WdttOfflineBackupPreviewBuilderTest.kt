@@ -495,4 +495,45 @@ class WdttOfflineBackupPreviewBuilderTest {
     }
 
 
+    @Test
+    fun mapsNestedKilobitSpeedLimitsAndRejectsConflicts() {
+        val database = """
+            {
+              "main_password":"x",
+              "passwords":{
+                "nested-speed":{
+                  "label":"Nested speed",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "limits":{"download_kbps":12500,"upload_kbps":4250}
+                },
+                "conflicting-speed":{
+                  "label":"Conflicting speed",
+                  "is_deactivated":false,
+                  "expires_at":null,
+                  "max_devices":5,
+                  "max_down_mbps":12.5,
+                  "limits":{"download_kbps":10000}
+                }
+              },
+              "devices":{}
+            }
+        """.trimIndent().toByteArray()
+        val preview = WdttOfflineBackupPreviewBuilder.build(
+            database,
+            "offline-" + "a".repeat(32),
+            SecretKeySpec(ByteArray(32) { 17 }, "HmacSHA256"),
+        )
+        val nested = preview.clients.first { it.label == "Nested speed" }
+        val conflict = preview.clients.first { it.label == "Conflicting speed" }
+        assertEquals(12.5, nested.maxDownMbps, 0.0)
+        assertEquals(4.25, nested.maxUpMbps, 0.0)
+        assertTrue(nested.speedMetadataConsistent)
+        assertTrue(isWdttOfflinePreviewClientSelectable(nested))
+        assertFalse(conflict.speedMetadataConsistent)
+        assertFalse(isWdttOfflinePreviewClientSelectable(conflict))
+    }
+
+
 }
