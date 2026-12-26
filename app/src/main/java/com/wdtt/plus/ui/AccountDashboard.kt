@@ -423,6 +423,9 @@ fun AccountDashboard(
                             try {
                                 val amount = (topUpAmount.replace(",", ".").toBigDecimal() * java.math.BigDecimal(100)).longValueExact()
                                 val intent = api.createYooMoneyPayment(token, amount, paymentIdempotencyKey)
+                                // Keep the successful intent's key stable for retries, but use a fresh key
+                                // for the next deliberate top-up so a different amount is not deduplicated.
+                                paymentIdempotencyKey = rotatePaymentIdempotencyKey(paymentIdempotencyKey)
                                 val paymentUri = Uri.parse(intent.checkoutUrl)
                                 require(paymentUri.scheme == "https" && paymentUri.host == "yoomoney.ru") { "Сервер вернул недопустимый адрес оплаты." }
                                 val paymentType = intent.paymentTypes.firstOrNull() ?: "AC"
@@ -1110,6 +1113,13 @@ private fun formatBytes(bytes: Long): String {
     if (bytes < 0) return "—"
     if (bytes < 1_000_000_000L) return String.format(Locale.getDefault(), "%.0f МБ", bytes / 1_000_000.0)
     return String.format(Locale.getDefault(), "%.2f ГБ", bytes / 1_000_000_000.0)
+}
+
+
+internal fun rotatePaymentIdempotencyKey(currentKey: String, nextKey: String = UUID.randomUUID().toString()): String {
+    require(currentKey.length in 8..128) { "Некорректный текущий ключ платежа." }
+    require(nextKey.length in 8..128 && nextKey != currentKey) { "Новый ключ платежа должен быть новым значением длиной 8–128 символов." }
+    return nextKey
 }
 
 internal fun billingHistoryKindLabel(kind: String): String = when (kind) {
