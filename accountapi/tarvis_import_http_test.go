@@ -66,6 +66,19 @@ func TestAdminTarvisImportStagingRejectsMalformedDigestAndUnknownFields(t *testi
     }
 }
 
+func TestAdminTarvisImportStagingRejectsOversizedRequest(t *testing.T) {
+	_, base := testAPI(t)
+	store := &tarvisImportHTTPTestStore{AccountStore: base, allowed: true}
+	handler := NewHTTPHandler(store)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tarvis-imports", strings.NewReader(strings.Repeat(" ", maxTarvisImportRequestBytes+1)))
+	req.Header.Set("Authorization", "Bearer admin-session-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s, want 400", rec.Code, rec.Body.String())
+	}
+}
+
 func TestAdminTarvisImportStagingMapsIdempotencyConflict(t *testing.T) {
     _, base := testAPI(t)
     store := &tarvisImportHTTPTestStore{AccountStore: base, allowed: true, stageErr: ErrTarvisImportIdempotencyConflict}
