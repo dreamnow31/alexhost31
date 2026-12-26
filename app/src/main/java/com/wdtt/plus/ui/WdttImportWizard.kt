@@ -7,6 +7,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.view.WindowManager
@@ -35,6 +36,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +60,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.wdtt.plus.account.AccountApiException
 import com.wdtt.plus.account.WdttImportAccountResult
+import com.wdtt.plus.account.WdttOfflineBackup
+import com.wdtt.plus.account.readWdttBackupDocument
 import com.wdtt.plus.account.WdttImportApi
 import com.wdtt.plus.account.WdttImportPlan
 import com.wdtt.plus.account.WdttImportPreview
@@ -68,10 +73,13 @@ import com.wdtt.plus.account.validateWdttImportUserOverrides
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.Locale
 import java.util.Calendar
 import java.util.TimeZone
+import org.json.JSONObject
 import java.math.BigDecimal
 
 /**
@@ -162,6 +170,18 @@ internal fun WdttImportWizard(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
+    var offlineBackupUri by remember { mutableStateOf<Uri?>(null) }
+    var offlineBackupName by remember { mutableStateOf<String?>(null) }
+    var offlineBackupPassword by remember { mutableStateOf("") }
+    var offlineBackupSummary by remember { mutableStateOf<String?>(null) }
+    val offlineBackupPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            offlineBackupUri = uri
+            offlineBackupName = null
+            offlineBackupSummary = null
+            status = "Файл выбран. Пароль будет использован только для локальной расшифровки."
+        }
+    }
 
     // Capture only state restored at composition start; a partial recovery must not
     // reset its unresolved queue during the same process.
@@ -367,6 +387,66 @@ internal fun WdttImportWizard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CircularProgressIndicator()
                 Text("Выполняется…")
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Зашифрованная резервная копия TARVIS", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Выберите .wdtt или JSON-файл экспорта. Файл проверяется и расшифровывается на устройстве; пароль резервной копии не отправляется на сервер.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(
+                    enabled = !loading,
+                    onClick = { offlineBackupPicker.launch(arrayOf("*/*")) },
+                ) { Text("Выбрать файл .wdtt") }
+                offlineBackupName?.let { Text("Файл: $it", style = MaterialTheme.typography.bodySmall) }
+                OutlinedTextField(
+                    value = offlineBackupPassword,
+                    onValueChange = { offlineBackupPassword = it },
+                    label = { Text("Пароль резервной копии") },
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    enabled = !loading && offlineBackupUri != null,
+                )
+                Button(
+                    enabled = !loading && offlineBackupUri != null && offlineBackupPassword.isNotEmpty(),
+                    onClick = {
+                        val uri = offlineBackupUri ?: return@Button
+                        val password = offlineBackupPassword.toCharArray()
+                        offlineBackupPassword = ""
+                        runRequest {
+                            var documentBytes: ByteArray? = null
+                            var database: ByteArray? = null
+                            try {
+                                val document = withContext(Dispatchers.IO) {
+                                    readWdttBackupDocument(context.contentResolver, uri)
+                                }
+                                documentBytes = document.bytes
+                                offlineBackupName = document.displayName.take(160)
+                                database = withContext(Dispatchers.IO) {
+                                    WdttOfflineBackup.decryptServerBackup(document.bytes, password)
+                                }
+                                val root = JSONObject(database!!.toString(Charsets.UTF_8))
+                                val clients = root.optJSONObject("passwords")?.length()
+                                    ?: throw IllegalArgumentException("В базе отсутствует список пользователей.")
+                                val devices = root.optJSONObject("devices")?.length() ?: 0
+                                offlineBackupSummary = "Локальная проверка пройдена. Записей пользователей: $clients; записей устройств: $devices. Старые пароли и VPN-ключи не извлекаются в интерфейс."
+                                status = "Резервная копия успешно расшифрована и проверена локально. Следующий этап — безопасный предпросмотр и передача только разрешённых полей."
+                            } finally {
+                                password.fill('\\u0000')
+                                documentBytes?.fill(0)
+                                database?.fill(0)
+                            }
+                        }
+                    },
+                ) { Text("Проверить и расшифровать на устройстве") }
+                offlineBackupSummary?.let {
+                    Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
 
