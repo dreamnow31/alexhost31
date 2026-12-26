@@ -2,6 +2,7 @@ package com.wdtt.plus.ui
 
 import com.wdtt.plus.account.AccountBillingHistoryItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -11,6 +12,9 @@ class AccountBillingHistoryPresentationTest {
         assertEquals("Пополнение баланса", billingHistoryKindLabel("top_up"))
         assertEquals("Возврат средств", billingHistoryKindLabel("refund"))
         assertEquals("Покупка тарифа", billingHistoryKindLabel("tariff_purchase"))
+        assertEquals("Пополнение баланса", billingHistoryKindLabel("  TOP_UP  "))
+        assertEquals("Тип операции неизвестен", billingHistoryKindLabel("  "))
+        assertEquals("Пользовательская операция", billingHistoryKindLabel(" custom_operation "))
     }
 
     @Test
@@ -19,6 +23,8 @@ class AccountBillingHistoryPresentationTest {
         assertEquals("В обработке", billingHistoryStatusLabel("processing"))
         assertEquals("Возвращено", billingHistoryStatusLabel("refunded"))
         assertEquals("Статус неизвестен", billingHistoryStatusLabel(""))
+        assertEquals("Успешно", billingHistoryStatusLabel("  COMPLETED  "))
+        assertEquals("Статус неизвестен", billingHistoryStatusLabel("   "))
     }
 
     @Test
@@ -33,6 +39,19 @@ class AccountBillingHistoryPresentationTest {
         assertTrue(formatBillingHistoryAmount(refund).endsWith(" ₽"))
         assertTrue(formatBillingHistoryAmount(foreign).startsWith("+"))
         assertTrue(formatBillingHistoryAmount(foreign).endsWith(" USD"))
+    }
+
+    @Test
+    fun billingAmountFormattingHandlesLongMinimumZeroAndMissingCurrency() {
+        val minimumRefund = formatBillingHistoryAmount(billingItem(Long.MIN_VALUE, "RUB"))
+        val zero = formatBillingHistoryAmount(billingItem(0L, "RUB"))
+        val missingCurrency = formatBillingHistoryAmount(billingItem(100L, ""))
+
+        assertTrue(minimumRefund.startsWith("-"))
+        assertTrue(minimumRefund.endsWith(" ₽"))
+        assertFalse(zero.startsWith("+") || zero.startsWith("-"))
+        assertTrue(zero.endsWith(" ₽"))
+        assertTrue(missingCurrency.endsWith(" —"))
     }
 
     private fun billingItem(amountKopecks: Long, currency: String) = AccountBillingHistoryItem(
