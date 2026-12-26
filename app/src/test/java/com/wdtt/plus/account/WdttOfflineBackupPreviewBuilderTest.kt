@@ -247,7 +247,7 @@ class WdttOfflineBackupPreviewBuilderTest {
         )
         val label = preview.clients.single().label
         assertTrue(label.toByteArray(Charsets.UTF_8).size <= 100)
-        assertFalse(label.contains('\uD83D') && !label.contains("😀"))
+        assertFalse(label.any { Character.isSurrogate(it) })
     }
 
     @Test
