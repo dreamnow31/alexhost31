@@ -12,6 +12,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.security.UnrecoverableKeyException
 import java.util.concurrent.TimeUnit
@@ -527,6 +531,16 @@ internal class AccountApiException(
     val errorCode: String? = null,
 ) : IOException(message)
 
+internal fun decodeAccountSessionUtf8Strict(bytes: ByteArray): String = try {
+    StandardCharsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(bytes))
+        .toString()
+} catch (_: CharacterCodingException) {
+    throw IllegalArgumentException("Сохранённая сессия содержит некорректный UTF-8.")
+}
+
 internal class AccountSessionStore(context: Context) {
     private val preferences = context.applicationContext
         .getSharedPreferences("alexhost31_account_session", Context.MODE_PRIVATE)
@@ -534,7 +548,7 @@ internal class AccountSessionStore(context: Context) {
     fun readAccessToken(): String? = readEncrypted(TOKEN_KEY)
 
     fun writeAccessToken(token: String) {
-        require(token.isNotBlank())
+        require(token.length in 1..8_192 && token.isNotBlank() && token.none { it.isISOControl() })
         writeEncrypted(TOKEN_KEY, token)
     }
 
@@ -570,7 +584,16 @@ internal class AccountSessionStore(context: Context) {
                     cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
                     val plaintext = cipher.doFinal(encrypted)
                     try {
-                        plaintext.toString(Charsets.UTF_8).takeIf { it.isNotBlank() }
+                        val decoded = decodeAccountSessionUtf8Strict(plaintext)
+                        require(decoded.isNotBlank() && decoded.length <= 8_192 && decoded.none { it.isISOControl() }) {
+                            "Повреждённая сохранённая сессия аккаунта."
+                        }
+                        if (key == DEVICE_ID_KEY) {
+                            require(decoded.matches(Regex("^[0-9a-fA-F-]{36}$"))) {
+                                "Повреждённый идентификатор устройства."
+                            }
+                        }
+                        decoded
                     } finally {
                         plaintext.fill(0)
                     }
