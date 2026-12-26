@@ -115,7 +115,7 @@ func (s *PostgresStore) ImportWDTTAccounts(ctx context.Context, namespace, planI
 		}
 		if source.SourceKey != target.SourceKey || seenSources[source.SourceKey] ||
 			!wdttFingerprintPattern.MatchString(source.SourceKey) || !usernamePattern.MatchString(target.Username) ||
-			seenUsernames[strings.ToLower(target.Username)] || !source.Importable || !source.ActiveKnown ||
+			seenUsernames[strings.ToLower(target.Username)] || !source.Importable || !source.ActiveKnown || !source.Active ||
 			source.ExpiryNeedsReview || target.TargetDeviceLimit < 1 ||
 			target.TargetDeviceLimit > wdttimport.WDTTMaxDevices || target.BoundDevices < 0 ||
 			target.BoundDevices > target.TargetDeviceLimit || target.QuotaBytes < 0 ||
