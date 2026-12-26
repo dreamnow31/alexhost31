@@ -258,3 +258,22 @@ internal object WdttOfflineBackupPreviewBuilder {
         return filtered
     }
 }
+
+/** Filters only sanitized local-preview fields; source fingerprints are never searchable or displayed. */
+internal fun filterWdttOfflinePreviewClients(
+    clients: List<WdttOfflinePreviewClient>,
+    query: String,
+    statusFilter: String,
+): List<WdttOfflinePreviewClient> {
+    val normalizedQuery = query.trim().lowercase(java.util.Locale.ROOT)
+    val normalizedStatus = statusFilter.takeIf { it in setOf("all", "active", "expired", "disabled") } ?: "all"
+    return clients.filter { client ->
+        val matchesStatus = normalizedStatus == "all" || client.accessStatus == normalizedStatus
+        val matchesQuery = normalizedQuery.isEmpty() || listOf(
+            client.label,
+            client.deviceName,
+            client.deviceModel,
+        ).any { it.lowercase(java.util.Locale.ROOT).contains(normalizedQuery) }
+        matchesStatus && matchesQuery
+    }
+}
