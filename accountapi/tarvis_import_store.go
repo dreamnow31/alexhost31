@@ -175,9 +175,9 @@ func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStag
 		return TarvisImportOperation{}, fmt.Errorf("check TARVIS idempotency key: %w", err)
 	}
 
-	var regionEnabled bool
-	err = tx.QueryRow("SELECT is_enabled FROM regions WHERE id=$1 FOR SHARE", request.TargetRegionID).Scan(&regionEnabled)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && !regionEnabled) {
+	var regionEnabled, regionMaintenance bool
+	err = tx.QueryRow("SELECT is_enabled, maintenance FROM regions WHERE id=$1 FOR SHARE", request.TargetRegionID).Scan(&regionEnabled, &regionMaintenance)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (!regionEnabled || regionMaintenance)) {
 		return TarvisImportOperation{}, ErrTarvisImportRegionUnavailable
 	}
 	if err != nil {
