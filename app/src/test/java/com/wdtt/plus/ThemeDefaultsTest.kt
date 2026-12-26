@@ -188,6 +188,20 @@ class ThemeDefaultsTest {
     }
 
     @Test
+    fun unknownPaletteNamesFallBackToTheStandardColorSchemeInBothModes() {
+        listOf(false, true).forEach { isDark ->
+            assertEquals(
+                getAppColorScheme("indigo", isDark).primary,
+                getAppColorScheme("custom-palette", isDark).primary,
+            )
+            assertEquals(
+                getAppColorScheme("indigo", isDark).surface,
+                getAppColorScheme("custom-palette", isDark).surface,
+            )
+        }
+    }
+
+    @Test
     fun unknownPaletteNameRemainsReadable() {
         assertEquals("custom-palette", paletteDisplayName("custom-palette"))
     }
