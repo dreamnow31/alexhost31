@@ -2,7 +2,7 @@
 
 ## Status
 
-This document describes the next implementation stage. It is not an implemented API contract and does not claim that imports currently create accounts or VPN access.
+This document records the implemented preview/metadata-staging boundary and the remaining provisioning design. It documents the staging API contract, but it does not claim that imports currently create accounts or VPN access.
 
 The Android TARVIS tab decrypts a selected backup on-device, validates its manifest and embedded files, displays a sanitized list, then can stage only allowlisted metadata after the administrator chooses an enabled target region, an active tariff and a duration. The Android app never uploads the backup or raw source keys. Staging does not create accounts or VPN access.
 
