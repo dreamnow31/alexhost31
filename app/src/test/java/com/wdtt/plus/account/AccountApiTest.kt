@@ -11,14 +11,19 @@ import org.junit.Test
 class AccountApiTest {
     @Test
     fun acceptsOnlyHttpsCheckoutUrlsWithoutCredentialsOrUnexpectedPorts() {
-        assertEquals(true, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru/checkout/pay"))
-        assertEquals(true, AccountApi.isSafeCheckoutUrl("https://quickpay.yoomoney.ru/checkout"))
-        assertEquals(false, AccountApi.isSafeCheckoutUrl("http://yoomoney.ru/checkout"))
+        assertEquals(true, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru/quickpay/confirm"))
+        assertEquals(true, AccountApi.isSafeCheckoutUrl("https://YOOMONEY.RU:443/quickpay/confirm"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("http://yoomoney.ru/quickpay/confirm"))
         assertEquals(false, AccountApi.isSafeCheckoutUrl("intent://pay#Intent;scheme=https;end"))
         assertEquals(false, AccountApi.isSafeCheckoutUrl("javascript:alert(1)"))
         assertEquals(false, AccountApi.isSafeCheckoutUrl("https:///missing-host"))
-        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://user:pass@yoomoney.ru/checkout"))
-        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru:8443/checkout"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://sub.yoomoney.ru/quickpay/confirm"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru.evil.example/quickpay/confirm"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru/other"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru/quickpay/confirm?next=https://evil.example"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru/quickpay/confirm#fragment"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://user:pass@yoomoney.ru/quickpay/confirm"))
+        assertEquals(false, AccountApi.isSafeCheckoutUrl("https://yoomoney.ru:8443/quickpay/confirm"))
     }
 
     @Test
@@ -469,7 +474,7 @@ class AccountApiTest {
                 .setBody(
                     """{"id":"payment-1","label":"Пополнение AlexHost31",
                         "amount_kopecks":50000,"currency":"RUB",
-                        "checkout_url":"https://pay.example/checkout",
+                        "checkout_url":"https://yoomoney.ru/quickpay/confirm",
                         "receiver":"410000000000000","form_type":"payment",
                         "payment_types":["AC"]}"""
                 )
@@ -486,7 +491,7 @@ class AccountApiTest {
             assertEquals(50000L, payload.getLong("amount_kopecks"))
             assertEquals("idempotency-key-123", payload.getString("idempotency_key"))
             assertEquals("payment-1", intent.id)
-            assertEquals("https://pay.example/checkout", intent.checkoutUrl)
+            assertEquals("https://yoomoney.ru/quickpay/confirm", intent.checkoutUrl)
             assertEquals("RUB", intent.currency)
             assertEquals(listOf("AC"), intent.paymentTypes)
         } finally {
