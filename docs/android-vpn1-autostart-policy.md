@@ -4,7 +4,7 @@
 
 - On the first launcher open, the app attempts to connect the persisted preferred profile. A fresh installation defaults to VPN1.
 - If the user selects another profile, that profile remains preferred and is restored on the next eligible app launch.
-- If the preferred non-default profile is unavailable at launch (for example, its saved configuration is missing), or stops unexpectedly/loses its tunnel, the app starts VPN1 for the current session while preserving the user's preferred profile in DataStore and the automation journal. The preferred profile is retried on the next eligible launch/recovery.
+- If the preferred non-default profile is unavailable at launch (for example, its saved configuration is missing), or cannot be restored after reboot, or stops unexpectedly/loses its tunnel, the app starts VPN1 for the current session while preserving the user's preferred profile in DataStore and the automation journal. The preferred profile is retried on the next eligible launch/recovery.
 
 ## Manual disconnect
 
@@ -23,3 +23,4 @@
 ### Explicit reconnect from Quick Settings
 
 The Quick Settings tile clears durable manual-disconnect suppression before sending its explicit service `START` command, and refuses the start if that preference cannot be committed. Launcher auto-start uses a separate control-activity path and does not clear suppression; the control generation is revalidated and the start configuration is prepared before an explicit in-app connect clears suppression. A deliberate tile reconnect therefore re-enables future launch restoration without allowing a stale launcher request to undo a later manual disconnect.
+- A failed restore of a saved non-default profile is treated as an unavailable preferred profile and triggers the same temporary VPN1 fallback; the saved preference is not overwritten.
