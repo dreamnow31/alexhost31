@@ -14,6 +14,33 @@ internal fun resolveBootRestoreMode(value: Int?, legacyEnabled: Boolean): BootRe
 internal fun normalizePeriodicRestartMinutes(minutes: Int): Int =
     minutes.coerceIn(0, MAX_PERIODIC_RESTART_MINUTES)
 
+/** Only a fresh launcher entry without an active tunnel may restore the saved profile. */
+internal fun shouldAttemptPreferredVpnOnProcessLaunch(
+    isLauncherLaunch: Boolean,
+    alreadyAttemptedInProcess: Boolean,
+    hasActiveTunnel: Boolean,
+    selectedProfile: Int,
+    manualDisconnectSuppressed: Boolean,
+): Boolean = isLauncherLaunch && !alreadyAttemptedInProcess && !hasActiveTunnel &&
+    !manualDisconnectSuppressed && selectedProfile in 0 until VPN_PROFILE_COUNT
+
+/** Process-scoped one-shot gate; recreated only when Android starts a new app process. */
+internal class PreferredVpnAutoStartGate {
+    private var claimed = false
+
+    @Synchronized
+    fun claim(): Boolean {
+        if (claimed) return false
+        claimed = true
+        return true
+    }
+
+    @Synchronized
+    fun releaseClaim() {
+        claimed = false
+    }
+}
+
 /** A persisted manual disconnect always wins over automatic boot/service restoration. */
 internal fun shouldRestoreTunnelAfterBoot(
     state: TunnelAutomationState,

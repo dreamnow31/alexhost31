@@ -346,4 +346,23 @@ class TunnelAutomationPolicyTest {
             manualDisconnectSuppressed = false,
         ))
     }
+
+    @Test
+    fun preferredProfileLauncherRequiresFreshLauncherAndNoManualDisconnect() {
+        assertTrue(shouldAttemptPreferredVpnOnProcessLaunch(true, false, false, 2, false))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(false, false, false, 2, false))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(true, true, false, 2, false))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(true, false, true, 2, false))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(true, false, false, 2, true))
+        assertFalse(shouldAttemptPreferredVpnOnProcessLaunch(true, false, false, VPN_PROFILE_COUNT, false))
+    }
+
+    @Test
+    fun preferredProfileLauncherGateClaimsOnlyOnceAndCanRetryUnavailableSetup() {
+        val gate = PreferredVpnAutoStartGate()
+        assertTrue(gate.claim())
+        assertFalse(gate.claim())
+        gate.releaseClaim()
+        assertTrue(gate.claim())
+    }
 }
