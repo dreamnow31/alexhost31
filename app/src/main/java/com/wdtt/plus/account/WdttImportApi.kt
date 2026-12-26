@@ -254,6 +254,21 @@ internal class WdttImportApi(
         Unit
     }
 
+    suspend fun offlineIdentityKey(adminAccessToken: String, sourceNamespace: String): ByteArray =
+        withContext(Dispatchers.IO) {
+            require(adminAccessToken.isNotBlank())
+            require(sourceNamespace.matches(Regex("offline-[0-9a-f]{32}")))
+            val payload = JSONObject().put("source_namespace", sourceNamespace)
+            parseOfflineIdentityKey(
+                execute(
+                    Request.Builder().url("$baseUrl/api/v1/admin/import/wdtt/offline/identity-key")
+                        .header("Authorization", "Bearer $adminAccessToken")
+                        .post(payload.toString().toRequestBody(jsonMediaType)).build()
+                ),
+                sourceNamespace,
+            )
+        }
+
     suspend fun plans(adminAccessToken: String): List<WdttImportPlan> = withContext(Dispatchers.IO) {
         require(adminAccessToken.isNotBlank())
         val response = execute(
@@ -373,6 +388,19 @@ internal class WdttImportApi(
     }
 
     companion object {
+        internal fun parseOfflineIdentityKey(json: JSONObject, expectedNamespace: String): ByteArray {
+            val namespace = json.opt("source_namespace") as? String
+                ?: throw IOException("WDTT import API response is missing its source namespace.")
+            val encoded = json.opt("identity_key") as? String
+                ?: throw IOException("WDTT import API response is missing its identity key.")
+            if (namespace != expectedNamespace || !encoded.matches(Regex("[0-9a-f]{64}"))) {
+                throw IOException("WDTT import API returned an invalid source identity key.")
+            }
+            return ByteArray(32) { index ->
+                encoded.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+            }
+        }
+
         internal fun parseAdminAccessToken(json: JSONObject): String {
             val token = json.opt("access_token") as? String
                 ?: throw AccountApiException("Сервер не вернул корректный токен администратора.")
