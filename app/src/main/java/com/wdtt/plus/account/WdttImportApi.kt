@@ -300,17 +300,23 @@ internal class WdttImportApi(
         records.forEach { record ->
             require(record.sourceKey.matches(Regex("[0-9a-f]{64}")))
             require(record.username == "wdtt_${record.sourceKey.take(20)}")
-            require(record.importable && record.activeKnown && !record.expiryNeedsReview)
+            require(record.importable && !record.duplicate && record.activeKnown && !record.expiryNeedsReview)
             require(record.requiresPasswordReset)
+            require(record.displayName.toByteArray(Charsets.UTF_8).size <= 100)
+            require(record.trafficUsedLabel.toByteArray(Charsets.UTF_8).size <= 64)
             require(record.sourceDeviceLimit in 1..20)
             require(record.targetDeviceLimit in 1..record.sourceDeviceLimit)
-            require(record.boundDevices in 0..record.targetDeviceLimit)
+            require(record.boundDevices in record.deviceIds.size..record.targetDeviceLimit)
+            require(record.billableDevices == maxOf(record.boundDevices - 5, 0))
+            require(record.extraDeviceMonthlyKopecks == record.billableDevices * 2_000L)
             require(record.quotaBytes in 0..1_000_000_000_000_000L)
             require(record.trafficUsedBytes in 0..((1L shl 61) - 1))
             require(record.maxDownMbps.isFinite() && record.maxDownMbps in 0.0..10_000.0)
             require(record.maxUpMbps.isFinite() && record.maxUpMbps in 0.0..10_000.0)
             require(record.deviceIds.size <= 20 && record.deviceIds.distinct().size == record.deviceIds.size)
-            require(record.deviceIds.all { it.isNotBlank() && it.length <= 128 })
+            require(record.deviceIds.all {
+                it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= 128
+            })
         }
         val recordArray = JSONArray()
         records.forEach { record ->
