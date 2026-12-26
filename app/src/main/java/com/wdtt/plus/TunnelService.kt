@@ -1267,8 +1267,8 @@ class TunnelService : Service() {
         releaseWifiLock()
     }
 
-    private fun requestTunnelStart(params: TunnelParams) {
-        if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(params.profileIndex)) return
+    private fun requestTunnelStart(params: TunnelParams): Boolean {
+        if (com.wdtt.plus.vk.VkAuthorizedLogout.blocks(params.profileIndex)) return false
         val generation = startRequestGate.next()
         pendingStartJob?.cancel()
         pendingStartProfileIndex = params.profileIndex
@@ -1312,6 +1312,7 @@ class TunnelService : Service() {
         pendingStartJob?.invokeOnCompletion {
             if (startRequestGate.isCurrent(generation)) pendingStartProfileIndex = null
         }
+        return true
     }
 
     private fun applyUpdatedTunnelProfile(profileIndex: Int) {
@@ -1538,8 +1539,7 @@ class TunnelService : Service() {
                             "vpn1_fallback_start",
                             "Профиль VPN отключился; после полной остановки запускаем VPN1.",
                         )
-                        requestTunnelStart(primaryParams)
-                        fallbackStarted = true
+                        fallbackStarted = requestTunnelStart(primaryParams)
                     }
                 }
             } finally {
