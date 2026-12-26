@@ -248,4 +248,28 @@ class ThemeDefaultsTest {
             parseImportedThemeSettings(JSONObject().put("dynamicColor", "true"))
         }
     }
+
+    @Test
+    fun unknownPaletteFallsBackToTheStandardPaletteInBothModes() {
+        listOf(false, true).forEach { isDark ->
+            assertEquals(
+                getAppColorScheme("indigo", isDark).primary,
+                getAppColorScheme("unknown-palette", isDark).primary,
+            )
+            assertEquals(
+                getAppColorScheme("indigo", isDark).surface,
+                getAppColorScheme("unknown-palette", isDark).surface,
+            )
+        }
+    }
+
+    @Test
+    fun allNamedPalettesResolveToStableDistinctLightAndDarkSchemes() {
+        val palettes = listOf("anime-aero", "bright", "indigo", "forest", "espresso")
+        listOf(false, true).forEach { isDark ->
+            val primaryColors = palettes.map { getAppColorScheme(it, isDark).primary }
+            assertEquals("Every named palette must have a unique primary color", primaryColors.size, primaryColors.toSet().size)
+        }
+    }
+
 }
