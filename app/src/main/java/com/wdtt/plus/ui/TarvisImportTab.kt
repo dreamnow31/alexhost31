@@ -409,6 +409,7 @@ private fun TarvisImportClientCard(
             } else {
                 client.quotaBytes?.let { Text("Квота: ${formatImportBytes(it)}") }
             }
+            client.speedLimitMbps?.let { Text("Общий лимит скорости: $it Мбит/с") }
             if (client.downloadKbps > 0 || client.uploadKbps > 0) {
                 Text("Скорость: ↓ ${client.downloadKbps} Кбит/с · ↑ ${client.uploadKbps} Кбит/с")
             }
