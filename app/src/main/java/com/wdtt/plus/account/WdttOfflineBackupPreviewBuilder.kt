@@ -264,7 +264,9 @@ internal object WdttOfflineBackupPreviewBuilder {
                     boundDevices <= sourceDeviceLimit &&
                     boundDevices <= 20 &&
                     deviceIds.size <= 20 &&
-                    quotaSemanticsSupported
+                    quotaSemanticsSupported &&
+                    trafficMetadataConsistent &&
+                    speedMetadataConsistent
                 when (status) {
                     "active" -> active++
                     "expired" -> expired++
