@@ -130,3 +130,5 @@ A stage is complete only when code is reviewed, relevant automated checks pass, 
 
 - PR #235 fallback-journal regression tests now confirm VPN1 fallback before asserting PREVIOUS boot restoration; unconfirmed starts are intentionally not restored. The no-fallback stop-reason list no longer contradicts the required fallback on a failed restore of a saved secondary profile. Fresh Android/Go/Windows CI is running.
 - PR #237's API 35 emulator instrumentation job now has a 45-minute job timeout in addition to the 15-minute emulator boot timeout; a fresh workflow run is queued.
+
+- PR #234 compilation repair: moved the legacy first-launch VPN hook back inside `MainActivity.onStart()`; it had been left at class scope and prematurely closed `MainActivity`, causing cascading unresolved references. Fresh parent CI is queued; PR #235 contains the preferred-profile replacement hook.
