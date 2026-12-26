@@ -739,6 +739,7 @@ internal fun shouldFallbackToPrimaryVpnProfile(
         reason !in setOf(
             TunnelStopReason.User,
             TunnelStopReason.Shortcut,
+            TunnelStopReason.ProxyCapturedByVpn,
             TunnelStopReason.TrustedWifi,
             TunnelStopReason.CaptchaCancelled,
             TunnelStopReason.VpnSlotTransferred,
