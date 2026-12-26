@@ -5,10 +5,21 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.IOException
 
 class AccountApiTest {
+    @Test
+    fun accountSessionDecoderRejectsMalformedUtf8() {
+        assertEquals("session-token", decodeAccountSessionUtf8Strict("session-token".toByteArray(Charsets.UTF_8)))
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            decodeAccountSessionUtf8Strict(byteArrayOf(0xC3.toByte(), 0x28))
+        }
+    }
+
     @Test
     fun acceptsCanonicalPurchaseUuid() {
         assertEquals(true, AccountApi.isValidPurchaseId("33333333-3333-4333-8333-333333333333"))
@@ -25,6 +36,50 @@ class AccountApiTest {
     }
 
     @Test
+    fun accountApiResponseReaderIsBoundedAndStrictUtf8() {
+        val expected = """{"ok":true,"title":"Локации"}"""
+        assertEquals(
+            expected,
+            readBoundedAccountApiResponse(ByteArrayInputStream(expected.toByteArray(Charsets.UTF_8))),
+        )
+        assertEquals("", readBoundedAccountApiResponse(ByteArrayInputStream(ByteArray(0))))
+        org.junit.Assert.assertThrows(IOException::class.java) {
+            readBoundedAccountApiResponse(ByteArrayInputStream(ByteArray(4 * 1024 * 1024 + 1)))
+        }
+        org.junit.Assert.assertThrows(IOException::class.java) {
+            readBoundedAccountApiResponse(ByteArrayInputStream(byteArrayOf(0xC3.toByte(), 0x28)))
+        }
+    }
+
+    @Test
+    fun locationCatalogRequiresAnArrayAndFiltersMalformedRowsWithoutCoercion() {
+        org.junit.Assert.assertThrows(IOException::class.java) {
+            AccountApi.parseAccountLocations(JSONObject())
+        }
+        org.junit.Assert.assertThrows(IOException::class.java) {
+            AccountApi.parseAccountLocations(JSONObject().put("locations", "not-an-array"))
+        }
+
+        val parsed = AccountApi.parseAccountLocations(
+            JSONObject().put("generated_at", 123)
+                .put("locations", org.json.JSONArray()
+                    .put(JSONObject().put("id", 123).put("name", "Bad id").put("status", "available"))
+                    .put(JSONObject().put("id", "../admin").put("name", "Unsafe id").put("status", "available"))
+                    .put(JSONObject().put("id", "bad-status").put("name", "Unknown").put("status", "unknown"))
+                    .put(JSONObject().put("id", "bad-load").put("name", "Load").put("status", "available")
+                        .put("load_percent", "42"))
+                    .put(JSONObject().put("id", "bad-maintenance").put("name", "Maintenance")
+                        .put("status", "maintenance").put("maintenance", "false"))
+                ),
+        )
+        assertEquals(2, parsed.locations.size)
+        assertNull(parsed.generatedAt)
+        assertNull(parsed.locations[0].loadPercent)
+        assertEquals(false, parsed.locations[0].maintenance)
+        assertEquals(false, parsed.locations[1].maintenance)
+    }
+
+    @Test
     fun parsesAccountSummaryWithoutInventingUnavailableValues() {
         val summary = AccountApi.parseAccountSummary(JSONObject().put("balance_rub", 125.5))
 
@@ -36,6 +91,68 @@ class AccountApiTest {
         assertNull(summary.pingMs)
         assertNull(summary.deviceCount)
         assertNull(summary.planName)
+    }
+
+    @Test
+    fun planCatalogRejectsCoercedPricesAndDeviceLimits() {
+        val validPlan = JSONObject()
+            .put("id", "standard")
+            .put("name", "Стандартный")
+            .put("category", "personal")
+            .put("billing_interval", "month")
+            .put("monthly_price_kopecks", 9900)
+            .put("price_on_request", false)
+            .put("included_devices", 5)
+            .put("max_devices", 100)
+            .put("extra_device_monthly_kopecks", 2000)
+            .put("max_members", 1)
+            .put("version", 3)
+        assertEquals(1, AccountApi.parseAccountPlanCatalog(
+            JSONObject().put("plans", org.json.JSONArray().put(validPlan)),
+        ).size)
+        val adminConfigured = AccountApi.parseAccountPlanCatalog(
+            JSONObject().put("plans", org.json.JSONArray().put(
+                JSONObject(validPlan.toString()).put("included_devices", 3).put("max_devices", 12),
+            )),
+        ).single()
+        assertEquals(3, adminConfigured.includedDevices)
+        assertEquals(12, adminConfigured.maxDevices)
+
+        val invalidPlans = listOf(
+            JSONObject(validPlan.toString()).put("monthly_price_kopecks", "9900"),
+            JSONObject(validPlan.toString()).put("price_on_request", "false"),
+            JSONObject(validPlan.toString()).put("included_devices", 5.5),
+            JSONObject(validPlan.toString()).put("max_devices", 0),
+            JSONObject(validPlan.toString()).put("extra_device_monthly_kopecks", -1),
+            JSONObject(validPlan.toString()).put("max_members", "1"),
+        )
+        invalidPlans.forEach { plan ->
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                AccountApi.parseAccountPlanCatalog(
+                    JSONObject().put("plans", org.json.JSONArray().put(plan)),
+                )
+            }
+        }
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+            AccountApi.parseAccountPlanCatalog(JSONObject())
+        }
+    }
+
+    @Test
+    fun accountSummaryRejectsCoercedFractionalAndNegativeMetrics() {
+        val invalid = listOf(
+            JSONObject().put("remaining_days", "12"),
+            JSONObject().put("traffic_used_bytes", 1.5),
+            JSONObject().put("traffic_quota_bytes", "5000000"),
+            JSONObject().put("ping_ms", -1),
+            JSONObject().put("device_count", -1),
+            JSONObject().put("balance_rub", "125.50"),
+        )
+        invalid.forEach { response ->
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                AccountApi.parseAccountSummary(response)
+            }
+        }
     }
 
     @Test
@@ -116,6 +233,41 @@ class AccountApiTest {
         assertNull(tariffs.pendingActivation[0].subscriptionId)
         assertEquals(1, tariffs.purchaseHistory.size)
         assertEquals("pending_activation", tariffs.purchaseHistory[0].status)
+    }
+
+    @Test
+    fun tariffCatalogRejectsMissingArraysAndCoercedPurchaseFields() {
+        val validPurchase = JSONObject()
+            .put("id", "33333333-3333-4333-8333-333333333333")
+            .put("plan_id", "pro")
+            .put("plan_name", "Профессиональный")
+            .put("status", "pending_activation")
+            .put("price_kopecks", 19900)
+            .put("purchased_at", "2026-12-20T10:00:00Z")
+        val valid = JSONObject()
+            .put("subscriptions", org.json.JSONArray())
+            .put("pending_activation", org.json.JSONArray().put(validPurchase))
+            .put("purchase_history", org.json.JSONArray().put(validPurchase))
+        assertEquals(1, AccountApi.parseAccountTariffs(valid).pendingActivation.size)
+
+        val invalidResponses = listOf(
+            JSONObject().put("subscriptions", org.json.JSONArray()),
+            JSONObject(valid.toString()).put("subscriptions", "not-an-array"),
+            JSONObject(valid.toString()).put("pending_activation", org.json.JSONArray().put(
+                JSONObject(validPurchase.toString()).put("price_kopecks", "19900"),
+            )),
+            JSONObject(valid.toString()).put("pending_activation", org.json.JSONArray().put(
+                JSONObject(validPurchase.toString()).put("id", 333333),
+            )),
+            JSONObject(valid.toString()).put("pending_activation", org.json.JSONArray().put(
+                JSONObject(validPurchase.toString()).put("status", 12),
+            )),
+        )
+        invalidResponses.forEach { response ->
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                AccountApi.parseAccountTariffs(response)
+            }
+        }
     }
 
     @Test
@@ -260,6 +412,54 @@ class AccountApiTest {
     }
 
     @Test
+    fun devicePolicyRequiresStrictServerLimitsAndDeviceFields() {
+        val valid = JSONObject()
+            .put("included_devices", 5)
+            .put("max_devices", 100)
+            .put("extra_device_monthly_kopecks", 2000)
+            .put("devices", org.json.JSONArray().put(
+                JSONObject()
+                    .put("id", "11111111-1111-4111-8111-111111111111")
+                    .put("display_name", "Pixel")
+                    .put("platform", "android")
+                    .put("created_at", "2026-12-20T10:00:00Z")
+                    .put("billing_status", "active"),
+            ))
+        val parsed = AccountApi.parseAccountDevices(valid)
+        assertEquals(5, parsed.includedDevices)
+        assertEquals(100, parsed.maxDevices)
+        assertEquals(2000L, parsed.extraDeviceMonthlyKopecks)
+        assertEquals("Pixel", parsed.devices.single().displayName)
+        val futurePlatform = AccountApi.parseAccountDevices(
+            JSONObject(valid.toString()).put("devices", org.json.JSONArray().put(
+                JSONObject(valid.getJSONArray("devices").getJSONObject(0).toString())
+                    .put("platform", "macos"),
+            )),
+        )
+        assertEquals("macos", futurePlatform.devices.single().platform)
+
+        val invalid = listOf(
+            JSONObject(valid.toString()).put("max_devices", "100"),
+            JSONObject(valid.toString()).put("max_devices", 100.5),
+            JSONObject(valid.toString()).put("included_devices", 101),
+            JSONObject(valid.toString()).put("included_devices", 6).put("max_devices", 5),
+            JSONObject(valid.toString()).put("extra_device_monthly_kopecks", -1),
+            JSONObject(valid.toString()).put("devices", "not-an-array"),
+            JSONObject().put("included_devices", 5).put("max_devices", 100)
+                .put("extra_device_monthly_kopecks", 2000).put("devices", org.json.JSONArray().put(
+                    JSONObject().put("id", 123).put("display_name", "Pixel")
+                        .put("platform", "android").put("created_at", "2026-12-20T10:00:00Z")
+                        .put("billing_status", "active"),
+                )),
+        )
+        invalid.forEach { response ->
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                AccountApi.parseAccountDevices(response)
+            }
+        }
+    }
+
+    @Test
     fun parsesYooMoneyPaymentIntentWithoutTreatingItAsPaid() {
         val intent = AccountApi.parseAccountPaymentIntent(
             JSONObject()
@@ -280,6 +480,79 @@ class AccountApiTest {
     }
 
 
+
+    @Test
+    fun paymentIntentRejectsCoercedAmountAndMalformedPaymentTypes() {
+        val valid = JSONObject()
+            .put("id", "payment-1")
+            .put("label", "Пополнение AlexHost31")
+            .put("amount_kopecks", 50000)
+            .put("currency", "RUB")
+            .put("checkout_url", "https://yoomoney.ru/quickpay/confirm")
+            .put("receiver", "410000000000000")
+            .put("form_type", "button")
+            .put("payment_types", org.json.JSONArray().put("PC").put("AC"))
+        assertEquals(50000L, AccountApi.parseAccountPaymentIntent(valid).amountKopecks)
+
+        val invalid = listOf(
+            JSONObject(valid.toString()).put("amount_kopecks", "50000"),
+            JSONObject(valid.toString()).put("amount_kopecks", -1),
+            JSONObject(valid.toString()).put("currency", 123),
+            JSONObject(valid.toString()).put("currency", "EUR"),
+            JSONObject(valid.toString()).put("payment_types", "PC"),
+            JSONObject(valid.toString()).put("payment_types", org.json.JSONArray().put(12)),
+        )
+        invalid.forEach { response ->
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                AccountApi.parseAccountPaymentIntent(response)
+            }
+        }
+    }
+
+    @Test
+    fun locationCatalogUsesAuthenticatedAccountRouteAndParsesAvailability() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"generated_at":"2026-12-26T00:00:00Z","locations":[{"id":"de-frankfurt","name":"Frankfurt","country_code":"DE","city":"","status":"available","load_percent":42,"maintenance":false}]}""",
+                ),
+        )
+        server.start()
+        try {
+            val result = AccountApi(server.url("/").toString()).locations("account-token")
+            val request = server.takeRequest()
+            assertEquals("/api/v1/account/locations", request.path)
+            assertEquals("Bearer account-token", request.getHeader("Authorization"))
+            assertEquals("Frankfurt", result.locations.single().name)
+            assertEquals(42, result.locations.single().loadPercent)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun accountApiDoesNotForwardRequestsThroughRedirects() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        try {
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(302)
+                    .setHeader("Location", server.url("/redirected").toString()),
+            )
+            val api = AccountApi(server.url("/").toString())
+            val failure = runCatching { api.summary("sensitive-access-token") }.exceptionOrNull()
+            assertEquals(true, failure is AccountApiException)
+            assertEquals(302, (failure as AccountApiException).httpStatusCode)
+            assertEquals(1, server.requestCount)
+            assertEquals("Bearer sensitive-access-token", server.takeRequest().getHeader("Authorization"))
+        } finally {
+            server.shutdown()
+        }
+    }
 
     @Test
     fun unauthorizedAccountResponseExposesHttpStatusForSessionRecovery() = runBlocking {
@@ -380,6 +653,7 @@ class AccountApiTest {
             assertEquals("basic", plan.id)
             assertEquals("Базовый", plan.name)
             assertEquals(9900L, plan.monthlyPriceKopecks)
+            assertFalse(plan.priceOnRequest)
             assertEquals(5, plan.includedDevices)
             assertEquals(50, plan.maxDevices)
             assertEquals(2000L, plan.extraDeviceMonthlyKopecks)
@@ -761,6 +1035,8 @@ class AccountApiTest {
                     .put("status", "completed").put("amount_kopecks", -2500)
                     .put("currency", "RUB").put("created_at", "2026-12-23T10:00:00Z"))
                 .put(JSONObject().put("kind", "malformed-without-id"))
+                .put(JSONObject().put("id", "ledger-coerced").put("kind", "top_up")
+                    .put("status", "completed").put("amount_kopecks", "9900"))
             )
         )
         assertEquals(2, history.items.size)
@@ -771,6 +1047,7 @@ class AccountApiTest {
         assertEquals("yoomoney", history.items[0].provider)
         assertEquals(-2500L, history.items[1].amountKopecks)
         assertNull(history.items[1].referenceId)
+        assertFalse(history.items.any { it.id == "ledger-coerced" })
         assertEquals("2026-12-23T10:00:00Z", history.items[1].createdAt)
     }
 
