@@ -43,6 +43,7 @@ class TunnelPrimaryFallbackPolicyTest {
         val excluded = listOf(
             TunnelStopReason.User,
             TunnelStopReason.Shortcut,
+            TunnelStopReason.ProxyCapturedByVpn,
             TunnelStopReason.TrustedWifi,
             TunnelStopReason.CaptchaCancelled,
             TunnelStopReason.VpnSlotTransferred,
