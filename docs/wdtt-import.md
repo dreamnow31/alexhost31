@@ -111,3 +111,22 @@ trusted private channel.
 ### Значки приложения AlexHost31
 
 Единый исходный арт аниме-стиля хранится в `docs/icon-sources/alexhost31_anime_icon.jpg`; копия для сборки Windows находится в `windows/src/Tarvis.App/Assets/Brand/Anime.jpg`. Windows генерирует многоразмерный ICO из этого изображения через `windows/installer/create-icon.ps1`. Android запускает `generate_icon_assets.py` автоматически перед `preBuild` и обновляет launcher, round/adaptive foreground, monochrome, notification/tile и Android TV assets. Для локальной Android-сборки требуется Python 3 и Pillow (`python -m pip install Pillow`). Исходное изображение — 192×192; генератор масштабирует его для целевых плотностей.
+
+
+## Offline encrypted-backup API
+
+The Android offline path does not connect to the legacy WDTT panel and never uploads the backup file, its password, old client passwords, or VPN keys. After a super administrator signs in to the new Account API, the Android client requests a per-source HMAC identity key with:
+
+`POST /api/v1/admin/import/wdtt/offline/identity-key`
+
+The request contains only a source namespace in the form `offline-<32 lowercase hex characters>`, derived locally from the selected export digest. The response is `Cache-Control: no-store` and contains a server-derived HMAC-SHA256 key. The Android app keeps it in memory only. The key is derived from ALEXHOST31_WDTT_IMPORT_FINGERPRINT_KEY and the source namespace; it is not stored in PostgreSQL or written to logs.
+
+The client uses this key to create stable source fingerprints and a record signature over the normalized allowlisted import fields. The signature is length-prefixed and includes the source namespace, fingerprint, generated username, active/expiry state, device IDs and limits, quota/traffic values, speed limits, and reset requirement. The API recomputes the signature before accepting a commit; changing a normalized record after preview invalidates its signature.
+
+A super administrator commits selected normalized records with:
+
+`POST /api/v1/admin/import/wdtt/offline/commit`
+
+The request contains source namespace, plan ID, idempotency key, and signed normalized records. It contains no panel URL, panel username/password, source backup, or raw source client key. The API validates the source namespace, generated username/fingerprint relationship, record signatures, device/traffic/expiry bounds, and reset requirement. The existing PostgreSQL transaction then rechecks plan compatibility, account usernames, source duplicates, and batch idempotency before creating disabled accounts and one-time setup tokens. Offline imports are recorded with source version `server-backup`.
+
+The server-issued identity key is a scoped import credential. Keep it in memory only, clear it after the operation, and never include it in telemetry or crash reports. The Account API is not enabled for production offline migrations until the Android client integration and non-production end-to-end tests are complete.
