@@ -202,9 +202,15 @@ fun TransferCenterDialog(
         busy = true
         error = null
         scope.launch {
-            runCatching { block() }
-                .onFailure { error = it.message ?: "Не удалось выполнить передачу." }
-            busy = false
+            try {
+                block()
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                error = failure.message ?: "Не удалось выполнить передачу."
+            } finally {
+                busy = false
+            }
         }
     }
 
