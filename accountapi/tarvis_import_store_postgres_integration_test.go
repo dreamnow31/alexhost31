@@ -39,6 +39,7 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     adminID := "10000000-0000-4000-8000-000000000001"
     if _, err = db.Exec("INSERT INTO accounts(id,username,username_normalized,password_hash,role) VALUES($1::uuid,'tarvis.admin','tarvis.admin','hash','admin')", adminID); err != nil { t.Fatal(err) }
     if _, err = db.Exec("INSERT INTO regions(id,display_name,country_code,api_base_url) VALUES('test-de','Test region','DE','https://region.invalid')"); err != nil { t.Fatal(err) }
+    if _, err = db.Exec("INSERT INTO plans(id,name,monthly_price_kopecks,is_active) VALUES('tarvis-basic','TARVIS basic',0,TRUE),('tarvis-disabled','TARVIS disabled',0,FALSE)"); err != nil { t.Fatal(err) }
     token := "tarvis-admin-store-test-token"
     tokenHash := sha256.Sum256([]byte(token))
     if _, err = db.Exec("INSERT INTO account_sessions(token_hash,account_id,expires_at) VALUES($1,$2::uuid,now()+interval '1 hour')", tokenHash[:], adminID); err != nil { t.Fatal(err) }
@@ -46,7 +47,7 @@ func TestPostgresTarvisImportStoreIdempotencyAndTransitions(t *testing.T) {
     copy(req.RequestSHA256[:], tarvisStoreTestBytes32(3))
     var source [32]byte; copy(source[:], tarvisStoreTestBytes32(5))
     quota := int64(1000000); speed := 25
-    req.Clients = []TarvisImportStageClient{{SourceRecordSHA256:source, SourceStatus:"active", TrafficBytes:1234, QuotaBytes:&quota, SpeedLimitMbps:&speed}}
+    req.Clients = []TarvisImportStageClient{{TargetPlanID:"tarvis-basic", DurationDays:30, SourceRecordSHA256:source, SourceStatus:"active", TrafficBytes:1234, QuotaBytes:&quota, SpeedLimitMbps:&speed}}
     store := &PostgresStore{db:db}
 
     // Directional counters and split quotas must survive staging without flattening.
