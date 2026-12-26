@@ -997,7 +997,7 @@ internal fun accountHeaderUsesCompactLayout(widthDp: Float): Boolean = widthDp <
 internal fun accountSummaryUsesSingleColumn(widthDp: Float): Boolean = widthDp < 420f
 
 internal fun accountPasswordVisibleForSession(accessToken: String?, currentlyVisible: Boolean): Boolean =
-    accessToken != null && currentlyVisible
+    !accessToken.isNullOrBlank() && currentlyVisible
 
 @Composable
 private fun AccountBrandHeader(subtitle: String, connected: Boolean) {
