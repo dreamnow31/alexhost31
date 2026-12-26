@@ -51,44 +51,65 @@ type TarvisImportOperation struct {
 // It never stores backup bytes, passwords, private keys or generated credentials.
 // Replays with the same administrator-scoped idempotency key and digest return
 // the original operation; a different digest is a conflict.
-func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStageRequest) (TarvisImportOperation, error) {
+func validateTarvisImportStageRequest(request TarvisImportStageRequest) error {
 	if strings.TrimSpace(request.TargetRegionID) == "" || len(request.TargetRegionID) > 64 {
-		return TarvisImportOperation{}, errors.New("invalid TARVIS target region")
+		return errors.New("invalid TARVIS target region")
 	}
 	if !validTarvisIdempotencyKey(request.IdempotencyKey) {
-		return TarvisImportOperation{}, errors.New("invalid TARVIS idempotency key")
+		return errors.New("invalid TARVIS idempotency key")
 	}
 	var zeroRequestDigest [32]byte
 	if subtle.ConstantTimeCompare(request.RequestSHA256[:], zeroRequestDigest[:]) == 1 {
-		return TarvisImportOperation{}, errors.New("invalid TARVIS request digest")
+		return errors.New("invalid TARVIS request digest")
 	}
 	if request.SourceFormatVersion < 2 || request.SourceFormatVersion > 4 {
-		return TarvisImportOperation{}, errors.New("unsupported TARVIS source format version")
+		return errors.New("unsupported TARVIS source format version")
 	}
 	if len(request.Clients) == 0 || len(request.Clients) > 500 {
-		return TarvisImportOperation{}, errors.New("TARVIS import must contain 1-500 clients")
+		return errors.New("TARVIS import must contain 1-500 clients")
 	}
+	var zeroSourceDigest [32]byte
+	maxCounter := (int64(1) << 61) - 1
+	const maxQuota int64 = 1_000_000_000_000_000
+	maxExpiry := time.Unix(253_402_300_799, 0).UTC()
 	for i, client := range request.Clients {
+		if subtle.ConstantTimeCompare(client.SourceRecordSHA256[:], zeroSourceDigest[:]) == 1 {
+			return fmt.Errorf("invalid TARVIS source-record digest at client %d", i)
+		}
 		if client.SourceStatus != "active" && client.SourceStatus != "expired" && client.SourceStatus != "disabled" {
-			return TarvisImportOperation{}, fmt.Errorf("invalid TARVIS source status at client %d", i)
+			return fmt.Errorf("invalid TARVIS source status at client %d", i)
+		}
+		if client.SourceExpiresAt != nil &&
+			(client.SourceExpiresAt.Before(time.Unix(0, 0)) || client.SourceExpiresAt.After(maxExpiry)) {
+			return fmt.Errorf("invalid TARVIS expiry at client %d", i)
 		}
 		quotaMode := client.QuotaMode
 		if quotaMode == "" {
 			quotaMode = "total"
 		}
 		if quotaMode != "total" && quotaMode != "split" {
-			return TarvisImportOperation{}, fmt.Errorf("invalid TARVIS quota mode at client %d", i)
+			return fmt.Errorf("invalid TARVIS quota mode at client %d", i)
 		}
 		invalidQuotaShape := (quotaMode == "total" &&
 			(client.DownloadQuotaBytes != nil || client.UploadQuotaBytes != nil)) ||
 			(quotaMode == "split" && client.QuotaBytes != nil)
-		if client.TrafficBytes < 0 || client.DownloadTrafficBytes < 0 || client.UploadTrafficBytes < 0 ||
-			(client.QuotaBytes != nil && *client.QuotaBytes < 0) ||
-			(client.DownloadQuotaBytes != nil && *client.DownloadQuotaBytes < 0) ||
-			(client.UploadQuotaBytes != nil && *client.UploadQuotaBytes < 0) || invalidQuotaShape ||
+		if client.TrafficBytes < 0 || client.TrafficBytes > maxCounter ||
+			client.DownloadTrafficBytes < 0 || client.DownloadTrafficBytes > maxCounter ||
+			client.UploadTrafficBytes < 0 || client.UploadTrafficBytes > maxCounter ||
+			(client.QuotaBytes != nil && (*client.QuotaBytes < 0 || *client.QuotaBytes > maxQuota)) ||
+			(client.DownloadQuotaBytes != nil && (*client.DownloadQuotaBytes < 0 || *client.DownloadQuotaBytes > maxQuota)) ||
+			(client.UploadQuotaBytes != nil && (*client.UploadQuotaBytes < 0 || *client.UploadQuotaBytes > maxQuota)) ||
+			invalidQuotaShape ||
 			(client.SpeedLimitMbps != nil && (*client.SpeedLimitMbps < 0 || *client.SpeedLimitMbps > 100000)) {
-			return TarvisImportOperation{}, fmt.Errorf("invalid TARVIS counters or limits at client %d", i)
+			return fmt.Errorf("invalid TARVIS counters or limits at client %d", i)
 		}
+	}
+	return nil
+}
+
+func (s *PostgresStore) StageTarvisImport(token string, request TarvisImportStageRequest) (TarvisImportOperation, error) {
+	if err := validateTarvisImportStageRequest(request); err != nil {
+		return TarvisImportOperation{}, err
 	}
 
 	tx, err := s.db.Begin()
