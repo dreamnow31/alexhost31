@@ -109,6 +109,12 @@ internal fun shouldRestoreTunnelAfterBoot(
     manualDisconnectSuppressed: Boolean,
 ): Boolean = !manualDisconnectSuppressed && state.canRestoreAfterBoot(mode, currentBootCount)
 
+/** A queued launcher restore must stop if the user disconnects before dispatch. */
+internal fun shouldAbortPreferredVpnAutoStart(
+    isPreferredAutoStart: Boolean,
+    manualDisconnectSuppressed: Boolean,
+): Boolean = isPreferredAutoStart && manualDisconnectSuppressed
+
 internal interface TunnelAutomationPersistence {
     fun read(): TunnelAutomationState
     fun write(state: TunnelAutomationState)
