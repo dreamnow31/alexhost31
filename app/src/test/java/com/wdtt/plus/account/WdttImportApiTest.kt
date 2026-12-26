@@ -544,4 +544,45 @@ class WdttImportApiTest {
             parseWdttImportUserOverrides("""[{"source_fingerprint":"${"a".repeat(64)}","username":"alex","plan_id":"","expires_at":"","target_device_limit":1.5,"quota_bytes":0}]""")
         }
     }
+
+    @Test
+    fun offlineIdentityKeyRequiresMatchingNamespaceAndExactHexKey() {
+        val namespace = "offline-" + "a".repeat(32)
+        val keyHex = "0123456789abcdef".repeat(4)
+        val key = WdttImportApi.parseOfflineIdentityKey(
+            JSONObject().put("source_namespace", namespace).put("identity_key", keyHex),
+            namespace,
+        )
+        assertEquals("HmacSHA256", key.algorithm)
+        assertEquals(32, key.encoded.size)
+        assertEquals(keyHex, key.encoded.joinToString("") {
+            (it.toInt() and 0xff).toString(16).padStart(2, '0')
+        })
+    }
+
+    @Test
+    fun offlineIdentityKeyRejectsNamespaceMismatchMalformedHexAndCoercion() {
+        val namespace = "offline-" + "b".repeat(32)
+        val validKey = "c".repeat(64)
+        val invalidResponses = listOf(
+            JSONObject().put("source_namespace", "offline-" + "d".repeat(32))
+                .put("identity_key", validKey),
+            JSONObject().put("source_namespace", namespace).put("identity_key", "g".repeat(64)),
+            JSONObject().put("source_namespace", namespace).put("identity_key", "c".repeat(63)),
+            JSONObject().put("source_namespace", namespace).put("identity_key", 123),
+            JSONObject().put("source_namespace", 123).put("identity_key", validKey),
+            JSONObject().put("identity_key", validKey),
+        )
+        invalidResponses.forEach { response ->
+            assertThrows(IOException::class.java) {
+                WdttImportApi.parseOfflineIdentityKey(response, namespace)
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            WdttImportApi.parseOfflineIdentityKey(
+                JSONObject().put("source_namespace", namespace).put("identity_key", validKey),
+                "offline-invalid",
+            )
+        }
+    }
 }
