@@ -183,7 +183,8 @@ class WdttOfflineBackupPreviewBuilderTest {
               "main_password":"x",
               "passwords":{
                 "client-a":{"label":"Alpha phone","device_id":"device-a","is_deactivated":false,"expires_at":null},
-                "client-b":{"label":"Beta tablet","is_deactivated":true,"expires_at":null}
+                "client-b":{"label":"Beta tablet","is_deactivated":true,"expires_at":null},
+                "client-c":{"label":"Unknown status"}
               },
               "devices":{"device-a":{"name":"Pixel","model":"Android"}}
             }
@@ -195,7 +196,13 @@ class WdttOfflineBackupPreviewBuilderTest {
             asOfEpochSeconds = 1_798_000_000L,
         )
 
-        assertEquals(2, filterWdttOfflinePreviewClients(preview.clients, "", "all").size)
+        assertEquals(3, filterWdttOfflinePreviewClients(preview.clients, "", "all").size)
+        assertEquals(1, preview.reviewClients)
+        assertEquals("unknown", preview.clients.single { it.label == "Unknown status" }.accessStatus)
+        assertEquals(
+            listOf("Unknown status"),
+            filterWdttOfflinePreviewClients(preview.clients, "", "unknown").map { it.label },
+        )
         assertEquals(
             listOf("Alpha phone"),
             filterWdttOfflinePreviewClients(preview.clients, "pixel", "all").map { it.label },
