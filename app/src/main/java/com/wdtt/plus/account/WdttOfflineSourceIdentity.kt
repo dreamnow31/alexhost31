@@ -14,6 +14,7 @@ internal fun stableWdttOfflineSourceId(document: ByteArray, sourceHost: String? 
         ?.removeSuffix(".")
         ?.lowercase(Locale.ROOT)
         ?.takeIf { it.isNotBlank() && it.length <= 253 }
+        ?.let(::canonicalizeWdttSourceHost)
     val material = normalizedHost?.let { "host:$it".toByteArray(Charsets.UTF_8) } ?: document
     val digest = MessageDigest.getInstance("SHA-256").digest(material)
     try {
@@ -22,4 +23,15 @@ internal fun stableWdttOfflineSourceId(document: ByteArray, sourceHost: String? 
         digest.fill(0)
         if (material !== document) material.fill(0)
     }
+}
+
+ 
+private fun canonicalizeWdttSourceHost(host: String): String {
+    if (host.contains(':')) {
+        return java.net.InetAddress.getByName(host).hostAddress.lowercase(Locale.ROOT)
+    }
+    if (host.matches(Regex("^[0-9.]+$"))) {
+        return host.split('.').joinToString(".") { it.toInt().toString() }
+    }
+    return host
 }
